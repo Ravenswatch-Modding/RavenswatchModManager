@@ -1299,6 +1299,44 @@
    }
   },
   {
+   "name": "EntityValueStore_RemoveModifierById",
+   "kind": "function",
+   "category": "entity",
+   "raw": "FUN_1407490c0",
+   "status": "unverified",
+   "signature": "void(void* store, uint32_t modifier_id, bool immediate)",
+   "note": "Removes a stat modifier by id: the inverse of EntityValueStore_ApplyModifierEvent. Acts only when the store's flag byte +0x64 has bit 3 set. With immediate it builds an op-5 request and erases at once through EntityValueStore_EraseModifierFromTable; without it, it defers the same op-5 request through FUN_140662fd0. Callers include RemoteDamageTarget_OnModifierRemoved and NamedEvent_HeroUnsubscribeAll. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "RemoteDamageTarget_OnModifierRemoved"
+    ],
+    "calls": [
+     "EntityValueStore_EraseModifierFromTable"
+    ]
+   }
+  },
+  {
+   "name": "EntityValueStore_EraseModifierFromTable",
+   "kind": "function",
+   "category": "entity",
+   "raw": "FUN_14074c650",
+   "status": "unverified",
+   "signature": "void(void* store, int32_t* modifier_id)",
+   "note": "Erases a modifier from the store's per-key modifier registry, the SwissTable at store+0x88 (mask at +0xa0) that EntityValueStore_ApplyModifierEvent inserts into. Hashes the id with the multiplier 0xde5fb9d2630458e9. Called by EntityValueStore_RemoveModifierById. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "EntityValueStore_RemoveModifierById"
+    ],
+    "consts": [
+     "0xde5fb9d2630458e9"
+    ],
+    "offsets": [
+     "0x88",
+     "0xa0"
+    ]
+   }
+  },
+  {
    "name": "EntityValueStore_GetModifierHolder",
    "kind": "function",
    "category": "entity",
@@ -2102,7 +2140,7 @@
      "void*"
     ]
    },
-   "note": "Acquires a talent: what taking a level-up card does. Returns at once if ctrl is already held. Otherwise writes ctrl into the first empty of the 10 held slots (hero+0xff0+slot*0x20; the slot's category is at +0xfe0, its UI object at +0xfe8), subscribes the hero to ctrl's tier-change channel (ctrl+0x108/+0x110; node kept at hero+0x1120+slot*8), refreshes the slot UI (FUN_14043cbe0) and the replicated HUD copy at *(hero+0x1db0) (+0x28 id from ctrl+0x62, +0x3c tier from **(ctrl+0x68)), stores the KV 'hero.skill.{slot}' = the talent's name (FUN_140711ff0(settings)), notifies the magical-object component with settings+0x88 (the talent's identity GUID), recounts categories (FUN_1403a9990 / FUN_1403a96c0 / FUN_1403a95d0), and decrements the pending-picks counter hero+0x1374 when non-zero.\n\nSet the tier FIRST (SkillController_SetTier): the HUD copies the tier at add time.\n\nhero is the object R.entity.hero() captures (the same one whose +0xff0 UPGRADE_SPECIFIC_SKILL reads). Inverse: HeroController_RemoveSkill. Found 2026-09-12 by scanning .text for displacements 0xfe0/0xff0 and resolving hits through .pdata.",
+   "note": "Acquires a talent: what taking a level-up card does. Returns at once if ctrl is already held. Otherwise writes ctrl into the first empty of the 10 held slots (hero+0x1020+slot*0x20; the slot's category is at +0x1010, its UI object at +0x1018), subscribes the hero to ctrl's tier-change channel (ctrl+0x108/+0x110; node kept at hero+0x1150+slot*8), refreshes the slot UI (FUN_1404446b0) and the replicated HUD copy at *(hero+0x1df0) (+0x28 id from ctrl+0x62, +0x3c tier from **(ctrl+0x68), +0x78 held count from HeroController_CountHeldSkills), stores the KV 'hero.skill.{slot}' = the talent's name (FUN_140710ef0(settings)), recounts with HeroController_RecountSkillCategories, HeroController_RecountSkillTiers and HeroController_RefreshSkillSlotStates, notifies the magical-object component with settings+0x88 (the talent's identity GUID), and decrements the pending-picks counter hero+0x13a4 when non-zero. Offsets as of e04db5c457dd (2026-11-26); before Update 6 the slots were at hero+0xff0, the node array at +0x1120, the HUD copy at +0x1db0 and the pick counter at +0x1374.\n\nSet the tier FIRST (SkillController_SetTier): the HUD copies the tier at add time.\n\nhero is the object R.entity.hero() captures (the same one whose held slots UPGRADE_SPECIFIC_SKILL reads). Inverse: HeroController_RemoveSkill. Found 2026-09-12 by scanning .text for displacements 0xfe0/0xff0 and resolving hits through .pdata.",
    "locator": {
     "offsets": [
      "0x28",
@@ -2172,6 +2210,90 @@
     ]
    },
    "note": "Inverse of HeroController_AddSkill. Finds ctrl in the held slots (returns if absent), clears the HUD copy when clear_hud, erases the 'hero.skill.{slot}' KV, unsubscribes the tier channel, nulls hero+0xff0+slot*0x20, clears the slot UI, recounts. With clear_hud it also notifies the magical-object component (settings+0x88)."
+  },
+  {
+   "name": "HeroController_CountHeldSkills",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1403a0420",
+   "status": "unverified",
+   "signature": "uint32_t(HeroController* hero)",
+   "note": "Counts the non-empty held skill slots: the controller pointers at hero+0x1020+slot*0x20, slots 0..9. HeroController_AddSkill stores the count in the HUD copy at *(hero+0x1df0)+0x78. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "HeroController_AddSkill"
+    ],
+    "offsets": [
+     "0x1020",
+     "0x1140"
+    ]
+   }
+  },
+  {
+   "name": "HeroController_RefreshSkillSlotStates",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1403b24a0",
+   "status": "unverified",
+   "signature": "void(HeroController* hero)",
+   "note": "Refreshes the two bool signals on each held slot's UI object (hero+0x1018+slot*0x20): +0x348 is set on the first empty slot, +0x368 on every slot whose index is below the hero's level. The level comes from *(hero+0x2f8)+0xa94, or from XpComponent_GetLevel on *(hero+0x2f8)+0xa98 when that is 0xffffffff. Called by HeroController_AddSkill and HeroController_RemoveSkill. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "HeroController_AddSkill",
+     "HeroController_RemoveSkill"
+    ],
+    "calls": [
+     "XpComponent_GetLevel"
+    ],
+    "offsets": [
+     "0x1018",
+     "0x1020",
+     "0x348",
+     "0x368"
+    ]
+   }
+  },
+  {
+   "name": "HeroController_RecountSkillTiers",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1403b2590",
+   "status": "unverified",
+   "signature": "void(HeroController* hero)",
+   "note": "Recounts held talents by tier. Zeroes four u32 counters at hero+0x11a0..0x11ac, then for each held slot reads the tier **(u32**)(ctrl+0x68), bumps counter[tier] when tier < 4, and copies the tier into the per-slot array at *(hero+0x1dc0)+0x18+slot*4. Called by HeroController_AddSkill and HeroController_RemoveSkill. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "HeroController_AddSkill",
+     "HeroController_RemoveSkill"
+    ],
+    "offsets": [
+     "0x11a0",
+     "0x1020",
+     "0x68",
+     "0x1dc0"
+    ]
+   }
+  },
+  {
+   "name": "HeroController_RecountSkillCategories",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1403b2860",
+   "status": "unverified",
+   "signature": "void(HeroController* hero)",
+   "note": "Recounts held talents by category. Zeroes the counters at hero+0x1230..0x1248, then for each held slot scans the category list of the talent's settings (*(ctrl+0x10)+0x408, count +0x410) and bumps the counter for every category it carries. Called by HeroController_AddSkill and HeroController_RemoveSkill. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "HeroController_AddSkill",
+     "HeroController_RemoveSkill"
+    ],
+    "offsets": [
+     "0x1230",
+     "0x1020",
+     "0x408",
+     "0x410"
+    ]
+   }
   },
   {
    "name": "HeroDef_Deserialize",
@@ -3345,6 +3467,36 @@
    "signature": "void(void* metaClass, void* member, uint32_t id, void* name, void* unused, void* userData)",
    "note": "oIMetaClass::AddMember. Sets member+0x28 = id (name hash, e.g. 0x1871e0aa), calls member vslot 2 = SetName, member+0xa0 = userData, vslot 4 = SetOwner(metaClass), then links the member into the class's ADAPTER (metaClass+0x88): push-front onto the intrusive list at adapter+0x28 (member+0x70 = next, -1 = end) AND append to the vector {ptr adapter+0x08, count +0x10, cap +0x14}. Meta hierarchy: oIMetaItem -> oIMetaMember -> oIMetaField -> oIMetaAttribute (name @+0x08, display name @+0x18, flags @+0x2c, type meta-class ptr @+0x48). ONLY 360 call sites in 143 functions exist in retail, i.e. reflection survives for ~143 engine runtime classes (VFX/particle/FMod/camera-shake/persistent-data/math/app-settings) and for NO asset definition class -- do not plan a schema generator on it. The serializer bridge (Object_SaveToFile) is the route that does cover defs.",
    "refs": []
+  },
+  {
+   "name": "MetaClass_Alloc",
+   "kind": "function",
+   "category": "engine-core",
+   "raw": "FUN_1401a1d40",
+   "status": "unverified",
+   "signature": "void*(uint8_t flags, void* arg)",
+   "note": "Allocates a class's metaclass: 0x90 bytes, constructed as oCKindMetaClass and given oCMetaClass::vftable, with the descriptor at +0x88 initialised from both arguments (FUN_14050c830). Class registrars call it before setting size, construct/copy/destroy callbacks and name, e.g. the oCCustomFlagFilter registrar at 0x140182160. About 1,900 callers. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "HasGameModifierStateMachine_Register",
+     "SkillController_Ctor"
+    ]
+   }
+  },
+  {
+   "name": "MetaClassRegistry_EnqueueInit",
+   "kind": "function",
+   "category": "engine-core",
+   "raw": "FUN_14050b970",
+   "status": "unverified",
+   "signature": "void(void* unused, void* metaClass, void* init_cb)",
+   "note": "Queues a metaclass and its init callback for the registry: appends metaClass to the list at DAT_14143ded0 and init_cb (null when it is _guard_check_icall) to the list at DAT_14143dee0. The init callback sets the class's display name and version and, for the 144 runtime/VFX/settings classes that keep named fields in retail, calls MetaClass_AddMember for each one (oC3dTrailParticleRendererSettings: m_fSegmentLengthMax, m_fPersistence, m_fSizeFactor, m_oTrailSettings). About 2,000 registrar callers. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "HasGameModifierStateMachine_Register",
+     "SkillController_Ctor"
+    ]
+   }
   },
   {
    "name": "MetaClass_FindMember",
@@ -5305,6 +5457,69 @@
      "0x12e831f1"
     ],
     "offsets": [
+     "0x108"
+    ]
+   }
+  },
+  {
+   "name": "XpComponent_GetLevel",
+   "kind": "function",
+   "category": "hero",
+   "raw": "FUN_1402dd800",
+   "status": "unverified",
+   "signature": "uint32_t(void* xp)",
+   "note": "Current level of an XP component. Follows the delegation pointer xp+0x110 to the root component, then returns **(u32**)(root+0x108), the same level/XP pair XpComponent_SetLevel writes (level at +0, XP at +4). HeroController_RefreshSkillSlotStates calls it for the hero's level when the cached value at *(hero+0x2f8)+0xa94 is unset. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "HeroController_RefreshSkillSlotStates"
+    ],
+    "offsets": [
+     "0x108",
+     "0x110"
+    ]
+   }
+  },
+  {
+   "name": "XpComponent_GetXp",
+   "kind": "function",
+   "category": "hero",
+   "raw": "FUN_1402dd830",
+   "status": "unverified",
+   "signature": "uint32_t(void* xp)",
+   "note": "Current XP of an XP component, counted within the current level. Follows xp+0x110 to the root and returns *(u32*)(*(root+0x108)+4), the field XpComponent_SetXp writes. Its one caller is FUN_1402de420, which turns level and XP into a fractional level for the stat report. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26)."
+  },
+  {
+   "name": "XpComponent_GetXpForCurrentLevel",
+   "kind": "function",
+   "category": "hero",
+   "raw": "FUN_1402dd8d0",
+   "status": "unverified",
+   "signature": "uint32_t(void* xp)",
+   "note": "XP needed to finish the current level. Follows xp+0x110 to the root, then indexes the root settings' XP curve *(settings+0x1d8)[level-1] (count at settings+0x1e0, used while the byte at settings+0x1d0 is set and level <= count). Past the curve it returns the last entry, and 0xffffffff when the curve is empty. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "offsets": [
+     "0x1d0",
+     "0x1d8",
+     "0x1e0"
+    ]
+   }
+  },
+  {
+   "name": "XpComponent_AddLevels",
+   "kind": "function",
+   "category": "hero",
+   "raw": "FUN_1402ddd70",
+   "status": "unverified",
+   "signature": "void(void* xp, void* request)",
+   "note": "Adds *(i32*)(request+0x50) levels to an XP component. Returns at once when XpComponent_IsMaxLevel is true; otherwise clamps the sum to XpComponent_GetMaxLevel and passes it to XpComponent_SetLevel, so the level-up event and HUD update follow from that call. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "calls": [
+     "XpComponent_IsMaxLevel",
+     "XpComponent_GetMaxLevel",
+     "XpComponent_SetLevel"
+    ],
+    "offsets": [
+     "0x50",
      "0x108"
     ]
    }

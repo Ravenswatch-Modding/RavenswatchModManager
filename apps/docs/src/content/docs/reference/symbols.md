@@ -25,7 +25,7 @@ corpus (survives game updates); **va** = base-relative absolute (data globals);
 Functions tagged `callable` have a typed C++ accessor in `engine::` and a Lua
 resolver entry. See [CLAUDE.md] for the workflow.
 
-Total: **423** symbols across 29 categories.
+Total: **435** symbols across 29 categories.
 
 ## analytics
 
@@ -112,7 +112,9 @@ Total: **423** symbols across 29 categories.
 | `Engine_MainThreadId` | `0x141444408` | 📍 va |  | Thread id of the engine main thread. LevelLoad_ProgressTick compares GetCurrentThreadId… |
 | `Engine_Singleton` | `0x14143ddc0` | 📍 va |  | Pointer to the oe::Engine singleton (object at 0x14143daf0; ctor FUN_1404564d0 stores b… |
 | `GameScene_FindContextByTester` | `0x14066b8c0` | ✅ ok |  | void*(void* gameScene, void* kindOfTypeTester) |
+| `MetaClassRegistry_EnqueueInit` | `0x14050b970` | ❓ unverified |  | void(void* unused, void* metaClass, void* init_cb) |
 | `MetaClass_AddMember` | `0x14050a060` | ✅ ok |  | void(void* metaClass, void* member, uint32_t id, void* name, void* unused, void* userData) |
+| `MetaClass_Alloc` | `0x1401a1d40` | ❓ unverified |  | void*(uint8_t flags, void* arg) |
 | `MetaClass_Construct_Zero16` | `0x1401a2010` | ❓ unverified |  | void(void* obj) |
 | `MetaClass_Construct_Zero8` | `0x1401a1ea0` | ❓ unverified |  | void(void* obj) |
 | `MetaClass_DestructInPlace` | `0x1401a1e60` | ❓ unverified | ✔ | void(void* obj) |
@@ -151,9 +153,11 @@ Total: **423** symbols across 29 categories.
 | `EntityValueEntry_Ctor` | `0x1407469c0` | ✅ ok | ✔ | void(void*, void*) |
 | `EntityValueOverride_Alloc` | `0x14076e5e0` | ✅ ok | ✔ | void*(void*, uint32_t, uint32_t) |
 | `EntityValueStore_ApplyModifierEvent` | `0x14074ab90` | ✅ ok | ✔ | void(void* store, void* modifierEvent, void* a3, void* a4) |
+| `EntityValueStore_EraseModifierFromTable` | `0x14074c650` | ❓ unverified |  | void(void* store, int32_t* modifier_id) |
 | `EntityValueStore_GetModifierHolder` | `0x1407491d0` | ✅ ok | ✔ | void*(void* store, uint32_t statKey) |
 | `EntityValueStore_InitBaseValues` | `0x1407477c0` | ✅ ok | ✔ | void(void* store) |
 | `EntityValueStore_Recompute` | `0x140749330` | ✅ ok | ✔ | void(void* store, void* valueDef) |
+| `EntityValueStore_RemoveModifierById` | `0x1407490c0` | ❓ unverified |  | void(void* store, uint32_t modifier_id, bool immediate) |
 | `EntityValueUnion_Compare` | `0x14082b4c0` | ✅ ok | ✔ | uint32_t(void*, void*) |
 | `EntityValueUnion_CopyAssign` | `0x1408297e0` | ✅ ok | ✔ | void(void*, void*) |
 | `EntityValueUnion_DefaultCtor` | `0x140829070` | ✅ ok | ✔ | void*(void*) |
@@ -236,7 +240,11 @@ Total: **423** symbols across 29 categories.
 |------|---------|--------|----------|------------------|
 | `GroupLevelComponent_Ctor` | `0x1402dca10` | ✅ ok | ✔ | void*(void* self) |
 | `Hero_GainExperience` | `0x1402ddb30` | ✅ ok | ✔ | void(void*, void*) |
+| `XpComponent_AddLevels` | `0x1402ddd70` | ❓ unverified |  | void(void* xp, void* request) |
+| `XpComponent_GetLevel` | `0x1402dd800` | ❓ unverified |  | uint32_t(void* xp) |
 | `XpComponent_GetMaxLevel` | `0x1402dd960` | ✅ ok | ✔ | uint32_t(void*) |
+| `XpComponent_GetXp` | `0x1402dd830` | ❓ unverified |  | uint32_t(void* xp) |
+| `XpComponent_GetXpForCurrentLevel` | `0x1402dd8d0` | ❓ unverified |  | uint32_t(void* xp) |
 | `XpComponent_IsMaxLevel` | `0x1402dd9c0` | ✅ ok | ✔ | bool(void*) |
 | `XpComponent_SetLevel` | `0x1402dddc0` | ✅ ok | ✔ | void(void*, uint32_t) |
 | `XpComponent_SetXp` | `0x1402de260` | ✅ ok | ✔ | void(void*, uint32_t) |
@@ -490,6 +498,10 @@ Total: **423** symbols across 29 categories.
 | `EntityComponent_Activate` | `0x140711b50` | ✅ ok | ✔ | void(void* unused, oIEntityCpnt* cpnt) |
 | `EntityEventTrigger_Fire` | `0x140712a00` | ✅ ok | ✔ | void(EventTrigger* trig) |
 | `HeroController_AddSkill` | `0x14039fec0` | ✅ ok | ✔ | void(HeroController* hero, oCDtEntityCpntSkillController* ctrl) |
+| `HeroController_CountHeldSkills` | `0x1403a0420` | ❓ unverified |  | uint32_t(HeroController* hero) |
+| `HeroController_RecountSkillCategories` | `0x1403b2860` | ❓ unverified |  | void(HeroController* hero) |
+| `HeroController_RecountSkillTiers` | `0x1403b2590` | ❓ unverified |  | void(HeroController* hero) |
+| `HeroController_RefreshSkillSlotStates` | `0x1403b24a0` | ❓ unverified |  | void(HeroController* hero) |
 | `HeroController_RemoveSkill` | `0x1403a01c0` | ✅ ok | ✔ | void(HeroController* hero, oCDtEntityCpntSkillController* ctrl, bool clear_hud) |
 | `SkillController_Ctor` | `0x1402f3740` | ✅ ok |  | void*(void* self) |
 | `SkillController_SetTier` | `0x1402e89b0` | ✅ ok | ✔ | void(oCDtEntityCpntSkillController* ctrl, int32_t tier) |

@@ -16,7 +16,7 @@
 --     R.talent.owned()                       how many talents you own (nil = no hero)
 --
 -- All are hero-bound (subscribed in NamedEvent_HeroSubscribeAll) and sent in
--- the with-data shape. The hero keeps 10 talent slots at hero+0xff0, 0x20
+-- the with-data shape. The hero keeps 10 talent slots at hero+0x1020, 0x20
 -- apart; a talent's tier is *(*(slot+0x68)), 0..3 (3 = legendary), and a tier
 -- change goes through SkillController_SetTier. Handlers:
 --   RESET_SKILLS                      0x1403a7f60  no payload; HeroController_RemoveSkill on every slot
@@ -30,7 +30,7 @@
 -- checks first (with the hero captured, RSMM_ENABLE_HERO_CAPTURE):
 --   * UPGRADE_SPECIFIC_SKILL with NO talent owned indexes entry -1 of a null
 --     list. upgrade(i) needs 1 <= i <= owned().
---   * ADD_RANDOM_ULTI_SKILL draws from hero+0xfb8 (count +0xfc0), dropping
+--   * ADD_RANDOM_ULTI_SKILL draws from hero+0xfe8 (count +0xff0), dropping
 --     candidates that do not qualify and re-rolling with `div count` — no zero
 --     check, so with no qualifying candidate it divides by zero (the Sandman
 --     shop crash, same rand). It also reads *(cand+0x70)+0x10 then +0xc0 with
