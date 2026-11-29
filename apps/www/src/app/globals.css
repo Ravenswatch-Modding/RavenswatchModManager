@@ -653,111 +653,115 @@
   padding: 1rem 1.25rem;
   color: hsl(var(--foreground));
 }
-.md-editor-themed .w-md-editor-preview h1,
-.md-editor-themed .w-md-editor-preview h2,
-.md-editor-themed .w-md-editor-preview h3,
-.md-editor-themed .w-md-editor-preview h4,
-.md-editor-themed .w-md-editor-preview h5,
-.md-editor-themed .w-md-editor-preview h6,
-.md-editor-themed .w-md-editor-preview p,
-.md-editor-themed .w-md-editor-preview li,
-.md-editor-themed .w-md-editor-preview td,
-.md-editor-themed .w-md-editor-preview th,
-.md-editor-themed .w-md-editor-preview strong,
-.md-editor-themed .w-md-editor-preview em {
-  color: hsl(var(--foreground));
-}
-.md-editor-themed .w-md-editor-preview a {
-  color: hsl(var(--primary));
-}
-.md-editor-themed .w-md-editor-preview blockquote {
-  border-left-color: hsl(var(--border));
-  color: hsl(var(--muted-foreground));
-}
-.md-editor-themed .w-md-editor-preview code {
-  background: hsl(var(--muted));
-  color: hsl(var(--foreground));
+/* The client renderer and live editor both put their prose in an inner
+ * .wmde-markdown, not .w-md-editor-preview. Theme its own tokens so tables,
+ * code and heading anchors cannot fall back to the library's GitHub palette.
+ * The wrapper's color-mode attribute gives these tokens higher specificity
+ * than the library's dark/light selectors, even when its CSS loads later. */
+.md-editor-themed[data-color-mode] .wmde-markdown {
+  font-size: inherit;
+  --color-fg-default: hsl(var(--foreground));
+  --color-fg-muted: hsl(var(--muted-foreground));
+  --color-fg-subtle: hsl(var(--smoke));
+  --color-canvas-default: transparent;
+  --color-canvas-subtle: hsl(var(--muted) / 0.6);
+  --color-border-default: hsl(var(--border));
+  --color-border-muted: hsl(var(--border));
+  --color-neutral-muted: hsl(var(--muted) / 0.6);
+  --color-accent-fg: hsl(var(--gilt));
+  --color-accent-emphasis: hsl(var(--primary));
 }
 
-/* User-written Markdown rendered on the server (`ServerProse`): mod
-   descriptions, guide bodies, collection descriptions. Tailwind's preflight
-   strips every element back to plain text and this site has no typography
-   plugin, so without these rules a heading was the size of a paragraph, a list
-   had no bullets and a code block had no box. Every guide read as one wall of
-   text. `renderMarkdown` demotes headings one level, so h2 is the largest an
-   author can produce. */
-.user-prose {
+/* One prose theme for server descriptions, client fallbacks, release notes,
+ * guides, collections and editor previews. Tailwind resets list markers; the
+ * library does not restore top-level bullets. The scoped client selector also
+ * outranks its lazily loaded CSS, so route/load order cannot change the theme.
+ * Server headings are demoted one level by renderMarkdown; client previews
+ * can still contain h1. Keep these rules away from the editor's source layer. */
+:is(.user-prose, .md-editor-themed .wmde-markdown) {
+  color: hsl(var(--foreground));
+  background: transparent;
+  font-family: var(--font-body), system-ui, sans-serif;
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
-.user-prose > * + * {
+:is(.user-prose, .md-editor-themed .wmde-markdown) > * {
+  margin-block: 0;
+}
+:is(.user-prose, .md-editor-themed .wmde-markdown) > * + * {
   margin-top: 0.9em;
 }
-.user-prose > :first-child {
+:is(.user-prose, .md-editor-themed .wmde-markdown) > :first-child {
   margin-top: 0;
 }
-.user-prose :is(h2, h3, h4, h5, h6) {
+:is(.user-prose, .md-editor-themed .wmde-markdown) :is(h1, h2, h3, h4, h5, h6) {
+  padding: 0;
+  border: 0;
   font-family: var(--font-display), Georgia, serif;
   font-weight: 700;
   line-height: 1.25;
   color: hsl(var(--parchment));
 }
-.user-prose > :is(h2, h3, h4, h5, h6):not(:first-child) {
+:is(.user-prose, .md-editor-themed .wmde-markdown) > :is(h1, h2, h3, h4, h5, h6):not(:first-child) {
   margin-top: 1.5em;
 }
-.user-prose h2 {
+:is(.user-prose, .md-editor-themed .wmde-markdown) h1 {
+  font-size: 1.9rem;
+}
+:is(.user-prose, .md-editor-themed .wmde-markdown) h2 {
   font-size: 1.6rem;
 }
-.user-prose h3 {
+:is(.user-prose, .md-editor-themed .wmde-markdown) h3 {
   font-size: 1.3rem;
 }
-.user-prose h4 {
+:is(.user-prose, .md-editor-themed .wmde-markdown) h4 {
   font-size: 1.12rem;
 }
-.user-prose :is(h5, h6) {
+:is(.user-prose, .md-editor-themed .wmde-markdown) :is(h5, h6) {
   font-size: 1rem;
 }
-.user-prose strong {
+:is(.user-prose, .md-editor-themed .wmde-markdown) strong {
   font-weight: 700;
   color: hsl(var(--parchment));
 }
-.user-prose a {
+:is(.user-prose, .md-editor-themed .wmde-markdown) a {
   color: hsl(var(--gilt));
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.user-prose a:hover {
+:is(.user-prose, .md-editor-themed .wmde-markdown) a:hover {
   color: hsl(var(--parchment));
 }
-.user-prose ul {
+:is(.user-prose, .md-editor-themed .wmde-markdown) ul {
   list-style: disc;
   padding-left: 1.5em;
 }
-.user-prose ol {
+:is(.user-prose, .md-editor-themed .wmde-markdown) ol {
   list-style: decimal;
   padding-left: 1.5em;
 }
-.user-prose li + li,
-.user-prose li > :is(ul, ol) {
+:is(.user-prose, .md-editor-themed .wmde-markdown) li + li,
+:is(.user-prose, .md-editor-themed .wmde-markdown) li > :is(ul, ol) {
   margin-top: 0.3em;
 }
-.user-prose li::marker {
+:is(.user-prose, .md-editor-themed .wmde-markdown) li::marker {
   color: hsl(var(--smoke));
 }
-.user-prose blockquote {
+:is(.user-prose, .md-editor-themed .wmde-markdown) blockquote {
   border-left: 3px solid hsl(var(--border));
-  padding-left: 1em;
+  padding: 0 0 0 1em;
   color: hsl(var(--muted-foreground));
 }
-.user-prose code {
+:is(.user-prose, .md-editor-themed .wmde-markdown) code {
   font-family: var(--font-mono), ui-monospace, monospace;
   font-size: 0.875em;
   background: hsl(var(--muted) / 0.6);
   border-radius: 4px;
   padding: 0.1em 0.35em;
 }
-.user-prose pre {
+:is(.user-prose, .md-editor-themed .wmde-markdown) pre {
   overflow-x: auto;
+  font-family: var(--font-mono), ui-monospace, monospace;
   background: hsl(var(--background));
   border: 1px solid hsl(var(--border));
   border-radius: var(--radius-sm);
@@ -765,29 +769,33 @@
   font-size: 0.875rem;
   line-height: 1.6;
 }
-.user-prose pre code {
+:is(.user-prose, .md-editor-themed .wmde-markdown) pre code {
   background: none;
   padding: 0;
   font-size: inherit;
 }
-.user-prose img {
+:is(.user-prose, .md-editor-themed .wmde-markdown) img {
   max-width: 100%;
   height: auto;
   border-radius: var(--radius-sm);
 }
-.user-prose hr {
+:is(.user-prose, .md-editor-themed .wmde-markdown) hr {
+  height: 0;
+  padding: 0;
+  background: none;
+  border: 0;
   border-top: 1px solid hsl(var(--border));
   margin-block: 1.5em;
 }
 /* A wide table scrolls inside itself instead of widening the page. */
-.user-prose table {
+:is(.user-prose, .md-editor-themed .wmde-markdown) table {
   display: block;
   max-width: 100%;
   overflow-x: auto;
   border-collapse: collapse;
   font-size: 0.925em;
 }
-.user-prose :is(th, td) {
+:is(.user-prose, .md-editor-themed .wmde-markdown) :is(th, td) {
   border: 1px solid hsl(var(--border));
   padding: 0.4em 0.75em;
   text-align: left;
@@ -795,13 +803,13 @@
      per line; a table keeps its words and scrolls instead. */
   overflow-wrap: normal;
 }
-.user-prose :is(th, td)[align="center"] {
+:is(.user-prose, .md-editor-themed .wmde-markdown) :is(th, td)[align="center"] {
   text-align: center;
 }
-.user-prose :is(th, td)[align="right"] {
+:is(.user-prose, .md-editor-themed .wmde-markdown) :is(th, td)[align="right"] {
   text-align: right;
 }
-.user-prose th {
+:is(.user-prose, .md-editor-themed .wmde-markdown) th {
   background: hsl(var(--muted) / 0.35);
   font-weight: 700;
 }
