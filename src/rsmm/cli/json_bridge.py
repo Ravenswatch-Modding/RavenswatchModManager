@@ -68,6 +68,7 @@ import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -474,6 +475,8 @@ def cmd_uninstall_mod(mod_id: str, hook: str | None = None) -> int:
 
 def _collect_rsmm(args: list[str]) -> dict[str, Any]:
     cmd = self_cmd(args)
+    if args and args[0] == "apply":
+        return _collect_apply(cmd)
     try:
         proc = subprocess.run(
             cmd,
@@ -490,6 +493,33 @@ def _collect_rsmm(args: list[str]) -> dict[str, Any]:
         "stdout": proc.stdout,
         "stderr": proc.stderr,
     }
+
+
+def _collect_apply(cmd: list[str]) -> dict[str, Any]:
+    """Stream apply's progress while preserving the single stdout JSON response.
+
+    Drain stdout concurrently: a verbose apply can fill its pipe before emitting
+    the next stderr event. Waiting on either stream alone would deadlock it.
+    """
+    try:
+        with subprocess.Popen(
+            cmd, cwd=REPO_ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, env={**os.environ, "RSMM_APPLY_PROGRESS": "1"},
+        ) as proc, ThreadPoolExecutor(max_workers=1) as reader:
+            assert proc.stdout is not None and proc.stderr is not None
+            stdout = reader.submit(proc.stdout.read)
+            diagnostics: list[str] = []
+            for line in proc.stderr:
+                if line.startswith('{"applyProgress":'):
+                    sys.stderr.write(line)
+                    sys.stderr.flush()
+                else:
+                    diagnostics.append(line)
+            code = proc.wait()
+            return {"ok": code == 0, "code": code,
+                    "stdout": stdout.result(), "stderr": "".join(diagnostics)}
+    except FileNotFoundError as e:
+        return {"ok": False, "code": 127, "stdout": "", "stderr": str(e)}
 
 
 def _run_rsmm(args: list[str]) -> int:

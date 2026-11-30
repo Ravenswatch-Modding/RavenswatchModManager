@@ -10,6 +10,7 @@ import {
 import { ArrowUp, ChevronDown, PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-react';
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AccountStrip } from '../components/account-strip';
+import { ApplyProgressBanner } from '../components/apply-progress';
 import { ChannelStatusBanner } from '../components/channel-status-banner';
 import { CopyButton } from '../components/chrome';
 import { CommandPalette } from '../components/command-palette';
@@ -613,6 +614,7 @@ function RootLayout() {
                   </button>
                 </header>
               ) : null}
+              <ApplyProgressBanner />
               <UpdaterBanner />
               <ChannelStatusBanner />
               {LIBRARY_PREVIEW && !settingsOpen ? (

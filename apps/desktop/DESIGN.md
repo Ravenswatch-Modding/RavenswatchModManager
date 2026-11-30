@@ -135,6 +135,13 @@ Sizes are rem, so they follow the UI scale (80–150%). No arbitrary sizes below
 
 ## Components
 
+The apply status banner sits below the window chrome, above the scrolling page,
+and is shared by Launch Modded and Settings → Diagnostics → Apply mods. It names
+the current phase and shows completed/total files only when the CLI supplies a
+count. Preparation, cooking and finalization remain indeterminate; never imply
+that a file phase's 100% means the whole apply has finished. It clears on every
+completion or failure and respects both motion preferences.
+
 Browse and Library list rows both use `RegistryListingCard` with `view="list"`.
 The shared component owns thumbnails, title/author/summary, scope badges, spacing,
 and row surfaces. Library supplies `listLeading` for load order and enable toggles,

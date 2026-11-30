@@ -22,6 +22,14 @@
  */
 
 export const zhCN: Record<string, string> = {
+  'Applying mods': '正在应用模组',
+  'Preparing mods…': '正在准备模组…',
+  'Building mod assets…': '正在构建模组资源…',
+  'Restoring files…': '正在还原文件…',
+  'Preparing files…': '正在准备文件…',
+  'Finishing apply…': '正在完成应用…',
+  '{completed} of {total} files': '{completed} / {total} 个文件',
+
   '{active} / {total} active': '{active} / {total} 已启用',
   'Actions for {name}': '{name} 的操作',
   Duplicate: '复制',
