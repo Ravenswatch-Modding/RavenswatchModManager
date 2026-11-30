@@ -253,6 +253,7 @@ export function manifestReasons(text: string): string[] {
   const reasons: string[] = [];
   let content = 0;
   let patch = 0;
+  let includes = false;
   let topLevel = true;
   // The [[content]] block being read; `kind` is '' when it is set twice.
   let block: { kind: string | null } | null = null;
@@ -277,6 +278,7 @@ export function manifestReasons(text: string): string[] {
         } else content += 1;
       }
       if (header[1] === 'patch') patch += 1;
+      if (header[1] === 'include') includes = true;
       continue;
     }
     if (atBlockRoot && block) {
@@ -284,6 +286,13 @@ export function manifestReasons(text: string): string[] {
       if (kind) block.kind = block.kind === null ? (kind[2] as string) : '';
     }
     if (topLevel) {
+      // The archive scanner reads the root manifest and Lua, not arbitrary
+      // TOML fragments. Fail closed instead of labelling a split gameplay mod
+      // client-only. Escaped basic-string keys may spell "include" too; this
+      // deliberately treats any such top-level key conservatively.
+      const includeKey = /^(?:include|["']include["'])\s*[=.]/.test(line);
+      const escapedKey = line.startsWith('"') && line.slice(0, line.indexOf('=')).includes('\\');
+      if (includeKey || escapedKey) includes = true;
       const key = /^["']?(content|patch)["']?\s*[=.]/.exec(line);
       if (key?.[1] === 'content') content += 1;
       if (key?.[1] === 'patch') patch += 1;
@@ -292,6 +301,8 @@ export function manifestReasons(text: string): string[] {
   closeBlock();
   if (content) reasons.push(`adds or changes game content (${content} [[content]] entries)`);
   if (patch) reasons.push(`patches game data (${patch} [[patch]] entries)`);
+  if (includes)
+    reasons.push('includes TOML definitions that cannot be checked by the archive scanner');
   return reasons;
 }
 

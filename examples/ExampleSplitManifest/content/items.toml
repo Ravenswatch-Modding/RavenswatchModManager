@@ -1,0 +1,5 @@
+[[content]]
+kind = "item"
+id = "banned-items"
+mode = "ban"
+items = ["Ace_Heart"]

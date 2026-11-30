@@ -362,8 +362,10 @@ def suggest_for_mod(root: Path, *, game_dir: Path | None = None) -> list[Suggest
     if not assets.is_dir():
         return []
     try:
-        tbl = tomllib.loads((root / "manifest.toml").read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError):
+        from rsmm.sdk.manifest import load_manifest
+
+        tbl = load_manifest(root / "manifest.toml")
+    except (OSError, ValueError):
         return []
     meta = tbl.get("mod") if isinstance(tbl.get("mod"), dict) else {}
     mod_id = str(meta.get("id") or root.name)

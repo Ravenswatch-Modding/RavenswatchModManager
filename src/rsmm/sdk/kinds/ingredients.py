@@ -153,9 +153,10 @@ def describe(fields: dict) -> dict[str, dict]:
 def describe_mod(mod_root: Path) -> None:
     """Fill :data:`EMITTED` from a mod's manifest `ingredient` blocks, for the
     refs no emit has recorded yet (a poi emitted on its own, e.g. by a check)."""
-    import tomllib
+    from rsmm.sdk.manifest import load_manifest
+
     try:
-        doc = tomllib.loads((mod_root / "manifest.toml").read_text(encoding="utf-8"))
+        doc = load_manifest(mod_root / "manifest.toml")
     except (OSError, ValueError):
         return
     for block in doc.get("content") or []:

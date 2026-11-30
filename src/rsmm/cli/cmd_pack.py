@@ -19,6 +19,7 @@ from rsmm.engine.paths import (
     dist_out_dir,
 )
 from rsmm.sdk import archive
+from rsmm.sdk.manifest import SPLIT_MANIFEST_MIN_CLI, include_paths, load_manifest
 from rsmm.sdk.manifest_spec import SDK_RANGE
 
 _ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
@@ -257,6 +258,23 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
+    try:
+        document = load_manifest(src / "manifest.toml")
+        fragments = include_paths(src / "manifest.toml", document)
+        for fragment in fragments:
+            if _is_local_only(fragment.relative_to(src.resolve())):
+                raise ValueError(f"included file {fragment.name!r} is local-only and cannot ship")
+        if fragments:
+            from rsmm.engine.mod_requires import parse_requires
+
+            requires = parse_requires(document.get("requires"))
+            if requires.get("cli", 0) < SPLIT_MANIFEST_MIN_CLI:
+                raise ValueError("split manifests need a compatible CLI; declare "
+                                 f"[requires] cli = {SPLIT_MANIFEST_MIN_CLI} or higher "
+                                 "before packing")
+    except (OSError, ValueError) as e:
+        print(f"refusing to pack {mod_id}: {e}", file=sys.stderr)
+        return 1
     regenerated = _install_regenerated(src)
     members: list[tuple[Path, str]] = []
     left_out = 0

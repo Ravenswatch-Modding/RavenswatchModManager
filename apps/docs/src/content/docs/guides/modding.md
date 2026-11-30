@@ -96,6 +96,10 @@ same value.
 
 ## 5. Package the playtested mod
 
+Large mods can [split content and patches across TOML files](/reference/mod-authoring/#split-content-across-files),
+keeping `manifest.toml` focused on metadata. Include files explicitly and ship
+those files with the mod.
+
 Ship the manifest, the content and assets it needs, and `init.lua` when it uses
 Lua. The [Python SDK](/reference/mod-authoring/#authoring-with-the-python-sdk)
 can generate repetitive definitions during development. It stays outside the
