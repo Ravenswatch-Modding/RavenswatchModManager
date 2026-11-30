@@ -397,18 +397,13 @@ def main(argv: list[str] | None = None) -> int:
         f'id          = "{mod_id}"',
         f'name        = {_toml_str(opts["name"] or mod_id)}',
         'version     = "0.1.0"',
-        (f'author      = {_toml_str(author)}' if author else
-         'author      = "you"           # <- your name; `rsmm lint` flags this default'),
-        f'description = {_toml_str(opts["desc"] or "")}',
-        # Scaffold what the store card renders, rather than leaving an author
-        # to discover the fields exist only when their published mod shows up
-        # blank. Empty values are what `rsmm lint` warns on, so the prompt to
-        # fill them in is the scaffold itself — unless the flags filled them.
-        ("tags        = [" + ", ".join(_toml_str(t) for t in tags) + "]" if tags else
-         'tags        = []              # e.g. ["items", "balance"] — how players find it'),
-        (f'license     = {_toml_str(opts["license"])}' if opts["license"] else
-         'license     = ""              # e.g. "MIT" — omit and nobody may fork it'),
     ]
+    for key, value in (("author", author), ("description", opts["desc"]),
+                       ("license", opts["license"])):
+        if value:
+            manifest.append(f"{key:<11} = {_toml_str(value)}")
+    if tags:
+        manifest.append("tags        = [" + ", ".join(_toml_str(t) for t in tags) + "]")
     if experimental:
         manifest.append(
             f"# experimental = true          # opt in to the {conf} {kind!r} kind")
@@ -512,12 +507,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Next: edit init.lua + manifest.toml, then `rsmm lint {mod_id}` "
               "and `rsmm apply` (or leave `rsmm watch` running to re-apply on "
               "every save).")
-    missing = [field for field, have in
-               (("author", author), ("description", opts["desc"]),
-                ("tags", tags), ("license", opts["license"])) if not have]
-    if missing:
-        print(f"  · still to fill in for the store card: {', '.join(missing)} "
-              "(`rsmm lint` warns until manifest.toml has them)")
     return 0
 
 

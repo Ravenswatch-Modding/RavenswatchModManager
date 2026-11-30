@@ -177,9 +177,8 @@ Scaffold a new mod directory:
 ./rsmm new MyMod --desc "Faster dodges" --tags balance,heroes --license MIT
 ```
 
-The author comes from `--author`, else your `git config user.name`. Fill in
-`--desc`, `--tags` and `--license` too and the new mod passes `rsmm lint` with no
-warnings; leave them out and the scaffold says what is still missing.
+The author comes from `--author` or your Git user name. Use `--desc`, `--tags`
+and `--license` to supply optional metadata for the first publish.
 
 `--kind` takes `item`, `talent`, `enemy`, `boss`, `map` or `hero`. Kinds that
 aren't confirmed have a commented-out `experimental = true` setting. Uncomment
@@ -240,6 +239,11 @@ scan runs on the server and the version goes live by itself once it comes back
 clean, so you can close the terminal; add `--wait` to stay and see the verdict.
 A version can only be downloaded once its scan is clean; that gate is on the
 server and a token cannot skip it.
+
+The first publish seeds the store's summary, description, license, tags,
+repository link and homepage from the manifest. Edit those fields on the
+listing. Later uploads preserve those edits and may add the protected
+**Private games only** label.
 
 ```sh
 ./rsmm publish login        # paste a token from rsmm.me/account (input hidden)
