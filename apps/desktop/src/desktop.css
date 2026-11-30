@@ -15,6 +15,9 @@
 }
 
 .desktop-mod-detail .mod-section-nav {
+  /* Sticky offsets start inside the scroller's padding. Cover its top gutter
+     so description text cannot peek above the pinned navigation. */
+  top: calc(-1 * var(--app-spacing));
   overflow-x: auto;
   white-space: nowrap;
 }
