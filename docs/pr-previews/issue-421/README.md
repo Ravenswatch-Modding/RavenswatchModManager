@@ -5,7 +5,8 @@ After: `codex/421-landing-page`. Captured November 30, 2026.
 
 The hero uses official Ravenswatch trailer footage behind a dark gradient and
 features Blood Wolf, Camera control and SHREKwatch. Each image is 16:9, with a
-centered title and category below. Blood Wolf sits in front by default; hovering
+centered parchment title and category on the site's dark brown card surface.
+Blood Wolf sits in front by default; hovering
 an individual card raises it. The whole stack opens `/registry`, with no separate
 Browse mods button. The heading is centered on phones and the stack is narrower.
 The homepage and download page use the same oversized `DownloadOptions` control.
