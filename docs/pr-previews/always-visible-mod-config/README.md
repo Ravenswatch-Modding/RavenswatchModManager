@@ -12,7 +12,7 @@ Load order sort. No row is hovered or focused.
 - `after.jpg`: configurable mods show their config buttons at rest, and
   **Install from ZIP** replaces the view toggle as a secondary action.
 - `config-open.jpg`: clicking Expanded Talents' config button opens its settings.
-- `empty.jpg`: Install from ZIP is also available for an empty profile.
+- `empty.jpg`: Install from ZIP stays aligned to the far right for an empty profile.
 
 Also checked the 960 × 800 layout, hover reveal, and keyboard focus reveal for
 the other actions. Mods without editable settings still have no config button.

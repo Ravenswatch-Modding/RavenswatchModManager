@@ -243,7 +243,13 @@ function LibraryPage() {
   if (installed.length === 0) {
     return (
       <div className="library-empty-page">
-        <LibraryHeader controls={<InstallLocalModButton />} />
+        <LibraryHeader
+          controls={
+            <div className="ml-auto">
+              <InstallLocalModButton />
+            </div>
+          }
+        />
         <LibraryEmptyState
           title={
             <Link to="/browse" className="empty-grimoire-link">
@@ -265,7 +271,13 @@ function LibraryPage() {
       <div className="library-empty-page">
         <div className="space-y-app">
           <SetupBanner />
-          <LibraryHeader controls={<InstallLocalModButton />} />
+          <LibraryHeader
+            controls={
+              <div className="ml-auto">
+                <InstallLocalModButton />
+              </div>
+            }
+          />
         </div>
         <LibraryEmptyState
           title={t('“{name}” has no mods yet', { name: profile.name })}
