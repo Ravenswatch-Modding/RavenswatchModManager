@@ -11,6 +11,10 @@ import tomllib
 from pathlib import Path
 
 from .archive import ArchiveError, safe_dir_name
+from .content import block_id
+
+# CLI v50 reads only root blocks. The next CLI release introduces includes.
+SPLIT_MANIFEST_MIN_CLI = 51
 
 
 def include_paths(path: Path, document: dict) -> list[Path]:
@@ -33,6 +37,9 @@ def include_paths(path: Path, document: dict) -> list[Path]:
                 safe_dir_name(part, what="include path component")
         except ArchiveError as e:
             raise ValueError(f"{path.name}: invalid include path {name!r}: {e}") from e
+        if parts[0].casefold() in {"assets", "_root"}:
+            raise ValueError(f"{path.name}: include {name!r} is in a game asset tree; "
+                             "put fragments outside assets/ and _root/")
         if name.casefold() in seen:
             raise ValueError(f"{path.name}: duplicate or self include {name!r}")
         seen.add(name.casefold())
@@ -49,15 +56,16 @@ def include_paths(path: Path, document: dict) -> list[Path]:
     return out
 
 
-def load_manifest(path: Path) -> dict:
+def load_manifest(path: Path, *, text: str | None = None) -> dict:
     """Load one manifest, failing the whole load if any fragment is invalid.
 
     Single-file manifests retain their existing parsing and validation behavior.
     Only [[content]] and [[patch]] may occur in included files. Content identities
     must be unique across the participating files, rather than silently overriding
     another definition. Folder-discovery precedence is applied later, as before.
+    ``text`` validates a proposed root edit against the fragments before saving.
     """
-    document = tomllib.loads(path.read_text(encoding="utf-8"))
+    document = tomllib.loads(path.read_text(encoding="utf-8") if text is None else text)
     paths = include_paths(path, document)
     if not paths:
         return document
@@ -84,7 +92,7 @@ def load_manifest(path: Path) -> dict:
                 raise ValueError(f"{name}: [[{section}]] must be a list of tables")
             for entry in entries:
                 if section == "content":
-                    kind, content_id = entry.get("kind"), entry.get("id")
+                    kind, content_id = entry.get("kind"), block_id(entry)
                     if isinstance(kind, str) and isinstance(content_id, str):
                         key = (kind, content_id)
                         if key in identities:

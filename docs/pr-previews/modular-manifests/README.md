@@ -10,3 +10,22 @@ Both builds use the repository's locked dependencies and the same MyMod example.
 
 The before image was captured from a separate, unchanged checkout of the base.
 The after image was captured from the proposed documentation built locally.
+
+## Review follow-ups
+
+`after.png` was refreshed after adding the CLI v51 requirement and the fragment
+validation rules. The docs use the same 1440 × 1100 viewport and dark theme.
+
+`editor-before.png` and `editor-after.png` show the Items editor at 1440 × 1100
+with the same temporary mod and a new item named `Shared_Charm`. That identity
+already exists in `content/items.toml`, which the mod includes. Both captures
+use the actual editor UI and save endpoint, with no mocked responses and no game
+install. The missing item catalogue and card artwork reflect that setup.
+
+- Before: unchanged `origin/main` at `291e2f1e`, extracted into a temporary
+  directory. Saving succeeds and adds the conflicting inline item.
+- After: the proposed branch. Saving reports the existing identity and leaves
+  the manifest and fragment unchanged.
+
+The fixture lives outside the repository's mods folder. No game files are used
+or changed, and this check does not establish in-game behavior.

@@ -257,6 +257,9 @@ id = "MyMod"
 name = "My Mod"
 version = "1.0.0"
 author = "you"
+
+[requires]
+cli = 51
 ```
 
 Each file holds ordinary `[[content]]` or `[[patch]]` blocks. Group them by kind,
@@ -273,7 +276,8 @@ items = ["Ace_Heart"]
 
 - Inline blocks load first, followed by included files in the listed order.
   Existing single-file manifests and content-folder discovery still work.
-- A content `(kind, id)` must be unique across these files. Definitions are
+- A content `(kind, id)` must be unique across these files; statuses may use
+  `name` in place of `id`, as they do at apply. Definitions are
   complete blocks, so splitting one hero's fields across files is not supported.
   Explicit blocks still take precedence over folder-discovered definitions.
 - Paths in a definition, such as `icon = "icons/charm.png"`, stay relative to the
@@ -282,15 +286,18 @@ items = ["Ace_Heart"]
   `[requires]`, configuration, overlays, and experiments in their existing files.
 - Use explicit `.toml` paths with `/` separators. Globs, recursive includes,
   `..`, absolute paths, symlinks, and repeated includes are rejected.
+  Keep fragments outside `assets/` and `_root/`, which are reserved for game files.
 - `rsmm lint`, `rsmm apply`, and `rsmm pack` read the same combined definitions.
   A missing or invalid fragment rejects the whole manifest. Packing preserves
   the files and refuses fragments such as `config.toml` that are excluded from
   archives as local user state.
 
 Edit fragments in a text editor; the visual editors continue to edit inline
-manifest blocks. Ship every included file with the mod, and use an RSMM CLI
-release that supports includes. Older CLIs ignore this key; set `[requires].cli`
-to the first supporting release's CLI version before distributing the mod.
+manifest blocks and refuse saves that conflict with included definitions.
+Ship every included file with the mod. Split manifests require CLI v51 or newer;
+`rsmm pack` refuses them unless `[requires].cli` declares at least `51`.
+CLI v50 and earlier then report the unmet requirement instead of silently
+skipping the included definitions. A higher declared minimum is kept.
 
 The registry conservatively labels uploads that use includes **Private games
 only**, since its archive scanner does not read TOML fragments. Local CLI

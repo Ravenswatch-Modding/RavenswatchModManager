@@ -12,7 +12,7 @@ import pytest
 from rsmm.cli import apply_mods, cmd_pack, lint, merge
 from rsmm.engine import mod_scope
 from rsmm.manifest_graph import load_manifests
-from rsmm.sdk.manifest import load_manifest
+from rsmm.sdk.manifest import SPLIT_MANIFEST_MIN_CLI, load_manifest
 from rsmm.sdk.manifest_spec import SDK_RANGE
 
 META = ('[mod]\nid = "Split"\nname = "Split"\nversion = "1.0.0"\n'
@@ -136,6 +136,35 @@ def test_duplicate_content_reports_both_sources(tmp_path, inline):
     assert ("manifest.toml" if inline else "content/more.toml") in str(caught.value)
 
 
+@pytest.mark.parametrize("inline", [True, False])
+def test_duplicate_status_names_use_apply_identity(tmp_path, inline):
+    status = '[[content]]\nkind = "status"\nname = "SharedStatus"\n'
+    fragments = {"content/statuses.toml": status}
+    if not inline:
+        fragments["content/more.toml"] = status.replace('name =', 'id =')
+    root = make_mod(tmp_path, fragments, inline=status if inline else "")
+    with pytest.raises(ValueError, match="duplicate content status/SharedStatus") as caught:
+        load_manifest(root / "manifest.toml")
+    assert "content/statuses.toml" in str(caught.value)
+    assert ("manifest.toml" if inline else "content/more.toml") in str(caught.value)
+    with pytest.raises(ValueError, match="duplicate content status/SharedStatus"):
+        apply_mods.Mod(root)
+    assert load_manifests(root.parent)["Split"].parse_error
+
+
+@pytest.mark.parametrize("name", [
+    "assets/mesh.toml", "assets/_root/mesh.toml", "_root/mesh.toml", "Assets/mesh.toml",
+])
+def test_fragments_cannot_use_game_asset_trees(tmp_path, monkeypatch, capsys, name):
+    root = make_mod(tmp_path, {name: '[[content]]\nkind = "mesh"\nid = "look"\n'})
+    with pytest.raises(ValueError, match="game asset tree"):
+        apply_mods.Mod(root)
+    assert "game asset tree" in " ".join(mod_scope.classify_mod_dir(root).reasons)
+    assert run_pack(root, tmp_path, monkeypatch) == 1
+    assert "game asset tree" in capsys.readouterr().err
+    assert not (tmp_path / "dist/Split.zip").exists()
+
+
 def test_includes_keep_existing_folder_precedence_and_poi_order(tmp_path):
     root = make_mod(tmp_path, {"content/items.toml": ITEM,
                               "content/pois.toml": '[[content]]\nkind = "poi"\n'
@@ -229,6 +258,7 @@ def test_pack_round_trip_preserves_fragments_and_pack_defaults(
     metadata = 'enabled = false\nsdk_version = ">=2.0,<3"\n'
     if declared_scope:
         metadata += f'multiplayer_scope = "{declared_scope}"\n'
+    metadata += f'\n[requires]\ncli = {SPLIT_MANIFEST_MIN_CLI}\n'
     fragments = {"content/items.toml": ITEM, "patches/stats.toml": PATCH}
     root = make_mod(tmp_path, fragments, inline=metadata)
     for name, body in fragments.items():
@@ -250,13 +280,18 @@ def test_pack_round_trip_preserves_fragments_and_pack_defaults(
     assert doc["mod"]["sdk_version"] == SDK_RANGE
     assert doc["mod"]["multiplayer_scope"] == expected_scope
     assert doc["include"] == ["content/items.toml", "patches/stats.toml"]
+    assert doc["requires"]["cli"] == SPLIT_MANIFEST_MIN_CLI
     assert (root / "manifest.toml").read_bytes() == original
+    from rsmm.engine import mod_requires
+
+    monkeypatch.setattr(mod_requires, "running_cli_version", lambda: 50)
+    assert mod_requires.check(doc["requires"], None)["needs"] == {"cli": SPLIT_MANIFEST_MIN_CLI}
 
 
 def test_pack_derives_cosmetic_scope_from_included_mesh(tmp_path, monkeypatch):
     root = make_mod(tmp_path, {"content/mesh.toml":
                               '[[content]]\nkind = "mesh"\nid = "appearance"\n'},
-                    inline='enabled = true\n')
+                    inline=f'enabled = true\n[requires]\ncli = {SPLIT_MANIFEST_MIN_CLI}\n')
     assert run_pack(root, tmp_path, monkeypatch) == 0
     with zipfile.ZipFile(tmp_path / "dist/Split.zip") as zf:
         doc = tomllib.loads(zf.read("Split/manifest.toml").decode())
@@ -264,6 +299,40 @@ def test_pack_derives_cosmetic_scope_from_included_mesh(tmp_path, monkeypatch):
     assert doc["mod"]["sdk_version"] == SDK_RANGE
     assert "enabled" not in doc["mod"]
     assert "private-only" not in doc["mod"]["tags"]
+
+
+@pytest.mark.parametrize("requires", [
+    "", "[requires]\nloader = 65\n", "[requires]\ncli = 50\n",
+    '[requires]\ncli = "51"\n', "[requires]\ncli = true\n", "[requires]\ncli = 0\n",
+])
+def test_pack_refuses_split_mod_without_effective_cli_minimum(
+        tmp_path, monkeypatch, capsys, requires):
+    root = make_mod(tmp_path, inline=requires)
+    original = (root / "manifest.toml").read_bytes()
+    assert run_pack(root, tmp_path, monkeypatch) == 1
+    assert "[requires]" in capsys.readouterr().err
+    assert not (tmp_path / "dist/Split.zip").exists()
+    assert (root / "manifest.toml").read_bytes() == original
+
+
+def test_pack_preserves_stricter_requirements_and_old_cli_refuses_package(tmp_path, monkeypatch):
+    from rsmm.engine import mod_requires
+
+    root = make_mod(tmp_path, inline='[requires]\ncli = 99\nloader = 65\n')
+    assert run_pack(root, tmp_path, monkeypatch) == 0
+    with zipfile.ZipFile(tmp_path / "dist/Split.zip") as zf:
+        doc = tomllib.loads(zf.read("Split/manifest.toml").decode())
+    assert doc["requires"] == {"cli": 99, "loader": 65}
+    monkeypatch.setattr(mod_requires, "running_cli_version", lambda: 50)
+    assert mod_requires.check(doc["requires"], None)["needs"]["cli"] == 99
+
+
+def test_pack_keeps_single_file_mods_without_cli_requirement(tmp_path, monkeypatch):
+    root = make_mod(tmp_path, fragments={}, inline=ITEM)
+    assert run_pack(root, tmp_path, monkeypatch) == 0
+    with zipfile.ZipFile(tmp_path / "dist/Split.zip") as zf:
+        doc = tomllib.loads(zf.read("Split/manifest.toml").decode())
+    assert "requires" not in doc
 
 
 @pytest.mark.parametrize("name", ["missing.toml", "config.toml", "nested/config.toml"])
@@ -277,5 +346,6 @@ def test_pack_refuses_missing_or_excluded_fragments(tmp_path, monkeypatch, name)
 def test_example_mod_is_readable():
     root = Path(__file__).resolve().parents[1] / "examples/ExampleSplitManifest"
     doc = load_manifest(root / "manifest.toml")
+    assert doc["requires"]["cli"] >= SPLIT_MANIFEST_MIN_CLI
     assert len(doc["content"]) == 2
     assert len(doc["patch"]) == 1

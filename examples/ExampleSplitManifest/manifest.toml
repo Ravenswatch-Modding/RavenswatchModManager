@@ -13,3 +13,6 @@ license = "MIT"
 tags = ["balance"]
 enabled = false
 experimental = true
+
+[requires]
+cli = 51

@@ -189,6 +189,58 @@ def test_an_id_the_manifest_already_uses_is_refused_and_nothing_is_written(tmp_p
     assert m.read_text() == before
 
 
+def _split_mod(tmp_path, fragment_defs, inline_defs=()):
+    root = tmp_path / "mine"
+    (root / "content").mkdir(parents=True)
+    (root / "content/items.toml").write_text(E.to_toml(fragment_defs), encoding="utf-8")
+    (root / "manifest.toml").write_text(
+        'include = ["content/items.toml"]\n[mod]\nid = "mine"\n' + E.to_toml(inline_defs),
+        encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize("replace", [set(), {("item", "Dash_Crit_Chan_M")}])
+def test_fragment_collision_refuses_save_before_writing_any_files(tmp_path, replace):
+    root = _split_mod(tmp_path, _defs())
+    (root / "init.lua").write_text("-- author's script\n")
+    before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    defs = _item(name="Changed", iconUpload=_png_b64())
+    with pytest.raises(E.EditorError, match="already has item 'Dash_Crit_Chan_M'"):
+        E.save(defs, "mine", tmp_path, replace=replace, script={})
+    assert {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize("replace_inline", [False, True])
+def test_split_mod_can_add_or_replace_inline_content(tmp_path, replace_inline):
+    from rsmm.sdk.manifest import load_manifest
+
+    root = _split_mod(tmp_path, _item(id="FragmentItem"), _defs() if replace_inline else ())
+    fragment = (root / "content/items.toml").read_bytes()
+    E.save(_item(name="Changed"), "mine", tmp_path,
+           replace={("item", "Dash_Crit_Chan_M")} if replace_inline else set())
+    blocks = load_manifest(root / "manifest.toml")["content"]
+    assert [(b["id"], b.get("name")) for b in blocks] == [
+        ("Dash_Crit_Chan_M", "Changed"), ("FragmentItem", None)]
+    assert (root / "content/items.toml").read_bytes() == fragment
+
+
+def test_split_mod_with_missing_fragment_cannot_be_saved(tmp_path):
+    root = _split_mod(tmp_path, _item(id="FragmentItem"))
+    (root / "content/items.toml").unlink()
+    before = (root / "manifest.toml").read_bytes()
+    with pytest.raises(E.EditorError, match="content/items.toml.*does not exist"):
+        E.save(_defs(), "mine", tmp_path)
+    assert (root / "manifest.toml").read_bytes() == before
+
+
+def test_proposed_inline_blocks_are_validated_together_before_save(tmp_path):
+    root = _split_mod(tmp_path, _item(id="FragmentItem"))
+    before = (root / "manifest.toml").read_bytes()
+    with pytest.raises(E.EditorError, match="duplicate content item/Dash_Crit_Chan_M"):
+        E.save(_defs() + _defs(), "mine", tmp_path)
+    assert (root / "manifest.toml").read_bytes() == before
+
+
 @pytest.mark.parametrize("mod_id, create, message", [
     ("../escape", True, "letters, digits"),
     ("a/b", False, "letters, digits"),

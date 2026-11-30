@@ -324,6 +324,43 @@ def test_a_named_custom_hero_takes_its_id_from_the_name(tmp_path, monkeypatch):
         "blood wolf", "Wolf only", "Red")
 
 
+@pytest.mark.parametrize("mode, kind, stem", [
+    ("inplace", "ability", "RedAbilities"), ("custom", "hero", "RedEdit"),
+])
+def test_ability_editor_chooses_an_id_unused_by_fragments(tmp_path, monkeypatch, mode, kind, stem):
+    from rsmm.cli.editor import abilities as AB
+    from rsmm.sdk.manifest import load_manifest
+
+    monkeypatch.setattr(AB, "_heroes", lambda: ["Red"])
+    monkeypatch.setattr(AB, "_herodef", lambda h: h)
+    path = tmp_path / "manifest.toml"
+    path.write_text('include = ["hero.toml"]\n[mod]\nid = "m"\n')
+    fragment = tmp_path / "hero.toml"
+    fragment.write_text(f'[[content]]\nkind = "{kind}"\nid = "{stem}"\nbase = "Red"\n')
+    before = fragment.read_bytes()
+    assert AB._add_hero(path, "Red", mode) == stem + "2"
+    assert [b["id"] for b in load_manifest(path)["content"]] == [stem + "2", stem]
+    assert fragment.read_bytes() == before
+
+
+def test_ability_save_rejects_conflict_with_fragment_before_writing(tmp_path):
+    from types import SimpleNamespace
+
+    from rsmm.cli.editor import abilities as AB
+
+    root = tmp_path / "m"
+    root.mkdir()
+    path = root / "manifest.toml"
+    path.write_text('include = ["hero.toml"]\n' + HERO_MANIFEST)
+    (root / "hero.toml").write_text('[[content]]\nkind = "hero"\nid = "Nyx"\nbase = "Piper"\n')
+    before = path.read_bytes()
+    req = SimpleNamespace(ctx=SimpleNamespace(mods_dir=tmp_path),
+                          body={"mod": "m", "block": "Nyx", "hero": "Piper", "steps": []})
+    with pytest.raises(ValueError, match="duplicate content hero/Nyx"):
+        AB._save(req)
+    assert path.read_bytes() == before
+
+
 def test_an_in_place_ability_block_marks_the_mod_experimental():
     """`ability` is an experimental kind: `rsmm lint` fails a mod that uses it
     without `[mod] experimental = true`, so adding one sets the flag."""

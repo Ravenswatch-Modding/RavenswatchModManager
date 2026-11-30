@@ -294,6 +294,13 @@ def _hero_blocks(req: Request) -> dict:
             "others": sorted({b["base"] for b in blocks if b["base"] not in bases})}
 
 
+def _write_manifest(path, text: str) -> None:
+    from rsmm.sdk.manifest import load_manifest
+
+    load_manifest(path, text=text)
+    path.write_text(text, encoding="utf-8")
+
+
 def _add_hero(path, hero: str, mode: str = "inplace", *, name: str = "",
               description: str = "") -> str:
     """Append a block for ``hero``'s ability steps to the manifest at ``path`` and
@@ -305,23 +312,25 @@ def _add_hero(path, hero: str, mode: str = "inplace", *, name: str = "",
     import re
 
     from rsmm.cli.editor import modio
+    from rsmm.sdk.manifest import load_manifest
     if hero not in _heroes():
         raise ValueError(f"no shipped hero {hero!r}")
     text = path.read_text(encoding="utf-8")
+    content = load_manifest(path, text=text).get("content", [])
     if mode == "inplace":
-        used = {b["id"] for b in modio.hero_blocks(text, "ability")}
+        used = {b.get("id") for b in content if isinstance(b, dict) and b.get("kind") == "ability"}
         stem = re.sub(r"[^A-Za-z0-9]+", "", hero) + "Abilities"
         block_id, n = stem, 2
         while block_id in used:
             block_id, n = f"{stem}{n}", n + 1
-        path.write_text(modio.add_ability_block(text, block_id, hero), encoding="utf-8")
+        _write_manifest(path, modio.add_ability_block(text, block_id, hero))
         return block_id
     if mode != "custom":
         raise ValueError(f"unknown mode {mode!r}")
     if _bases(hero) & _dlc():
         raise ValueError(f"{hero} is a paid DLC hero: edit it in place instead of "
                          f"making a copy")
-    used = {b["id"] for b in modio.hero_blocks(text)}
+    used = {b.get("id") for b in content if isinstance(b, dict) and b.get("kind") == "hero"}
     # A hero with ability steps is a custom hero: its id is letters and digits only.
     # Unnamed (the Abilities tab's quick path): "<Hero> (edited)", id <Hero>Edit.
     stem = re.sub(r"[^A-Za-z0-9]+", "", name.title() if " " in name.strip() else name)
@@ -332,8 +341,7 @@ def _add_hero(path, hero: str, mode: str = "inplace", *, name: str = "",
     while block_id in used or block_id.lower() in {h.lower() for h in _heroes()}:
         block_id, n = f"{stem}{n}", n + 1
     extra = {"description": description.strip()} if description.strip() else {}
-    path.write_text(modio.add_hero_block(text, block_id, _herodef(hero), name, **extra),
-                    encoding="utf-8")
+    _write_manifest(path, modio.add_hero_block(text, block_id, _herodef(hero), name, **extra))
     return block_id
 
 
@@ -355,9 +363,8 @@ def _hero_info(req: Request) -> dict:
     if not name:
         raise ValueError("a hero needs a name")
     fields = {"name": name, "description": str(req.body.get("description") or "").strip()}
-    path.write_text(modio.set_hero_info(path.read_text(encoding="utf-8"),
-                                        str(req.body.get("block") or ""), **fields),
-                    encoding="utf-8")
+    _write_manifest(path, modio.set_hero_info(path.read_text(encoding="utf-8"),
+                                           str(req.body.get("block") or ""), **fields))
     return fields
 
 
@@ -418,8 +425,8 @@ def add_steps(mods_dir, mod_id: str, hero: str, steps: list[dict],
     text = path.read_text(encoding="utf-8")
     have = [b for b in modio.hero_blocks(text, kind) if b["base"] in _bases(hero)]
     block = have[0]["id"] if have else _add_hero(path, hero, mode)
-    path.write_text(modio.set_hero_abilities(path.read_text(encoding="utf-8"), block, steps,
-                                             kind), encoding="utf-8")
+    _write_manifest(path, modio.set_hero_abilities(path.read_text(encoding="utf-8"), block,
+                                                steps, kind))
     return block
 
 
@@ -451,7 +458,7 @@ def _save(req: Request) -> dict:
         match = [b for b in modio.hero_blocks(text, kind) if b["id"] == block]
         if not match or match[0]["base"] not in _bases(hero):
             raise ValueError(f"{block!r} is not a {kind} block for {hero}")
-        path.write_text(modio.set_hero_abilities(text, block, steps, kind), encoding="utf-8")
+        _write_manifest(path, modio.set_hero_abilities(text, block, steps, kind))
     except Exception:
         if created:
             import shutil

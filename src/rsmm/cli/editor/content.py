@@ -1542,9 +1542,11 @@ def save(defs: list[tuple[str, str, dict]], mod_id: str, root: Path, *,
     first, so their new versions take their place. ``script`` is the Scripts
     tab's test grants, written into the editor's section of ``init.lua``.
 
-    Refuses an id the manifest already uses for that kind, and puts the old
-    text back if the result does not parse, so a manifest is never left
-    half-written."""
+    Refuses identities already used by inline or included blocks and validates
+    the proposed manifest before writing it or any accompanying files."""
+    from rsmm.sdk.content import block_id
+    from rsmm.sdk.manifest import load_manifest
+
     from . import modio
     if not _MOD_ID_RE.match(mod_id):
         raise EditorError("a mod id takes letters, digits, - and _ only")
@@ -1562,9 +1564,10 @@ def save(defs: list[tuple[str, str, dict]], mod_id: str, root: Path, *,
         old = manifest.read_text(encoding="utf-8")
         old = modio.remove_blocks(old, replace or set())
     try:
-        have = {(c.get("kind"), c.get("id"))
-                for c in tomllib.loads(old).get("content", []) if isinstance(c, dict)}
-    except tomllib.TOMLDecodeError as e:
+        have = {(c.get("kind"), block_id(c))
+                for c in load_manifest(manifest, text=old).get("content", [])
+                if isinstance(c, dict)}
+    except (OSError, ValueError) as e:
         raise EditorError(f"{manifest} does not parse: {e}") from e
     clash = [f for k, i, f in defs if (k, i) in have]
     if any(f.get("mode") == "replace" for f in clash):
@@ -1576,8 +1579,8 @@ def save(defs: list[tuple[str, str, dict]], mod_id: str, root: Path, *,
             f"{f['kind']} {f['id']!r}" for f in clash) + " — change the id")
     new = old.rstrip("\n") + "\n\n" + to_toml(defs) if defs else old
     try:
-        tomllib.loads(new)
-    except tomllib.TOMLDecodeError as e:          # pragma: no cover - _toml is strict
+        load_manifest(manifest, text=new)
+    except (OSError, ValueError) as e:
         raise EditorError(f"the result would not parse: {e}") from e
     for _k, _i, fields in defs:
         _write_files(target, fields)
