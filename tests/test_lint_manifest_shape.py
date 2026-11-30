@@ -41,6 +41,54 @@ def _out(capsys) -> str:
     return capsys.readouterr().out
 
 
+def test_listing_fields_are_optional_in_the_manifest(tmp_path, capsys):
+    root = tmp_path / "M"
+    root.mkdir()
+    path = root / "manifest.toml"
+    path.write_text('[mod]\nid = "M"\nname = "M"\nversion = "1.0.0"\n', encoding="utf-8")
+    assert lint.lint_one(root) == (0, 0)
+
+    path.write_text("[mod]\n", encoding="utf-8")
+    assert lint.lint_one(root) == (0, 3)
+    out = _out(capsys)
+    for field in ("id", "name", "version"):
+        assert f"manifest missing {field!r}" in out
+
+
+@pytest.mark.parametrize(("scope", "warns"), [
+    ("", False),
+    ('multiplayer_scope = "cosmetic"\n', True),
+    ('multiplayer_scope = "host-authoritative"\n', False),
+])
+def test_lint_only_warns_if_a_declared_scope_understates_gameplay(tmp_path, capsys, scope, warns):
+    errs = _lint(tmp_path, scope + """
+[[content]]
+kind = "entity"
+id = "Edit"
+entity = "Path"
+steps = [{ set = "A.value", value = 1 }]
+""")
+    assert errs == 0
+    assert ("but it changes the game" in _out(capsys)) is warns
+
+
+def test_lint_recommends_the_effective_loader_requirement(tmp_path, capsys):
+    errs = _lint(tmp_path, 'min_loader = "v58"\n[requires]\nloader = 60\n')
+    assert errs == 0
+    assert "min_loader is deprecated. Use [requires] loader = 60." in _out(capsys)
+
+
+def test_lint_warns_when_id_differs_from_the_folder(tmp_path, capsys):
+    root = tmp_path / "Renamed"
+    root.mkdir()
+    (root / "manifest.toml").write_text(
+        '[mod]\nid = "SharedId"\nname = "Mod"\nversion = "1.0.0"\n',
+        encoding="utf-8")
+    errs, _ = lint.lint_one(root)
+    assert errs == 0
+    assert "manifest id 'SharedId' differs from folder name 'Renamed'" in _out(capsys)
+
+
 def test_clean_patches_pass(tmp_path, capsys):
     errs = _lint(tmp_path, """
 [[patch]]

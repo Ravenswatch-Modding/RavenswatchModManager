@@ -58,13 +58,11 @@ _DEFAULTS: Final[dict[str, Any]] = {
         "can never be offered, dropped or found. Edited from the item picker."
     ),
     "load_order": 50,
-    "sdk_version": ">=3.0,<4",
     "license": "MIT",
     "tags": ["items", "challenge", "difficulty"],
     # The offer draw is seeded and host-authoritative deterministic, so a
     # per-peer runtime filter would desync. Banning in the data instead leaves
     # every peer with an identical pool -- provided every peer installs it.
-    "multiplayer_scope": "deterministic-shared",
 }
 
 

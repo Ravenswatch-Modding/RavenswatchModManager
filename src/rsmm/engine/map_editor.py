@@ -882,7 +882,6 @@ def manifest_toml(mod_id: str, name: str, chapter: Chapter, edits: dict,
         'version     = "0.1.0"',
         'author      = "RSMM map editor"',
         f"description = {_q(f'{what} {chapter.label}.')}",
-        'sdk_version = ">=3.0,<4"',
         'license     = "MIT"',
         'tags        = ["maps", "generation"]',
     ]
@@ -895,8 +894,7 @@ def manifest_toml(mod_id: str, name: str, chapter: Chapter, edits: dict,
         as_map is not None and as_map.get("blank") is not None)
     if scenery or own_levels:
         lines += ["# Every player loads the chapter's scenery from their own copy, so",
-                  "# everyone in the lobby needs this mod at the same version.",
-                  'multiplayer_scope = "deterministic-shared"']
+                  "# everyone in the lobby needs this mod at the same version."]
     else:
         lines += ["# The host generates the map, so only the host's copy decides the layout.",
                   'multiplayer_scope = "host-authoritative"']

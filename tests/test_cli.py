@@ -144,26 +144,26 @@ def test_cmd_new_with_store_flags_lints_without_warnings(tmp_path, monkeypatch, 
     mod = tomllib.loads((mods / "Shiny" / "manifest.toml").read_text("utf-8"))["mod"]
     assert mod["tags"] == ["cosmetic", "heroes"]
     assert (mod["license"], mod["author"]) == ("MIT", "Jane O'Neil")
-    assert "still to fill in" not in capsys.readouterr().out
+    capsys.readouterr()
     monkeypatch.setattr(sys, "argv", ["lint", "Shiny"])
     assert lint.main() == 0
     assert "0 warning(s)" in capsys.readouterr().out
 
 
-def test_cmd_new_takes_the_author_from_git(tmp_path, monkeypatch, capsys):
+def test_cmd_new_takes_the_author_from_git(tmp_path, monkeypatch):
     from rsmm.cli import cmd_new
     monkeypatch.setattr("rsmm.cli.cmd_new.MODS_DIR", tmp_path / "mods")
     monkeypatch.setattr(cmd_new, "_git_author", lambda: "Git Person")
     assert cmd_new.main(["FromGit"]) == 0
     text = (tmp_path / "mods" / "FromGit" / "manifest.toml").read_text("utf-8")
-    assert tomllib.loads(text)["mod"]["author"] == "Git Person"
-    assert "still to fill in for the store card: description, tags, license" \
-        in capsys.readouterr().out
+    mod = tomllib.loads(text)["mod"]
+    assert mod["author"] == "Git Person"
+    assert not {"description", "tags", "license"} & mod.keys()
 
     monkeypatch.setattr(cmd_new, "_git_author", lambda: None)
     assert cmd_new.main(["NoGit"]) == 0
     text = (tmp_path / "mods" / "NoGit" / "manifest.toml").read_text("utf-8")
-    assert tomllib.loads(text)["mod"]["author"] == "you", "lint flags the placeholder"
+    assert "author" not in tomllib.loads(text)["mod"]
 
 
 def test_cmd_new_rejects_a_tag_the_store_would(tmp_path, monkeypatch, capsys):

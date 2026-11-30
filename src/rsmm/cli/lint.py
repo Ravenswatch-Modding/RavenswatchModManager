@@ -123,14 +123,18 @@ def lint_one(entry: Path) -> tuple[int, int]:
 
     errs = warns = 0
     m = t.get("mod", {})
-    if "id" not in m:
+    if not isinstance(m.get("id"), str) or not m["id"].strip():
         print(f"  {_T_WARN} {mod_s}: manifest missing 'id' "
               f"{_ST.dim('(using folder name)')}")
         warns += 1
-    if "version" not in m:
-        print(f"  {_T_WARN} {mod_s}: manifest missing 'version'")
+    elif m["id"] != entry.name:
+        print(f"  {_T_WARN} {mod_s}: manifest id {m['id']!r} differs from "
+              f"folder name {entry.name!r}")
         warns += 1
-    warns += _lint_store_metadata(mod_s, m)
+    for field in ("name", "version"):
+        if not isinstance(m.get(field), str) or not m[field].strip():
+            print(f"  {_T_WARN} {mod_s}: manifest missing {field!r}")
+            warns += 1
     warns += _report_unknown(mod_s, "[mod]", m, MS.MOD_FIELDS, warn=True)
     warns += _report_unknown(mod_s, "top level", t, MS.TOP_LEVEL, warn=True)
     from rsmm.engine.mod_requires import (
@@ -145,13 +149,18 @@ def lint_one(entry: Path) -> tuple[int, int]:
     except ValueError as e:
         print(f"  {_T_FAIL} {mod_s}: {e}")
         errs += 1
+    else:
+        if "min_loader" in m:
+            print(f"  {_T_WARN} {mod_s}: [mod] min_loader is deprecated. "
+                  f"Use [requires] loader = {reqs['loader']}.")
+            warns += 1
     if uses_bleed_duration(t.get("content")) and reqs.get("loader", 0) < BLEED_DURATION_MIN_LOADER:
         print(f"  {_T_FAIL} {mod_s}: stat 'bleed duration' needs the loader's bleed hook "
               f"(declare [requires] loader = {BLEED_DURATION_MIN_LOADER})")
         errs += 1
     scope = m.get("multiplayer_scope")
-    if scope is not None and scope not in {"cosmetic", "deterministic-shared",
-                                           "host-authoritative", "local-only"}:
+    if scope is not None and scope not in ("cosmetic", "deterministic-shared",
+                                           "host-authoritative", "local-only"):
         print(f"  {_T_FAIL} {mod_s}: unknown multiplayer_scope {_ST.accent(repr(scope))}")
         errs += 1
     flags = m.get("loader_flags")
@@ -184,17 +193,18 @@ def lint_one(entry: Path) -> tuple[int, int]:
     # so when the claim promises more than the mod delivers. A warning, not an
     # error: matching never reads the claim, so a wrong one cannot let a
     # gameplay mod into public matchmaking — it only misleads the reader.
-    from rsmm.engine.mod_scope import classify_mod_dir
-    verdict = classify_mod_dir(entry)
-    if scope in (None, "cosmetic", "local-only") and not verdict.client_only:
-        claim = f"declares {scope!r}" if scope else "declares no multiplayer_scope"
-        why = "; ".join(verdict.reasons[:3])
-        more = f" (+{len(verdict.reasons) - 3} more)" if len(verdict.reasons) > 3 else ""
-        print(f"  {_T_WARN} {mod_s}: {claim}, but it changes the game: {_ST.dim(why + more)}")
-        print(f"         {_ST.dim('online it counts as a gameplay mod either way; declare')} "
-              f"{_ST.accent('deterministic-shared')} {_ST.dim('or')} "
-              f"{_ST.accent('host-authoritative')}")
-        warns += 1
+    if scope in ("cosmetic", "local-only"):
+        from rsmm.engine.mod_scope import classify_mod_dir
+
+        verdict = classify_mod_dir(entry)
+        if not verdict.client_only:
+            why = "; ".join(verdict.reasons[:3])
+            more = f" (+{len(verdict.reasons) - 3} more)" if len(verdict.reasons) > 3 else ""
+            print(f"  {_T_WARN} {mod_s}: declares {scope!r}, but it changes the game: "
+                  f"{_ST.dim(why + more)}")
+            print("         Omit multiplayer_scope to use the derived scope, or declare "
+                  "host-authoritative if only the host needs the mod.")
+            warns += 1
 
     # config_schema.toml — the fields the desktop app and the overlay draw.
     # A schema that does not parse is invisible until a player opens the
@@ -415,44 +425,6 @@ def _vanilla_root() -> Path | None:
         return None
     root = Path(DATA_DIR) / "uncooked"
     return root if root.is_dir() else None
-
-
-#: Author names the scaffold writes, or that plainly nobody chose. A mod
-#: published under one has no attribution at all on its store card.
-_PLACEHOLDER_AUTHORS = frozenset({"you", "your name", "author", "me", "unknown", ""})
-
-#: Manifest fields the store and the desktop mod list actually render
-#: (`json_bridge.cmd_list`), with what each one is for.
-_STORE_FIELDS = (
-    ("description", "the store card has nothing to say about this mod"),
-    ("tags", "the mod cannot be found by browsing or filtering"),
-    ("license", "nobody can tell whether they may redistribute or fork it"),
-)
-
-
-def _lint_store_metadata(mod_s: str, m: dict) -> int:
-    """Warn about metadata a published mod needs. Returns the warning count.
-
-    None of this affects whether the mod *works*, which is why it is a warning
-    — but all of it is read straight into the store payload and the desktop
-    mod list, so a mod missing it installs fine and presents as an unlabelled
-    blank. Kept advisory so an unpublished local mod is not nagged into
-    failing CI.
-    """
-    warns = 0
-    for field, why in _STORE_FIELDS:
-        value = m.get(field)
-        if value in (None, "", [], {}):
-            print(f"  {_T_WARN} {mod_s}: no {_ST.accent(field)} "
-                  f"{_ST.dim('— ' + why)}")
-            warns += 1
-    author = str(m.get("author", "")).strip().lower()
-    if author in _PLACEHOLDER_AUTHORS:
-        print(f"  {_T_WARN} {mod_s}: placeholder author "
-              f"{_ST.accent(repr(m.get('author', '')))} "
-              f"{_ST.dim('— scaffold default, not a real attribution')}")
-        warns += 1
-    return warns
 
 
 def _lint_raw_overrides(modname: str, entry: Path, *,

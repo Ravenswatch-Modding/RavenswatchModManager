@@ -177,9 +177,8 @@ Scaffold a new mod directory:
 ./rsmm new MyMod --desc "Faster dodges" --tags balance,heroes --license MIT
 ```
 
-The author comes from `--author`, else your `git config user.name`. Fill in
-`--desc`, `--tags` and `--license` too and the new mod passes `rsmm lint` with no
-warnings; leave them out and the scaffold says what is still missing.
+The author comes from `--author` or your Git user name. Use `--desc`, `--tags`
+and `--license` to supply optional metadata for the first publish.
 
 `--kind` takes `item`, `talent`, `enemy`, `boss`, `map` or `hero`. Kinds that
 aren't confirmed have a commented-out `experimental = true` setting. Uncomment
@@ -216,6 +215,12 @@ Package a mod for distribution. Verifies no vanilla (unmodified game) bytes are 
 ./rsmm pack MyMod --allow-vanilla  # Skip vanilla-byte check (personal backups only)
 ```
 
+Pack keeps local `[mod].enabled` out of the archive and stamps the checkout's
+SDK range. It classifies the mod as `cosmetic` or `deterministic-shared` based
+on what the mod does. Declare `multiplayer_scope = "host-authoritative"` when
+only the host needs the mod. Set the minimum loader version with `loader` in
+the top-level `[requires]` table.
+
 A mod that changes the game the party plays is packed with the store's
 **Private games only** label (the `private-only` tag in `[mod].tags` of the
 packed manifest; your own file is not touched). The engine decides this from
@@ -234,6 +239,11 @@ scan runs on the server and the version goes live by itself once it comes back
 clean, so you can close the terminal; add `--wait` to stay and see the verdict.
 A version can only be downloaded once its scan is clean; that gate is on the
 server and a token cannot skip it.
+
+The first publish seeds the store's summary, description, license, tags,
+repository link and homepage from the manifest. Edit those fields on the
+listing. Later uploads preserve those edits and may add the protected
+**Private games only** label.
 
 ```sh
 ./rsmm publish login        # paste a token from rsmm.me/account (input hidden)

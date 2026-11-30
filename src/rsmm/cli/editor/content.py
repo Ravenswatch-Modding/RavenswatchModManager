@@ -1523,7 +1523,7 @@ def _new_manifest(mod_id: str, meta: dict | str | None = None) -> str:
     rows = [("id", mod_id), ("name", meta["name"]), ("version", meta["version"]),
             ("author", meta["author"]), ("summary", meta["summary"]),
             ("description", meta["description"]),
-            ("sdk_version", ">=3.0,<4"), ("tags", meta["tags"]), ("license", meta["license"])]
+            ("tags", meta["tags"]), ("license", meta["license"])]
     rows += [(k, meta[k]) for k in ("homepage_url", "repo_url") if meta.get(k)]
     # An empty summary is left out rather than written as "".
     rows = [(k, v) for k, v in rows if not (k == "summary" and not v)]

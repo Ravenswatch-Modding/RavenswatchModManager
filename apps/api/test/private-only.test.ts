@@ -7,6 +7,7 @@ process.env.BETTER_AUTH_SECRET ??= 'x'.repeat(32);
 const state = vi.hoisted(() => ({
   tags: ['qol', 'private-only'] as string[],
   updates: [] as Record<string, unknown>[],
+  inserts: [] as Record<string, unknown>[],
   conflicts: [] as Record<string, unknown>[],
   exists: true,
   // Whether a conditional UPDATE's WHERE matched (false: a moderator's status).
@@ -29,12 +30,15 @@ vi.mock('@rsmm/db', () => {
       },
     }),
     insert: () => ({
-      values: () => ({
-        onConflictDoUpdate: ({ set }: { set: Record<string, unknown> }) => {
-          state.conflicts.push(set);
-          return { returning: async () => [mod()] };
-        },
-      }),
+      values: (values: Record<string, unknown>) => {
+        state.inserts.push(values);
+        return {
+          onConflictDoUpdate: ({ set }: { set: Record<string, unknown> }) => {
+            state.conflicts.push(set);
+            return { returning: async () => [mod()] };
+          },
+        };
+      },
     }),
     transaction: async (run: (tx: unknown) => Promise<unknown>) => run(db),
   };
@@ -85,6 +89,7 @@ function request(userId: string | null, path: string, body: unknown, method = 'P
 beforeEach(() => {
   state.tags = ['qol', 'private-only'];
   state.updates = [];
+  state.inserts = [];
   state.conflicts = [];
   state.exists = true;
   state.updateMatches = true;
@@ -193,8 +198,8 @@ describe('Private games only permission boundary', () => {
     ).toBe(404);
   });
 
-  it('keeps omitted upload tags unchanged and guards explicit replacements at write time', async () => {
-    for (const tags of [undefined, ['qol']]) {
+  it('allows only the protected tag to change on a later upload', async () => {
+    for (const tags of [undefined, ['qol'], ['qol', 'Private games only']]) {
       const response = await request(
         'owner',
         '/api/mods/upload',
@@ -209,12 +214,12 @@ describe('Private games only permission boundary', () => {
       );
       expect(response.status).toBe(200);
       const update = state.conflicts.at(-2);
-      if (tags === undefined) expect(update).not.toHaveProperty('tags');
-      else expect(update?.tags).toHaveProperty('queryChunks');
+      if (tags?.includes('Private games only')) expect(update?.tags).toHaveProperty('queryChunks');
+      else expect(update).not.toHaveProperty('tags');
     }
   });
 
-  it('keeps the listing description when a later upload carries a manifest description', async () => {
+  it('seeds listing fields on insert and preserves them on a later upload', async () => {
     const response = await request(
       'owner',
       '/api/mods/upload',
@@ -223,12 +228,32 @@ describe('Private games only permission boundary', () => {
         version: '1.0.2',
         sha256: 'c'.repeat(64),
         sizeBytes: 100,
-        manifest: { id: 'sample', name: 'Sample', version: '1.0.2', description: 'One-liner.' },
+        manifest: {
+          id: 'sample',
+          name: 'Sample',
+          version: '1.0.2',
+          summary: 'Summary',
+          description: 'Description',
+          license: 'MIT',
+          repo_url: 'https://example.com/source',
+          homepage_url: 'https://example.com/home',
+          tags: ['from-manifest'],
+        },
       },
       'POST',
     );
     expect(response.status).toBe(200);
-    expect(state.conflicts[0]).not.toHaveProperty('description');
+    expect(state.inserts[0]).toMatchObject({
+      summary: 'Summary',
+      description: 'Description',
+      license: 'MIT',
+      repoUrl: 'https://example.com/source',
+      homepageUrl: 'https://example.com/home',
+      tags: ['from-manifest'],
+    });
+    for (const field of ['summary', 'description', 'license', 'repoUrl', 'homepageUrl', 'tags']) {
+      expect(state.conflicts[0]).not.toHaveProperty(field);
+    }
   });
 
   it('lets a co-author upload a version without taking the mod, and refuses a stranger', async () => {
