@@ -8,6 +8,7 @@ in cooked data and which need Lua. Use this reference for implementation details
 
 - [Where content definitions go](#where-content-definitions-go)
 - [Mod layout and manifest](#mod-layout)
+- [Split content across files](#split-content-across-files)
 - [Authoring with the Python SDK](#authoring-with-the-python-sdk)
 - [Cooked asset recipes](#recipes)
 - [Lua-scripted mods](#lua-scripted-mod)
@@ -41,7 +42,7 @@ new <id> --kind <kind>` scaffolds this layout.
 Directory names are plural, kinds singular: `items/` → `item`, `enemies/` →
 `enemy`, `bosses/`, `heroes/`, `talents/`, `skills/`, `modifiers/`, `rewards/`,
 `melodies/`, `maps/`, `pois/`. `game_mode` is deliberately not on the list — a
-mod has at most one, so it stays in the manifest.
+mod has at most one. Declare it inline or in an [included TOML file](#split-content-across-files).
 
 You can still write `[[content]]` by hand, and a declared block **wins** over a
 folder with the same id, so dropping to the explicit form for one def does not
@@ -241,6 +242,63 @@ The `#:schema` line (which `rsmm new` writes for you) lets
 or any Taplo-based editor autocomplete keys and underline the same mistakes as
 you type. The schema is generated from the same list lint uses, so the two
 never disagree.
+
+#### Split content across files
+
+Keep mod metadata in `manifest.toml` and move content or patches into separate
+TOML files. Put a top-level `include` array **before `[mod]`**:
+
+```toml title="manifest.toml"
+#:schema https://docs.rsmm.me/manifest.schema.json
+include = ["content/heroes.toml", "content/items.toml", "content/chapters.toml"]
+
+[mod]
+id = "MyMod"
+name = "My Mod"
+version = "1.0.0"
+author = "you"
+```
+
+Each file holds ordinary `[[content]]` or `[[patch]]` blocks. Group them by kind,
+hero, chapter, or any other structure that fits the mod; one file can contain
+several blocks and nested tables work the same way as in the manifest.
+
+```toml title="content/items.toml"
+[[content]]
+kind = "item"
+id = "banned-items"
+mode = "ban"
+items = ["Ace_Heart"]
+```
+
+- Inline blocks load first, followed by included files in the listed order.
+  Existing single-file manifests and content-folder discovery still work.
+- A content `(kind, id)` must be unique across these files. Definitions are
+  complete blocks, so splitting one hero's fields across files is not supported.
+  Explicit blocks still take precedence over folder-discovered definitions.
+- Paths in a definition, such as `icon = "icons/charm.png"`, stay relative to the
+  **mod folder**, even when the definition lives in a subdirectory.
+- Included files accept only `[[content]]` and `[[patch]]`. Keep `[mod]`,
+  `[requires]`, configuration, overlays, and experiments in their existing files.
+- Use explicit `.toml` paths with `/` separators. Globs, recursive includes,
+  `..`, absolute paths, symlinks, and repeated includes are rejected.
+- `rsmm lint`, `rsmm apply`, and `rsmm pack` read the same combined definitions.
+  A missing or invalid fragment rejects the whole manifest. Packing preserves
+  the files and refuses fragments such as `config.toml` that are excluded from
+  archives as local user state.
+
+Edit fragments in a text editor; the visual editors continue to edit inline
+manifest blocks. Ship every included file with the mod, and use an RSMM CLI
+release that supports includes. Older CLIs ignore this key; set `[requires].cli`
+to the first supporting release's CLI version before distributing the mod.
+
+The registry conservatively labels uploads that use includes **Private games
+only**, since its archive scanner does not read TOML fragments. Local CLI
+classification reads the combined definitions.
+
+See `examples/ExampleSplitManifest` in the repository for a complete mod with
+separate item, talent, and patch files. No new content kinds or game behavior
+are introduced by splitting a manifest.
 
 #### `[requires]`: the oldest RSMM a mod runs on
 

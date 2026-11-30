@@ -21,6 +21,7 @@ ONLY_IN_SCHEMA = {
 
 # In manifest_spec, absent from the zod schema.
 ONLY_IN_SPEC = {
+    "include": "top-level source file list; the store schema covers the [mod] table only",
     "config": "top-level manifest table; the store schema covers the [mod] table only",
     "content": "top-level manifest table; the store schema covers the [mod] table only",
     "experiment": "top-level manifest table; the store schema covers the [mod] table only",

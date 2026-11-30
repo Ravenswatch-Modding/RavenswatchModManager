@@ -1,0 +1,5 @@
+[[content]]
+kind = "talent"
+id = "banned-talents"
+mode = "ban"
+talents = ["Red/Basic Cleave"]

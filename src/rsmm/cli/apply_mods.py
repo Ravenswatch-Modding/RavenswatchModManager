@@ -133,11 +133,12 @@ from rsmm.sdk.archive import (
     ArchiveError,
     windows_name,
 )
+from rsmm.sdk.manifest import include_paths, load_manifest
 from rsmm.sdk.transaction import ApplyTransaction
 
 
 def parse_toml(p: Path) -> dict:
-    return tomllib.loads(p.read_text(encoding="utf-8"))
+    return load_manifest(p)
 
 
 JOURNAL_FILE_NAME = ".rsmm_journal.jsonl"
@@ -388,6 +389,7 @@ class Mod:
         if not manifest.exists():
             raise FileNotFoundError(f"missing manifest: {manifest}")
         tbl = parse_toml(manifest)
+        self.manifest_includes = include_paths(manifest, tbl)
         # Shape checks raise ValueError deliberately, because `discover_mods`
         # already skips-and-warns on that. Valid TOML of the wrong shape
         # (`mod = 5`) used to reach `m.get` and raise AttributeError, which
@@ -2289,9 +2291,29 @@ def _sync_mod_manifests(mods: list[Mod], game_dir: Path, dry_run: bool) -> int:
         if not dry_run:                 # a dry run left an empty folder per mod
             dst_dir.mkdir(exist_ok=True)
 
+        # Validate destinations before copying a split manifest. Existing runtime
+        # symlinks must not redirect an included definition onto another file.
+        include_copies = []
+        for source in mod.manifest_includes:
+            relative = source.relative_to(mod_dir.resolve())
+            target = dst_dir
+            for part in ("", *relative.parts):
+                target /= part
+                if target.is_symlink():
+                    raise ValueError(f"runtime include path uses a symlink: {relative}")
+            if not target.resolve().is_relative_to(dst_dir.resolve()):
+                raise ValueError(f"runtime include path escapes mod folder: {relative}")
+            include_copies.append((source, target))
+
         # Sync manifest (always).
         if _sync_one_file(manifest, dst_dir / "manifest.toml", dry_run):
             synced += 1
+
+        # Keep included definitions available to runtime scope classification.
+        # Copy only the explicit, validated files, never a whole source folder.
+        for source, target in include_copies:
+            if _sync_one_file(source, target, dry_run):
+                synced += 1
 
         # Sync or remove init.lua based on enabled flag.
         src_lua = mod_dir / "init.lua"

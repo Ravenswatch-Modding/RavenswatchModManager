@@ -25,7 +25,6 @@ from __future__ import annotations
 import re
 import shutil
 import sys
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,6 +39,7 @@ from rsmm.engine.paths import (
     DEFAULT_GAME_DIR as DEFAULT_GAME,
 )
 from rsmm.engine.stat_schemas import index_entries, patch_field, read_field
+from rsmm.sdk.manifest import load_manifest
 
 MERGED_MOD_ID = "_merged"
 
@@ -60,24 +60,8 @@ class _Scale:
 
 
 def _toml_load(p: Path) -> dict:
-    """Parse a mod manifest. Raises on malformed input, like every other reader.
-
-    This used to fall back to `_toml_fallback`, an in-house regex parser,
-    whenever tomllib reported malformed input. That fallback was written for
-    "no TOML backend installed" — impossible here, since tomllib is stdlib and
-    the project requires 3.11+ — so the only way it ever ran was on a manifest
-    tomllib had already rejected. It then accepted the file anyway, using
-    *different* semantics (`on`/`off`/`yes`/`no` as booleans, which TOML does
-    not have) and keeping whatever its regex could scrape.
-
-    The result was two components disagreeing about whether a mod is valid:
-    `apply_mods.discover_mods` skipped it with a decode error while
-    `collect_patches` merged `[[patch]]` blocks out of it — including fields
-    whose values were parse debris. `collect_patches` already catches
-    TOMLDecodeError and skips the mod with a message, which is the behaviour
-    the comment there always claimed.
-    """
-    return tomllib.loads(p.read_text(encoding="utf-8"))
+    """Load inline and included patches with the same rules as content apply."""
+    return load_manifest(p)
 
 
 def collect_patches() -> list[_Patch]:
@@ -97,7 +81,7 @@ def collect_patches() -> list[_Patch]:
         # permission / disappearance races.
         try:
             t = _toml_load(mf)
-        except (tomllib.TOMLDecodeError, OSError) as e:
+        except (ValueError, OSError) as e:
             print(f"  [merge] skip {entry.name}: {e}", file=sys.stderr)
             continue
         mod_meta = t.get("mod", {})
