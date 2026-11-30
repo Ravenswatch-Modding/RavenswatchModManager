@@ -10,7 +10,7 @@
  * Keys are the route path; `dir` is the route segment under `src/app`.
  */
 export const PAGE_UPDATED: Record<string, { date: string; dir: string }> = {
-  '': { date: '2026-11-21', dir: '.' },
+  '': { date: '2026-11-30', dir: '.' },
   '/download': { date: '2026-11-23', dir: 'download' },
   '/registry': { date: '2026-11-19', dir: 'registry/(list)' },
   '/c': { date: '2026-11-19', dir: 'c' },

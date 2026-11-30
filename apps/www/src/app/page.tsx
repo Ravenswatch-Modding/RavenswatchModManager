@@ -1,23 +1,52 @@
 import { type ModListItem, jsonLd } from '@rsmm/schemas';
 import { buttonVariants } from '@rsmm/ui';
-import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { getApiUrl } from '../lib/api-url';
 import { type LatestRelease, getLatestRelease } from '../lib/releases';
 import { FAQ } from './components/faq';
 import { faqs } from './components/faq-data';
 import { ListingCard } from './components/listing-card';
-import { OsDownload } from './os-download';
+import { DownloadOptions } from './download/download-options';
+import { type FeaturedHeroMod, FeaturedModStack } from './featured-mod-stack';
+import { HeroBackground } from './hero-background';
 
 export const revalidate = 300;
 
 interface HomeData {
   mods: ModListItem[];
   featured: ModListItem[];
+  heroMods: FeaturedHeroMod[];
   totalMods: number;
   totalModDownloads: number;
   appDownloads: number;
   release: LatestRelease;
+}
+
+const HERO_FEATURES = [
+  { slug: 'bloodwolf', title: 'Blood Wolf', description: 'Custom hero' },
+  { slug: 'camera-control', title: 'Camera control', description: 'Gameplay tools' },
+  { slug: 'shrek-replacement', title: 'SHREKwatch', description: 'Custom skin' },
+];
+
+async function getHeroMods(apiBase: string): Promise<FeaturedHeroMod[]> {
+  // Resolve pinned listings directly so a popularity change cannot remove them.
+  const results = await Promise.allSettled(
+    HERO_FEATURES.map(async (feature) => {
+      const response = await fetch(`${apiBase}/api/mods/${feature.slug}`);
+      if (!response.ok) return null;
+      const { mod }: { mod?: ModListItem } = await response.json();
+      if (!mod || mod.nsfw) return null;
+      return {
+        id: mod.id,
+        imageUrl: mod.imageUrl,
+        title: feature.title,
+        description: feature.description,
+      };
+    }),
+  );
+  return results.flatMap((result) =>
+    result.status === 'fulfilled' && result.value ? [result.value] : [],
+  );
 }
 
 // Installer bundles only. `latest.json` and `*.sig` are fetched by the updater on
@@ -67,6 +96,7 @@ async function getHomeData(): Promise<HomeData> {
   const fallback: HomeData = {
     mods: [],
     featured: [],
+    heroMods: [],
     totalMods: 0,
     totalModDownloads: 0,
     appDownloads: 0,
@@ -74,11 +104,12 @@ async function getHomeData(): Promise<HomeData> {
   };
 
   try {
-    const [modRes, featRes, ghRes, relRes] = await Promise.allSettled([
-      fetch(`${apiBase}/api/mods?limit=48`),
+    const [modRes, featRes, ghRes, relRes, heroRes] = await Promise.allSettled([
+      fetch(`${apiBase}/api/mods?sort=popular&limit=48`),
       fetch(`${apiBase}/api/mods?featured=true&sort=featured&limit=8`),
       getAppDownloads(),
       getLatestRelease(),
+      getHeroMods(apiBase),
     ]);
 
     let mods: ModListItem[] = [];
@@ -112,7 +143,8 @@ async function getHomeData(): Promise<HomeData> {
       release = relRes.value;
     }
 
-    return { mods, featured, totalMods, totalModDownloads, appDownloads, release };
+    const heroMods = heroRes.status === 'fulfilled' ? heroRes.value : [];
+    return { mods, featured, heroMods, totalMods, totalModDownloads, appDownloads, release };
   } catch {
     return fallback;
   }
@@ -161,7 +193,7 @@ function fmt(n: number): string {
 }
 
 export default async function Home() {
-  const { mods, featured, totalMods, totalModDownloads, appDownloads, release } =
+  const { mods, featured, heroMods, totalMods, totalModDownloads, appDownloads, release } =
     await getHomeData();
   const byDownloads = [...mods].sort((a, b) => (b.downloads ?? 0) - (a.downloads ?? 0));
   const popular = [
@@ -171,42 +203,24 @@ export default async function Home() {
 
   return (
     <main className="home">
-      <section className="home-intro container mx-auto px-6" aria-labelledby="home-heading">
-        <div className="home-intro-copy">
-          <h1 id="home-heading" className="font-display text-parchment">
-            Mods for <span>Ravenswatch.</span>
-          </h1>
-          <p className="home-intro-description">
-            Ravenswatch Mod Manager (RSMM) is a free app that installs Ravenswatch mods, keeps them
-            in order and puts your game back the way it was whenever you ask.
-          </p>
-          <div className="home-intro-actions">
-            <OsDownload release={release} showVersion={false} />
-            <Link href="/registry" className={buttonVariants({ size: 'lg', variant: 'outline' })}>
-              Browse mods <ArrowRight size={18} aria-hidden />
-            </Link>
+      <section className="home-intro" aria-labelledby="home-heading">
+        <HeroBackground />
+        <div className="home-intro-content">
+          <div className="home-intro-copy">
+            <h1 id="home-heading" className="font-display text-parchment">
+              Mods for <span>Ravenswatch.</span>
+            </h1>
+            <p className="home-intro-description">
+              Ravenswatch Mod Manager (RSMM) is a free app that installs Ravenswatch mods, keeps
+              them in order and puts your game back the way it was whenever you ask.
+            </p>
+            <DownloadOptions release={release} placement="hero" />
+            {release.tag ? (
+              <p className="home-intro-platforms">Version {release.tag.replace(/^v/, '')}</p>
+            ) : null}
           </div>
-          <p className="home-intro-platforms">
-            {release.tag ? `Version ${release.tag.replace(/^v/, '')} · ` : ''}
-            Windows, Linux &amp; Steam Deck
-            <br />
-            Free and open source.{' '}
-            <Link href="/download" className="underline underline-offset-4 hover:text-parchment">
-              Other downloads
-            </Link>
-          </p>
+          <FeaturedModStack mods={heroMods} />
         </div>
-        <figure className="home-intro-preview">
-          {/* The actual app, with intrinsic dimensions to reserve its space. */}
-          <img
-            src="/screens/list.jpg?v=3"
-            alt="RSMM's mod library with enabled mods, load order, and the Launch Modded button"
-            width={2160}
-            height={1350}
-            fetchPriority="high"
-          />
-          <figcaption>Pick your mods. Set your load order. Make it your next run.</figcaption>
-        </figure>
       </section>
 
       {/* Popular mods: the registry is the front page */}
