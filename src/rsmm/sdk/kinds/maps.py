@@ -747,6 +747,39 @@ def _chapter_of(base: str):
 _OBJECT_LEVEL = re.compile(r"_Scenery_.+$")
 
 
+def _painted(map_id: str, raw: bytes, blank: float | None, strokes: list) -> bytes:
+    """The base terrain level `raw`, flattened first for a `blank` map, with
+    `strokes` laid on it. A pure function of its inputs, so it goes through
+    the cook memo: the editor's save proves it and Play's apply, or a later
+    save that left the ground alone, reads it back instead of replaying
+    every brush stroke cell by cell again."""
+    from ...engine import cook_memo
+
+    def build() -> bytes:
+        names = {st.get("layer", TR.HEIGHT) for st in strokes if isinstance(st, dict)} | {TR.HEIGHT}
+        try:
+            src = raw
+            if blank is not None:
+                # Blank the ground first so the strokes paint on top of it.
+                t = TR.read(raw, {TR.HEIGHT})
+                _blank_ground(map_id, t, blank)
+                src = TR.write(raw, t)
+                have = set(TR.read(raw, set(_BLANK_ZERO)).layers)
+                for name in _BLANK_ZERO:
+                    if name in have:
+                        src = TR.fill(src, name, 0.0)
+                src = _unpaint(src)
+            t = TR.read(src, names)
+            if strokes:
+                TR.apply_strokes(t, strokes)
+            return TR.write(src, t)
+        except TR.TerrainError as e:
+            raise ContentError(f"map {map_id}: {e}") from e
+
+    spec = json.dumps({"blank": blank, "strokes": strokes}, sort_keys=True, default=repr)
+    return cook_memo.cached("map-terrain", (raw, spec), build)
+
+
 def _paint(map_id: str, tg: bytes, root: bytes, recipe: TG.TileGen, strokes,
            folder: str, swaps: dict[str, str], blank: float | None = None,
            objects: list[_Object] | None = None, scenery_edits: dict | None = None,
@@ -770,30 +803,14 @@ def _paint(map_id: str, tg: bytes, root: bytes, recipe: TG.TileGen, strokes,
         raise ContentError(f"map {map_id}: expected one terrain and one scenery level, "
                            f"found {terrain_refs} and {scenery_refs}")
     terrain_ref, scenery_ref = terrain_refs[0], scenery_refs[0]
-    scenery = _read(PC.level_cooked_path(scenery_ref), "the base map's scenery level")
+    scenery = shipped_scenery = _read(PC.level_cooked_path(scenery_ref),
+                                      "the base map's scenery level")
     if terrain_ref not in PC._refs_doc("oCGameStream", scenery)[1]["asset_refs"]:
         raise ContentError(f"map {map_id}: {scenery_ref} does not name {terrain_ref}; "
                            f"the clone's layout assumption no longer holds")
     raw = _read(PC.level_cooked_path(terrain_ref), "the base map's terrain level")
-    names = {st.get("layer", TR.HEIGHT) for st in strokes if isinstance(st, dict)} | {TR.HEIGHT}
-    try:
-        src = raw
-        if blank is not None:
-            # Blank the ground first so the strokes paint on top of it.
-            t = TR.read(raw, {TR.HEIGHT})
-            _blank_ground(map_id, t, blank)
-            src = TR.write(raw, t)
-            have = set(TR.read(raw, set(_BLANK_ZERO)).layers)
-            for name in _BLANK_ZERO:
-                if name in have:
-                    src = TR.fill(src, name, 0.0)
-            src = _unpaint(src)
-        t = TR.read(src, names)
-        if strokes:
-            TR.apply_strokes(t, strokes)
-        painted = TR.write(src, t)
-    except TR.TerrainError as e:
-        raise ContentError(f"map {map_id}: {e}") from e
+    painted = _painted(map_id, raw, blank, strokes)
+    t = TR.read(painted, {TR.HEIGHT})
     for s in recipe.slots.values():
         if s.kinds:
             y = t.height_at(s.pos[0], s.pos[2])
@@ -841,14 +858,17 @@ def _paint(map_id: str, tg: bytes, root: bytes, recipe: TG.TileGen, strokes,
                                    f"(new objects go in 'objects')")
             try:
                 if dec == scenery_dec:
-                    scenery = SE.apply(chapter, dec, e, scenery)[0]
+                    scenery = SE.apply(chapter, dec, e, scenery, anchor=shipped_scenery)[0]
                     continue
                 if dec not in by_path:
                     raise ContentError(f"map {map_id}: scenery: {dec} is not a level this "
                                        f"map loads")
                 r, parent = by_path[dec]
-                blob = extra[r][0] if r in extra else _read(dec, f"the base map's {_stem(r)}")
-                extra[r] = (SE.apply(chapter, dec, e, blob)[0], parent)
+                # Checked against the shipped level: a blank map has already
+                # re-seated (or sunk) its objects in the clone's copy.
+                shipped = _read(dec, f"the base map's {_stem(r)}")
+                blob = extra[r][0] if r in extra else shipped
+                extra[r] = (SE.apply(chapter, dec, e, blob, anchor=shipped)[0], parent)
             except (SE.SceneryEditError, LP.LevelPlacementError) as err:
                 raise ContentError(f"map {map_id}: scenery {_stem(dec)}: {err}") from err
     if objects:
@@ -863,8 +883,8 @@ def _paint(map_id: str, tg: bytes, root: bytes, recipe: TG.TileGen, strokes,
         blob = extra[r][0] if r in extra else _read(PC.level_cooked_path(r),
                                                      f"the base map's {_stem(r)}")
         try:
-            for ob in objects:
-                blob = LP.add_placement(blob, ob.ref, ob.pos, ob.quat, ob.scale)
+            blob = LP.add_placements(blob, [(ob.ref, ob.pos, ob.quat, ob.scale)
+                                             for ob in objects])
         except LP.LevelPlacementError as e:
             raise ContentError(f"map {map_id}: objects: {e}") from e
         extra[r] = (blob, parent)

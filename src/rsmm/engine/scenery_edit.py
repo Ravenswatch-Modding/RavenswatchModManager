@@ -174,19 +174,24 @@ def _quat(v, what: str) -> tuple[float, float, float, float]:
     return tuple(x / n for x in q)
 
 
-def apply(chapter, level: str, edits: dict, raw: bytes | None = None) -> tuple[bytes, list[str]]:
+def apply(chapter, level: str, edits: dict, raw: bytes | None = None,
+          anchor: bytes | None = None) -> tuple[bytes, list[str]]:
     """``(new level bytes, what changed)`` for one scenery level.
 
     ``edits``: ``moves = {id: {entity, at, pos, quat | yaw, scale}}``,
     ``removes = {id: {entity, at}}``, ``adds = [{entity, pos, quat | yaw, scale}]``
     (``scale`` one number or ``[x, y, z]``).
     ``raw`` edits those bytes instead of the shipped level (a map clone's own
-    copy of it, whose objects keep the shipped ids and positions).
+    copy of it, whose objects keep the shipped ids). ``anchor`` is the level
+    the edit was MADE against, when ``raw`` has already moved its objects (a
+    blank map re-seats them on its flat ground): each edit is checked against
+    where the object stood there and written into ``raw``.
     """
     if level not in levels(chapter):
         raise SceneryEditError(f"{level} is not one of {chapter.key}'s scenery levels")
     raw = corpus.read(level) if raw is None else raw
     shipped = dict(LP.objects(raw))
+    found = dict(LP.objects(anchor)) if anchor is not None else shipped
     changes: dict[int, tuple] = {}
     notes: list[str] = []
 
@@ -195,16 +200,16 @@ def apply(chapter, level: str, edits: dict, raw: bytes | None = None) -> tuple[b
             oid = int(key)
         except (TypeError, ValueError):
             raise SceneryEditError(f"{what} {key!r}: not an object id") from None
-        pl = shipped.get(oid)
-        if pl is None:
+        pl, was = shipped.get(oid), found.get(oid)
+        if pl is None or was is None:
             raise SceneryEditError(f"{what} {oid}: the level has no such object")
-        if not isinstance(spec, dict) or spec.get("entity") != pl.ref:
+        if not isinstance(spec, dict) or spec.get("entity") != was.ref or was.ref != pl.ref:
             raise SceneryEditError(
                 f"{what} {oid}: the level now stands {pl.ref.rsplit(chr(92), 1)[-1]} there, "
                 f"not {str((spec or {}).get('entity', '?')).rsplit(chr(92), 1)[-1]} "
                 "(the game changed this level since the edit was made)")
         at = _vec(spec.get("at"), 3, f"{what} {oid} at")
-        if math.dist(at, pl.pos) > ANCHOR_TOL:
+        if math.dist(at, was.pos) > ANCHOR_TOL:
             raise SceneryEditError(f"{what} {oid}: the object is no longer where the edit "
                                    "found it (the game changed this level)")
         return oid, pl
@@ -228,6 +233,7 @@ def apply(chapter, level: str, edits: dict, raw: bytes | None = None) -> tuple[b
     out = LP.set_transforms(raw, changes) if changes else raw
 
     adds = edits.get("adds") or []
+    placed = []
     if adds:
         allowed = {p["entity"] for p in chapter_props(chapter)}
         for i, a in enumerate(adds):
@@ -243,8 +249,9 @@ def apply(chapter, level: str, edits: dict, raw: bytes | None = None) -> tuple[b
                      else _vec(scale, 3, f"add {i + 1} scale"))
             if not all(0.05 <= k <= 20 for k in scale):
                 raise SceneryEditError(f"add {i + 1}: scale {list(scale)} is outside 0.05..20")
-            out = LP.add_placement(out, a["entity"], pos=pos, quat=quat, scale=scale)
+            placed.append((a["entity"], pos, quat, scale))
             notes.append(f"add {a['entity'].rsplit(chr(92), 1)[-1]}")
+        out = LP.add_placements(out, placed)
     if out == raw:
         raise SceneryEditError("nothing to change")
     return out, notes

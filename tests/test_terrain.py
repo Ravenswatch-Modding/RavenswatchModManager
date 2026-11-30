@@ -130,6 +130,26 @@ def test_strokes_move_the_ground_in_metres():
     assert t.height_at(0, 0) == pytest.approx(-50.0)              # clamped to the box
 
 
+def test_brush_cells_are_the_bounding_square_walk():
+    """`_cells` walks only each row's chord; it must yield exactly the cells and
+    weights the plain walk of the bounding square does, edges and tiny brushes
+    included."""
+    import math
+    import random
+
+    rnd = random.Random(7)
+    for _ in range(400):
+        size = rnd.choice((16, 64, 257))
+        cc, cr = rnd.uniform(-8, size + 8), rnd.uniform(-8, size + 8)
+        rc = rnd.choice((0.3, 0.5, 1.0, rnd.uniform(0.2, 40.0)))
+        fall = rnd.choice(TR.FALLOFFS)
+        want = [(r, c, TR._falloff(math.hypot(c - cc, r - cr) / rc, fall))
+                for r in range(max(0, int(cr - rc)), min(size, int(cr + rc) + 2))
+                for c in range(max(0, int(cc - rc)), min(size, int(cc + rc) + 2))
+                if math.hypot(c - cc, r - cr) / rc < 1.0]
+        assert list(TR._cells(size, cc, cr, rc, fall)) == want
+
+
 @pytest.mark.parametrize("stroke, msg", [
     ({"op": "dig", "x": 0, "z": 0, "radius": 4, "amount": 1}, "op is one of"),
     ({"op": "raise", "x": 0, "z": 0, "radius": 0, "amount": 1}, "radius"),

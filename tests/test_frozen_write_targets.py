@@ -86,9 +86,12 @@ def test_corpus_cache_escapes_the_bundle(monkeypatch, tmp_path):
 def test_corpus_cache_walks_a_root_once_per_process(monkeypatch, tmp_path):
     from rsmm.engine import corpus_cache
     monkeypatch.setattr(corpus_cache, "_memo", {})
+    monkeypatch.setattr(corpus_cache, "_prints", {})
     monkeypatch.setattr(corpus_cache, "_cache_dir", lambda: tmp_path / "c")
     walks = []
     monkeypatch.setattr(corpus_cache, "_fingerprint", lambda r: walks.append(r) or "k")
     for _ in range(3):
         assert corpus_cache.load_or_build("x", tmp_path, lambda: [1]) == [1]
+    # another sweep of the same root reuses the walk
+    assert corpus_cache.load_or_build("y", tmp_path, lambda: [2]) == [2]
     assert len(walks) == 1
