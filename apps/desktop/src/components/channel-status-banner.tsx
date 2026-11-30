@@ -6,7 +6,6 @@ import {
   describePhase,
   getChannelPhases,
   getLaunchHold,
-  setChannelPhase,
   subscribeChannelPhases,
 } from '../lib/channel-status';
 import { installChannelTriggers } from '../lib/channel-triggers';
@@ -17,9 +16,8 @@ import { getSkippedMods, setSkippedMods, subscribeSkippedMods } from '../lib/ski
 const NAMES: ChannelName[] = ['loader', 'cli'];
 
 /**
- * One slim row per CLI / loader update that is checking, downloading, or failed.
- * Successful updates stay quiet here; their status and restart controls live
- * in Settings. Channel triggers stay mounted regardless of which rows are shown.
+ * One progress row per CLI or loader download. The version footer shows checks
+ * and failures. Channel triggers stay mounted even when there are no rows.
  */
 export function ChannelStatusBanner() {
   const t = useT();
@@ -28,10 +26,8 @@ export function ChannelStatusBanner() {
   const phases = useSyncExternalStore(subscribeChannelPhases, getChannelPhases);
   const hold = useSyncExternalStore(subscribeChannelPhases, getLaunchHold);
   const skipped = useSyncExternalStore(subscribeSkippedMods, getSkippedMods);
-  const rows = NAMES.map((name) => ({ name, phase: phases[name] })).filter(
-    (r) => r.phase.kind !== 'idle' && r.phase.kind !== 'installed',
-  );
-  if (rows.length === 0 && !hold && skipped.length === 0) return null;
+  const downloading = NAMES.some((name) => phases[name].kind === 'downloading');
+  if (!downloading && !hold && skipped.length === 0) return null;
   return (
     <div className="flex w-full flex-col">
       {hold ? (
@@ -64,44 +60,21 @@ export function ChannelStatusBanner() {
           </button>
         </output>
       ) : null}
-      {rows.map(({ name, phase }) => {
-        const text = describePhase(name, phase);
-        const failed = phase.kind === 'failed';
+      {NAMES.map((name) => {
+        const phase = phases[name];
+        if (phase.kind !== 'downloading') return null;
         return (
           <output
             key={name}
-            className={`flex w-full items-center gap-3 border-b px-4 py-1.5 ${
-              failed ? 'border-crimson/40 bg-crimson/10' : 'border-oxblood/60 bg-oxblood/20'
-            }`}
+            className="flex w-full items-center gap-3 border-b border-oxblood/60 bg-oxblood/20 px-4 py-1.5"
           >
-            {failed ? (
-              <AlertTriangle className="h-4 w-4 shrink-0 text-crimson" />
-            ) : (
-              <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-gilt" />
-            )}
-            <span
-              className={`flex-1 font-serif-italic text-sm ${failed ? 'text-crimson' : 'text-parchment'}`}
-            >
-              {text}
+            <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-gilt" />
+            <span className="flex-1 font-serif-italic text-sm text-parchment">
+              {describePhase(name, phase)}
             </span>
-            {phase.kind === 'downloading' ? (
-              <div className="w-48 max-w-48">
-                <ProgressBar
-                  value={phase.received}
-                  max={phase.total}
-                  indeterminate={!phase.total}
-                />
-              </div>
-            ) : null}
-            {failed ? (
-              <button
-                type="button"
-                onClick={() => setChannelPhase(name, { kind: 'idle' })}
-                className="font-mono text-xs text-ash hover:text-parchment"
-              >
-                {t('Dismiss')}
-              </button>
-            ) : null}
+            <div className="w-48 max-w-48">
+              <ProgressBar value={phase.received} max={phase.total} indeterminate={!phase.total} />
+            </div>
           </output>
         );
       })}
