@@ -174,7 +174,6 @@
      ring's colour, width and offset three times. A control may still change
      its own border on focus; it may not draw a second ring. */
   .btn-grim:focus-visible,
-  .wc-btn:focus-visible,
   .select-inline:focus-visible,
   .input-grim:focus-visible,
   .field-grim:focus-visible,
@@ -372,42 +371,6 @@
   }
   .nav-link-grim[data-active="true"] .nav-icon {
     color: hsl(var(--gilt));
-  }
-
-  /* Window controls (frameless) */
-  .window-controls {
-    display: flex;
-    align-items: center;
-  }
-  .wc-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    border: 0;
-    padding: 0.12rem;
-    transition: background-color 120ms ease, transform 80ms ease, box-shadow 120ms ease;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .wc-btn:hover {
-    background: hsl(var(--parchment) / 0.04);
-  }
-  .wc-minimize svg,
-  .wc-maximize svg {
-    color: hsl(var(--parchment));
-  }
-  .wc-close:hover {
-    background: hsl(var(--crimson) / 0.18);
-  }
-  .wc-close svg {
-    color: hsl(var(--crimson));
-  }
-  .window-controls {
-    z-index: 40;
   }
 
   /* Compact metric pill for status strip. */

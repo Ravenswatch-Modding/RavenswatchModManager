@@ -5,9 +5,11 @@ const processExit = vi.fn(async (_code: number) => {});
 const closeOverlay = vi.fn(async () => {});
 const killLiveChildren = vi.fn(async () => {});
 const order: string[] = [];
+const onCloseRequested = vi.fn();
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({
+    onCloseRequested,
     destroy: async () => {
       order.push('destroy');
       return destroy();
@@ -33,7 +35,7 @@ vi.mock('./rsmm', () => ({
   },
 }));
 
-import { quitApp } from './quit';
+import { quitApp, registerMainWindowClose } from './quit';
 
 describe('quitApp', () => {
   beforeEach(() => {
@@ -78,5 +80,29 @@ describe('quitApp', () => {
     killLiveChildren.mockRejectedValueOnce(new Error('access denied'));
     await quitApp();
     expect(order).toContain('destroy');
+  });
+
+  it('prevents native destruction until sidecars and overlays are cleaned up', async () => {
+    const unlisten = vi.fn();
+    onCloseRequested.mockResolvedValueOnce(unlisten);
+    expect(await registerMainWindowClose()).toBe(unlisten);
+    const close = onCloseRequested.mock.calls[0]?.[0];
+    const preventDefault = vi.fn(() => order.push('prevent-close'));
+    close?.({ preventDefault });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(order).toEqual(['prevent-close', 'kill-children', 'close-overlays', 'destroy']);
+    expect(processExit).not.toHaveBeenCalled();
+  });
+
+  it('ignores repeated native close requests while cleanup is in progress', async () => {
+    await registerMainWindowClose();
+    const close = onCloseRequested.mock.calls[0]?.[0];
+    const preventDefault = vi.fn();
+    close?.({ preventDefault });
+    close?.({ preventDefault });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(preventDefault).toHaveBeenCalledTimes(2);
+    expect(killLiveChildren).toHaveBeenCalledTimes(1);
+    expect(destroy).toHaveBeenCalledTimes(1);
   });
 });

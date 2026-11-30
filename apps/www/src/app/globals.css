@@ -3,9 +3,9 @@
    wordmark only) and --font-mono. */
 
 @import "@rsmm/ui/dialog.css";
-@import '@rsmm/ui/tokens.css';
-@import '@rsmm/ui/registry.css';
-@import '@rsmm/ui/registry-detail.css';
+@import "@rsmm/ui/tokens.css";
+@import "@rsmm/ui/registry.css";
+@import "@rsmm/ui/registry-detail.css";
 
 @tailwind base;
 @tailwind components;
@@ -298,48 +298,6 @@
   }
   .nav-link-grim[data-active="true"] .nav-icon {
     color: hsl(var(--parchment));
-  }
-
-  .window-controls {
-    display: flex;
-    align-items: center;
-  }
-  .wc-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 4px;
-    background: transparent;
-    border: 0;
-    padding: 0.12rem;
-    transition: background-color 120ms ease, transform 80ms ease, box-shadow 120ms ease;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .wc-btn:focus-visible {
-    outline: var(--focus-width) solid hsl(var(--focus-ring));
-    outline-offset: var(--focus-offset);
-  }
-  .wc-btn:hover {
-    background: hsl(var(--parchment) / 0.04);
-  }
-  .wc-minimize svg,
-  .wc-maximize svg {
-    color: hsl(var(--parchment));
-  }
-  .wc-close {
-    border-radius: 4px;
-  }
-  .wc-close:hover {
-    background: hsl(var(--crimson) / 0.18);
-  }
-  .wc-close svg {
-    color: hsl(var(--crimson));
-  }
-  .window-controls {
-    z-index: 40;
   }
 
   .stat-pill {

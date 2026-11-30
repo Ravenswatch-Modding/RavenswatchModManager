@@ -10,10 +10,8 @@
  * The orderly version: stop our children, close the auxiliary windows, then
  * DESTROY the main window and let Tauri exit when its last window is gone.
  *
- * `destroy()` rather than `close()` on purpose — `close()` fires
- * `CloseRequested`, which is where the "you are still running the game" prompt
- * lives, and the user has already answered that question by the time we get
- * here. Re-asking would be an infinite prompt loop.
+ * `destroy()` rather than `close()` on purpose — native close requests are
+ * routed through this cleanup, so `close()` would trigger the handler again.
  *
  * A hard exit remains as the LAST resort, on a timer: if the graceful path
  * wedges (a hung webview, a child that will not die), the user asked to quit
@@ -26,6 +24,18 @@ import { killLiveChildren } from './rsmm';
 
 /** How long the graceful path gets before the hard exit takes over. */
 const FORCE_EXIT_AFTER_MS = 2500;
+
+/** Route the OS close button and window-manager shortcuts through cleanup. */
+export async function registerMainWindowClose(): Promise<() => void> {
+  let closing = false;
+  return getCurrentWindow().onCloseRequested((event) => {
+    // Prevent the default destruction before the asynchronous cleanup starts.
+    event.preventDefault();
+    if (closing) return;
+    closing = true;
+    void quitApp();
+  });
+}
 
 export async function quitApp(): Promise<void> {
   // Armed first: every step below is best-effort, and the one outcome that is

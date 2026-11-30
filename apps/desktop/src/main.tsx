@@ -28,6 +28,7 @@ import { authClient } from './lib/auth-client';
 import { LIBRARY_PREVIEW } from './lib/browser-preview';
 import { firstSightOfDeepLink, reportDesktopAuthFailure } from './lib/desktop-auth';
 import { setLocale, t } from './lib/i18n';
+import { registerMainWindowClose } from './lib/quit';
 import { onGameStateChanged } from './lib/session-cache';
 import { pingInstall, reportLoaderPerf, wireGlobalErrorHandlers } from './lib/telemetry';
 import { routeTree } from './routeTree.gen';
@@ -121,6 +122,9 @@ const IS_OVERLAY_WINDOW = OVERLAY_PARAMS.get('window') === 'overlay';
 const OVERLAY_MOD_ID = OVERLAY_PARAMS.get('mod') ?? '';
 
 if (isTauri() && !IS_OVERLAY_WINDOW) {
+  void registerMainWindowClose().catch((error) => {
+    console.warn('Could not register orderly window shutdown', error);
+  });
   // The overlay un-pin hotkey lives on the main window: overlays come and go,
   // and a click-through one cannot receive the click that would undo it.
   void import('./lib/overlay-hotkey').then((m) => m.registerUnpinShortcut());

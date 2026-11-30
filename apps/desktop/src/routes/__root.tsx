@@ -19,10 +19,6 @@ import { ConflictsIcon } from '../components/icons/ConflictsIcon';
 import { LaunchIcon } from '../components/icons/LaunchIcon';
 import { LibraryIcon } from '../components/icons/LibraryIcon';
 import { SettingsIcon } from '../components/icons/SettingsIcon';
-import { WindowCloseIcon } from '../components/icons/WindowCloseIcon';
-import { WindowMaximizeIcon } from '../components/icons/WindowMaximizeIcon';
-import { WindowMinimizeIcon } from '../components/icons/WindowMinimizeIcon';
-import { WindowRestoreIcon } from '../components/icons/WindowRestoreIcon';
 import { LaunchProvider, useLaunch } from '../components/launch';
 import { SettingsExitProvider } from '../components/settings-navigation';
 import { SidebarTooltip } from '../components/sidebar-tooltip';
@@ -35,8 +31,7 @@ import { initializeChangelog, useChangelog } from '../lib/changelog-state';
 import { hasRunBefore } from '../lib/first-run';
 import { msg } from '../lib/i18n';
 import { useT } from '../lib/i18n-react';
-import { inTauri, shortcutLabel } from '../lib/platform';
-import { quitApp } from '../lib/quit';
+import { shortcutLabel } from '../lib/platform';
 import { attachSmoothWheel } from '../lib/smooth-scroll';
 import { trackMainWindow } from '../lib/window-state';
 import { activeProfile, detectConflicts, isEnabledIn, outdatedCount, useApp } from '../store';
@@ -319,134 +314,6 @@ function SidebarLaunch({ collapsed }: { collapsed: boolean }) {
   );
 }
 
-async function getAppWindow() {
-  if (!inTauri()) return null;
-  try {
-    const { getCurrentWindow } = await import('@tauri-apps/api/window');
-    return getCurrentWindow();
-  } catch {
-    return null;
-  }
-}
-
-function WindowControls() {
-  const t = useT();
-  const [maximized, setMaximized] = useState(false);
-  const [available, setAvailable] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | null = null;
-    (async () => {
-      try {
-        const aw = await getAppWindow();
-        if (!aw || cancelled) return;
-        setAvailable(true);
-        try {
-          setMaximized(await aw.isMaximized());
-        } catch {
-          /* ignore */
-        }
-        try {
-          const off = await aw.onResized(async () => {
-            try {
-              const isMax = await aw.isMaximized();
-              if (!cancelled) setMaximized(isMax);
-            } catch {
-              /* ignore */
-            }
-          });
-          if (cancelled) off();
-          else unlisten = off;
-        } catch {
-          /* ignore */
-        }
-      } catch (err) {
-        console.warn('window controls setup failed', err);
-      }
-    })();
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, []);
-
-  const withWindow = async (
-    action: (aw: NonNullable<Awaited<ReturnType<typeof getAppWindow>>>) => Promise<void>,
-    label: string,
-  ) => {
-    const aw = await getAppWindow();
-    if (!aw) {
-      console.warn(`Tauri window API not available (${label})`);
-      return;
-    }
-    try {
-      await action(aw);
-      return true;
-    } catch (e) {
-      console.warn(`${label} failed`, e);
-      return false;
-    }
-  };
-
-  const doMinimize = () => withWindow((aw) => aw.minimize(), 'minimize');
-  const doClose = () => {
-    void quitApp();
-  };
-  const doToggleMax = () =>
-    withWindow(async (aw) => {
-      const isMax = await aw.isMaximized();
-      if (isMax) {
-        await aw.unmaximize();
-        setMaximized(false);
-      } else {
-        await aw.maximize();
-        setMaximized(true);
-      }
-    }, 'maximize');
-
-  if (!available) return null;
-
-  return (
-    <div
-      className="window-controls absolute right-3 top-3 z-40 flex items-center gap-2"
-      data-tauri-drag-region
-    >
-      <button
-        type="button"
-        title={t('Minimize')}
-        onClick={doMinimize}
-        aria-label={t('Minimize')}
-        className="wc-btn wc-minimize"
-      >
-        <WindowMinimizeIcon className="h-4 w-4 text-parchment" />
-      </button>
-      <button
-        type="button"
-        title={maximized ? t('Restore') : t('Maximize')}
-        onClick={doToggleMax}
-        aria-label={maximized ? t('Restore') : t('Maximize')}
-        className="wc-btn wc-maximize"
-      >
-        {maximized ? (
-          <WindowRestoreIcon className="h-4 w-4 text-parchment" />
-        ) : (
-          <WindowMaximizeIcon className="h-4 w-4 text-parchment" />
-        )}
-      </button>
-      <button
-        type="button"
-        title={t('Close')}
-        onClick={doClose}
-        aria-label={t('Close')}
-        className="wc-btn wc-close"
-      >
-        <WindowCloseIcon className="h-4 w-4 text-crimson" />
-      </button>
-    </div>
-  );
-}
-
 function RootLayout() {
   const t = useT();
   const location = useLocation();
@@ -519,14 +386,8 @@ function RootLayout() {
                   collapsed ? 'w-[var(--sidebar-collapsed-width)]' : 'w-72'
                 }`}
               >
-                <div
-                  className="sidebar-section shrink-0 py-app"
-                  data-tauri-drag-region={collapsed ? undefined : true}
-                >
-                  <div
-                    className="sidebar-header"
-                    data-tauri-drag-region={collapsed ? undefined : true}
-                  >
+                <div className="sidebar-section shrink-0 py-app">
+                  <div className="sidebar-header">
                     <div className="sidebar-brand">
                       <CachedImage
                         src="/logo.png"
@@ -537,7 +398,6 @@ function RootLayout() {
                     <div
                       className="sidebar-expanded-content min-w-0 overflow-hidden font-serif-italic text-lg leading-none text-parchment"
                       aria-hidden={collapsed}
-                      data-tauri-drag-region
                     >
                       <span className="block truncate">Ravenswatch</span>
                       <span className="block truncate text-sm leading-none text-ash">
@@ -562,10 +422,7 @@ function RootLayout() {
                   </div>
                 </div>
 
-                <nav
-                  className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-1"
-                  data-tauri-drag-region={collapsed ? undefined : true}
-                >
+                <nav className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-1">
                   <div className="sidebar-section sidebar-nav-content flex flex-col gap-app-sm">
                     {nav.map((n) => (
                       <Fragment key={n.to}>
@@ -586,18 +443,8 @@ function RootLayout() {
             )}
 
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-              {/* Reserve native dragging space independently of the sidebar.
-                  Keeping it in flow also leaves update banners clickable. */}
-              {inTauri() && !settingsOpen ? (
-                <div
-                  aria-hidden="true"
-                  data-tauri-drag-region
-                  className="relative z-30 h-12 shrink-0"
-                />
-              ) : null}
-              <WindowControls />
               {settingsOpen ? (
-                <header className="settings-shell-header" data-tauri-drag-region>
+                <header className="settings-shell-header">
                   <button
                     type="button"
                     className="settings-brand-link"
