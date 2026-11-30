@@ -22,7 +22,6 @@
  */
 
 export const zhCN: Record<string, string> = {
-  'Applying mods': '正在应用模组',
   'Preparing mods…': '正在准备模组…',
   'Building mod assets…': '正在构建模组资源…',
   'Restoring files…': '正在还原文件…',

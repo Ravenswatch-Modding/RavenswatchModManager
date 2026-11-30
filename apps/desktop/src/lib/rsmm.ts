@@ -153,7 +153,7 @@ export function writesGameState(args: string[]): boolean {
 async function rsmm<T = unknown>(args: string[], options: RsmmOptions = {}): Promise<T | null> {
   if (import.meta.env.DEV && LIBRARY_PREVIEW) {
     const { previewCommand } = await import('../dev/library-preview');
-    return previewCommand(args, options.profileId) as T;
+    return previewCommand(args, options.profileId, options) as T;
   }
   const fullArgs = ['json', ...args];
   let result: ExecResult;

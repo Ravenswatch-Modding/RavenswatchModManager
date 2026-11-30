@@ -1,9 +1,11 @@
+import { LoaderCircle } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { getApplyProgress, subscribeApplyProgress } from '../lib/apply-progress';
 import { useT } from '../lib/i18n-react';
+import './notification-surface.css';
 
 /** Visible for both Launch Modded and the explicit Apply mods command. */
-export function ApplyProgressBanner() {
+export function ApplyProgressToast() {
   const progress = useSyncExternalStore(subscribeApplyProgress, getApplyProgress, getApplyProgress);
   const t = useT();
   if (!progress) return null;
@@ -22,28 +24,35 @@ export function ApplyProgressBanner() {
       ? t('{completed} of {total} files', { completed: progress.completed, total })
       : undefined;
   return (
-    <div className="apply-progress shrink-0 px-app py-3">
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <span className="font-semibold text-parchment">{t('Applying mods')}</span>
-        <div className="flex flex-wrap gap-x-3 text-sm text-smoke">
-          <output>{label}</output>
-          {count ? <span className="tabular-nums">{count}</span> : null}
-        </div>
-      </div>
-      <div
-        role="progressbar"
-        aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent}
-        aria-valuetext={count}
-        className="apply-progress-track"
-        data-indeterminate={percent === undefined}
-      >
-        <div
-          className="apply-progress-fill"
-          style={{ width: percent === undefined ? '30%' : `${percent}%` }}
+    <div className="apply-progress-toast toast-card notification-surface grimoire-card grimoire-card--raised p-4">
+      <div className="flex items-center gap-3">
+        <LoaderCircle
+          className="apply-progress-spinner h-5 w-5 shrink-0 text-parchment"
+          aria-hidden
         />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-3">
+            <output className="min-w-0 font-medium leading-5 text-parchment">{label}</output>
+            {count ? (
+              <span className="shrink-0 text-sm tabular-nums text-smoke">{count}</span>
+            ) : null}
+          </div>
+          <div
+            role="progressbar"
+            aria-label={label}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            aria-valuetext={count}
+            className="apply-progress-track mt-2"
+            data-indeterminate={percent === undefined}
+          >
+            <div
+              className="apply-progress-fill"
+              style={{ width: percent === undefined ? '30%' : `${percent}%` }}
+            />
+          </div>
+        </div>
       </div>
     </div>
   );

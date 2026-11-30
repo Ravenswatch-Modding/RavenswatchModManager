@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ApplyProgressBanner } from '../components/apply-progress';
+import { ApplyProgressToast } from '../components/apply-progress';
 import { beginApplyProgress, getApplyProgress, parseApplyProgress } from './apply-progress';
 
 const line = (completed = 2, total: number | null = 5, phase = 'installing') =>
@@ -57,20 +57,20 @@ describe('apply progress protocol', () => {
   it('exposes phase counts to assistive technology without inventing unknown percentages', () => {
     const run = beginApplyProgress();
     try {
-      let markup = renderToStaticMarkup(<ApplyProgressBanner />);
+      let markup = renderToStaticMarkup(<ApplyProgressToast />);
       expect(markup).toContain('role="progressbar"');
       expect(markup).not.toContain('aria-valuenow');
       run.onStderr(line());
-      markup = renderToStaticMarkup(<ApplyProgressBanner />);
+      markup = renderToStaticMarkup(<ApplyProgressToast />);
       expect(markup).toContain('aria-valuenow="40"');
       expect(markup).toContain('aria-valuetext="2 of 5 files"');
       run.onStderr(line(999, 1000));
-      expect(renderToStaticMarkup(<ApplyProgressBanner />)).toContain('aria-valuenow="99"');
+      expect(renderToStaticMarkup(<ApplyProgressToast />)).toContain('aria-valuenow="99"');
       run.onStderr(line(0, null, 'finalizing'));
-      expect(renderToStaticMarkup(<ApplyProgressBanner />)).not.toContain('aria-valuenow');
+      expect(renderToStaticMarkup(<ApplyProgressToast />)).not.toContain('aria-valuenow');
     } finally {
       run.finish();
     }
-    expect(renderToStaticMarkup(<ApplyProgressBanner />)).toBe('');
+    expect(renderToStaticMarkup(<ApplyProgressToast />)).toBe('');
   });
 });
