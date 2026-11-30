@@ -10,8 +10,7 @@ import { CachedImage } from '@rsmm/ui';
  * learn what a particular grid is for.
  *
  * Layout follows the space the grid is GIVEN, measured, not the window size:
- * the same grid sits in a wide dialog, in the library's config view, and under
- * any UI scale, and a viewport breakpoint guessed wrong in all three. Columns
+ * the grid sits in a dialog that adapts to the window and UI scale. Columns
  * share that space and never overflow it.
  */
 import { Input } from '@rsmm/ui';

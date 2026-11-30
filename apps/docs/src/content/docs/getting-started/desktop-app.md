@@ -47,6 +47,19 @@ action.
 
 That's it. The game starts with your mods.
 
+### Install a ZIP from your computer
+
+1. Open **Library** and select the profile that should receive the mod.
+2. Press **Install from ZIP** beside the sort menu and choose a local `.zip` file.
+3. The mod appears in that profile, switched on. Press **Launch Modded** when
+   you are ready to play.
+
+The ZIP must contain `manifest.toml`, either at its root or inside a single
+folder named after the mod's ID. Install from ZIP installs the ZIP locally; it does
+not publish it to the registry. Cancelling the file picker changes nothing.
+If that mod is already installed in the profile, the app keeps its files and
+settings and asks you to uninstall it before importing another copy.
+
 ### What Launch Modded actually does
 
 1. It writes your switched-on mods into the game's files, keeping a copy of every
@@ -69,8 +82,8 @@ Every mod in the **Library** has a switch. Turn a mod off and it won't be used
 the next time you press **Launch Modded**. The mod stays on your computer, so you
 can turn it back on later.
 
-- **Change how the list looks** with the three buttons at the top of the
-  Library: cards, a compact list, or a view of every mod's settings at once.
+- **Sort the list** by load order, name, author, version, or category with the
+  menu at the top of the Library.
 - **Remove a mod for good** with its trash-can button. This deletes it from your
   computer.
 - **Some mods need other mods** to work. If one is missing, the mod shows a red
@@ -79,7 +92,7 @@ can turn it back on later.
 ## Change a mod's settings
 
 Some mods have options, like how strong an effect is or which items to ban.
-Those mods have a **settings** button on their card (an icon of sliders).
+Those mods have an always-visible **settings** button in their row (an icon of sliders).
 
 1. Open the mod's settings and change what you like.
 2. Press **Save**.

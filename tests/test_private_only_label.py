@@ -78,15 +78,28 @@ def test_pack_labels_a_gameplay_mod(tmp_path, monkeypatch, capsys):
     text = _pack(tmp_path, monkeypatch,
                  '[mod]\nid = "m"\nversion = "1.0.0"\ntags = ["heroes"]\n\n'
                  '[[content]]\nkind = "hero"\nid = "X"\n', {})
-    assert tomllib.loads(text)["mod"]["tags"] == ["heroes", "private-only"]
+    mod = tomllib.loads(text)["mod"]
+    assert mod["tags"] == ["heroes", "private-only"]
+    assert mod["multiplayer_scope"] == "deterministic-shared"
+    assert mod["sdk_version"] == ">=3.0,<4"
     assert "Private games only" in capsys.readouterr().out
 
 
-def test_pack_leaves_a_client_only_mod_alone(tmp_path, monkeypatch):
+def test_pack_derives_a_client_only_mods_scope(tmp_path, monkeypatch):
     manifest = '[mod]\nid = "m"\nversion = "1.0.0"\ntags = ["hud"]\n'
     text = _pack(tmp_path, monkeypatch, manifest,
                  {"init.lua": b'local R = require "rsmm"\nR.log("hi")\n'})
-    assert text == manifest
+    mod = tomllib.loads(text)["mod"]
+    assert mod == {**tomllib.loads(manifest)["mod"], "sdk_version": ">=3.0,<4",
+                   "multiplayer_scope": "cosmetic"}
+
+
+def test_pack_preserves_the_host_override_and_stamps_the_current_sdk(tmp_path, monkeypatch):
+    manifest = ('[mod]\nid = "m"\nsdk_version = ">=2.0,<3"\n'
+                'multiplayer_scope = "host-authoritative"\n\n[[patch]]\ntarget = "x"\n')
+    mod = tomllib.loads(_pack(tmp_path, monkeypatch, manifest, {}))["mod"]
+    assert mod["multiplayer_scope"] == "host-authoritative"
+    assert mod["sdk_version"] == ">=3.0,<4"
 
 
 def test_publish_metadata_carries_the_label(tmp_path, monkeypatch):
@@ -94,7 +107,7 @@ def test_publish_metadata_carries_the_label(tmp_path, monkeypatch):
     mods = tmp_path / "mods"
     (mods / "m").mkdir(parents=True)
     (mods / "m" / "manifest.toml").write_text(
-        '[mod]\nid = "m"\nversion = "1.0.0"\ntags = ["heroes"]\n\n'
+        '[mod]\nid = "m"\nversion = "1.0.0"\ntags = ["heroes"]\nenabled = false\n\n'
         '[[patch]]\ntarget = "x"\n', encoding="utf-8")
     dist = tmp_path / "dist"
     dist.mkdir()
@@ -105,6 +118,8 @@ def test_publish_metadata_carries_the_label(tmp_path, monkeypatch):
     out = json_bridge.pack_mod_metadata("m")
     assert out["ok"] and out["privateOnly"] is True and out["privateOnlyReasons"]
     assert out["manifest"]["tags"] == ["heroes", "private-only"]
+    assert "enabled" not in out["manifest"]
+    assert out["manifest"]["sdk_version"] == ">=3.0,<4"
 
 
 # ---- the store's copy of the check (packages/schemas/src/mod-scope.ts) --------

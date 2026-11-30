@@ -19,6 +19,7 @@ from .api import sdk_export
 from .config import ConfigSchema, ConfigStore
 from .content import ContentRef, ContentRegistry, _deref
 from .i18n import KEY_RE, SUPPORTED_LOCALES
+from .manifest_spec import SDK_RANGE
 
 _ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
 
@@ -593,7 +594,7 @@ class ModBuilder:
             f"version = {self._toml_str(self.version)}",
             f"author = {self._toml_str(self.author)}",
             f'enabled = {"true" if self.enabled else "false"}',
-            'sdk_version = ">=3.0,<4"',
+            f'sdk_version = "{SDK_RANGE}"',
         ]
         if self.experimental:
             lines.append("experimental = true")

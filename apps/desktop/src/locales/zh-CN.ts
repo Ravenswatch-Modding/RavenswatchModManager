@@ -22,6 +22,12 @@
  */
 
 export const zhCN: Record<string, string> = {
+  'Install from ZIP': '从 ZIP 安装',
+  'Install a local mod ZIP into this profile': '将本地模组 ZIP 安装到此方案',
+  'Open the desktop app to install a ZIP from your computer.':
+    '请打开桌面应用以安装电脑上的模组 ZIP。',
+  'Could not install the selected mod.': '无法安装所选模组。',
+  'Installed {name}.': '已安装模组 {name}。',
   '{active} / {total} active': '{active} / {total} 已启用',
   'Actions for {name}': '{name} 的操作',
   Duplicate: '复制',
@@ -130,7 +136,6 @@ export const zhCN: Record<string, string> = {
   'Show mods': '显示模组',
   'Sort by': '排序方式',
   'Top rated': '评分最高',
-  'Discard unsaved changes?': '放弃未保存的更改？',
   'Restart the game': '重启游戏',
   'Restore original files?': '还原原始文件？',
   'Run {command}?': '运行 {command}？',
@@ -220,7 +225,6 @@ export const zhCN: Record<string, string> = {
     '配置在游戏加载时读取，并在启动时写入游戏资源——修改需要完全重启游戏，仅开始新一局无效。',
   'Config is read at game load — changes need a full game restart, not just a new run.':
     '配置在游戏加载时读取——修改需要完全重启游戏，仅开始新一局无效。',
-  'Config view': '配置视图',
   'Configure this mod': '配置此模组',
   'Configure {name}': '配置 {name}',
   "Configure — open this mod's settings": '配置——打开此模组的设置',
@@ -415,7 +419,6 @@ export const zhCN: Record<string, string> = {
   License: '许可证',
   List: '列表视图',
   'List local mods': '列出本地模组',
-  'List view': '列表视图',
   'Load order': '加载顺序',
   'Loader DLL': '加载器 DLL',
   'Loader features': '加载器功能',
@@ -504,7 +507,6 @@ export const zhCN: Record<string, string> = {
   'No lines match the current filters.': '没有符合当前筛选条件的日志行。',
   'No loader log yet. It appears the first time you launch Modded with the script loader installed — asset and texture mods work without it and never write here.':
     '暂无加载器日志。首次在安装脚本加载器后启动模组版时才会生成——资源与贴图模组无需加载器，也不会写入这里。',
-  'No mod in this section declares config fields.': '此分类下没有模组声明配置项。',
   'No mod matches “{slug}”.': '没有匹配“{slug}”的模组。',
   'No mods found on disk yet. Browse the index to add your first.':
     '磁盘上还没有模组。到索引里逛逛，添加第一个吧。',
@@ -646,7 +648,6 @@ export const zhCN: Record<string, string> = {
   'Same file': '同一文件',
   'Your system serif everywhere, for long reading.': '全程使用系统衬线字体，适合长时间阅读。',
   Save: '保存',
-  'Save or reset before leaving.': '离开前请保存或重置。',
   'Saved — the running game will not see it.': '已保存——正在运行的游戏读不到它。',
   'Saving…': '正在保存…',
   'Screenshot {n}': '截图 {n}',
@@ -808,7 +809,6 @@ export const zhCN: Record<string, string> = {
   'Working…': '处理中…',
   'Write the current profile into the game install without launching.':
     '把当前方案写入游戏安装目录，但不启动游戏。',
-  'You have unsaved config changes. Discard them?': '你有未保存的配置更改，要放弃吗？',
   'Your Ravenswatch install could not be found.': '找不到你的 Ravenswatch 安装目录。',
   'Your Windows account name, home folder, e-mail addresses, Steam IDs, player names and IP addresses are replaced with placeholders. Check the preview — this is pattern matching, not a guarantee.':
     '你的 Windows 账户名、主目录、电子邮箱、Steam ID、玩家名称和 IP 地址会被替换成占位符。请自行检查预览——这只是模式匹配，并不能保证万无一失。',
@@ -922,8 +922,6 @@ export const zhCN: Record<string, string> = {
     '有 {n} 项检查需要处理，否则模组无法正常应用。',
   '{n} collision among enabled mods in {profile}.': '{profile} 中已启用的模组之间有 {n} 处冲突。',
   '{n} collisions among enabled mods in {profile}.': '{profile} 中已启用的模组之间有 {n} 处冲突。',
-  '{n} config panel has unsaved changes.': '有 {n} 个配置面板存在未保存的更改。',
-  '{n} config panels have unsaved changes.': '有 {n} 个配置面板存在未保存的更改。',
   '{n} conflict between enabled mods.': '已启用的模组之间有 {n} 处冲突。',
   '{n} conflicts between enabled mods.': '已启用的模组之间有 {n} 处冲突。',
   '{n} error': '{n} 个错误',

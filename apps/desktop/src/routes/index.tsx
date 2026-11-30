@@ -7,14 +7,14 @@ import {
 } from '@rsmm/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
-import { AlertTriangle, ArrowRight, Rows3, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, CopyButton, EmptyState, Fleuron, InkSwitch, MonoTag } from '../components/chrome';
 import { ConfigButton } from '../components/config-button';
 import { useConfirmDisableHook } from '../components/disable-hook-consent';
+import { InstallLocalModButton } from '../components/install-local-mod-button';
 import { LibraryEmptyState } from '../components/library-empty-state';
-import { ModConfigPanel } from '../components/mod-config-panel';
 import { OverlayButton } from '../components/overlay-button';
 import { ProfilePopover } from '../components/profile-popover';
 import { SetupBanner } from '../components/setup-banner';
@@ -51,27 +51,9 @@ import {
   useApp,
 } from '../store';
 
-type ViewMode = 'list' | 'config';
-
-const VIEW_MODES: ViewMode[] = ['list', 'config'];
-
-/**
- * The view lives in the URL so the per-mod Configure button can link straight
- * into the config view. It used to link to the mod's store page, which is no
- * longer where settings live.
- */
 export const Route = createFileRoute('/')({
   component: LibraryPage,
-  validateSearch: (search: Record<string, unknown>): { view?: ViewMode } => {
-    const v = search.view;
-    return typeof v === 'string' && (VIEW_MODES as string[]).includes(v)
-      ? { view: v as ViewMode }
-      : { view: 'list' };
-  },
 });
-
-/** Anchor a config panel carries, so Configure can scroll to one mod. */
-export const configAnchorId = (modId: string) => `mod-config-${modId}`;
 
 /** English sources; render sites pass them through `t()`. */
 const CATEGORY_LABEL: Record<ModCategory, string> = {
@@ -120,8 +102,6 @@ function LibraryPage() {
   const syncLocalMods = useApp((s) => s.syncLocalMods);
   const adoptMods = useApp((s) => s.adoptMods);
   const activeProfileId = useApp((s) => s.activeProfileId);
-  const search = Route.useSearch();
-  const view = search.view ?? 'list';
   const { query, category, status, sort } = useListingViewState((s) => s.library);
   const updateView = useListingViewState((s) => s.updateLibrary);
   const setQuery = (query: string) => updateView({ query });
@@ -129,7 +109,6 @@ function LibraryPage() {
   const setStatus = (status: LibraryStatusFilter) => updateView({ status });
   const setSort = (sort: LibrarySort) => updateView({ sort });
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [dirtyConfigs, setDirtyConfigs] = useState<Set<string>>(new Set());
   const localModsState = useApp((s) => s.localMods);
   const installedSlugs = useMemo(
     () => [...new Set(Object.values(localModsState).map((mod) => mod.slug))].sort(),
@@ -194,45 +173,6 @@ function LibraryPage() {
 
   // Search has its own clear control; the badge counts dialog filters only.
   const filterCount = countLibraryFilters({ category, status, query: '' });
-  const hasDirtyConfigs = dirtyConfigs.size > 0;
-  const markConfigDirty = useCallback((id: string, dirty: boolean) => {
-    setDirtyConfigs((current) => {
-      const next = new Set(current);
-      if (dirty) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!hasDirtyConfigs) return;
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [hasDirtyConfigs]);
-
-  const changeView = async (next: ViewMode) => {
-    if (view === 'config' && next !== 'config' && hasDirtyConfigs) {
-      // NOT `window.confirm`: a Tauri webview can answer a native confirm
-      // without ever showing it, which makes the control that raised it look
-      // dead (see the note in components/config-button.tsx). Losing typed-in
-      // config is exactly the prompt that must not be skippable.
-      const ok = await dialog.confirm({
-        title: t('Discard unsaved changes?'),
-        body: t('You have unsaved config changes. Discard them?'),
-        confirmLabel: t('Discard'),
-        destructive: true,
-      });
-      if (!ok) return;
-    }
-    // Keep the URL in step so a Configure link and the toolbar agree, and so
-    // the view survives a reload.
-    void navigate({ to: '/', search: next === 'list' ? {} : { view: next }, replace: true });
-  };
-
   // Shared with the mod detail page so both screens honour the same
   // dependency prompts.
   const { toggle: handleToggle } = useModToggle();
@@ -303,7 +243,13 @@ function LibraryPage() {
   if (installed.length === 0) {
     return (
       <div className="library-empty-page">
-        <LibraryHeader />
+        <LibraryHeader
+          controls={
+            <div className="ml-auto">
+              <InstallLocalModButton />
+            </div>
+          }
+        />
         <LibraryEmptyState
           title={
             <Link to="/browse" className="empty-grimoire-link">
@@ -325,7 +271,13 @@ function LibraryPage() {
       <div className="library-empty-page">
         <div className="space-y-app">
           <SetupBanner />
-          <LibraryHeader />
+          <LibraryHeader
+            controls={
+              <div className="ml-auto">
+                <InstallLocalModButton />
+              </div>
+            }
+          />
         </div>
         <LibraryEmptyState
           title={t('“{name}” has no mods yet', { name: profile.name })}
@@ -407,27 +359,7 @@ function LibraryPage() {
                   { value: 'version', label: t('Version') },
                 ]}
               />
-              <fieldset className="registry-view-switch">
-                <legend className="sr-only">{t('Layout')}</legend>
-                <button
-                  type="button"
-                  className="registry-icon-button"
-                  onClick={() => void changeView('list')}
-                  aria-pressed={view === 'list'}
-                  aria-label={t('List view')}
-                >
-                  <Rows3 size={18} aria-hidden />
-                </button>
-                <button
-                  type="button"
-                  className="registry-icon-button"
-                  onClick={() => void changeView('config')}
-                  aria-pressed={view === 'config'}
-                  aria-label={t('Config view')}
-                >
-                  <SlidersHorizontal size={18} aria-hidden />
-                </button>
-              </fieldset>
+              <InstallLocalModButton />
             </div>
           </>
         }
@@ -562,60 +494,19 @@ function LibraryPage() {
                 <Fleuron />
               </>
             ) : null}
-            {view === 'list' ? (
-              <ListView
-                items={items}
-                profile={profile}
-                onToggle={handleToggle}
-                onUninstall={uninstall}
-                uninstalling={uninstalling}
-                onReorder={reorderMod}
-                conflictCounts={conflictCountByMod}
-                missingDeps={missingDepCounts}
-                privateOnlySlugs={privateOnlyRegistry.data}
-              />
-            ) : (
-              <div className="space-y-4">
-                {/* Only configurable mods appear here. Rendering a full "declares
-                  no editable config fields" panel for every other mod buried
-                  the two that had settings under eighteen that did not. */}
-                {items.filter(({ id }) => getMod(id)?.hasConfig).length === 0 ? (
-                  <p className="font-mono text-ash">
-                    {t('No mod in this section declares config fields.')}
-                  </p>
-                ) : null}
-                {items.map(({ id }) => {
-                  const mod = getMod(id);
-                  if (!mod?.hasConfig) return null;
-                  return (
-                    <div key={id} id={configAnchorId(id)}>
-                      <ModConfigPanel
-                        modId={id}
-                        modName={mod.name}
-                        enabled={isEnabledIn(profile, id)}
-                        onToggleEnabled={() => handleToggle(id)}
-                        onDirtyChange={markConfigDirty}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            <ListView
+              items={items}
+              profile={profile}
+              onToggle={handleToggle}
+              onUninstall={uninstall}
+              uninstalling={uninstalling}
+              onReorder={reorderMod}
+              conflictCounts={conflictCountByMod}
+              missingDeps={missingDepCounts}
+              privateOnlySlugs={privateOnlyRegistry.data}
+            />
           </section>
         ))}
-
-        {view === 'config' && hasDirtyConfigs ? (
-          <div className="ember-banner flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3">
-            <span className="font-serif-italic text-base">
-              {t.n(
-                dirtyConfigs.size,
-                '{n} config panel has unsaved changes.',
-                '{n} config panels have unsaved changes.',
-              )}
-            </span>
-            <span className="font-mono text-ash">{t('Save or reset before leaving.')}</span>
-          </div>
-        ) : null}
 
         {!localModsLoading && filtered.length === 0 ? (
           <EmptyState

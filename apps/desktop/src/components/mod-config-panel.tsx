@@ -1,7 +1,7 @@
 import { CachedImage } from '@rsmm/ui';
 import { Input } from '@rsmm/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { LIBRARY_PREVIEW } from '../lib/browser-preview';
 import { t as tr } from '../lib/i18n';
 import { useT } from '../lib/i18n-react';
@@ -26,23 +26,18 @@ export function ModConfigPanel({
   onToggleEnabled,
   onDirtyChange,
   onWideChange,
-  frameless,
 }: {
   modId: string;
   modName: string;
   enabled?: boolean;
   onToggleEnabled?: () => void;
-  onDirtyChange?: (modId: string, dirty: boolean) => void;
+  onDirtyChange?: (dirty: boolean) => void;
   /** Told whether the schema holds an editor that wants a wide host (an
    * `item-grid`), so a dialog can grow instead of cramming it. */
   onWideChange?: (wide: boolean) => void;
-  /** Drop the panel's own card chrome — for a host that already draws one
-   * (the per-mod config dialog), where nesting two cards doubles the border. */
-  frameless?: boolean;
 }) {
   const t = useT();
   const queryClient = useQueryClient();
-  const Shell = frameless ? FramelessShell : Panel;
   const [draft, setDraft] = useState<Record<string, ConfigValue>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
 
@@ -126,9 +121,9 @@ export function ModConfigPanel({
   );
 
   useEffect(() => {
-    onDirtyChange?.(modId, isDirty);
-    return () => onDirtyChange?.(modId, false);
-  }, [isDirty, onDirtyChange, modId]);
+    onDirtyChange?.(isDirty);
+    return () => onDirtyChange?.(false);
+  }, [isDirty, onDirtyChange]);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -142,7 +137,7 @@ export function ModConfigPanel({
 
   if (configQuery.isLoading) {
     return (
-      <Shell>
+      <div>
         <h3 className="font-fraktur text-xl text-parchment mb-3">{t('Config')}</h3>
         <Fleuron />
         {/* Say what the wait IS. A field backed by a catalog provider decodes
@@ -157,34 +152,34 @@ export function ModConfigPanel({
           <div className="h-10 rounded bg-oxblood/15" />
           <div className="h-10 rounded bg-oxblood/15" />
         </div>
-      </Shell>
+      </div>
     );
   }
 
   if (configQuery.error) {
     return (
-      <Shell>
+      <div>
         <h3 className="font-fraktur text-xl text-parchment mb-3">{t('Config')}</h3>
         <Fleuron />
         <p className="mt-4 text-sm text-ash">{configQuery.error.message}</p>
-      </Shell>
+      </div>
     );
   }
 
   if (!keys.length) {
     return (
-      <Shell>
+      <div>
         <h3 className="font-fraktur text-xl text-parchment mb-3">{t('Config')}</h3>
         <Fleuron />
         <p className="mt-4 text-sm text-ash">
           {t('This mod does not declare any editable config fields.')}
         </p>
-      </Shell>
+      </div>
     );
   }
 
   return (
-    <Shell>
+    <div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-fraktur text-xl text-parchment mb-3">{t('Config')}</h3>
@@ -294,17 +289,13 @@ export function ModConfigPanel({
               )}
         </p>
       )}
-    </Shell>
+    </div>
   );
 }
 
 /** Option sources whose selection is read by the mod at runtime and never
  *  baked into cooked assets (see `rsmm.sdk.config_choices.PROVIDERS`). */
 const RUNTIME_ONLY_SOURCES = new Set(['fmod-sounds']);
-
-function FramelessShell({ children }: { children: ReactNode }) {
-  return <div>{children}</div>;
-}
 
 /** Per-group accent, cycled by the order groups first appear.
  *

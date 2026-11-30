@@ -13,6 +13,7 @@ from rsmm.cli import apply_mods, cmd_pack, lint, merge
 from rsmm.engine import mod_scope
 from rsmm.manifest_graph import load_manifests
 from rsmm.sdk.manifest import load_manifest
+from rsmm.sdk.manifest_spec import SDK_RANGE
 
 META = ('[mod]\nid = "Split"\nname = "Split"\nversion = "1.0.0"\n'
         'author = "a"\ndescription = "d"\nlicense = "MIT"\ntags = ["balance"]\n'
@@ -217,8 +218,19 @@ def run_pack(root, tmp_path, monkeypatch):
     return cmd_pack.main(["Split"])
 
 
-def test_pack_round_trip_preserves_fragments_and_gameplay_label(tmp_path, monkeypatch):
-    root = make_mod(tmp_path, {"content/items.toml": ITEM, "patches/stats.toml": PATCH})
+@pytest.mark.parametrize("declared_scope, expected_scope", [
+    (None, "deterministic-shared"),
+    ("cosmetic", "deterministic-shared"),
+    ("host-authoritative", "host-authoritative"),
+])
+def test_pack_round_trip_preserves_fragments_and_pack_defaults(
+        tmp_path, monkeypatch, declared_scope, expected_scope):
+    metadata = 'enabled = false\nsdk_version = ">=2.0,<3"\n'
+    if declared_scope:
+        metadata += f'multiplayer_scope = "{declared_scope}"\n'
+    root = make_mod(tmp_path, {"content/items.toml": ITEM, "patches/stats.toml": PATCH},
+                    inline=metadata)
+    original = (root / "manifest.toml").read_bytes()
     assert run_pack(root, tmp_path, monkeypatch) == 0
     with zipfile.ZipFile(tmp_path / "dist/Split.zip") as zf:
         assert zf.read("Split/content/items.toml").decode() == ITEM
@@ -229,6 +241,24 @@ def test_pack_round_trip_preserves_fragments_and_gameplay_label(tmp_path, monkey
     doc = load_manifest(unpacked / "manifest.toml")
     assert doc["patch"] == load_manifest(root / "manifest.toml")["patch"]
     assert "private-only" in doc["mod"]["tags"]
+    assert "enabled" not in doc["mod"]
+    assert doc["mod"]["sdk_version"] == SDK_RANGE
+    assert doc["mod"]["multiplayer_scope"] == expected_scope
+    assert doc["include"] == ["content/items.toml", "patches/stats.toml"]
+    assert (root / "manifest.toml").read_bytes() == original
+
+
+def test_pack_derives_cosmetic_scope_from_included_mesh(tmp_path, monkeypatch):
+    root = make_mod(tmp_path, {"content/mesh.toml":
+                              '[[content]]\nkind = "mesh"\nid = "appearance"\n'},
+                    inline='enabled = true\n')
+    assert run_pack(root, tmp_path, monkeypatch) == 0
+    with zipfile.ZipFile(tmp_path / "dist/Split.zip") as zf:
+        doc = tomllib.loads(zf.read("Split/manifest.toml").decode())
+    assert doc["mod"]["multiplayer_scope"] == "cosmetic"
+    assert doc["mod"]["sdk_version"] == SDK_RANGE
+    assert "enabled" not in doc["mod"]
+    assert "private-only" not in doc["mod"]["tags"]
 
 
 @pytest.mark.parametrize("name", ["missing.toml", "config.toml", "nested/config.toml"])

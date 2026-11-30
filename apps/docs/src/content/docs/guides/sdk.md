@@ -111,9 +111,7 @@ name = "My Mod"
 version = "1.2.3"             # semver
 author = "Me"
 description = "..."
-enabled = true
 
-sdk_version = ">=3.0,<4"      # required SDK API
 target_game_build = "1.2.3"   # what game version it was built for
 load_order = 100              # tiebreak ordering
 priority   = 0

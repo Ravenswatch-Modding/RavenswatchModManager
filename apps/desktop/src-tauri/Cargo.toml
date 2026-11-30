@@ -23,6 +23,8 @@ tauri-plugin-deep-link = "2"
 tauri-plugin-os = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Share Tauri's GTK 0.18 stack on Linux.
+rfd = { version = "0.15.4", default-features = false, features = ["gtk3"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

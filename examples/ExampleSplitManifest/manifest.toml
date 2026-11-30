@@ -13,4 +13,3 @@ license = "MIT"
 tags = ["balance"]
 enabled = false
 experimental = true
-multiplayer_scope = "deterministic-shared"
