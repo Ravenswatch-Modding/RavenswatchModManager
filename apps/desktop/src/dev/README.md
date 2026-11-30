@@ -11,7 +11,7 @@ sample settings. Edit `library-preview.ts` to change the fixtures.
 Some sample mods use bundled hero art as thumbnails and private-game tags;
 the rest exercise the shared cover fallback.
 
-Search, filters, list/config views, toggles, load order,
+Search, filters, per-mod config dialogs, toggles, load order,
 uninstall, and profile management work against memory. Reload to restore the
 fixtures. The preview remains enabled while navigating in the same browser
 tab; **Exit preview** returns to ordinary browser mode.
