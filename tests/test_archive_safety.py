@@ -7,6 +7,7 @@ the mod id inside it used to reach `shutil.rmtree` unvalidated.
 
 from __future__ import annotations
 
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -406,18 +407,18 @@ def _pack_manifest(tmp_path, monkeypatch, mod_id: str, manifest: str) -> str:
     # "Private games only" (a game-data override would, and change the text).
     (d / "assets" / "a.png.Texture.dxt").write_bytes(b"my own bytes")
     assert _run_pack(tmp_path, monkeypatch, mod_id) == 0
+    assert (d / "manifest.toml").read_bytes() == manifest.encode("utf-8")
     with zipfile.ZipFile(tmp_path / "dist" / f"{mod_id}.zip") as zf:
         return zf.read(f"{mod_id}/manifest.toml").decode("utf-8")
 
 
-def test_pack_stamps_a_disabled_mod_as_enabled(tmp_path, monkeypatch, capsys):
+def test_pack_omits_a_disabled_mods_local_flag(tmp_path, monkeypatch, capsys):
     packed = _pack_manifest(
         tmp_path, monkeypatch, "Offish",
         '[mod]\nid = "Offish"\nenabled     = false\nload_order  = 60\n')
-    # Alignment is preserved: the manifest is a file authors read and edit.
-    assert "enabled     = true" in packed
-    assert "false" not in packed
-    assert "packed as enabled" in capsys.readouterr().out
+    assert "enabled" not in tomllib.loads(packed)["mod"]
+    assert "load_order  = 60" in packed
+    assert "omitted local [mod].enabled" in capsys.readouterr().out
 
 
 def test_pack_leaves_other_tables_alone(tmp_path, monkeypatch):
@@ -427,14 +428,14 @@ def test_pack_leaves_other_tables_alone(tmp_path, monkeypatch):
         tmp_path, monkeypatch, "Tables",
         '[mod]\nid = "Tables"\nenabled = false\n\n[overlay]\nenabled = false\n')
     mod, _, overlay = packed.partition("[overlay]")
-    assert "enabled = true" in mod
+    assert "enabled" not in mod
     assert "enabled = false" in overlay
 
 
-def test_pack_does_not_rewrite_an_already_enabled_manifest(tmp_path, monkeypatch, capsys):
+def test_pack_also_omits_a_true_enabled_flag(tmp_path, monkeypatch):
     src = '[mod]\nid = "OnAlready"\nenabled = true\n'
-    assert _pack_manifest(tmp_path, monkeypatch, "OnAlready", src) == src
-    assert "packed as enabled" not in capsys.readouterr().out
+    assert "enabled" not in tomllib.loads(_pack_manifest(
+        tmp_path, monkeypatch, "OnAlready", src))["mod"]
 
 
 def test_pack_preserves_windows_line_endings(tmp_path, monkeypatch):
@@ -445,8 +446,19 @@ def test_pack_preserves_windows_line_endings(tmp_path, monkeypatch):
     """
     crlf = '[mod]\r\nid = "Crlf"\r\nenabled     = false\r\n'
     packed = _pack_manifest(tmp_path, monkeypatch, "Crlf", crlf)
-    assert packed == crlf.replace("enabled     = false", "enabled     = true")
-    assert packed.count("\r\n") == crlf.count("\r\n")
+    assert packed == crlf.replace("enabled     = false\r\n", "")
+
+
+@pytest.mark.parametrize("source", [
+    '["mod"] # header\nid = "M"\n  "enabled" = "off"\n',
+    'mod.id = "M"\nmod.enabled = false\n',
+    'mod = { id = "M", enabled = false }\n',
+    '[mod]\nid = "M"\ndescription = """\nenabled = true\n"""\nenabled = false\n',
+])
+def test_pack_strips_only_the_parsed_mod_flag(tmp_path, monkeypatch, source):
+    expected = tomllib.loads(source)
+    del expected["mod"]["enabled"]
+    assert tomllib.loads(_pack_manifest(tmp_path, monkeypatch, "M", source)) == expected
 
 
 def test_pack_leaves_out_files_a_kind_rebuilds_from_the_install(tmp_path, monkeypatch, capsys):

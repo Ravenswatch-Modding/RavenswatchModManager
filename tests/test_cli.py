@@ -88,36 +88,33 @@ def test_dispatch_new_duplicate(tmp_path, monkeypatch):
     assert rc == 1
 
 
-def test_cmd_new_confirmed_kind_enabled(tmp_path, monkeypatch):
-    """A confirmed kind (item) scaffolds enabled, no experimental flag."""
+def test_cmd_new_confirmed_kind_uses_default_enablement(tmp_path, monkeypatch):
     from rsmm.cli.cmd_new import main
     monkeypatch.setattr("rsmm.cli.cmd_new.MODS_DIR", tmp_path / "mods")
     assert main(["MyItem", "--kind", "item"]) == 0
     text = (tmp_path / "mods" / "MyItem" / "manifest.toml").read_text("utf-8")
-    assert "enabled     = true" in text
-    assert "experimental = true" not in text
+    manifest = tomllib.loads(text)
+    assert "enabled" not in manifest["mod"]
+    assert "experimental" not in manifest["mod"]
     # Asserted on the parsed value, not the quoting: scaffolded strings are
     # emitted as TOML *literal* strings so cooked icon paths keep their
     # backslashes.
     assert tomllib.loads(text)["content"][0]["base"] == "Armor_Per_Object"
 
 
-def test_cmd_new_experimental_kind_opts_in(tmp_path, monkeypatch):
-    """Non-confirmed kinds scaffold experimental = true + disabled, so the
-    output lints clean instead of failing the confidence gate (regression:
-    `rsmm new x --kind enemy` previously emitted a manifest its own linter
-    rejected)."""
+def test_cmd_new_experimental_kind_requires_author_opt_in(tmp_path, monkeypatch):
     from rsmm.cli.cmd_new import main
     monkeypatch.setattr("rsmm.cli.cmd_new.MODS_DIR", tmp_path / "mods")
     for kind in ("map",):
         assert main([f"Mod_{kind}", "--kind", kind]) == 0
         text = (tmp_path / "mods" / f"Mod_{kind}" / "manifest.toml").read_text("utf-8")
-        assert "experimental = true" in text
-        assert "enabled     = false" in text
+        assert "# experimental = true" in text
+        assert "experimental" not in tomllib.loads(text)["mod"]
+        assert "enabled" not in tomllib.loads(text)["mod"]
 
 
 def test_cmd_new_scaffold_lints_clean(tmp_path, monkeypatch):
-    """Every `rsmm new --kind X` scaffold passes `rsmm lint` (rc 0)."""
+    """Each scaffold passes lint once the author opts into experimental edits."""
     from rsmm.cli import cmd_new, lint
     mods = tmp_path / "mods"
     monkeypatch.setattr("rsmm.cli.cmd_new.MODS_DIR", mods)
@@ -125,6 +122,11 @@ def test_cmd_new_scaffold_lints_clean(tmp_path, monkeypatch):
     for kind in ("item", "talent", "enemy", "boss", "hero", "map"):
         mid = f"L_{kind}"
         assert cmd_new.main([mid, "--kind", kind]) == 0
+        path = mods / mid / "manifest.toml"
+        text = path.read_text(encoding="utf-8")
+        if "# experimental = true" in text:
+            path.write_text(text.replace("# experimental = true", "experimental = true"),
+                            encoding="utf-8")
         monkeypatch.setattr(sys, "argv", ["lint", mid])
         assert lint.main() == 0, f"scaffold for kind {kind!r} failed lint"
 

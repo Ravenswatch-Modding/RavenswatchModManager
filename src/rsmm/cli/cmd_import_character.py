@@ -125,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     lines = ["[mod]", f"id          = {_toml_str(args.mod)}",
              f"name        = {_toml_str(args.mod)}", 'version     = "0.1.0"',
              f"description = {_toml_str(f'Character edits imported from {args.glb.name}.')}",
-             'author      = "you"', "enabled     = true", 'sdk_version = ">=3.0,<4"',
+             'author      = "you"', 'sdk_version = ">=3.0,<4"',
              'multiplayer_scope = "cosmetic"']
     for name, target, rot in clips:
         lines += ["", f"# moved up to {rot:.1f} degrees from the shipped clip",

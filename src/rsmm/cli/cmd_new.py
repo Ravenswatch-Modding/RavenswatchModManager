@@ -382,9 +382,7 @@ def main(argv: list[str] | None = None) -> int:
 
     (target / "assets").mkdir(parents=True)
 
-    # Non-confirmed kinds must opt into [mod] experimental = true (the lint
-    # confidence gate rejects them otherwise) and ship disabled by default so
-    # a scaffolded experimental/guess mod doesn't auto-apply unverified bytes.
+    # Keep the opt-in explicit so a new scaffold cannot apply unverified bytes.
     conf = kind_confidence(kind) if kind else "confirmed"
     experimental = conf != "confirmed"
 
@@ -402,7 +400,6 @@ def main(argv: list[str] | None = None) -> int:
         (f'author      = {_toml_str(author)}' if author else
          'author      = "you"           # <- your name; `rsmm lint` flags this default'),
         f'description = {_toml_str(opts["desc"] or "")}',
-        f"enabled     = {'false' if experimental else 'true'}",
         'sdk_version = ">=3.0,<4"',
         # Scaffold what the store card renders, rather than leaving an author
         # to discover the fields exist only when their published mod shows up
@@ -415,8 +412,7 @@ def main(argv: list[str] | None = None) -> int:
     ]
     if experimental:
         manifest.append(
-            f"experimental = true            # kind {kind!r} is {conf!r}, "
-            "not verified in-game")
+            f"# experimental = true          # opt in to the {conf} {kind!r} kind")
     if kind == "talent":
         # Talent edits a vanilla hero entity in place — no base clone, no
         # name/description; it keys off `hero` + `value_patches`.
@@ -508,9 +504,8 @@ def main(argv: list[str] | None = None) -> int:
     for note in notes:
         print(f"  · {note}")
     if experimental:
-        print(f"  ! kind {kind!r} is {conf!r}: emitted bytes are NOT verified "
-              "in-game. Scaffolded with experimental = true and enabled = "
-              "false. Flip enabled once you've confirmed it loads.")
+        print(f"  ! kind {kind!r} is {conf!r}. Uncomment experimental = true "
+              "in manifest.toml when you're ready to test it.")
     if kind == "item" and resolved_base:
         print(f"Next: `rsmm items show {resolved_base}` to see every editable "
               f"field, then `rsmm lint {mod_id}` and `rsmm apply`.")
