@@ -47,7 +47,12 @@ def test_a_changed_field_carries_the_value_it_replaced():
 
 def test_steps_render_as_manifest_toml():
     import tomllib
-    steps = [{"set": "A.value", "value": 0.2}, {"link": "B.on_end", "to": ""}]
+    steps = [
+        {"set": "A.value", "value": 0.2},
+        {"link": "B.on_end", "to": ""},
+        {"each": [4, 6], "clone": {"A {n}": "B {n}"}},
+        {"each": [4, 6], "set": "B {n}.value", "values": [0.2, 0.3, 0.4]},
+    ]
     assert tomllib.loads(AE.steps_toml(steps))["content"]["abilities"] == steps
 
 

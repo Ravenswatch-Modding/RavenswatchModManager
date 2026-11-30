@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sys
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -18,60 +19,82 @@ from rsmm.engine.paths import (
     dist_out_dir,
 )
 from rsmm.sdk import archive
+from rsmm.sdk.manifest_spec import SDK_RANGE
 
 _ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
 
-# `enabled = <bool>` as it appears in a manifest, alignment padding and all.
-# Anchored to the line so a commented-out copy or an `enabled` key nested in
-# another table is not what gets rewritten (the [mod] section is isolated
-# first, see _stamp_enabled).
-# CRLF-safe by construction: the manifest is read with newline="" so a Windows
-# author's line endings survive the round trip, which means every pattern here
-# has to tolerate a \r sitting where it expects end-of-line. `\s` would swallow
-# it (and the blank lines after it), so runs of horizontal space are spelled
-# [^\S\r\n] throughout.
-_MOD_TABLE_RE = re.compile(r"^\[mod\][^\S\r\n]*\r?\n?", re.MULTILINE)
-_TABLE_RE = re.compile(r"^\[", re.MULTILINE)
-_ENABLED_RE = re.compile(
-    r"^(?P<lhs>enabled[^\S\r\n]*=[^\S\r\n]*)(?:true|false)"
-    r"(?P<rest>[^\S\r\n]*(?:#[^\r\n]*)?\r?)$",
-    re.MULTILINE)
+_MOD_KEY = r"""(?:mod|"mod"|'mod')"""
+_INLINE_MOD_RE = re.compile(rf"^[ \t]*{_MOD_KEY}[ \t]*=[ \t]*\{{[^\r\n]*\}}[ \t]*(?:#[^\r\n]*)?",
+                            re.MULTILINE)
 
 
-def _stamp_enabled(text: str) -> str | None:
-    """Return `text` with `[mod].enabled` forced to true, or None if it
-    already is (or the key is absent, which the loader reads as true).
+def _matching_manifest(text: str, expected: dict) -> bool:
+    try:
+        return tomllib.loads(text) == expected
+    except tomllib.TOMLDecodeError:
+        return False
 
-    A mod's `enabled` flag is the PACKING user's local state, not a property
-    of the mod -- the same class of thing as config.toml, which _is_local_only
-    already drops. Shipping it meant an author who happened to pack with the
-    mod switched off published an archive that installs, applies, and then
-    does nothing: `_sync_mod_manifests` copies the manifest and DELETES
-    init.lua for a disabled mod, so the game logs `scan_mods found=1` and no
-    init line, which reads as a broken mod rather than an off one. That is
-    exactly what happened to damage-meter 1.2.2 on 2026-08-24 -- installed
-    into a desktop profile from a zip packed while it was disabled, and
-    diagnosed through three game restarts.
 
-    Only the `[mod]` table is touched: `enabled` is a plausible key name for a
-    mod's own config schema or an [overlay] block, and rewriting one of those
-    would change what the mod DOES.
-    """
-    start = _MOD_TABLE_RE.search(text)
-    if not start:
-        return None
-    # The [mod] table runs to the next table header, or to EOF. Slicing on the
-    # header rather than on the first "\n[" matters: a manifest may open with a
-    # comment block, in which case the first bracket IS [mod] and a naive split
-    # would search an empty section and stamp nothing.
-    rest = text[start.end():]
-    nxt = _TABLE_RE.search(rest)
-    body = rest[:nxt.start()] if nxt else rest
-    stamped, n = _ENABLED_RE.subn(
-        lambda m: f"{m.group('lhs')}true{m.group('rest')}", body, count=1)
-    if not n or stamped == body:
-        return None
-    return text[:start.end()] + stamped + (rest[nxt.start():] if nxt else "")
+def _rewrite_mod_field(text: str, key: str, value: str | None) -> str:
+    """Edit one top-level mod field, preserving the rest of the TOML text."""
+    from rsmm.sdk.config import ConfigStore
+
+    try:
+        parsed = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return text
+    mod = parsed.get("mod")
+    if not isinstance(mod, dict) or (key not in mod if value is None else mod.get(key) == value):
+        return text
+    updated = mod.copy()
+    if value is None:
+        del updated[key]
+    else:
+        updated[key] = value
+    expected = {**parsed, "mod": updated}
+    nl = "\r\n" if "\r\n" in text else "\n"
+    field = re.compile(
+        rf"""^(?P<lhs>[ \t]*(?:{_MOD_KEY}[ \t]*\.[ \t]*)?(?:{key}|"{key}"|'{key}')[ \t]*=[ \t]*)"""
+        r"(?:\"\"\"[\s\S]*?\"\"\"|\x27\x27\x27[\s\S]*?\x27\x27\x27|[^\r\n]*)"
+        r"[^\r\n]*(?P<nl>\r?\n|$)", re.MULTILINE)
+    for match in field.finditer(text):
+        replacement = ("" if value is None
+                       else match["lhs"] + ConfigStore._toml_repr(value) + match["nl"])
+        candidate = text[:match.start()] + replacement + text[match.end():]
+        if _matching_manifest(candidate, expected):
+            return candidate
+    for match in _INLINE_MOD_RE.finditer(text):
+        candidate = (text[:match.start()] + "mod = " + ConfigStore._toml_repr(updated)
+                     + text[match.end():])
+        if _matching_manifest(candidate, expected):
+            return candidate
+    if value is not None and key not in mod:
+        line = f"{key} = {ConfigStore._toml_repr(value)}{nl}"
+        header = re.compile(rf"^[ \t]*\[[ \t]*{_MOD_KEY}[ \t]*\][ \t]*(?:#[^\r\n]*)?"
+                            r"(?:\r?\n|$)", re.MULTILINE)
+        for match in header.finditer(text):
+            separator = "" if match[0].endswith("\n") else nl
+            candidate = text[:match.end()] + separator + line + text[match.end():]
+            if _matching_manifest(candidate, expected):
+                return candidate
+        candidate = "mod." + line + text
+        if _matching_manifest(candidate, expected):
+            return candidate
+    raise ValueError(f"could not update [mod].{key} in manifest.toml")
+
+
+def _stamp_pack_defaults(text: str, *, client_only: bool) -> str:
+    try:
+        mod = tomllib.loads(text).get("mod")
+    except tomllib.TOMLDecodeError:
+        return text
+    if not isinstance(mod, dict):
+        return text
+    text = _rewrite_mod_field(text, "sdk_version", SDK_RANGE)
+    if mod.get("multiplayer_scope") != "host-authoritative":
+        scope = "cosmetic" if client_only else "deterministic-shared"
+        text = _rewrite_mod_field(text, "multiplayer_scope", scope)
+    return text
 
 
 def _is_local_only(rel: Path) -> bool:
@@ -272,40 +295,40 @@ def main(argv: list[str] | None = None) -> int:
     # app, a zip uploaded on the site) arrives labelled, without a moderator.
     from rsmm.engine import mod_scope as MS
     verdict = MS.classify_mod_dir(src)
+    manifest = src / "manifest.toml"
+    try:
+        with manifest.open(encoding="utf-8", newline="") as file:
+            text = file.read()
+    except (OSError, UnicodeDecodeError):
+        text = None
+    fixed = text
+    stripped = False
+    if text is not None:
+        try:
+            fixed = _rewrite_mod_field(text, "enabled", None)
+            stripped = fixed != text
+            fixed = _stamp_pack_defaults(fixed, client_only=verdict.client_only)
+        except ValueError as e:
+            print(f"refusing to pack {mod_id}: {e}", file=sys.stderr)
+            return 1
     labelled = False
+    if fixed is not None and not verdict.client_only:
+        tagged = MS.stamp_private_only(fixed)
+        if tagged is not None:
+            fixed, labelled = tagged, True
     out_dir = dist_out_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{mod_id}.zip"
-    stamped = False
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
         for f, name in members:
-            if f.name == "manifest.toml" and f.parent == src:
-                try:
-                    # newline="" disables translation in BOTH directions: the
-                    # text keeps whatever the author wrote, so a manifest this
-                    # function declines to stamp is byte-identical to the file
-                    # on disk, and a stamped one differs only in the flag.
-                    with f.open(encoding="utf-8", newline="") as fh:
-                        text = fh.read()
-                except (OSError, UnicodeDecodeError):
-                    text = None
-                fixed = _stamp_enabled(text) if text is not None else None
-                if text is not None and not verdict.client_only:
-                    tagged = MS.stamp_private_only(fixed if fixed is not None else text)
-                    if tagged is not None:
-                        fixed, labelled = tagged, True
-                if fixed is not None:
-                    # Keep the source file's timestamp: the archive should differ
-                    # from a pack of the same tree only where the flag differs.
-                    info = zipfile.ZipInfo.from_file(f, name)
-                    info.compress_type = zipfile.ZIP_DEFLATED
-                    zf.writestr(info, fixed)
-                    stamped = True
-                    continue
-            zf.write(f, name)
-    if stamped and not labelled:
-        print(f"  [note] {mod_id} is disabled locally; packed as enabled "
-              f"(the flag is your state, not the mod's)")
+            if f == manifest and fixed is not None and fixed != text:
+                info = zipfile.ZipInfo.from_file(f, name)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                zf.writestr(info, fixed)
+            else:
+                zf.write(f, name)
+    if stripped:
+        print(f"  [note] {mod_id}: omitted local [mod].enabled from the archive")
     if not verdict.client_only:
         why = "; ".join(verdict.reasons[:3]) + (" …" if len(verdict.reasons) > 3 else "")
         print(f"  [note] {mod_id} changes the game ({why}): it is labelled "

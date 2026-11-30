@@ -211,6 +211,7 @@ export default defineConfig({
           items: [
             { label: 'Development setup', slug: 'contributing/setup' },
             { label: 'Contributing guide', slug: 'contributing/contributing' },
+            { label: 'Writing style', slug: 'contributing/writing-style' },
             { label: 'Deployment', slug: 'contributing/deploy' },
           ],
         },

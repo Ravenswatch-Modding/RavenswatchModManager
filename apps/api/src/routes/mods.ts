@@ -750,17 +750,10 @@ modsRouter.post('/upload', zValidator('json', modUploadRequestSchema), async (c)
           target: schema.mods.slug,
           set: {
             name: body.manifest.name,
-            summary: body.manifest.summary,
-            // No description: the long description is written on the listing
-            // page, while a manifest's `description` is a one-liner, so every
-            // `rsmm publish` used to replace the author's text with it.
-            license: body.manifest.license,
-            repoUrl: body.manifest.repo_url,
-            homepageUrl: body.manifest.homepage_url,
-            // Publishing may add the protected label, never clear it. Evaluate
-            // the stored row inside the upsert to cover concurrent first uploads.
-            ...(body.manifest.tags !== undefined
-              ? { tags: preservePrivateOnlyTags(body.manifest.tags) }
+            // Listing fields are only seeded on insert. A new version may
+            // still add the protected label to the current listing tags.
+            ...(hasPrivateOnlyTag(body.manifest.tags)
+              ? { tags: setStoredPrivateOnlyTag(true) }
               : {}),
             authorName: body.manifest.author,
             // No ownerId: an upload never changes who owns the mod. It used to

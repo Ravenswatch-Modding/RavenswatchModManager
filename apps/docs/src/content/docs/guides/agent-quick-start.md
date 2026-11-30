@@ -7,6 +7,11 @@ For AI agents. Read this page before anything else in the project, then go to th
 
 People: to send an agent here, paste `Read https://docs.rsmm.me/guides/agent-quick-start/ first.` at the start of the conversation. For a coding agent working outside an RSMM clone, put that line in an `AGENTS.md` (or `CLAUDE.md` for Claude Code) in the folder that holds your mods. Keep it out of the mod's own folder: everything in there is packed and published with the mod.
 
+For every task that produces contribution text, read and apply
+[Writing style](/contributing/writing-style/). It covers mod descriptions,
+in-game text, issues, PRs, documentation, and release notes. Review the finished
+text against its checklist before sharing it.
+
 ## What this project is
 
 Ravenswatch Mod Manager (RSMM) is the mod manager and modding toolkit for Ravenswatch, which has no official mod support. The game runs on its own native C++ engine. It is not Unity, and BepInEx, Harmony, MelonLoader and DLL plugins do not load. A mod is a folder of data with a `manifest.toml`, and Lua where needed. Knowledge from modding other games will mislead you, so look things up instead of guessing.

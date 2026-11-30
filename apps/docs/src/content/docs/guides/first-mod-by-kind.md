@@ -1121,7 +1121,7 @@ albedo = "art/nyx_mercenary.png"
 # How her abilities are wired: copy, set and rewire parts, by the names
 # `rsmm entity-graph Piper` shows. Applied in order.
 [[content.abilities]]
-clone = "Ability Secondary"          # a group, or a list of parts
+clone = "Ability Secondary"          # a group
 as    = "Echo"                       # new group; each part gets " Echo"
 
 [[content.abilities]]
@@ -1137,6 +1137,29 @@ value  = 4.0                         # the n-th number inside a part's settings
 link  = "Primary Ability Shoot Timer.on_end"
 to    = "State Secondary Ability Echo"
 ```
+
+To copy parts under exact names, use `clone = { "Source Part" = "New Part" }`.
+The map can include multiple parts and works with `from` for copies from
+another entity. To migrate a list-form clone, map each source to its existing
+`rename` value or to the source name plus its suffix (by default `" Copy"`,
+or a space followed by `as` when set). Keep `from` and `entity` if the step
+uses them.
+
+Use `each = [first, last]` to write a numbered run of edits. Both endpoints
+are included, and RSMM applies the expanded steps in ascending order. Replace a
+number in a name or other string with `{n}`, including in clone map names.
+
+```toml
+[[content.abilities]]
+each = [1, 3]
+set = "Bleed {n} Multiplier.value"
+values = [1.0, 1.1, 1.2]
+```
+
+Use `value` to give every step the same value, or `values` on a `set` step to
+give one value per index. A range can expand to at most 10,000 edits.
+`rsmm lint` suggests `each` when it finds three or more consecutive numeric
+`set` edits that differ only by a number in the target and their values.
 
 - **`name` / `description`** are added to the base's text bank as
   `Hero_<id>_Name` / `Hero_<id>_Desc` in every language (English text for all
@@ -1215,11 +1238,18 @@ to    = "State Secondary Ability Echo"
   `rsmm entity-graph Piper --group "Ability Secondary"` lists one ability's
   parts and links, and `--show "<part>"` shows a part's fields by name. Each
   step is one of:
-  - `clone = "<group>"` + `as = "<new group>"` (or `clone = ["part", ...]`):
-    copy the parts under new names (`suffix`, default `" " + as`). Links among
-    the copies point at the copies; everything they own is copied too.
-    `from = "Juliet"` copies from another hero.
-  - `set = "Part.field"` + `value`: a number, a bool, or `[x, y, z]`.
+  - `clone = "<group>"` + `as = "<new group>"` copies a group under new part
+    names (`suffix`, default `" " + as`). Use a clone map to name individual
+    parts. Links among the copies point at the copies, and everything they own
+    is copied too.
+    `from = "Juliet"` copies from another hero. A part that is an override of
+    an inherited part is refused unless `as_new = true`: the copy then drops
+    the override and becomes a new part, and the clone map must give it a new
+    name.
+  - `set = "Part.field"` + `value`: a number, a bool, or `[x, y, z]`. A
+    resource slot (a mesh's material) takes an asset path, or `"mat:<name>"`
+    for one of the hero's own materials (`frame.materials`). A blank slot
+    that reads its resource from another part is refused: set that part.
     `"Part.field[n]"` sets the n-th number (or `[x, y, z]`) inside an object
     field, as `--show` prints them; with a text `value` it replaces the n-th
     string instead, e.g. `set = "My Spawner.template[1]"` with
@@ -1234,7 +1264,8 @@ to    = "State Secondary Ability Echo"
     turned that way all went the way the hero faced. The game turns a spawn
     the way Piper fans her notes: the spawner reads a 3D node, whose Y angle
     (radians) comes from a value. Copy a spawner together with its node
-    (`clone = ["Attack Shoot Projectile Spawner 02", "Attack Shoot 3d Node 02"]`)
+    (map `"Attack Shoot Projectile Spawner 02"` and `"Attack Shoot 3d Node 02"`
+    to names ending in `" Copy"`)
     and point the node's angle at a value of your own
     (`link = "Attack Shoot 3d Node 02 Copy.obj_4[5]"`).
   - `add_link = "Part.list"` + `to`, and `remove_link = "Part.list[i]"`.
@@ -1504,6 +1535,25 @@ travel_until = 0.35     # seconds; default 55% of the clip
   hit (finishers 600–900), and 800–4000 per ultimate hit, with ultimates on a
   60–90 second cooldown.
 
+A `template` that starts with `Characters\\` names a clip of another rig (an
+enemy, a summon). The clip is cooked on that rig's bones, written next to the
+template, and is not fitted to the hero's body, so only that rig plays it:
+`"anim:<name>"` names it in `frame.edits` (an `animatic_clip` step takes the
+clip's own length), and a slot or button of the hero refuses it. Names in
+`frame.animations` and `frame.materials` are letters, digits and `_`.
+
+`[content.frame.materials.<name>]` writes a material of the hero's own: a copy
+of a shipped `template` material with your `albedo`, `mra` and/or `normal`
+maps. The template's other maps stay. `"mat:<name>"` names it in
+`frame.edits`, so a summon's mesh can wear it without touching the shipped
+enemy:
+
+```toml
+[content.frame.materials.BigWolf]
+template = "Characters\\Enemies\\Wolves\\Textures\\M_WolfAlpha.mat.ot"
+albedo   = "art/big_wolf.png"
+```
+
 Every file of a hero written from scratch is checked while it is built: each
 link must reach a part the hero inherits (through Hero_Common's alias) or one
 of its own, and every resource it names must be preloaded. A mistake stops
@@ -1678,8 +1728,8 @@ A value `"own:<Id>"` names one of its own entities:
 ```toml
 [content.frame]
 edits = [
-  { clone = ["Blood Bomb Explode Listener", "Skill Power Special Bomb Spawner"], from = "Carmilla" },
-  { set = "Skill Power Special Bomb Spawner.template[1]", value = "own:Bomb" },
+  { clone = { "Blood Bomb Explode Listener" = "Bomb Listener", "Skill Power Special Bomb Spawner" = "Bomb Spawner" }, from = "Carmilla" },
+  { set = "Bomb Spawner.template[1]", value = "own:Bomb" },
 ]
 ```
 

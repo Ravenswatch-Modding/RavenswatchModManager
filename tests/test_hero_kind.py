@@ -358,11 +358,13 @@ def test_a_third_combo_step_from_a_renamed_clone_and_a_copied_combo_entry():
     from rsmm.engine import entity_fields as EF
     from rsmm.engine.entity_graph_edit import EntityFile
     step2, step3 = "State Wolf Basic Attack Step 2", "State Wolf Basic Attack Step 3"
-    out = AE.apply({"Hero_Red": corpus.read(_RED)}, [
-        {"clone": [step2], "rename": {step2: step3}},
-        {"add_subobject": "Wolf Basic Attack Combo.bytes_4", "donor_index": 1,
-         "replace_ref": {step2: step3}},
-    ], main="Hero_Red", seed="t")
+    base = {"Hero_Red": corpus.read(_RED)}
+    append = {"add_subobject": "Wolf Basic Attack Combo.bytes_4", "donor_index": 1,
+              "replace_ref": {step2: step3}}
+    long_form = AE.apply(base, [{"clone": [step2], "rename": {step2: step3}}, append],
+                         main="Hero_Red", seed="t")
+    out = AE.apply(base, [{"clone": {step2: step3}}, append], main="Hero_Red", seed="t")
+    assert out.files == long_form.files
     ef = EntityFile(out.files["Hero_Red"], "Hero_Red")
     combo = ef.component("Wolf Basic Attack Combo")
     f = next(x for x in EF.fields(combo) if x.name == "bytes_4")
@@ -370,6 +372,66 @@ def test_a_third_combo_step_from_a_renamed_clone_and_a_copied_combo_entry():
     assert ids[0] == "03"                     # three entries now
     new = int("".join(reversed(ids[-4:])), 16)
     assert ef.component(step3).guid in bytes(ef.objects[new])
+
+
+@needs_corpus
+def test_numbered_steps_match_handwritten_edits_byte_for_byte():
+    from rsmm.engine import ability_edit as AE
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    stem = "Hero_Piper"
+    rel = f"EntitySettings/Heroes/{stem}/{stem}.entity.ot.EntitySettingsResource.gen"
+    base = {stem: corpus.read(rel)}
+    part = "Primary Ability Shots Delay"
+    values = [0.2, 0.3, 0.4]
+    tail = {"clone": {part: "Tail Copy"}}
+    handwritten = [{"clone": {part: f"Extra Delay {index}"}} for index in range(4, 7)]
+    handwritten += [{"set": f"Extra Delay {index}.value", "value": value}
+                    for index, value in enumerate(values, 4)]
+    templates = [
+        {"each": [4, 6], "clone": {part: "Extra Delay {n}"}},
+        {"each": [4, 6], "set": "Extra Delay {n}.value", "values": values},
+    ]
+    before = AE.apply(base, [*handwritten, tail], main=stem, seed="run")
+    after = AE.apply(base, [*templates, tail], main=stem, seed="run")
+    assert after.files == before.files
+    ef = EntityFile(after.files[stem], stem)
+    assert [ef.get_value(f"Extra Delay {index}", "value") for index in range(4, 7)] \
+        == pytest.approx(values)
+
+
+def test_numbered_steps_expand_literals_and_preserve_native_values():
+    from rsmm.engine.ability_edit import expand_numbered_steps
+
+    steps = [
+        {"each": [4, 5], "set": "Hit {n}.position", "values": [[1, 2, 3], [4, 5, 6]]},
+        {"each": [4, 5], "set": "Hit {n}.enabled", "value": False},
+        {"each": [4, 4], "clone": {"Hit {n}": "Extra {n}"}, "from": "Donor {n}"},
+        {"each": [5, 5], "talent_number": "Hit {n}", "values": [1, 2, 3, 4]},
+    ]
+    assert expand_numbered_steps(steps) == [
+        {"set": "Hit 4.position", "value": [1, 2, 3]},
+        {"set": "Hit 5.position", "value": [4, 5, 6]},
+        {"set": "Hit 4.enabled", "value": False},
+        {"set": "Hit 5.enabled", "value": False},
+        {"clone": {"Hit 4": "Extra 4"}, "from": "Donor 4"},
+        {"talent_number": "Hit 5", "values": [1, 2, 3, 4]},
+    ]
+
+
+@pytest.mark.parametrize(("fields", "message"), [
+    ({"each": [True, 2], "set": "Hit {n}.value"}, "integer bounds"),
+    ({"each": [2, 1], "set": "Hit {n}.value"}, "integer bounds"),
+    ({"each": [1, 10_001], "set": "Hit {n}.value"}, "at most 10,000 edits"),
+    ({"each": [1, 1], "clone": {"Hit {n}": "A", "Hit 1": "B"}}, "repeats key 'Hit 1'"),
+    ({"each": [1, 1], "set": "Hit {n}.value", "value": 1, "values": [1]},
+     "either value or values"),
+])
+def test_numbered_steps_reject_invalid_templates(fields, message):
+    from rsmm.engine.ability_edit import AbilityEditError, expand_numbered_steps
+
+    with pytest.raises(AbilityEditError, match=message):
+        expand_numbered_steps([fields])
 
 
 _RED_BOMB = "EntitySettings/Heroes/Hero_Red/Hero_Red_Bomb.entity.ot.EntitySettingsResource.gen"
@@ -1414,6 +1476,65 @@ def test_a_scratch_hero_cooks_and_uses_its_own_clips(tmp_path):
 
 @needs_corpus
 @needs_install
+def test_a_scratch_heros_own_materials_and_cross_rig_clips(tmp_path):
+    """`frame.materials`: a template material cloned with the mod's albedo,
+    named `mat:<name>` in `frame.edits`; a `Characters\\...` animation template
+    cooks a clip beside that template, not on the hero's rig."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine.cooked_schemas import animation as A
+    tpl = "Characters\\Enemies\\Wolves\\Animations\\Wolf_Alpha_GiantLeap"
+    rel = f"3D/{tpl.replace(chr(92), '/')}.fbx.Animation.gen"
+    payload = b"".join(s.payload for s in cooked.parse(corpus.read(rel)).sections)
+    mod = tmp_path / "mod"
+    (mod / "art").mkdir(parents=True)
+    (mod / "art" / "leap.glb").write_bytes(A._build_glb_preview(A.parse_payload(payload), payload))
+    _png(mod / "art" / "big.png")
+    wolf_mat = "Characters\\Enemies\\Wolves\\Textures\\M_WolfAlpha.mat.ot"
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "materials": {"Big": {"template": wolf_mat, "albedo": "art/big.png"}},
+        "animations": {"Leap": {"source": "art/leap.glb", "template": tpl}},
+        "edits": [{"set": "Character Mesh Material Value.value", "value": "mat:Big"}]}}),
+        mod / "assets")
+    names = {p.name for p in files}
+    assert any(n.startswith("T_Hero_Solo_Big_ALB.tga") for n in names)
+    assert any(n.startswith("M_Hero_Solo_Big.mat.ot") for n in names)
+    clip = next(p for p in files if p.name == "Hero_Solo_Leap.fbx.Animation.gen")
+    assert "Wolves" in clip.parts
+    mref = "Characters\\Enemies\\Wolves\\Textures\\M_Hero_Solo_Big.mat.ot"
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    c = next(c for c in EG.parse(main.read_bytes(), "Hero_Solo").components
+             if c.name == "Character Mesh Material Value")
+    assert mref.replace("\\", "\\\\") in next(f for f in EF.fields(c) if f.name == "value").text
+    cache = next(p for p in files if p.name == "Solo.herodef.UsedRscCache.ot").read_bytes()
+    assert f"3D|{mref}|oCMaterial".encode() in cache
+    assert b"Wolves\\Animations\\Hero_Solo_Leap.fbx|oCAnimation" in cache
+    with pytest.raises(ContentError, match="no materials.Nope"):
+        heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "edits": [{"set": "Character Mesh Material Value.value", "value": "mat:Nope"}]}}),
+            mod / "a2")
+    # another rig's clip never plays on the hero's own slots
+    with pytest.raises(ContentError, match="another rig's bones"):
+        heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "animations": {"Leap": {"source": "art/leap.glb", "template": tpl}},
+            "slots": {"Default Idle Anim": {"clip": "anim:Leap"}}}}), mod / "a3")
+    # a name goes into a file name: nothing that could leave the mod's folder
+    with pytest.raises(ContentError, match="letters, digits and _"):
+        heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "materials": {"x/../../pwn": {"template": wolf_mat, "albedo": "art/big.png"}}}}),
+            mod / "a4")
+
+
+@needs_corpus
+@needs_install
 def test_a_scratch_heros_own_body_carries_its_own_skeleton(tmp_path):
     """`frame.model`: the glb is cooked onto the rig mesh and the skeleton is
     rewritten with the glb armature's rest pose (here: the rig's own, so it
@@ -1922,9 +2043,8 @@ def test_a_scratch_heros_edits_reach_its_own_parts_and_entities(tmp_path):
                        "Skill Power Special Bomb Time Before Explosion Value"], "from": "Carmilla",
              "rename": {"Skill Power Special Bomb Modifier": "Seed Modifier",
                         "Skill Power Special Bomb Time Before Explosion Value": "Seed Time"}},
-            {"clone": ["Blood Bomb Explode Listener", "Skill Power Special Bomb Spawner"],
-             "from": "Carmilla", "rename": {"Blood Bomb Explode Listener": "Seed Listener",
-                                            "Skill Power Special Bomb Spawner": "Seed Spawner"}},
+            {"clone": {"Blood Bomb Explode Listener": "Seed Listener",
+                       "Skill Power Special Bomb Spawner": "Seed Spawner"}, "from": "Carmilla"},
             {"remove_link": "Seed Spawner.spawner_values[0]"},
             {"set": "Seed Spawner.template[1]", "value": "own:Bomb"},
             {"override": "Child Event Initialize", "from": "Character_Common/Character_Common"},

@@ -2,13 +2,7 @@ import { Dialog } from '@rsmm/ui';
 /**
  * "Configure" button for a mod that declares config fields.
  *
- * Settings used to live on the mod's STORE page, which put a local, personal
- * control on a page that is otherwise about the published mod. They then moved
- * to the Library's config view — but this button *linked* there, so editing one
- * mod's settings navigated the whole Library into a wall of every configurable
- * mod's panel. It now opens that one mod's panel in a dialog and leaves the
- * screen where it was; the toolbar's Config view remains the way to see them
- * all at once.
+ * Opens this mod's settings in a dialog without leaving the Library.
  *
  * `hasConfig` rides along on the mod list payload rather than being asked per
  * mod: the answer is needed for every visible row, and one `rsmm json config
@@ -70,7 +64,7 @@ export function ConfigButton({
     else close();
   }, [confirming, close]);
 
-  const markDirty = useCallback((_id: string, next: boolean) => setDirty(next), []);
+  const markDirty = useCallback((next: boolean) => setDirty(next), []);
 
   if (!hasConfig) return null;
   // Icon only: the row already carries a switch, the overlay button and
@@ -120,7 +114,6 @@ export function ConfigButton({
               onToggleEnabled={onToggleEnabled}
               onDirtyChange={markDirty}
               onWideChange={setWide}
-              frameless
             />
           </div>
 

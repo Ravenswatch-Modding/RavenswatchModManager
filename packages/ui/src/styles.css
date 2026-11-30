@@ -749,9 +749,6 @@
 :root[data-density="compact"] .grimoire-card {
   padding: 0.85rem;
 }
-:root[data-density="compact"] .rsmm-main {
-  padding-bottom: 0.85rem;
-}
 :root[data-density="compact"] body {
   line-height: 1.4;
 }

@@ -29,6 +29,8 @@ doctor
 doctor --fix
 doctor --force
 game-status
+install-local-mod
+install-local-mod path
 install-mod
 install-mod slug
 install-mod-version

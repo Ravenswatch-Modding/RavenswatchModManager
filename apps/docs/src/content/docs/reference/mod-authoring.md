@@ -1094,9 +1094,11 @@ super_description = "#Crit Damage@ &+{0}%~"
 # modifier on while a timer has time left. Copy those three parts in, and let
 # the hit restart the timer instead of granting the permanent modifier.
 [[content.steps]]
-clone  = ["Crit Chance Modifier Active Tester", "Crit Chance Modifier Timer", "Crit Chance Modifier"]
 from   = "Objects/Magical_Objects/Common/Dash_Crit_Chance"   # any entity, or a hero name
-suffix = " Pebbles"
+[content.steps.clone]
+"Crit Chance Modifier Active Tester" = "Crit Chance Modifier Active Tester Pebbles"
+"Crit Chance Modifier Timer" = "Crit Chance Modifier Timer Pebbles"
+"Crit Chance Modifier" = "Crit Chance Modifier Pebbles"
 [[content.steps]]
 add_link = "State Picked Up.while_active"
 to       = "Crit Chance Modifier Active Tester Pebbles"

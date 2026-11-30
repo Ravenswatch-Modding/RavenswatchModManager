@@ -14,10 +14,10 @@ its saved steps back, so work continues where it stopped. The page is
 
 from __future__ import annotations
 
-import json
 from functools import cache
 
 from rsmm.cli.editor.app import Request
+from rsmm.sdk.manifest_spec import clone_list_error
 
 MOUNT = "abilities"
 PAGE = "abilities.html"
@@ -216,11 +216,13 @@ def search(q: str, limit: int = 400, hero: str = "", skip: str = "") -> dict:
 
 def steps_toml(steps: list[dict]) -> str:
     """``steps`` as ``[[content.abilities]]`` blocks."""
+    from rsmm.cli.editor.content import _toml
+
     out = []
     for s in steps:
         out.append("[[content.abilities]]")
         for k, v in s.items():
-            out.append(f"{k} = {json.dumps(v)}")
+            out.append(f"{k} = {_toml(v)}")
         out.append("")
     return "\n".join(out)
 
@@ -389,6 +391,8 @@ def check_steps(hero: str, steps, mode: str = "inplace") -> list[dict]:
     """The Abilities tab's ``steps`` for ``hero``, refused unless they would build."""
     if not isinstance(steps, list) or not all(isinstance(x, dict) for x in steps):
         raise ValueError("steps is a list of tables")
+    if error := clone_list_error(steps):
+        raise ValueError(error)
     if mode not in ("inplace", "custom"):
         raise ValueError(f"unknown mode {mode!r}")
     if hero not in _heroes():
@@ -407,6 +411,8 @@ def add_steps(mods_dir, mod_id: str, hero: str, steps: list[dict],
     for that hero, else into a new one. This is how another tab's Save carries
     unsaved ability changes along. Returns the block id."""
     from rsmm.cli.editor import modio
+    if error := clone_list_error(steps):
+        raise ValueError(error)
     path = mods_dir / mod_id / "manifest.toml"
     kind = "ability" if mode == "inplace" else "hero"
     text = path.read_text(encoding="utf-8")
@@ -422,6 +428,8 @@ def _save(req: Request) -> dict:
     steps = req.body.get("steps") or []
     if not isinstance(steps, list) or not all(isinstance(x, dict) for x in steps):
         raise ValueError("steps is a list of tables")
+    if error := clone_list_error(steps):
+        raise ValueError(error)
     hero = str(req.body.get("hero") or "")
     kind = str(req.body.get("kind") or "hero")
     if kind not in modio.ABILITY_KINDS:

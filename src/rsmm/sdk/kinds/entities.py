@@ -190,11 +190,11 @@ def _emit_file(mod_id: str, defn: ContentDef, shown: ContentDef, entity: str, re
     if shipped is None:
         raise ContentError(f"entity {shown.id}: no shipped entity {entity!r} ({rel}) — "
                            f"is the game install readable?")
-    steps = _resolve_config(shown, steps, out_dir.parent, shipped)
     stem = Path(rel).name.removesuffix(_GEN_SUFFIX)
     dest = out_dir / Path(*rel.split("/"))
     before = dest.read_bytes() if written_this_run(dest) else shipped
     try:
+        steps = _resolve_config(shown, AE.expand_numbered_steps(steps), out_dir.parent, shipped)
         res = AE.apply({stem: before}, steps, main=stem, seed=f"{mod_id}:{defn.id}")
     except AE.AbilityEditError as e:
         raise ContentError(f"entity {shown.id}: {e}") from e
