@@ -18,7 +18,7 @@ const pageUrl = (base: string, id: string) => (id === 'index' ? `${base}/` : `${
 const INCLUDE_PREFIXES = ['getting-started/', 'concepts/', 'guides/', 'reference/'];
 
 /** Individually included pages from otherwise-excluded sections. */
-const INCLUDE_PAGES = new Set(['index', 'architecture/overview']);
+const INCLUDE_PAGES = new Set(['index', 'architecture/overview', 'contributing/writing-style']);
 
 /**
  * Individually excluded pages from otherwise-included sections: engine-facing

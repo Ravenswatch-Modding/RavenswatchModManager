@@ -2,6 +2,14 @@
 
 **Read [Agent quick start](apps/docs/src/content/docs/guides/agent-quick-start.md) first, every time** (also at https://docs.rsmm.me/guides/agent-quick-start/), unless it sent you here. It says which of the project's files your task needs. The rest of this file is for developing RSMM and reviewing its pull requests. If you are building a mod, it isn't for you.
 
+## Writing contributions
+
+Read and apply the shared [Writing style](apps/docs/src/content/docs/contributing/writing-style.md)
+guide when writing contribution content, including mod descriptions, in-game text,
+issues, PR titles and descriptions, documentation, and release notes. Review the
+finished text against its checklist before sharing it. The guide also lives in
+the published docs and the mod-authoring feed for agents working outside a clone.
+
 ## Pull requests that impact UX
 
 Every PR that impacts user experience, including a draft PR, **MUST include before and after screenshots at the top of its description**, before the summary, rationale, or testing notes. This applies to visual changes, user-facing copy, interactions, and user flows.

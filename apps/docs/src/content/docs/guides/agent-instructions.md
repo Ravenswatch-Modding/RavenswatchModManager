@@ -7,6 +7,10 @@ For AI agents helping someone build a mod with Ravenswatch Mod Manager (RSMM). Y
 
 Read [Agent quick start](https://docs.rsmm.me/guides/agent-quick-start/) first, unless it sent you here.
 
+Follow [Writing style](/contributing/writing-style/) for the mod's description,
+README, in-game text, release notes, and issue reports. Review the finished text
+against its checklist before sharing it.
+
 ## The one rule: RSMM changes go through an issue
 
 **Never push to RSMM and never open a pull request against it.** RSMM is `Ravenswatch-Modding/RavenswatchModManager`. The rule covers direct pushes, branches, pull requests from a fork, and draft pull requests, however small the fix and even if the account you are using has write access.

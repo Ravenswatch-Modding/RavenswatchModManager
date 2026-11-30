@@ -14,12 +14,16 @@ For PRs with no UX impact, remove this section. -->
 
 ## What and why
 
-<!-- What this changes and the problem it solves. Link the issue if there is one. -->
+<!-- Follow https://docs.rsmm.me/contributing/writing-style/.
+Describe the problem, the resulting behavior, and why it matters to someone
+who has not seen the conversation. Link the issue if there is one. -->
 
 ## How I tested it
 
-<!-- Commands you ran, and for in-game changes what you saw in game. -->
+<!-- Commands you actually ran and their results. For in-game changes, say what
+was observed and by whom. Identify anything untested. -->
 
+- [ ] Title and description follow the writing style guide; claims match the evidence
 - [ ] `ruff check .` and `pnpm test:python:fast` pass
 - [ ] `rsmm symbols gen` run if `data/symbols.json` changed
 - [ ] No game files, no hardcoded engine addresses, nothing that unlocks paid content
