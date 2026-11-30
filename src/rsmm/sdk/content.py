@@ -503,13 +503,7 @@ class ContentRegistry:
                     f"silently replace the first. Merge them into one def.")
         # A field the kind does not read is a typo, and a typo here used to be
         # a mod that installs and silently does nothing.
-        from .manifest_spec import (
-            ability_edit_lists,
-            clone_list_error,
-            content_fields,
-            describe_unknown,
-            unknown_keys,
-        )
+        from .manifest_spec import content_fields, describe_unknown, unknown_keys
         allowed = content_fields(kind)
         if allowed is not None:
             bad = unknown_keys(fields, allowed)
@@ -518,9 +512,6 @@ class ContentRegistry:
                     f"{kind} {id}: unknown field(s) {describe_unknown(bad)}; "
                     f"{kind} accepts: {', '.join(sorted(allowed - {'kind', 'id'}))}"
                 )
-        for path, steps in ability_edit_lists(kind, fields):
-            if error := clone_list_error(steps):
-                raise ContentError(f"{kind} {id}: {path}: {error}")
         d = ContentDef(kind=kind, id=id, fields=_deref(fields),
                        schema_version=schema_version)
         self.defs.append(d)

@@ -110,7 +110,7 @@ donor = "Ui/B.png.Texture.dxt"
     assert errs == 0, _out(capsys)
 
 
-def test_legacy_clone_lists_are_errors_in_manifest_edits(tmp_path, capsys):
+def test_legacy_clone_lists_warn_in_manifest_edits(tmp_path, capsys):
     errs = _lint(tmp_path, """
 experimental = true
 
@@ -136,24 +136,12 @@ entity = "Path"
 steps = [{ clone = ["A"] }]
 """)
     out = _out(capsys)
-    assert errs == 4, out
-    assert out.count("list-form clone is no longer supported") == 4
-    for path in ("abilities", "frame.edits", "frame.entities.Pet.edits", "steps"):
-        assert f"{path}: edit 1: list-form clone is no longer supported" in out
-    assert 'Use clone = { "Source Part" = "New Part" }' in out
-
-
-def test_registry_rejects_list_clones_and_accepts_maps():
-    from rsmm.sdk.content import ContentError, ContentRegistry
-
-    registry = ContentRegistry(mod_id="m", experimental=True)
-    frame = {"entities": {"Pet": {"from": "Source", "edits": [
-        {"each": [1, 3], "clone": ["A {n}"], "rename": {"A {n}": "B {n}"}},
-    ]}}}
-    with pytest.raises(ContentError, match=r"frame\.entities\.Pet\.edits: edit 1"):
-        registry.register("hero", id="Scratch", frame=frame)
-    frame["entities"]["Pet"]["edits"] = [{"each": [1, 3], "clone": {"A {n}": "B {n}"}}]
-    assert registry.register("hero", id="Scratch", frame=frame).id == "Scratch"
+    assert errs == 0, out
+    assert out.count("list-form clone is deprecated") == 4
+    assert "abilities: list-form clone is deprecated (2 found)" in out
+    for path in ("frame.edits", "frame.entities.Pet.edits", "steps"):
+        assert f"{path}: list-form clone is deprecated (1 found)" in out
+    assert 'use clone = { "Source Part" = "New Part" }' in out
 
 
 def test_lint_suggests_numbered_runs_for_consecutive_edits(tmp_path, capsys):

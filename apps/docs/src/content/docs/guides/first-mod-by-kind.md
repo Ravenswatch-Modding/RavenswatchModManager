@@ -1140,7 +1140,8 @@ to    = "State Secondary Ability Echo"
 
 To copy parts under exact names, use `clone = { "Source Part" = "New Part" }`.
 The map can include multiple parts and works with `from` for copies from
-another entity. To migrate a list-form clone, map each source to its existing
+another entity. `rsmm lint` warns on the deprecated list syntax, with removal
+planned for late December 2026. To migrate, map each source to its existing
 `rename` value or to the source name plus its suffix (by default `" Copy"`,
 or a space followed by `as` when set). Keep `from` and `entity` if the step
 uses them.

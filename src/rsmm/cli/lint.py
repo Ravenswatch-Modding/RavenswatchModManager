@@ -722,13 +722,36 @@ def _lint_numbered_runs(mod_s: str, where: str, steps: list[dict]) -> int:
 
 
 def _lint_ability_edits(mod_s: str, where: str, kind: str, block: dict) -> tuple[int, int]:
+    if kind == "entity":
+        edit_lists = {"steps": block.get("steps")}
+    elif kind in ("hero", "ability"):
+        edit_lists = {"abilities": block.get("abilities")}
+        frame = block.get("frame") if kind == "hero" else None
+        if isinstance(frame, dict):
+            edit_lists["frame.edits"] = frame.get("edits")
+            entities = frame.get("entities")
+            if isinstance(entities, dict):
+                edit_lists.update({
+                    f"frame.entities.{name}.edits": entity.get("edits")
+                    for name, entity in entities.items() if isinstance(entity, dict)
+                })
+    else:
+        return 0, 0
+
     from rsmm.engine.ability_edit import AbilityEditError, expand_numbered_steps
 
     errs = warns = 0
-    for path, steps in MS.ability_edit_lists(kind, block):
-        if error := MS.clone_list_error(steps):
-            print(f"  {_T_FAIL} {mod_s}: {where}.{path}: {error}")
-            errs += 1
+    for path, steps in edit_lists.items():
+        if not isinstance(steps, list):
+            continue
+        count = sum(isinstance(step, dict) and isinstance(step.get("clone"), list)
+                    for step in steps)
+        if count and kind != "ability":
+            migration = ('use clone = { "Source Part" = "New Part" } with the names '
+                         'from rename or the existing suffix')
+            print(f"  {_T_WARN} {mod_s}: {where}.{path}: list-form clone is deprecated "
+                  f"({count} found). {_ST.dim(migration)}")
+            warns += 1
         try:
             expand_numbered_steps(steps)
         except AbilityEditError as e:
