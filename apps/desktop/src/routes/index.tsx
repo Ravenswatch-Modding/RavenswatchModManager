@@ -13,6 +13,7 @@ import type { ReactNode } from 'react';
 import { Button, CopyButton, EmptyState, Fleuron, InkSwitch, MonoTag } from '../components/chrome';
 import { ConfigButton } from '../components/config-button';
 import { useConfirmDisableHook } from '../components/disable-hook-consent';
+import { InstallLocalModButton } from '../components/install-local-mod-button';
 import { LibraryEmptyState } from '../components/library-empty-state';
 import { OverlayButton } from '../components/overlay-button';
 import { ProfilePopover } from '../components/profile-popover';
@@ -242,7 +243,7 @@ function LibraryPage() {
   if (installed.length === 0) {
     return (
       <div className="library-empty-page">
-        <LibraryHeader />
+        <LibraryHeader controls={<InstallLocalModButton />} />
         <LibraryEmptyState
           title={
             <Link to="/browse" className="empty-grimoire-link">
@@ -264,7 +265,7 @@ function LibraryPage() {
       <div className="library-empty-page">
         <div className="space-y-app">
           <SetupBanner />
-          <LibraryHeader />
+          <LibraryHeader controls={<InstallLocalModButton />} />
         </div>
         <LibraryEmptyState
           title={t('“{name}” has no mods yet', { name: profile.name })}
@@ -346,6 +347,7 @@ function LibraryPage() {
                   { value: 'version', label: t('Version') },
                 ]}
               />
+              <InstallLocalModButton />
             </div>
           </>
         }

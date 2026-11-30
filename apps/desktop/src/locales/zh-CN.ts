@@ -22,6 +22,12 @@
  */
 
 export const zhCN: Record<string, string> = {
+  'Install from ZIP': '从 ZIP 安装',
+  'Install a local mod ZIP into this profile': '将本地模组 ZIP 安装到此方案',
+  'Open the desktop app to install a ZIP from your computer.':
+    '请打开桌面应用以安装电脑上的模组 ZIP。',
+  'Could not install the selected mod.': '无法安装所选模组。',
+  'Installed {name}.': '已安装模组 {name}。',
   '{active} / {total} active': '{active} / {total} 已启用',
   'Actions for {name}': '{name} 的操作',
   Duplicate: '复制',

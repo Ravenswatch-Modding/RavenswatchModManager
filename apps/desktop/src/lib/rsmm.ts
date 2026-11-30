@@ -1602,6 +1602,7 @@ export async function runModded(): Promise<RunResult | null> {
 export interface InstallResult {
   ok: boolean;
   slug?: string;
+  name?: string;
   version?: string;
   sha256?: string;
   sizeBytes?: number;
@@ -1660,6 +1661,9 @@ export const disableHookWarning = (result: UninstallResult | null): string | nul
  */
 export const installModFromIndex = (slug: string, profileId?: string) =>
   rsmm<InstallResult>(['install-mod', slug], { timeoutMs: LONG_TIMEOUT_MS, profileId });
+
+export const installLocalMod = (path: string, profileId: string) =>
+  rsmm<InstallResult>(['install-local-mod', path], { timeoutMs: LONG_TIMEOUT_MS, profileId });
 
 export const installModVersion = (slug: string, version: string, profileId?: string) =>
   rsmm<InstallResult>(['install-mod-version', slug, version], {
