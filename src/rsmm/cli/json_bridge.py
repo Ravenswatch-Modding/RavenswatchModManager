@@ -1161,7 +1161,9 @@ def _mod_target(slug: str) -> Path:
     return MODS_DIR / archive.safe_dir_name(slug, what="mod slug")
 
 
-def _extract_downloaded_zip(tmp_path: Path, target: Path, slug: str) -> None | dict[str, Any]:
+def _extract_downloaded_zip(tmp_path: Path, target: Path, slug: str, *,
+                            replace_existing: bool = True,
+                            source: str = "a store download") -> None | dict[str, Any]:
     """Unpack a downloaded mod zip into ``target``, replacing what's there.
 
     Unpacks into a staging directory first and swaps it in only once the whole
@@ -1215,9 +1217,13 @@ def _extract_downloaded_zip(tmp_path: Path, target: Path, slug: str) -> None | d
         except (OSError, ValueError):
             mid = None
         with repo.pin_lock(KEYS_DIR):
+            if not replace_existing and (target.exists() or target.is_symlink()):
+                return {"ok": False, "error": (
+                    f"{slug} is already installed in this profile. "
+                    "Uninstall it before importing another copy.")}
             for who in dict.fromkeys(x for x in (target.name, mid) if isinstance(x, str) and x):
                 try:
-                    trust = repo.check_unsigned(who, KEYS_DIR, "a store download")
+                    trust = repo.check_unsigned(who, KEYS_DIR, source)
                 except repo.RepoError as exc:
                     return {"ok": False, "error": str(exc)}
                 if not trust.ok:
@@ -1236,6 +1242,55 @@ def _extract_downloaded_zip(tmp_path: Path, target: Path, slug: str) -> None | d
                 target.unlink()
             shutil.move(str(staging), str(target))
     return None
+
+
+def cmd_install_local_mod(path: str) -> int:
+    """Install a user-selected local ZIP, with the shared archive safeguards.
+
+    Snapshot the file before inspecting it so an edited source cannot change
+    the manifest between validation and extraction. Never replace an install.
+    No network request or mod hook runs on this path.
+    """
+    import tempfile
+    import zipfile
+
+    src = Path(path)
+    if not src.is_absolute() or src.suffix.lower() != ".zip" or not src.is_file():
+        return _emit({"ok": False, "error": "Choose a local .zip file."})
+    try:
+        with tempfile.TemporaryDirectory(prefix="rsmm-local-mod-") as td:
+            snapshot = Path(td) / "mod.zip"
+            with src.open("rb") as reader, snapshot.open("wb") as writer:
+                size = net.copy_capped(reader, writer, str(src))
+            with zipfile.ZipFile(snapshot) as zf:
+                archive.check_limits(zf, src.name)
+                top = archive.single_top_dir(zf)
+                if top:
+                    archive.safe_dir_name(top)
+                manifest_path = f"{top}/manifest.toml" if top else "manifest.toml"
+                info = zf.getinfo(manifest_path)
+                if info.file_size > net.MAX_METADATA_BYTES:
+                    raise archive.ArchiveError("The mod manifest is too large.")
+                raw = tomllib.loads(zf.read(info).decode("utf-8"))
+                manifest = raw.get("mod", raw)
+                if not isinstance(manifest, dict):
+                    raise archive.ArchiveError("The mod manifest must contain a [mod] table.")
+                mod_id = archive.safe_dir_name(manifest.get("id"))
+                if top:
+                    archive.require_same_mod(mod_id, archive_folder=top)
+                target = _mod_target(mod_id)
+                name = str(manifest.get("name") or mod_id)
+                version = str(manifest.get("version") or "0.0.0")
+            error = _extract_downloaded_zip(snapshot, target, mod_id,
+                                            replace_existing=False, source="a local ZIP")
+            if error is not None:
+                return _emit(error)
+    except KeyError:
+        return _emit({"ok": False, "error": "The ZIP must contain manifest.toml."})
+    except (OSError, ValueError, RuntimeError, archive.ArchiveError, zipfile.BadZipFile) as exc:
+        return _emit({"ok": False, "error": f"Could not import mod: {exc}"})
+    return _emit({"ok": True, "slug": mod_id, "name": name, "version": version,
+                  "sizeBytes": size, "installedTo": str(target)})
 
 
 def _download_mod_version(slug: str, version: str, expected_sha: str) -> dict[str, Any]:
@@ -2212,6 +2267,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_up.add_argument("url", help="presigned PUT URL")
     p_inst = sub.add_parser("install-mod", help="download a mod from the index + extract")
     p_inst.add_argument("slug", help="mod slug to install (latest published version)")
+    p_local = sub.add_parser("install-local-mod",
+                             help="install a local ZIP without overwriting mods")
+    p_local.add_argument("path")
     p_inst_v = sub.add_parser("install-mod-version", help="download a specific mod version")
     p_inst_v.add_argument("slug", help="mod slug to install")
     p_inst_v.add_argument("version", help="version to install")
@@ -2339,6 +2397,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_upload_bytes(args.path, args.url)
     if args.cmd == "install-mod":
         return cmd_install_mod(args.slug)
+    if args.cmd == "install-local-mod":
+        return cmd_install_local_mod(args.path)
     if args.cmd == "install-mod-version":
         return cmd_install_mod_version(args.slug, args.version)
     if args.cmd == "config":
