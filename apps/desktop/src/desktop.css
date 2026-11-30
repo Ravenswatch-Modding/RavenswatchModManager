@@ -274,3 +274,61 @@
   opacity: 0;
   pointer-events: none;
 }
+
+/* One notification stack avoids collisions during apply and never shifts the page. */
+.toast-viewport {
+  right: var(--app-spacing);
+  bottom: var(--app-spacing);
+  width: min(24rem, calc(100vw - 2 * var(--app-spacing)));
+}
+.toast-card {
+  position: relative;
+  animation: toast-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.apply-progress-spinner {
+  animation: spin 1s linear infinite;
+}
+.apply-progress-track {
+  height: 0.25rem;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: hsl(var(--char));
+}
+.apply-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: hsl(var(--gilt));
+}
+.apply-progress-track[data-indeterminate="true"] .apply-progress-fill {
+  animation: apply-progress 1.5s ease-in-out infinite alternate;
+}
+@keyframes apply-progress {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(230%);
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+:root[data-motion="reduced"] .toast-card,
+:root[data-motion="reduced"] .apply-progress-spinner,
+:root[data-motion="reduced"] .apply-progress-fill {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-card,
+  .apply-progress-spinner,
+  .apply-progress-track[data-indeterminate="true"] .apply-progress-fill {
+    animation: none;
+  }
+}

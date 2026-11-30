@@ -69,8 +69,13 @@ def test_apply_then_restore_roundtrips(tmp_path, monkeypatch, capsys):
     args = SimpleNamespace(dry_run=False)
 
     # --- apply -----------------------------------------------------
+    monkeypatch.setenv("RSMM_APPLY_PROGRESS", "1")
     rc = apply_mods.cmd_apply(args, repo, cooking, game_dir)
-    capsys.readouterr()
+    progress = [json.loads(line)["applyProgress"]
+                for line in capsys.readouterr().err.splitlines()
+                if line.startswith('{"applyProgress":')]
+    assert {"phase": "installing", "completed": 1, "total": 1} in progress
+    assert progress[-1]["phase"] == "finalizing"
     assert rc == 0
     assert vanilla.read_bytes() == b"MOD CONTENT"
     assert bak.is_file()

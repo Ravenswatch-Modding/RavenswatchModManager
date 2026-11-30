@@ -29,6 +29,7 @@ import { SidebarTooltip } from '../components/sidebar-tooltip';
 import { StartupSelfHeal } from '../components/startup-self-heal';
 import { DialogProvider, ToastProvider } from '../components/toast';
 import { UpdaterBanner, VersionFooter } from '../components/updater';
+import { ApplyProgressPreview } from '../dev/apply-progress-preview';
 import { LIBRARY_PREVIEW } from '../lib/browser-preview';
 import { initializeChangelog, useChangelog } from '../lib/changelog-state';
 import { hasRunBefore } from '../lib/first-run';
@@ -618,6 +619,7 @@ function RootLayout() {
               {LIBRARY_PREVIEW && !settingsOpen ? (
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-app py-2 text-sm text-ash">
                   <span>Library preview · sample mods · reload to reset</span>
+                  <ApplyProgressPreview />
                   <a
                     href="/?preview=off"
                     className="underline underline-offset-4 hover:text-parchment"

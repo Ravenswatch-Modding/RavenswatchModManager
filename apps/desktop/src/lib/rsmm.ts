@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { type Child, Command } from '@tauri-apps/plugin-shell';
 import { defaultGameDir, isEnabledIn, useApp } from '../store';
+import { beginApplyProgress } from './apply-progress';
 import { LIBRARY_PREVIEW } from './browser-preview';
 import { getLocale } from './i18n';
 import { getPlatform, joinPathEntries } from './platform';
@@ -152,7 +153,7 @@ export function writesGameState(args: string[]): boolean {
 async function rsmm<T = unknown>(args: string[], options: RsmmOptions = {}): Promise<T | null> {
   if (import.meta.env.DEV && LIBRARY_PREVIEW) {
     const { previewCommand } = await import('../dev/library-preview');
-    return previewCommand(args, options.profileId) as T;
+    return previewCommand(args, options.profileId, options) as T;
   }
   const fullArgs = ['json', ...args];
   let result: ExecResult;
@@ -1479,9 +1480,21 @@ export const applyMods = async (opts: ApplyOptions = {}) => {
   if (forLaunch) args.push('--for-launch');
   const enabled = profileEnabledMods(rsmmOpts.profileId);
   if (enabled) args.push('--enabled-json', JSON.stringify(enabled));
-  const result = await rsmm<RunResult>(args, { timeoutMs: LONG_TIMEOUT_MS, ...rsmmOpts });
-  followMenuToggles(result, rsmmOpts.profileId);
-  return result;
+  const progress = beginApplyProgress();
+  try {
+    const result = await rsmm<RunResult>(args, {
+      timeoutMs: LONG_TIMEOUT_MS,
+      ...rsmmOpts,
+      onStderr: (line) => {
+        progress.onStderr(line);
+        rsmmOpts.onStderr?.(line);
+      },
+    });
+    followMenuToggles(result, rsmmOpts.profileId);
+    return result;
+  } finally {
+    progress.finish();
+  }
 };
 
 /** Make the active profile agree with the in-game Settings > Mods switches the

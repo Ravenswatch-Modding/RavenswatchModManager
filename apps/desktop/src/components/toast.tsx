@@ -1,10 +1,16 @@
 import { Dialog } from '@rsmm/ui';
+import { CircleAlert, CircleCheck, Info } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useT } from '../lib/i18n-react';
+import { ApplyProgressToast } from './apply-progress';
 import { Button } from './chrome';
+import './notification-surface.css';
 
 type ToastTone = 'default' | 'success' | 'error';
+
+const toastIcons = { default: Info, success: CircleCheck, error: CircleAlert };
+const toastIconColors = { default: 'text-smoke', success: 'text-gilt', error: 'text-danger' };
 
 interface Toast {
   id: number;
@@ -39,25 +45,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ push }}>
       {children}
-      <div
-        aria-live="polite"
-        aria-atomic="true"
-        className="pointer-events-none fixed bottom-4 right-4 z-[60] flex flex-col gap-2"
-      >
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`grimoire-card pointer-events-auto min-w-[240px] max-w-[420px] px-4 py-3 text-sm animate-fade-in ${
-              t.tone === 'success'
-                ? 'border-gilt/60 text-parchment'
-                : t.tone === 'error'
-                  ? 'border-crimson text-parchment'
-                  : 'text-parchment'
-            }`}
-          >
-            {t.message}
-          </div>
-        ))}
+      <div className="toast-viewport pointer-events-none fixed z-[60] flex flex-col gap-2">
+        <div aria-live="polite" aria-atomic="true" className="contents">
+          {toasts.map((toast) => {
+            const Icon = toastIcons[toast.tone];
+            return (
+              <div
+                key={toast.id}
+                className="toast-card notification-surface grimoire-card grimoire-card--raised pointer-events-auto flex w-full items-center gap-3 p-4"
+              >
+                <Icon className={`h-5 w-5 shrink-0 ${toastIconColors[toast.tone]}`} aria-hidden />
+                <div className="min-w-0 flex-1 break-words font-medium leading-5 text-parchment">
+                  {toast.message}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <ApplyProgressToast />
       </div>
     </ToastContext.Provider>
   );

@@ -22,6 +22,13 @@
  */
 
 export const zhCN: Record<string, string> = {
+  'Preparing mods…': '正在准备模组…',
+  'Building mod assets…': '正在构建模组资源…',
+  'Restoring files…': '正在还原文件…',
+  'Preparing files…': '正在准备文件…',
+  'Finishing apply…': '正在完成应用…',
+  '{completed} of {total} files': '{completed} / {total} 个文件',
+
   'Install from ZIP': '从 ZIP 安装',
   'Install a local mod ZIP into this profile': '将本地模组 ZIP 安装到此方案',
   'Open the desktop app to install a ZIP from your computer.':

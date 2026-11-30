@@ -741,16 +741,30 @@ def _detail(msg: str) -> None:
         print(msg)
 
 
+def _report_progress(phase: str, completed: int = 0, total: int | None = None) -> None:
+    """Opt-in desktop progress; stdout remains the terminal's human-readable log."""
+    if os.environ.get("RSMM_APPLY_PROGRESS") == "1":
+        print(json.dumps({"applyProgress": {
+            "phase": phase, "completed": completed, "total": total,
+        }}), file=sys.stderr, flush=True)
+
+
 class _Progress:
-    """One self-overwriting counter line, only on an interactive terminal and
-    only when per-file lines are off (they would interleave with it)."""
+    """Terminal counter plus opt-in, throttled desktop progress on stderr."""
 
     def __init__(self, label: str, total: int):
         self.label, self.total, self.n = label, total, 0
         self.live = total > 1 and not _VERBOSE and sys.stdout.isatty()
+        self.last_report = time.monotonic()
+        if total:
+            _report_progress(label, 0, total)
 
     def step(self) -> None:
         self.n += 1
+        now = time.monotonic()
+        if self.n == self.total or now - self.last_report >= 0.1:
+            _report_progress(self.label, self.n, self.total)
+            self.last_report = now
         if self.live:
             frac = self.n / self.total
             line = f"  {self.label} {_term.bar(frac, 24, _ST)} {self.n}/{self.total}"
@@ -2782,7 +2796,9 @@ def cmd_apply(args, repo: Path, cooking: Path, game_dir: Path) -> int:
     _write_skipped(requires_gate(mods, game_dir))
     # Materialize [[content]] declarations before computing the asset
     # plan so the emitted files are picked up like any other asset.
+    _report_progress("building")
     emit_content_blocks(mods, game_dir)
+    _report_progress("preparing")
     state = State(cooking)
 
     # If a previous apply crashed mid-write, the stage dir may still be
@@ -2921,7 +2937,6 @@ def cmd_apply(args, repo: Path, cooking: Path, game_dir: Path) -> int:
         staged: list[tuple[str, str, Path, str]] = []   # enc, mod_id, dest, src_sha
         prog = _Progress("installing", len(additions))
         for enc, src, dest, mod_id in additions:
-            prog.step()
             try:
                 apply_one(enc, src, dest, mod_id, state, args.dry_run,
                           force=bool(getattr(args, "force", False)),
@@ -2936,7 +2951,9 @@ def cmd_apply(args, repo: Path, cooking: Path, game_dir: Path) -> int:
                 # safe direction (the override simply isn't installed).
                 blocked += 1
                 print(f"  {_ST.err(_WARN_TOK)} {e}", file=sys.stderr)
+            prog.step()
         prog.done()
+        _report_progress("finalizing")
         _print_apply_summary(additions, removals, synthesized, blocked, args.dry_run)
         if blocked:
             print(f"  {_ST.err(_WARN_TOK)} "
@@ -2961,6 +2978,7 @@ def cmd_apply(args, repo: Path, cooking: Path, game_dir: Path) -> int:
         print(f"{'Would sync' if args.dry_run else 'Synced'} {manifest_syncs} mod file(s) "
               "(manifests/lua) to game mods directory")
 
+    _report_progress("finalizing")
     if not args.dry_run:
         state.set_enabled_mods([m.id for m in mods if m.enabled])
         _sync_loader_flags(game_dir, mods, state)
@@ -3439,6 +3457,7 @@ def main() -> int:
                          "(otherwise prompts interactively; set "
                          "RSMM_NONINTERACTIVE=1 to require --yes)")
     args = ap.parse_args()
+    _report_progress("preparing")
     if args.no_cache:
         os.environ["RSMM_NO_COOK_CACHE"] = "1"      # read by both caches
     global _VERBOSE
@@ -3504,6 +3523,7 @@ def main() -> int:
     # mods touching different fields of the same cooked file both take
     # effect. Disable with --no-merge.
     if not args.no_merge:
+        _report_progress("building")
         try:
             from rsmm.cli.merge import build_merged_mod
             out, conflicts = build_merged_mod(game_dir)

@@ -54,7 +54,7 @@ How the desktop app looks, and the rules screens follow to stay that way. The sy
 - **Modal backdrop:** Generic desktop dialogs use `bg-pitch/80` behind a raised card, opened with `animate-fade-in`. Registry filters and global search use the registry's shared backdrop. The full-screen image viewer uses `bg-pitch/95`, because it replaces the screen rather than sitting over it.
 - No `backdrop-blur` on surfaces. They are opaque, and the blur forced compositing layers that hid a WebKitGTK scroll artifact (see the `body` comment in `styles.css`).
 - **Exception: the in-game overlay HUD** (`components/overlay-hud.tsx`). Its card is `bg-pitch/85` with `backdrop-blur-sm`, because it sits in its own window over the running game, which should stay faintly visible through it. Nothing in the main window follows it.
-- **Exception: the startup update prompt** (`components/cli-update-dialog.css`). Its raised surface fades from crimson on the left through oxblood to pitch on the right, with a fine raster grain and a faded square grid. Layered inset lighting gives the top left a narrow parchment reflection at 18% opacity and a softer crimson glow at 8%, with faint bottom-right shading and a soft black drop shadow. There is no solid frame, and the lighting stays constant on hover. This treatment is local to the update prompt. Copy uses parchment for contrast against the colored surface; the close button uses a parchment circle with an oxblood icon.
+- **Exception: the startup update prompt and notifications** (`components/notification-surface.css`). They share an Oxblood surface: the system oxblood (`rgb(96, 26, 30)`) holds from the left edge through 48%, then fades to pitch on the right. Fine raster grain supplies texture, with no blueprint grid. Layered inset lighting gives the top left a narrow parchment reflection at 18% opacity and a softer crimson reflection at 8%, with faint bottom-right shading and a soft black drop shadow. There is no solid frame, and the lighting stays constant on hover. Copy uses parchment for contrast; the update prompt’s close button uses a parchment circle with an oxblood icon.
 
 ## Text
 
@@ -136,6 +136,26 @@ Sizes are rem, so they follow the UI scale (80–150%). No arbitrary sizes below
 
 ## Components
 
+Shared notifications use the same compact raised toast surface as apply progress:
+16px padding, a vertically centered 20px Lucide icon, and medium-weight primary
+text. Success uses a gilt check circle, errors use a danger-colored alert circle,
+and informational messages use a smoke info icon. The shared Oxblood gradient, grain and specular edges stay consistent
+across tones and on hover; status comes from the icon shape and color. Messages wrap inside the viewport-clamped width, stack above
+active apply progress, and retain their four-second lifetime and polite
+announcements. Entry motion respects both reduced-motion preferences.
+
+The apply status is a compact Sonner-style toast in the shared bottom-right
+notification stack, inset by `--app-spacing`, with a 24rem width that clamps to
+the viewport. It floats above the page without shifting content and is shared by
+Launch Modded and Settings → Diagnostics → Apply mods. A raised surface, loading
+icon centered vertically on the left, phase label as the main text, a right-aligned
+file count, and a slim gilt progress bar directly below the text keep it readable
+without interrupting the task. Other notifications stack above it instead of
+covering it. It names the current phase and shows completed/total files only when the CLI supplies a
+count. Preparation, cooking and finalization remain indeterminate; never imply
+that a file phase's 100% means the whole apply has finished. It clears on every
+completion or failure and respects both motion preferences.
+
 Browse and Library list rows both use `RegistryListingCard` with `view="list"`.
 The shared component owns thumbnails, title/author/summary, scope badges, spacing,
 and row surfaces. Library supplies `listLeading` for load order and enable toggles,
@@ -216,6 +236,7 @@ Overlay z-index, lowest to highest:
 | 40 | Window controls |
 | 45 | Sidebar tooltips |
 | 50 | Command palette |
+| 60 | Notifications and apply progress |
 | 70 | Dialogs |
 | 75 | Mod config |
 | 80 | Updater |
