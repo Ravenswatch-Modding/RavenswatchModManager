@@ -446,7 +446,9 @@ def test_pack_preserves_windows_line_endings(tmp_path, monkeypatch):
     """
     crlf = '[mod]\r\nid = "Crlf"\r\nenabled     = false\r\n'
     packed = _pack_manifest(tmp_path, monkeypatch, "Crlf", crlf)
-    assert packed == crlf.replace("enabled     = false\r\n", "")
+    assert packed.replace("\r\n", "").count("\n") == 0
+    assert 'id = "Crlf"\r\n' in packed
+    assert "enabled" not in tomllib.loads(packed)["mod"]
 
 
 @pytest.mark.parametrize("source", [
@@ -458,6 +460,7 @@ def test_pack_preserves_windows_line_endings(tmp_path, monkeypatch):
 def test_pack_strips_only_the_parsed_mod_flag(tmp_path, monkeypatch, source):
     expected = tomllib.loads(source)
     del expected["mod"]["enabled"]
+    expected["mod"].update(sdk_version=">=3.0,<4", multiplayer_scope="cosmetic")
     assert tomllib.loads(_pack_manifest(tmp_path, monkeypatch, "M", source)) == expected
 
 

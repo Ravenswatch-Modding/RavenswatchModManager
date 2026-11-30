@@ -400,7 +400,6 @@ def main(argv: list[str] | None = None) -> int:
         (f'author      = {_toml_str(author)}' if author else
          'author      = "you"           # <- your name; `rsmm lint` flags this default'),
         f'description = {_toml_str(opts["desc"] or "")}',
-        'sdk_version = ">=3.0,<4"',
         # Scaffold what the store card renders, rather than leaving an author
         # to discover the fields exist only when their published mod shows up
         # blank. Empty values are what `rsmm lint` warns on, so the prompt to

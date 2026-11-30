@@ -977,6 +977,10 @@ def pack_mod_metadata(mod_id: str) -> dict[str, Any]:
         "name": name,
         "version": version,
     }
+    if isinstance(raw.get("mod"), dict):
+        from rsmm.sdk.manifest_spec import SDK_RANGE
+
+        out_manifest["sdk_version"] = SDK_RANGE
     for key in ("author", "summary", "description", "license",
                 "repo_url", "homepage_url"):
         v = manifest.get(key)

@@ -216,6 +216,12 @@ Package a mod for distribution. Verifies no vanilla (unmodified game) bytes are 
 ./rsmm pack MyMod --allow-vanilla  # Skip vanilla-byte check (personal backups only)
 ```
 
+Pack keeps local `[mod].enabled` out of the archive and stamps the checkout's
+SDK range. It classifies the mod as `cosmetic` or `deterministic-shared` based
+on what the mod does. Declare `multiplayer_scope = "host-authoritative"` when
+only the host needs the mod. Set the minimum loader version with `loader` in
+the top-level `[requires]` table.
+
 A mod that changes the game the party plays is packed with the store's
 **Private games only** label (the `private-only` tag in `[mod].tags` of the
 packed manifest; your own file is not touched). The engine decides this from

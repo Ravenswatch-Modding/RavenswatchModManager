@@ -28,6 +28,10 @@ from __future__ import annotations
 
 import difflib
 
+# The mod manifest SDK generation, independent of the Python API version.
+SDK_MAJOR = 3
+SDK_RANGE = f">={SDK_MAJOR}.0,<{SDK_MAJOR + 1}"
+
 #: Keys every `[[content]]` block may carry, whatever its kind. `when` names a
 #: bool config field; the registry skips the block while it is off.
 CONTENT_COMMON: frozenset[str] = frozenset({"kind", "id", "schema_version", "when"})

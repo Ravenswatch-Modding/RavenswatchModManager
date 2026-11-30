@@ -19,6 +19,7 @@ from rsmm.engine.paths import (
     dist_out_dir,
 )
 from rsmm.sdk import archive
+from rsmm.sdk.manifest_spec import SDK_RANGE
 
 _ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
 
@@ -80,6 +81,20 @@ def _rewrite_mod_field(text: str, key: str, value: str | None) -> str:
         if _matching_manifest(candidate, expected):
             return candidate
     raise ValueError(f"could not update [mod].{key} in manifest.toml")
+
+
+def _stamp_pack_defaults(text: str, *, client_only: bool) -> str:
+    try:
+        mod = tomllib.loads(text).get("mod")
+    except tomllib.TOMLDecodeError:
+        return text
+    if not isinstance(mod, dict):
+        return text
+    text = _rewrite_mod_field(text, "sdk_version", SDK_RANGE)
+    if mod.get("multiplayer_scope") != "host-authoritative":
+        scope = "cosmetic" if client_only else "deterministic-shared"
+        text = _rewrite_mod_field(text, "multiplayer_scope", scope)
+    return text
 
 
 def _is_local_only(rel: Path) -> bool:
@@ -287,13 +302,15 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, UnicodeDecodeError):
         text = None
     fixed = text
+    stripped = False
     if text is not None:
         try:
             fixed = _rewrite_mod_field(text, "enabled", None)
+            stripped = fixed != text
+            fixed = _stamp_pack_defaults(fixed, client_only=verdict.client_only)
         except ValueError as e:
             print(f"refusing to pack {mod_id}: {e}", file=sys.stderr)
             return 1
-    stripped = fixed != text
     labelled = False
     if fixed is not None and not verdict.client_only:
         tagged = MS.stamp_private_only(fixed)

@@ -127,6 +127,10 @@ def lint_one(entry: Path) -> tuple[int, int]:
         print(f"  {_T_WARN} {mod_s}: manifest missing 'id' "
               f"{_ST.dim('(using folder name)')}")
         warns += 1
+    elif isinstance(m["id"], str) and m["id"] != entry.name:
+        print(f"  {_T_WARN} {mod_s}: manifest id {m['id']!r} differs from "
+              f"folder name {entry.name!r}")
+        warns += 1
     if "version" not in m:
         print(f"  {_T_WARN} {mod_s}: manifest missing 'version'")
         warns += 1
@@ -145,13 +149,18 @@ def lint_one(entry: Path) -> tuple[int, int]:
     except ValueError as e:
         print(f"  {_T_FAIL} {mod_s}: {e}")
         errs += 1
+    else:
+        if "min_loader" in m:
+            print(f"  {_T_WARN} {mod_s}: [mod] min_loader is deprecated. "
+                  f"Use [requires] loader = {reqs['loader']}.")
+            warns += 1
     if uses_bleed_duration(t.get("content")) and reqs.get("loader", 0) < BLEED_DURATION_MIN_LOADER:
         print(f"  {_T_FAIL} {mod_s}: stat 'bleed duration' needs the loader's bleed hook "
               f"(declare [requires] loader = {BLEED_DURATION_MIN_LOADER})")
         errs += 1
     scope = m.get("multiplayer_scope")
-    if scope is not None and scope not in {"cosmetic", "deterministic-shared",
-                                           "host-authoritative", "local-only"}:
+    if scope is not None and scope not in ("cosmetic", "deterministic-shared",
+                                           "host-authoritative", "local-only"):
         print(f"  {_T_FAIL} {mod_s}: unknown multiplayer_scope {_ST.accent(repr(scope))}")
         errs += 1
     flags = m.get("loader_flags")
@@ -184,17 +193,18 @@ def lint_one(entry: Path) -> tuple[int, int]:
     # so when the claim promises more than the mod delivers. A warning, not an
     # error: matching never reads the claim, so a wrong one cannot let a
     # gameplay mod into public matchmaking — it only misleads the reader.
-    from rsmm.engine.mod_scope import classify_mod_dir
-    verdict = classify_mod_dir(entry)
-    if scope in (None, "cosmetic", "local-only") and not verdict.client_only:
-        claim = f"declares {scope!r}" if scope else "declares no multiplayer_scope"
-        why = "; ".join(verdict.reasons[:3])
-        more = f" (+{len(verdict.reasons) - 3} more)" if len(verdict.reasons) > 3 else ""
-        print(f"  {_T_WARN} {mod_s}: {claim}, but it changes the game: {_ST.dim(why + more)}")
-        print(f"         {_ST.dim('online it counts as a gameplay mod either way; declare')} "
-              f"{_ST.accent('deterministic-shared')} {_ST.dim('or')} "
-              f"{_ST.accent('host-authoritative')}")
-        warns += 1
+    if scope in ("cosmetic", "local-only"):
+        from rsmm.engine.mod_scope import classify_mod_dir
+
+        verdict = classify_mod_dir(entry)
+        if not verdict.client_only:
+            why = "; ".join(verdict.reasons[:3])
+            more = f" (+{len(verdict.reasons) - 3} more)" if len(verdict.reasons) > 3 else ""
+            print(f"  {_T_WARN} {mod_s}: declares {scope!r}, but it changes the game: "
+                  f"{_ST.dim(why + more)}")
+            print("         Omit multiplayer_scope to use the derived scope, or declare "
+                  "host-authoritative if only the host needs the mod.")
+            warns += 1
 
     # config_schema.toml — the fields the desktop app and the overlay draw.
     # A schema that does not parse is invisible until a player opens the
