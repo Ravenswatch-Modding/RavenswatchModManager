@@ -97,10 +97,10 @@
 .mod-card-list-actions [data-action="config"]{grid-column:2}
 .mod-card-list-actions [data-action="uninstall"]{grid-column:3}
 .mod-card-list-controls .mod-card-list-actions button{width:2.25rem;height:2.25rem;min-width:0;justify-content:center;padding:0}
-/* Reveal row actions without collapsing their columns or removing keyboard access. */
+/* Keep config discoverable; reveal other actions without collapsing their columns or removing keyboard access. */
 @media(hover:hover) and (pointer:fine){
-  .mod-card-list-actions{opacity:0;pointer-events:none}
-  .mod-card-list:hover .mod-card-list-actions,.mod-card-list:focus-visible .mod-card-list-actions,.mod-card-list:has(:focus-visible) .mod-card-list-actions{opacity:1;pointer-events:auto}
+  .mod-card-list-actions>:not([data-action="config"]){opacity:0;pointer-events:none}
+  .mod-card-list:hover .mod-card-list-actions>*,.mod-card-list:focus-visible .mod-card-list-actions>*,.mod-card-list:has(:focus-visible) .mod-card-list-actions>*{opacity:1;pointer-events:auto}
 }
 /* Adapt the entire list at once; missing values never choose a row's layout. */
 @container(max-width:48rem){

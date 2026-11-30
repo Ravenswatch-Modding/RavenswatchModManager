@@ -162,10 +162,12 @@ empty slots for unavailable controls. Keep these slots in every row. Container
 queries adapt the whole list together; individual values must not determine which
 columns a row uses or whether its controls wrap.
 
-On devices with a precise pointer and hover support, list action buttons appear
-only while their row is hovered or has visible keyboard focus. Hide them with
-opacity and pointer events so their column spacing stays fixed and keyboard
-navigation still reaches them. Touch devices keep the actions visible.
+Library config buttons stay visible whenever a mod has editable settings. On
+devices with a precise pointer and hover support, other list action buttons
+appear only while their row is hovered or has visible keyboard focus. Hide the
+individual actions with opacity and pointer events so their column spacing stays
+fixed and keyboard navigation still reaches them. Touch devices keep all actions
+visible.
 Config and uninstall use the borderless `registry-icon-button` treatment shared
 with view controls. Uninstall turns crimson on hover; its hit area stays fixed.
 
