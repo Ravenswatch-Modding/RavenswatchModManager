@@ -407,6 +407,8 @@ function WindowControls() {
 
   if (!available) return null;
 
+  // Lucide glyphs have different internal padding. Size each to paint about 12px across.
+
   return (
     <div
       className="window-controls absolute right-3 top-3 z-40 flex items-center gap-2"
@@ -419,7 +421,7 @@ function WindowControls() {
         aria-label={t('Minimize')}
         className="wc-btn wc-minimize"
       >
-        <WindowMinimizeIcon className="h-4 w-4 text-parchment" />
+        <WindowMinimizeIcon size={20} absoluteStrokeWidth strokeWidth={1.5} className="text-parchment" />
       </button>
       <button
         type="button"
@@ -429,9 +431,9 @@ function WindowControls() {
         className="wc-btn wc-maximize"
       >
         {maximized ? (
-          <WindowRestoreIcon className="h-4 w-4 text-parchment" />
+          <WindowRestoreIcon size={14} absoluteStrokeWidth strokeWidth={1.5} className="text-parchment" />
         ) : (
-          <WindowMaximizeIcon className="h-4 w-4 text-parchment" />
+          <WindowMaximizeIcon size={16} absoluteStrokeWidth strokeWidth={1.5} className="text-parchment" />
         )}
       </button>
       <button
@@ -441,7 +443,7 @@ function WindowControls() {
         aria-label={t('Close')}
         className="wc-btn wc-close"
       >
-        <WindowCloseIcon className="h-4 w-4 text-crimson" />
+        <WindowCloseIcon size={24} absoluteStrokeWidth strokeWidth={1.5} className="text-crimson" />
       </button>
     </div>
   );
