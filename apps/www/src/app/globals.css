@@ -989,13 +989,38 @@
   transform: rotate(-13.5deg);
 }
 .home-mod-stack-surface {
+  position: relative;
   display: block;
   overflow: hidden;
-  border-radius: 14px;
-  background: hsl(var(--card));
+  padding: 8px 8px 0;
+  border-radius: 18px;
+  background: hsl(var(--surface-raised));
   color: hsl(var(--parchment));
-  box-shadow: 0 24px 48px -12px rgb(0 0 0 / 0.6);
+  box-shadow: 0 0 0 1px hsl(var(--gilt) / 0.1), 0 24px 48px -12px rgb(0 0 0 / 0.6);
   transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.home-mod-stack-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  opacity: 0.5;
+  /* Light catches the upper-left rim and falls into shade at the lower right. */
+  background: linear-gradient(
+    135deg,
+    hsl(var(--parchment) / 0.95),
+    hsl(var(--gilt) / 0.45) 22%,
+    hsl(var(--parchment) / 0.08) 42%,
+    hsl(var(--pitch) / 0.08) 60%,
+    hsl(var(--pitch) / 0.7) 82%,
+    hsl(var(--pitch) / 0.3)
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
 }
 .home-mod-stack-art {
   position: relative;
@@ -1004,6 +1029,7 @@
   aspect-ratio: 16 / 9;
   place-items: center;
   overflow: hidden;
+  border-radius: 10px;
   background: hsl(var(--surface-raised));
   color: hsl(var(--gilt));
 }

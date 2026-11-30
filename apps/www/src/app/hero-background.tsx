@@ -22,6 +22,12 @@ export function HeroBackground() {
   }, []);
 
   useEffect(() => {
+    // The sources are only mounted when playback is requested. Ask the native
+    // player to select a supported format after React adds them.
+    if (hasSource) video.current?.load();
+  }, [hasSource]);
+
+  useEffect(() => {
     const node = video.current;
     if (!node) return;
     let inView = true;
@@ -60,7 +66,6 @@ export function HeroBackground() {
         />
         <video
           ref={video}
-          src={hasSource ? '/media/ravenswatch-hero.mp4' : undefined}
           poster="/media/ravenswatch-hero.webp"
           muted
           loop
@@ -70,11 +75,31 @@ export function HeroBackground() {
           hidden={failed}
           onPlaying={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
-          onError={() => {
+          onError={(event) => {
+            // React bubbles source errors here; allow the player to try the
+            // next format before treating the whole video as unavailable.
+            if (event.target !== event.currentTarget) return;
             setFailed(true);
             setPlaying(false);
           }}
-        />
+        >
+          {hasSource ? (
+            <>
+              <source
+                src="/media/ravenswatch-hero.webm"
+                type='video/webm; codecs="av01.0.05M.08"'
+              />
+              <source
+                src="/media/ravenswatch-hero.mp4"
+                type="video/mp4"
+                onError={() => {
+                  setFailed(true);
+                  setPlaying(false);
+                }}
+              />
+            </>
+          ) : null}
+        </video>
       </div>
       {!failed ? (
         <button
