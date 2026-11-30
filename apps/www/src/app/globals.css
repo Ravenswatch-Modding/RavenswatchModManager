@@ -3,9 +3,9 @@
    wordmark only) and --font-mono. */
 
 @import "@rsmm/ui/dialog.css";
-@import '@rsmm/ui/tokens.css';
-@import '@rsmm/ui/registry.css';
-@import '@rsmm/ui/registry-detail.css';
+@import "@rsmm/ui/tokens.css";
+@import "@rsmm/ui/registry.css";
+@import "@rsmm/ui/registry-detail.css";
 
 @tailwind base;
 @tailwind components;
@@ -858,5 +858,72 @@
 @media (prefers-reduced-motion: reduce) {
   .faq-item summary span {
     transition: none;
+  }
+}
+
+/* The landing page leads with the app and two direct paths into the product. */
+.home-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: clamp(2rem, 4vw, 4rem);
+  padding-block: clamp(3rem, 5vw, 5rem) clamp(4rem, 6vw, 6rem);
+}
+.home-intro h1 {
+  font-size: clamp(3rem, 5vw, 4.75rem);
+  text-wrap: balance;
+}
+.home-intro h1 span {
+  display: block;
+}
+.home-intro-description {
+  max-width: 32rem;
+  margin-top: 1.5rem;
+  color: hsl(var(--parchment) / 0.8);
+  font-size: 1.25rem;
+  line-height: 1.6;
+}
+.home-intro-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+.home-intro-platforms {
+  margin-top: 1rem;
+  color: hsl(var(--parchment) / 0.7);
+  font-size: 1rem;
+}
+.home-intro-preview {
+  margin: 0;
+  min-width: 0;
+}
+.home-intro-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid hsl(var(--border));
+  border-radius: 0.75rem;
+}
+.home-intro-preview figcaption {
+  margin-top: 1rem;
+  color: hsl(var(--parchment) / 0.7);
+  font-size: 1rem;
+  text-align: center;
+}
+@media (max-width: 1100px) {
+  .home-intro {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-intro-copy {
+    max-width: 42rem;
+  }
+  .home-intro-description {
+    max-width: 38rem;
+  }
+}
+@media (max-width: 480px) {
+  .home-intro-actions > a {
+    width: 100%;
   }
 }
