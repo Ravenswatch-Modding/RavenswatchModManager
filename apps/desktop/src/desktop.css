@@ -4,6 +4,12 @@
   --app-spacing: 20px;
   /* Tighter spacing between related controls. */
   --app-spacing-sm: 10px;
+  --app-bottom-fade-height: 7rem;
+}
+
+/* Scroll the final row beyond the footer fade at every density and UI scale. */
+.rsmm-main {
+  padding-bottom: calc(var(--app-bottom-fade-height) + 1rem);
 }
 
 /* The app shell supplies the page gutters and scrolls beneath its own chrome. */

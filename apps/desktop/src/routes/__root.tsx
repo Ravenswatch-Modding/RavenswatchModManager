@@ -628,11 +628,10 @@ function RootLayout() {
               ) : null}
               <main
                 ref={mainRef}
-                // Clear the 7rem footer fade, with another 1rem below the last item.
                 className={
                   settingsOpen
                     ? 'settings-main min-h-0 flex-1 overflow-hidden'
-                    : 'rsmm-main min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] px-app pt-app pb-32'
+                    : 'rsmm-main min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] px-app pt-app'
                 }
               >
                 <div className={settingsOpen ? 'h-full min-h-0 w-full' : 'w-full animate-page-in'}>
@@ -645,7 +644,7 @@ function RootLayout() {
               {settingsOpen ? null : (
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-28 bg-gradient-to-t from-[hsl(var(--pitch))] via-[hsl(var(--pitch)/0.7)] to-transparent backdrop-blur-sm [mask-image:linear-gradient(to_top,black_35%,transparent)]"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[var(--app-bottom-fade-height)] bg-gradient-to-t from-[hsl(var(--pitch))] via-[hsl(var(--pitch)/0.7)] to-transparent backdrop-blur-sm [mask-image:linear-gradient(to_top,black_35%,transparent)]"
                 />
               )}
             </div>
