@@ -7,7 +7,7 @@ the edits land in the hero's own entities and no other hero is touched.
 
 One step per table::
 
-    clone = "Ability Secondary"           copy a group
+    clone = "Ability Secondary"           a group, or a list of parts
     as = "Echo"                           new group name (required for a group)
     suffix = " Echo"                      appended to every copied part's name
                                           (default: " " + as)

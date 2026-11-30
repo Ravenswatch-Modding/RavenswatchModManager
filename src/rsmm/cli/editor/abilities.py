@@ -18,7 +18,6 @@ from functools import cache
 from pathlib import Path
 
 from rsmm.cli.editor.app import Request
-from rsmm.sdk.manifest_spec import clone_list_error
 
 MOUNT = "abilities"
 PAGE = "abilities.html"
@@ -399,8 +398,6 @@ def check_steps(hero: str, steps, mode: str = "inplace") -> list[dict]:
     """The Abilities tab's ``steps`` for ``hero``, refused unless they would build."""
     if not isinstance(steps, list) or not all(isinstance(x, dict) for x in steps):
         raise ValueError("steps is a list of tables")
-    if error := clone_list_error(steps):
-        raise ValueError(error)
     if mode not in ("inplace", "custom"):
         raise ValueError(f"unknown mode {mode!r}")
     if hero not in _heroes():
@@ -437,8 +434,6 @@ def add_steps(mods_dir, mod_id: str, hero: str, steps: list[dict],
     for that hero, else into a new one. This is how another tab's Save carries
     unsaved ability changes along. Returns the block id."""
     from rsmm.cli.editor import modio
-    if error := clone_list_error(steps):
-        raise ValueError(error)
     path = mods_dir / mod_id / "manifest.toml"
     kind = "ability" if mode == "inplace" else "hero"
     block = steps_target(path, hero, mode) or _add_hero(path, hero, mode)
@@ -452,8 +447,6 @@ def _save(req: Request) -> dict:
     steps = req.body.get("steps") or []
     if not isinstance(steps, list) or not all(isinstance(x, dict) for x in steps):
         raise ValueError("steps is a list of tables")
-    if error := clone_list_error(steps):
-        raise ValueError(error)
     hero = str(req.body.get("hero") or "")
     kind = str(req.body.get("kind") or "hero")
     if kind not in modio.ABILITY_KINDS:

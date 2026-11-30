@@ -167,35 +167,6 @@ def content_fields(kind: str) -> frozenset[str] | None:
     return None if fields is None else fields | CONTENT_COMMON
 
 
-def ability_edit_lists(kind: str, block: dict):
-    """Manifest edit lists and their field paths."""
-    if kind == "entity":
-        fields = {"steps": block.get("steps")}
-    elif kind in ("hero", "ability"):
-        fields = {"abilities": block.get("abilities")}
-        frame = block.get("frame") if kind == "hero" else None
-        if isinstance(frame, dict):
-            fields["frame.edits"] = frame.get("edits")
-            entities = frame.get("entities")
-            if isinstance(entities, dict):
-                fields.update({
-                    f"frame.entities.{name}.edits": entity.get("edits")
-                    for name, entity in entities.items() if isinstance(entity, dict)
-                })
-    else:
-        return
-    yield from ((path, steps) for path, steps in fields.items() if isinstance(steps, list))
-
-
-def clone_list_error(steps: list[dict]) -> str | None:
-    for index, step in enumerate(steps, 1):
-        if isinstance(step, dict) and isinstance(step.get("clone"), list):
-            return (f'edit {index}: list-form clone is no longer supported. Use '
-                    'clone = { "Source Part" = "New Part" } with the names from rename '
-                    'or the existing suffix.')
-    return None
-
-
 def unknown_keys(keys, allowed) -> list[tuple[str, str | None]]:
     """``(key, nearest valid key or None)`` for each key not in ``allowed``."""
     allowed = sorted(allowed)
