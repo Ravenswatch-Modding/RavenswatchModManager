@@ -218,22 +218,27 @@ def run_pack(root, tmp_path, monkeypatch):
     return cmd_pack.main(["Split"])
 
 
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
 @pytest.mark.parametrize("declared_scope, expected_scope", [
     (None, "deterministic-shared"),
     ("cosmetic", "deterministic-shared"),
     ("host-authoritative", "host-authoritative"),
 ])
 def test_pack_round_trip_preserves_fragments_and_pack_defaults(
-        tmp_path, monkeypatch, declared_scope, expected_scope):
+        tmp_path, monkeypatch, declared_scope, expected_scope, newline):
     metadata = 'enabled = false\nsdk_version = ">=2.0,<3"\n'
     if declared_scope:
         metadata += f'multiplayer_scope = "{declared_scope}"\n'
-    root = make_mod(tmp_path, {"content/items.toml": ITEM, "patches/stats.toml": PATCH},
-                    inline=metadata)
+    fragments = {"content/items.toml": ITEM, "patches/stats.toml": PATCH}
+    root = make_mod(tmp_path, fragments, inline=metadata)
+    for name, body in fragments.items():
+        (root / name).write_bytes(body.replace("\n", newline).encode("utf-8"))
+    original_fragments = {name: (root / name).read_bytes() for name in fragments}
     original = (root / "manifest.toml").read_bytes()
     assert run_pack(root, tmp_path, monkeypatch) == 0
     with zipfile.ZipFile(tmp_path / "dist/Split.zip") as zf:
-        assert zf.read("Split/content/items.toml").decode() == ITEM
+        for name, original_bytes in original_fragments.items():
+            assert zf.read(f"Split/{name}") == original_bytes
         # This test archive is generated above from known, bounded fixture names.
         zf.extractall(tmp_path / "unpacked")
     unpacked = tmp_path / "unpacked/Split"
