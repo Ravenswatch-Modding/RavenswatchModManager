@@ -87,10 +87,19 @@ fn mean3(n: usize, r: usize, c: usize, get: impl Fn(usize) -> f32) -> f32 {
 /// scrubbing a converged flatten / smooth / set adds no dabs.
 pub const MIN_METRES: f32 = 0.005;
 
-/// Apply a height stroke to the preview heights (metres). Returns the rows
-/// touched (to re-upload), or None if it missed or no cell moved by `min`
-/// metres (then nothing is written). Replays pass `min = 0`.
-pub fn apply_height(t: &mut Terrain, st: &Stroke, min: f32) -> Option<(usize, usize)> {
+/// Cells a dab touched, to re-upload: rows `r0..=r1`, columns `c0..=c1`.
+pub type Rect = (usize, usize, usize, usize);
+
+/// The smallest rectangle holding every cell index in `cells` (grid width `n`).
+fn bounds(n: usize, cells: impl Iterator<Item = usize>) -> Rect {
+    cells.fold((usize::MAX, 0, usize::MAX, 0), |(r0, r1, c0, c1), i| (r0.min(i / n), r1.max(i / n), c0.min(i % n), c1.max(i % n)))
+}
+
+/// Apply a height stroke to the preview heights (metres). Returns the cells
+/// touched plus a one-cell border (their neighbours' normals move too), or
+/// None if it missed or no cell moved by `min` metres (then nothing is
+/// written). Replays pass `min = 0`.
+pub fn apply_height(t: &mut Terrain, st: &Stroke, min: f32) -> Option<Rect> {
     let n = t.n;
     let target = match (st.op.as_str(), st.amount) {
         // off the map: the edge's height, as the map kind's nearest cell
@@ -112,19 +121,17 @@ pub fn apply_height(t: &mut Terrain, st: &Stroke, min: f32) -> Option<(usize, us
     if new.is_empty() || moved < min {
         return None;
     }
-    let (mut r0, mut r1) = (usize::MAX, 0);
+    let (r0, r1, c0, c1) = bounds(n, new.iter().map(|&(i, _)| i));
     for (i, v) in new {
         t.h[i] = v;
-        r0 = r0.min(i / n);
-        r1 = r1.max(i / n);
     }
-    Some((r0.saturating_sub(1), (r1 + 1).min(n - 1)))
+    Some((r0.saturating_sub(1), (r1 + 1).min(n - 1), c0.saturating_sub(1), (c1 + 1).min(n - 1)))
 }
 
 /// Apply a water stroke to the terrain's water surface (`t.water`, made dry
-/// first if the map had none). Returns the rows touched, or None if no cell
+/// first if the map had none). Returns the cells touched, or None if no cell
 /// moved by `min` metres (then nothing is written).
-pub fn apply_water(t: &mut Terrain, st: &Stroke, min: f32) -> Option<(usize, usize)> {
+pub fn apply_water(t: &mut Terrain, st: &Stroke, min: f32) -> Option<Rect> {
     let n = t.n;
     let lo = t.min.y - 50.0;
     let target = st.amount.map(|a| a.max(lo));
@@ -141,13 +148,11 @@ pub fn apply_water(t: &mut Terrain, st: &Stroke, min: f32) -> Option<(usize, usi
         return None;
     }
     let w = t.water.get_or_insert_with(|| vec![lo; n * n]);
-    let (mut r0, mut r1) = (usize::MAX, 0);
+    let rect = bounds(n, new.iter().map(|&(i, _)| i));
     for (i, v) in new {
         w[i] = v;
-        r0 = r0.min(i / n);
-        r1 = r1.max(i / n);
     }
-    Some((r0, r1))
+    Some(rect)
 }
 
 /// Apply a 0..1 surface stroke to channel `ch` of an RGBA8 grid. Returns
@@ -333,21 +338,44 @@ impl Default for Brush {
     }
 }
 
-/// Record a live dab. A raise / lower folds into an earlier identical one at
-/// the same spot when only raises / lowers touched that layer since (they
-/// commute), so scrubbing one place never grows the list.
+/// A raise / lower as a signed amount.
+fn signed(s: &Stroke) -> Option<f32> {
+    match (s.op.as_str(), s.amount) {
+        ("raise", Some(a)) => Some(a),
+        ("lower", Some(a)) => Some(-a),
+        _ => None,
+    }
+}
+
+/// Record a live dab. A raise / lower folds into an earlier one at the same
+/// spot when only raises / lowers touched that layer since (they commute):
+/// scrubbing one place never grows the list, and a raise undone by a lower
+/// leaves no dab at all. A `set` over the same circle replaces a `set` right
+/// beneath it on that layer.
 /// ponytail: exact except where the folded run hit the layer's clamp.
 pub fn record(strokes: &mut Vec<Stroke>, st: Stroke) {
-    if matches!(st.op.as_str(), "raise" | "lower") {
-        for s in strokes.iter_mut().rev().filter(|s| s.layer == st.layer) {
-            if !matches!(s.op.as_str(), "raise" | "lower") {
-                break;
+    let same = |s: &Stroke| (s.x, s.z, s.radius, &s.falloff) == (st.x, st.z, st.radius, &st.falloff);
+    if let Some(d) = signed(&st) {
+        for i in (0..strokes.len()).rev() {
+            if strokes[i].layer != st.layer {
+                continue;
             }
-            if (&s.op, s.x, s.z, s.radius, &s.falloff) == (&st.op, st.x, st.z, st.radius, &st.falloff) {
-                if let (Some(a), Some(b)) = (s.amount.as_mut(), st.amount) {
-                    *a += b;
-                    return;
+            let Some(e) = signed(&strokes[i]) else { break };
+            if same(&strokes[i]) {
+                let net = e + d;
+                if net.abs() < 1e-6 {
+                    strokes.remove(i);
+                } else {
+                    strokes[i].op = if net > 0.0 { "raise" } else { "lower" }.into();
+                    strokes[i].amount = Some(net.abs());
                 }
+                return;
+            }
+        }
+    } else if st.op == "set" {
+        if let Some(i) = strokes.iter().rposition(|s| s.layer == st.layer) {
+            if strokes[i].op == "set" && same(&strokes[i]) {
+                strokes.remove(i);
             }
         }
     }
@@ -469,13 +497,46 @@ mod tests {
         }
         assert_eq!(strokes.len(), 1);
         assert!((strokes[0].amount.unwrap() - 50.0 * b.strength).abs() < 1e-3);
-        // a lower is a different dab; a set on the layer ends the fold
+        // a lower takes away from it; a set on the layer ends the fold
         record(&mut strokes, b.stroke(at, true, &[], None).unwrap());
+        assert_eq!(strokes.len(), 1);
+        assert!((strokes[0].amount.unwrap() - 49.0 * b.strength).abs() < 1e-3);
         let mut set = strokes[0].clone();
         set.op = "set".into();
         record(&mut strokes, set);
         record(&mut strokes, b.stroke(at, false, &[], None).unwrap());
-        assert_eq!(strokes.len(), 4);
+        assert_eq!(strokes.len(), 3);
+    }
+
+    #[test]
+    fn add_then_remove_leaves_no_dabs() {
+        let b = Brush::default();
+        let at = b.snap(Vec3::new(3.0, 0.0, -4.0));
+        let mut strokes = Vec::new();
+        for _ in 0..5 {
+            record(&mut strokes, b.stroke(at, false, &[], None).unwrap());
+        }
+        for _ in 0..5 {
+            record(&mut strokes, b.stroke(at, true, &[], None).unwrap());
+        }
+        assert!(strokes.is_empty());
+        // one more lower is a lower of its own
+        record(&mut strokes, b.stroke(at, true, &[], None).unwrap());
+        assert_eq!((strokes.len(), strokes[0].op.as_str()), (1, "lower"));
+    }
+
+    #[test]
+    fn a_set_over_the_same_circle_replaces_the_one_beneath() {
+        let mut b = Brush { mode: Mode::Water, level: 2.0, ..Brush::default() };
+        let at = b.snap(Vec3::new(10.0, 0.0, 10.0));
+        let mut strokes = Vec::new();
+        record(&mut strokes, b.stroke(at, false, &[], None).unwrap());
+        record(&mut strokes, b.stroke(at, true, &[], None).unwrap()); // dry it again
+        assert_eq!(strokes.len(), 1);
+        assert_eq!(strokes[0].amount, Some(-1000.0));
+        b.level = 3.0;
+        record(&mut strokes, b.stroke(at + Vec3::X * 5.0, false, &[], None).unwrap());
+        assert_eq!(strokes.len(), 2); // another circle stays
     }
 
     #[test]

@@ -1657,14 +1657,20 @@ impl MapEditor {
                 }
                 if self.opts.self_check || self.opts.tile_check {
                     println!("self-check body: {}", self.save_body(false).map(|b| b["scenery"].to_string()).unwrap_or_default());
+                    // With --ui-snapshot the window stays up to be captured, Save panel included.
+                    let exit = self.opts.ui_snapshot.is_none();
                     match &self.result {
                         Some(Ok(c)) => {
                             println!("self-check OK: {c:?}");
-                            std::process::exit(0);
+                            if exit {
+                                std::process::exit(0);
+                            }
                         }
                         Some(Err(e)) => {
                             println!("self-check FAILED: {e}");
-                            std::process::exit(1);
+                            if exit {
+                                std::process::exit(1);
+                            }
                         }
                         None => {}
                     }
@@ -1955,7 +1961,71 @@ impl MapEditor {
         self.undo();
         self.redo();
         assert_eq!(doc, self.edits, "undo/redo round trip");
+        self.check_brush_and_load();
         self.submit(Pending::Check);
+    }
+
+    /// Self-check, part 2: a raise undone by a lower leaves no dab, and a big
+    /// creation (thousands of dabs, a large blocked area) stays fast. Prints
+    /// the timings; the check the caller submits then cooks all of it.
+    fn check_brush_and_load(&mut self) {
+        let Some(t) = &self.terrain else { return };
+        let mid = (t.min + t.max) * 0.5;
+        let (mode, strength, radius) = (self.brush.mode, self.brush.strength, self.brush.radius);
+        // Add then remove: zero dabs.
+        self.brush.mode = BrushMode::Raise;
+        let at = mid + Vec3::new(60.0, 0.0, 60.0);
+        let n0 = self.edits.strokes.len();
+        for _ in 0..5 {
+            self.dab(at, false, false);
+        }
+        assert!(self.edits.strokes.len() > n0, "raising adds a dab");
+        for _ in 0..5 {
+            self.dab(at, true, false);
+        }
+        assert_eq!(self.edits.strokes.len(), n0, "a raise undone by a lower leaves no dab");
+        // A long sculpting session: drag back and forth over a 120 m square.
+        let started = std::time::Instant::now();
+        let (mut dabs, n1) = (0, self.edits.strokes.len());
+        self.brush.radius = 6.0;
+        for pass in 0..6 {
+            self.history.push(&self.edits); // one stroke's mouse-down
+            for k in 0..40 {
+                for j in 0..20 {
+                    let p = mid + Vec3::new(-60.0 + k as f32 * 3.0, 0.0, -60.0 + j as f32 * 6.0);
+                    self.dab(p, pass % 2 == 1, false);
+                    dabs += 1;
+                }
+            }
+        }
+        let paint = started.elapsed();
+        let kept = self.edits.strokes.len() - n1;
+        // A large blocked area: a 120 m disc of 2 m cells.
+        let started = std::time::Instant::now();
+        let c = crate::edit::BLOCK_CELL;
+        let (cx, cz) = (((mid.x - 150.0) / c) as i32, ((mid.z - 150.0) / c) as i32);
+        self.edits.blocked.extend((-60..=60).flat_map(|x| (-60..=60).map(move |z| (x, z))).filter(|(x, z)| x * x + z * z <= 3600).map(|(x, z)| (cx + x, cz + z)));
+        let walls = crate::edit::block_rects(&self.edits.blocked).len();
+        let block = started.elapsed();
+        let started = std::time::Instant::now();
+        let body = self.save_body(false).map(|b| b.to_string().len()).unwrap_or(0);
+        let save_body = started.elapsed();
+        // The History panel's rows, as one frame with the panel open builds them.
+        let started = std::time::Instant::now();
+        let (tl, _) = self.history.timeline(&self.edits);
+        let rows: usize = (1..tl.len()).map(|k| crate::edit::describe(tl[k - 1], tl[k]).len()).sum();
+        println!("self-check load: History panel, {} rows ({rows} chars) in {:.2} ms a frame", tl.len() - 1, started.elapsed().as_secs_f64() * 1e3);
+        println!(
+            "self-check load: {dabs} dabs in {:.0} ms ({:.2} ms/dab), {kept} kept after folding; {} blocked cells -> {walls} walls in {:.0} ms; save body {} KB in {:.0} ms",
+            paint.as_secs_f64() * 1e3,
+            paint.as_secs_f64() * 1e3 / dabs as f64,
+            self.edits.blocked.len(),
+            block.as_secs_f64() * 1e3,
+            body / 1024,
+            save_body.as_secs_f64() * 1e3
+        );
+        assert!(kept < dabs / 2, "back-and-forth raise / lower folds ({kept} of {dabs} kept)");
+        (self.brush.mode, self.brush.strength, self.brush.radius) = (mode, strength, radius);
     }
 
     fn remember_recent(&mut self, id: &str) {
@@ -2680,7 +2750,7 @@ impl MapEditor {
     }
 
     /// Apply one stroke to the preview grids: whether it changed anything,
-    /// and the height rows touched. A height / water stroke moving no cell
+    /// and the height / water cells touched. A height / water stroke moving no cell
     /// by `min` metres writes nothing (replays pass 0).
     fn apply_stroke_to(
         t: &mut Terrain,
@@ -2689,7 +2759,7 @@ impl MapEditor {
         color: Option<&mut Vec<u8>>,
         st: &Stroke,
         min: f32,
-    ) -> (bool, Option<(usize, usize)>) {
+    ) -> (bool, Option<brush::Rect>) {
         if st.layer == brush::HEIGHT {
             let rows = brush::apply_height(t, st, min);
             return (rows.is_some(), rows);
@@ -2747,8 +2817,8 @@ impl MapEditor {
         }
         let Some(t) = &mut self.terrain else { return };
         // Apply every sub-dab, then upload what changed once.
-        let (mut rows, mut wrows, mut look, mut any) = (None::<(usize, usize)>, None::<(usize, usize)>, false, false);
-        let join = |acc: &mut Option<(usize, usize)>, (r0, r1): (usize, usize)| *acc = Some(acc.map_or((r0, r1), |(a, b)| (a.min(r0), b.max(r1))));
+        let (mut rows, mut wrows, mut look, mut any) = (None::<brush::Rect>, None::<brush::Rect>, false, false);
+        let join = |acc: &mut Option<brush::Rect>, r: brush::Rect| *acc = Some(acc.map_or(r, |a| (a.0.min(r.0), a.1.max(r.1), a.2.min(r.2), a.3.max(r.3))));
         for st in dabs {
             let (changed, r) = Self::apply_stroke_to(t, self.look_base.as_ref(), &mut self.weights_now, self.color_now.as_mut(), &st, brush::MIN_METRES);
             if !changed {
@@ -2766,11 +2836,11 @@ impl MapEditor {
             any = true;
         }
         if let Some(r) = &mut self.renderer {
-            if let Some((r0, r1)) = rows {
-                r.update_terrain_rows(t, r0, r1);
+            if let Some(rect) = rows {
+                r.update_terrain_rect(t, rect);
             }
-            if let (Some((r0, r1)), Some(_)) = (wrows, &t.water) {
-                r.update_water_rows(t, r0, r1);
+            if let (Some(rect), Some(_)) = (wrows, &t.water) {
+                r.update_water_rect(t, rect);
             }
             if look {
                 r.update_look_maps(&self.weights_now, self.color_now.as_deref());
@@ -4838,7 +4908,8 @@ let lights_now = self.lights_near(self.camera.target);
 
         if let Some(path) = self.opts.ui_snapshot.clone() {
             let tile_ok = self.opts.open_tile.is_none() && self.tile.as_ref().is_none_or(|t| t.built);
-            let ready = tile_ok && self.terrain.is_some() && self.scenery.is_some() && self.pending_assets == 0 && !self.look_pending;
+            let checked = !self.opts.self_check || self.result.is_some();
+            let ready = tile_ok && checked && self.terrain.is_some() && self.scenery.is_some() && self.pending_assets == 0 && !self.look_pending;
             self.settled_frames = if ready { self.settled_frames + 1 } else { 0 };
             ctx.request_repaint();
             if self.settled_frames == 3 {

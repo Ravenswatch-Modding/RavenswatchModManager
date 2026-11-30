@@ -93,41 +93,57 @@ pub const BLOCK_NAME: &str = "Blocked area";
 /// Height of a blocked area's wall, from 1 m under the ground.
 pub const BLOCK_HEIGHT: f32 = 8.0;
 
-/// Blocked cells merged into rectangles `(x0, z0, x1, z1)` (inclusive cell
-/// indexes), each at most 60 cells (120 m) a side: rows of runs, then equal
-/// runs stacked down the rows.
+/// Blocked cells covered by rectangles `(x0, z0, x1, z1)` (inclusive cell
+/// indexes), each at most 60 cells (120 m) a side. Walls may overlap, so each
+/// rectangle grows from the first uncovered cell over ANY blocked cell (x
+/// first or z first, whichever is bigger): a ragged painted edge then costs
+/// half the walls a disjoint tiling does. The union is exactly `cells`.
 pub fn block_rects(cells: &BTreeSet<(i32, i32)>) -> Vec<(i32, i32, i32, i32)> {
     const MAX: i32 = 60;
-    let mut rows: BTreeMap<i32, Vec<(i32, i32)>> = BTreeMap::new();
-    for &(x, z) in cells {
-        let runs = rows.entry(z).or_default();
-        match runs.last_mut() {
-            Some(r) if r.1 + 1 == x && r.1 - r.0 + 1 < MAX => r.1 = x,
-            _ => runs.push((x, x)),
-        }
-    }
-    let mut open: BTreeMap<(i32, i32), (i32, i32)> = BTreeMap::new(); // run -> (z0, z1)
-    let mut out = Vec::new();
-    for (z, runs) in rows {
-        let mut next = BTreeMap::new();
-        for r in runs {
-            match open.remove(&r) {
-                Some((z0, z1)) if z1 + 1 == z && z - z0 < MAX => {
-                    next.insert(r, (z0, z));
-                }
-                Some((z0, z1)) => {
-                    out.push((r.0, z0, r.1, z1));
-                    next.insert(r, (z, z));
-                }
-                None => {
-                    next.insert(r, (z, z));
+    let full = |x0: i32, z0: i32, x1: i32, z1: i32| (x0..=x1).all(|x| (z0..=z1).all(|z| cells.contains(&(x, z))));
+    let grow = |x: i32, z: i32, x_first: bool| {
+        let (mut x0, mut z0, mut x1, mut z1) = (x, z, x, z);
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for along_x in [x_first, !x_first] {
+                if along_x {
+                    while x1 - x0 + 1 < MAX && full(x1 + 1, z0, x1 + 1, z1) {
+                        x1 += 1;
+                        changed = true;
+                    }
+                    while x1 - x0 + 1 < MAX && full(x0 - 1, z0, x0 - 1, z1) {
+                        x0 -= 1;
+                        changed = true;
+                    }
+                } else {
+                    while z1 - z0 + 1 < MAX && full(x0, z1 + 1, x1, z1 + 1) {
+                        z1 += 1;
+                        changed = true;
+                    }
+                    while z1 - z0 + 1 < MAX && full(x0, z0 - 1, x1, z0 - 1) {
+                        z0 -= 1;
+                        changed = true;
+                    }
                 }
             }
         }
-        out.extend(open.into_iter().map(|(r, (z0, z1))| (r.0, z0, r.1, z1)));
-        open = next;
+        (x0, z0, x1, z1)
+    };
+    let area = |r: &(i32, i32, i32, i32)| (r.2 - r.0 + 1) * (r.3 - r.1 + 1);
+    // Row-major scan order, so the result does not depend on the set's (x, z) order.
+    let mut todo: BTreeSet<(i32, i32)> = cells.iter().map(|&(x, z)| (z, x)).collect();
+    let mut out = Vec::new();
+    while let Some((z, x)) = todo.pop_first() {
+        let (a, b) = (grow(x, z, true), grow(x, z, false));
+        let r = if area(&b) > area(&a) { b } else { a };
+        for zz in r.1..=r.3 {
+            for xx in r.0..=r.2 {
+                todo.remove(&(zz, xx));
+            }
+        }
+        out.push(r);
     }
-    out.extend(open.into_iter().map(|(r, (z0, z1))| (r.0, z0, r.1, z1)));
     out
 }
 
@@ -913,8 +929,19 @@ mod add_xf_tests {
         // A long strip is cut into pieces of at most 60 cells.
         let strip: BTreeSet<(i32, i32)> = (0..130).map(|x| (x, 0)).collect();
         let r = block_rects(&strip);
-        assert_eq!(r.iter().map(|r| r.2 - r.0 + 1).sum::<i32>(), 130);
-        assert!(r.iter().all(|r| r.2 - r.0 < 60));
+        assert_eq!(cover(&r), strip);
+        assert!(r.len() == 3 && r.iter().all(|r| r.2 - r.0 < 60));
+        // A painted disc (81 rows: the old row-run merge needed 81+ walls):
+        // overlapping walls cover exactly its cells with 47.
+        let disc: BTreeSet<(i32, i32)> = (-40..=40).flat_map(|x| (-40..=40).map(move |z| (x, z))).filter(|(x, z)| x * x + z * z <= 1600).collect();
+        let r = block_rects(&disc);
+        assert_eq!(cover(&r), disc);
+        assert!(r.len() < 50, "{} walls for a disc", r.len());
+        assert!(r.iter().all(|r| r.2 - r.0 < 60 && r.3 - r.1 < 60));
+    }
+
+    fn cover(rects: &[(i32, i32, i32, i32)]) -> BTreeSet<(i32, i32)> {
+        rects.iter().flat_map(|&(x0, z0, x1, z1)| (x0..=x1).flat_map(move |x| (z0..=z1).map(move |z| (x, z)))).collect()
     }
 }
 

@@ -941,19 +941,21 @@ impl Renderer {
 
     /// Rebuild only the water surface (a water brush dab).
     pub fn update_water(&mut self, t: &Terrain) {
-        self.update_water_rows(t, 0, t.n.saturating_sub(1));
+        let m = t.n.saturating_sub(1);
+        self.update_water_rect(t, (0, m, 0, m));
     }
 
     /// Rewrite the water surface for terrain rows `r0..=r1` (a water dab, or
     /// a height dab under water: its depth follows the ground). The buffers
     /// are made once per terrain, so painting never allocates GPU memory.
-    pub fn update_water_rows(&mut self, t: &Terrain, r0: usize, r1: usize) {
+    pub fn update_water_rect(&mut self, t: &Terrain, (r0, r1, c0, c1): (usize, usize, usize, usize)) {
         let n = t.n;
         let Some(w) = t.water.as_ref().filter(|_| n >= 2) else {
             self.water = None;
             return;
         };
-        let (r0, r1) = if self.water.as_ref().is_some_and(|x| x.3 == n) { (r0, r1.min(n - 1)) } else { (0, n - 1) };
+        let fresh = self.water.as_ref().is_none_or(|x| x.3 != n);
+        let (r0, r1, c0, c1) = if fresh { (0, n - 1, 0, n - 1) } else { (r0, r1.min(n - 1), c0, c1.min(n - 1)) };
         if self.water.as_ref().is_none_or(|x| x.3 != n) {
             let vb = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("water vb"),
@@ -971,19 +973,22 @@ impl Renderer {
             self.water = Some((vb, ib, count as u32, n));
         }
         let Some((vb, ib, _, _)) = &self.water else { return };
+        let size = std::mem::size_of::<TerrainVertex>();
         // `col.x` carries the depth (water minus ground) for the shader.
-        let verts: Vec<TerrainVertex> = (r0 * n..(r1 + 1) * n)
-            .map(|i| {
-                let p = t.vertex_pos(i / n, i % n);
-                TerrainVertex { pos: [p.x, w[i], p.z], nrm: [0.0, 1.0, 0.0], col: [w[i] - t.h[i], 0.0, 0.0], uv: grid_uv(i, n) }
-            })
-            .collect();
-        self.queue.write_buffer(vb, (r0 * n * std::mem::size_of::<TerrainVertex>()) as u64, bytemuck::cast_slice(&verts));
-        // Quads of rows c0..=c1 use vertex rows r..r+1: one row up too.
-        let (q0, q1) = (r0.saturating_sub(1), r1.min(n - 2));
-        let mut idx: Vec<u32> = Vec::with_capacity((q1 + 1 - q0) * (n - 1) * 6);
+        for r in r0..=r1 {
+            let row: Vec<TerrainVertex> = (r * n + c0..=r * n + c1)
+                .map(|i| {
+                    let p = t.vertex_pos(i / n, i % n);
+                    TerrainVertex { pos: [p.x, w[i], p.z], nrm: [0.0, 1.0, 0.0], col: [w[i] - t.h[i], 0.0, 0.0], uv: grid_uv(i, n) }
+                })
+                .collect();
+            self.queue.write_buffer(vb, ((r * n + c0) * size) as u64, bytemuck::cast_slice(&row));
+        }
+        // A quad (r, c) uses vertices r..r+1, c..c+1: one row / column up too.
+        let (q0, q1, p0, p1) = (r0.saturating_sub(1), r1.min(n - 2), c0.saturating_sub(1), c1.min(n - 2));
         for r in q0..=q1 {
-            for c in 0..n - 1 {
+            let mut idx: Vec<u32> = Vec::with_capacity((p1 + 1 - p0) * 6);
+            for c in p0..=p1 {
                 let ids = [r * n + c, r * n + c + 1, (r + 1) * n + c, (r + 1) * n + c + 1];
                 if ids.iter().any(|&i| w[i] > t.h[i] + 0.02) {
                     idx.extend([ids[0], ids[1], ids[2], ids[1], ids[3], ids[2]].map(|i| i as u32));
@@ -991,8 +996,8 @@ impl Renderer {
                     idx.extend([0; 6]); // dry: a degenerate quad, drawn as nothing
                 }
             }
+            self.queue.write_buffer(ib, ((r * (n - 1) + p0) * 6 * 4) as u64, bytemuck::cast_slice(&idx));
         }
-        self.queue.write_buffer(ib, (q0 * (n - 1) * 6 * 4) as u64, bytemuck::cast_slice(&idx));
     }
 
     /// Draw the ground with the chapter's material (true) or plain (false).
@@ -1004,19 +1009,25 @@ impl Renderer {
         self.queue.write_buffer(&self.terrain_u, 0, bytemuck::bytes_of(&u));
     }
 
-    /// Rewrite the terrain rows `r0..=r1` after a height edit.
-    pub fn update_terrain_rows(&mut self, t: &Terrain, r0: usize, r1: usize) {
+    /// Rewrite the terrain cells `rect` (rows `r0..=r1`, columns `c0..=c1`)
+    /// after a height edit: only the dab's own rectangle is rebuilt and
+    /// uploaded, one buffer write per row, not whole 1024-wide rows.
+    pub fn update_terrain_rect(&mut self, t: &Terrain, (r0, r1, c0, c1): (usize, usize, usize, usize)) {
         let Some((vb, _, _)) = &self.terrain else { return };
         let n = t.n;
-        let (v, colors) = t.mesh_rows(r0, r1);
-        let rows: Vec<TerrainVertex> = v
+        let (r1, c1) = (r1.min(n - 1), c1.min(n - 1));
+        let w = c1 + 1 - c0;
+        let (v, colors) = t.mesh_rect(r0, r1, c0, c1);
+        let verts: Vec<TerrainVertex> = v
             .iter()
             .zip(&colors)
             .enumerate()
-            .map(|(i, (v, c))| TerrainVertex { pos: v.pos, nrm: v.nrm, col: *c, uv: grid_uv(r0 * n + i, n) })
+            .map(|(k, (v, c))| TerrainVertex { pos: v.pos, nrm: v.nrm, col: *c, uv: grid_uv((r0 + k / w) * n + c0 + k % w, n) })
             .collect();
-        let off = (r0 * n * std::mem::size_of::<TerrainVertex>()) as u64;
-        self.queue.write_buffer(vb, off, bytemuck::cast_slice(&rows));
+        let size = std::mem::size_of::<TerrainVertex>();
+        for (k, row) in verts.chunks(w).enumerate() {
+            self.queue.write_buffer(vb, (((r0 + k) * n + c0) * size) as u64, bytemuck::cast_slice(row));
+        }
     }
 
     pub fn has_mesh(&self, path: &str) -> bool {

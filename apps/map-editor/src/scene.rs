@@ -179,12 +179,17 @@ impl Terrain {
 
     /// Vertices and linear colours of grid rows `r0..=r1`.
     pub fn mesh_rows(&self, r0: usize, r1: usize) -> (Vec<Vertex>, Vec<[f32; 3]>) {
+        self.mesh_rect(r0, r1, 0, self.n - 1)
+    }
+
+    /// Vertices and linear colours of grid rows `r0..=r1`, columns `c0..=c1`, row by row.
+    pub fn mesh_rect(&self, r0: usize, r1: usize, c0: usize, c1: usize) -> (Vec<Vertex>, Vec<[f32; 3]>) {
         let n = self.n;
-        let r1 = r1.min(n - 1);
-        let mut v = Vec::with_capacity((r1 + 1 - r0) * n);
-        let mut col = Vec::with_capacity((r1 + 1 - r0) * n);
+        let (r1, c1) = (r1.min(n - 1), c1.min(n - 1));
+        let mut v = Vec::with_capacity((r1 + 1 - r0) * (c1 + 1 - c0));
+        let mut col = Vec::with_capacity(v.capacity());
         for r in r0..=r1 {
-            for c in 0..n {
+            for c in c0..=c1 {
                 let p = self.vertex_pos(r, c);
                 v.push(Vertex { pos: p.into(), nrm: self.normal(r, c).into(), uv: [0.0, 0.0] });
                 col.push(self.color(r * n + c));
