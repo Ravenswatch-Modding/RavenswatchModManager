@@ -15,6 +15,7 @@ its saved steps back, so work continues where it stopped. The page is
 from __future__ import annotations
 
 from functools import cache
+from pathlib import Path
 
 from rsmm.cli.editor.app import Request
 from rsmm.sdk.manifest_spec import clone_list_error
@@ -412,6 +413,24 @@ def check_steps(hero: str, steps, mode: str = "inplace") -> list[dict]:
     return steps
 
 
+def steps_target(path: Path, hero: str, mode: str = "inplace") -> str | None:
+    """Find an inline target, refusing to shadow a hero defined in a fragment."""
+    from rsmm.cli.editor import modio
+    from rsmm.sdk.manifest import load_manifest
+
+    kind = "ability" if mode == "inplace" else "hero"
+    text = path.read_text(encoding="utf-8")
+    bases = _bases(hero)
+    inline = {b["id"] for b in modio.hero_blocks(text, kind)}
+    have = [b for b in load_manifest(path, text=text).get("content", [])
+            if b.get("kind") == kind and (b.get("base") or b.get("hero")) in bases]
+    for block in have:
+        if block.get("id") not in inline:
+            raise ValueError(f"{block.get('id')!r} is defined in an included file; "
+                             "edit its ability steps in a text editor")
+    return have[0]["id"] if have else None
+
+
 def add_steps(mods_dir, mod_id: str, hero: str, steps: list[dict],
               mode: str = "inplace") -> str:
     """Write ``steps`` into mod ``mod_id`` for ``hero``: into the block it already has
@@ -422,9 +441,7 @@ def add_steps(mods_dir, mod_id: str, hero: str, steps: list[dict],
         raise ValueError(error)
     path = mods_dir / mod_id / "manifest.toml"
     kind = "ability" if mode == "inplace" else "hero"
-    text = path.read_text(encoding="utf-8")
-    have = [b for b in modio.hero_blocks(text, kind) if b["base"] in _bases(hero)]
-    block = have[0]["id"] if have else _add_hero(path, hero, mode)
+    block = steps_target(path, hero, mode) or _add_hero(path, hero, mode)
     _write_manifest(path, modio.set_hero_abilities(path.read_text(encoding="utf-8"), block,
                                                 steps, kind))
     return block

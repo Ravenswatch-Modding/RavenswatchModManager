@@ -29,3 +29,18 @@ install. The missing item catalogue and card artwork reflect that setup.
 
 The fixture lives outside the repository's mods folder. No game files are used
 or changed, and this check does not establish in-game behavior.
+
+## Included hero saves
+
+`abilities-before.png` and `abilities-after.png` show a combined save of a new
+item and pending Red ability changes. `RedAbilities` already lives in
+`content/hero.toml`. The base is unchanged `origin/main` at `291e2f1e`; the after
+capture uses the proposed changes. Both use the same 1440 × 1100 viewport and
+temporary mod.
+
+The fixture supplies a synthetic Red catalogue and a successful graph-validation
+result because no game install is available. The pending step is synthetic.
+The editor UI, save endpoint, manifest lookup, and disk writes run unchanged.
+Before, the save adds both the item and another hero block. After, it reports
+that the hero is in an included file and leaves the root and fragment unchanged.
+The fixture does not test ability compilation or in-game behavior.

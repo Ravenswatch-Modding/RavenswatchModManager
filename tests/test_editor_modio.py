@@ -361,6 +361,58 @@ def test_ability_save_rejects_conflict_with_fragment_before_writing(tmp_path):
     assert path.read_bytes() == before
 
 
+@pytest.mark.parametrize("mode, kind", [("inplace", "ability"), ("custom", "hero")])
+def test_pending_ability_steps_refuse_a_hero_in_a_fragment(tmp_path, monkeypatch, mode, kind):
+    from rsmm.cli.editor import abilities as AB
+
+    monkeypatch.setattr(AB, "_heroes", lambda: ["Red"])
+    monkeypatch.setattr(AB, "_herodef", lambda h: h)
+    root = tmp_path / "m"
+    (root / "content").mkdir(parents=True)
+    (root / "manifest.toml").write_text('include = ["content/hero.toml"]\n[mod]\nid = "m"\n')
+    (root / "content/hero.toml").write_text(
+        f'[[content]]\nkind = "{kind}"\nid = "RedAbilities"\nbase = "Red"\n')
+    before = {p: p.read_bytes() for p in root.rglob("*.toml")}
+    with pytest.raises(ValueError, match="RedAbilities.*included file.*text editor"):
+        AB.add_steps(tmp_path, "m", "Red", [], mode)
+    assert {p: p.read_bytes() for p in root.rglob("*.toml")} == before
+
+
+def test_combined_save_checks_fragment_ability_target_before_saving_items(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from rsmm.cli.editor import abilities as AB
+
+    root = tmp_path / "m"
+    root.mkdir()
+    (root / "manifest.toml").write_text('include = ["hero.toml"]\n[mod]\nid = "m"\n')
+    (root / "hero.toml").write_text(
+        '[[content]]\nkind = "ability"\nid = "RedAbilities"\nhero = "Red"\n')
+    monkeypatch.setattr(AB, "check_steps", lambda _h, steps, _m: steps)
+    monkeypatch.setattr(AB, "_bases", lambda _h: {"Red"})
+    monkeypatch.setattr("rsmm.engine.corpus.source", lambda: "none")
+    req = SimpleNamespace(ctx=SimpleNamespace(mods_dir=tmp_path), body={
+        "mod": "m", "tab": "items", "edit": {"base": "Ace_Heart", "id": "NewCharm"},
+        "abilities": {"hero": "Red", "steps": [{"set": "node.value", "value": 2}]},
+    })
+    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    with pytest.raises(ValueError, match="RedAbilities.*included file"):
+        C._save(req)
+    assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
+
+
+def test_pending_steps_still_update_inline_hero_with_other_fragments(tmp_path, monkeypatch):
+    from rsmm.cli.editor import abilities as AB
+
+    root = tmp_path / "m"
+    root.mkdir()
+    (root / "manifest.toml").write_text('include = ["other.toml"]\n' + HERO_MANIFEST)
+    (root / "other.toml").write_text('[[content]]\nkind = "item"\nid = "Elsewhere"\n')
+    monkeypatch.setattr(AB, "_bases", lambda _h: {"Piper"})
+    assert AB.add_steps(tmp_path, "m", "Piper", [], "custom") == "Nyx"
+    assert [b["id"] for b in M.hero_blocks((root / "manifest.toml").read_text())] == ["Nyx"]
+
+
 def test_an_in_place_ability_block_marks_the_mod_experimental():
     """`ability` is an experimental kind: `rsmm lint` fails a mod that uses it
     without `[mod] experimental = true`, so adding one sets the flag."""

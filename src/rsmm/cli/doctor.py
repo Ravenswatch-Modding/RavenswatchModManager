@@ -714,7 +714,7 @@ def check_mods() -> list[Result]:
         found += 1
         try:
             t = _toml_load(mf)
-        except OSError as e:
+        except (OSError, ValueError) as e:
             out.append(Result("FAIL", f"{entry.name}: bad manifest", str(e)))
             continue
         mod_meta = t.get("mod", {})

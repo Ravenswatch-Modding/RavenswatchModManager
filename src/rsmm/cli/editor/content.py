@@ -1833,6 +1833,11 @@ def _save(req: Request) -> dict:
                           + "; ".join(f"{r['kind']} {r['id']}: {r['error']}" for r in bad))
     meta = req.body.get("meta")
     mod_id = str(req.body.get("mod") or "")
+    if abil is not None and abil[1] and not req.body.get("create"):
+        from . import abilities
+        if not _MOD_ID_RE.match(mod_id):
+            raise EditorError("a mod id takes letters, digits, - and _ only")
+        abilities.steps_target(req.ctx.mods_dir / mod_id / "manifest.toml", abil[0], abil[2])
     where = save(defs, mod_id, req.ctx.mods_dir,
                  create=bool(req.body.get("create")), name=str(req.body.get("name") or ""),
                  meta=meta if isinstance(meta, dict) else None,

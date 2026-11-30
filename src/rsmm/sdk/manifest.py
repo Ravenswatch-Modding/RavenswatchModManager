@@ -17,13 +17,11 @@ from .content import block_id
 SPLIT_MANIFEST_MIN_CLI = 51
 
 
-def include_paths(path: Path, document: dict) -> list[Path]:
-    """Validate include names and return files strictly inside the mod folder."""
+def include_names(path: Path, document: dict) -> list[str]:
+    """Validate portable relative include names, without accessing the files."""
     names = document.get("include", [])
     if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
         raise ValueError(f"{path.name}: include must be an array of relative TOML paths")
-    root = path.parent.resolve()
-    out: list[Path] = []
     seen = {path.name.casefold()}
     for name in names:
         parts = name.split("/")
@@ -43,8 +41,26 @@ def include_paths(path: Path, document: dict) -> list[Path]:
         if name.casefold() in seen:
             raise ValueError(f"{path.name}: duplicate or self include {name!r}")
         seen.add(name.casefold())
+    return names
+
+
+def include_paths(path: Path, document: dict) -> list[Path]:
+    """Return files inside the mod folder with exactly matching filename case."""
+    root = path.parent.resolve()
+    out: list[Path] = []
+    for name in include_names(path, document):
         target = root
-        for part in parts:
+        for part in name.split("/"):
+            if not target.is_dir():
+                raise ValueError(f"{path.name}: included file {name!r} does not exist")
+            children = {child.name for child in target.iterdir()}
+            if part not in children:
+                similar = sorted(n for n in children if n.casefold() == part.casefold())
+                if similar:
+                    actual = (target / similar[0]).relative_to(root).as_posix()
+                    raise ValueError(f"{path.name}: include {name!r} has mismatched filename "
+                                     f"case; use {actual!r}")
+                raise ValueError(f"{path.name}: included file {name!r} does not exist")
             target /= part
             if target.is_symlink():
                 raise ValueError(f"{path.name}: include {name!r} must not use symlinks")
@@ -59,7 +75,7 @@ def include_paths(path: Path, document: dict) -> list[Path]:
 def load_manifest(path: Path, *, text: str | None = None) -> dict:
     """Load one manifest, failing the whole load if any fragment is invalid.
 
-    Single-file manifests retain their existing parsing and validation behavior.
+    The same shape and duplicate checks apply to inline and included blocks.
     Only [[content]] and [[patch]] may occur in included files. Content identities
     must be unique across the participating files, rather than silently overriding
     another definition. Folder-discovery precedence is applied later, as before.
@@ -67,8 +83,6 @@ def load_manifest(path: Path, *, text: str | None = None) -> dict:
     """
     document = tomllib.loads(path.read_text(encoding="utf-8") if text is None else text)
     paths = include_paths(path, document)
-    if not paths:
-        return document
     sources = [(path.name, document)]
     for fragment in paths:
         name = fragment.relative_to(path.parent.resolve()).as_posix()

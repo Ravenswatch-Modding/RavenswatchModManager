@@ -277,14 +277,16 @@ items = ["Ace_Heart"]
 - Inline blocks load first, followed by included files in the listed order.
   Existing single-file manifests and content-folder discovery still work.
 - A content `(kind, id)` must be unique across these files; statuses may use
-  `name` in place of `id`, as they do at apply. Definitions are
+  `name` in place of `id`, as they do at apply. The same duplicate check applies
+  to single-file manifests. Definitions are
   complete blocks, so splitting one hero's fields across files is not supported.
   Explicit blocks still take precedence over folder-discovered definitions.
 - Paths in a definition, such as `icon = "icons/charm.png"`, stay relative to the
   **mod folder**, even when the definition lives in a subdirectory.
 - Included files accept only `[[content]]` and `[[patch]]`. Keep `[mod]`,
   `[requires]`, configuration, overlays, and experiments in their existing files.
-- Use explicit `.toml` paths with `/` separators. Globs, recursive includes,
+- Use explicit `.toml` paths with `/` separators. Every directory and filename
+  must match the letter case on disk, including on Windows. Globs, recursive includes,
   `..`, absolute paths, symlinks, and repeated includes are rejected.
   Keep fragments outside `assets/` and `_root/`, which are reserved for game files.
 - `rsmm lint`, `rsmm apply`, and `rsmm pack` read the same combined definitions.
@@ -294,10 +296,18 @@ items = ["Ace_Heart"]
 
 Edit fragments in a text editor; the visual editors continue to edit inline
 manifest blocks and refuse saves that conflict with included definitions.
+Ability changes for a hero defined in a fragment must also be edited there;
+the editor refuses to create a second inline block for that hero.
 Ship every included file with the mod. Split manifests require CLI v51 or newer;
 `rsmm pack` refuses them unless `[requires].cli` declares at least `51`.
 CLI v50 and earlier then report the unmet requirement instead of silently
 skipping the included definitions. A higher declared minimum is kept.
+
+Apply refreshes runtime fragments by their contents, even when an update has
+older file timestamps, and removes copies no longer included. Files still
+shipped as ordinary runtime sidecars, such as top-level TOML or translations,
+are kept. If a runtime path is unsafe or cannot be written, apply reports the
+affected mod and continues syncing the others. Fix the named path and apply again.
 
 The registry conservatively labels uploads that use includes **Private games
 only**, since its archive scanner does not read TOML fragments. Local CLI
