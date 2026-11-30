@@ -1,7 +1,6 @@
 /* Shared Oxblood surface for update prompts and notifications. The left half
    holds the system oxblood, then fades to pitch; grain replaces the old grid. */
 .notification-surface {
-  position: relative;
   isolation: isolate;
   background-image: linear-gradient(
     100deg,

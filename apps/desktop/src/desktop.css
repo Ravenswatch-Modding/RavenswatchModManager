@@ -282,6 +282,7 @@
   width: min(24rem, calc(100vw - 2 * var(--app-spacing)));
 }
 .toast-card {
+  position: relative;
   animation: toast-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .apply-progress-spinner {
