@@ -94,7 +94,7 @@ def test_publish_metadata_carries_the_label(tmp_path, monkeypatch):
     mods = tmp_path / "mods"
     (mods / "m").mkdir(parents=True)
     (mods / "m" / "manifest.toml").write_text(
-        '[mod]\nid = "m"\nversion = "1.0.0"\ntags = ["heroes"]\n\n'
+        '[mod]\nid = "m"\nversion = "1.0.0"\ntags = ["heroes"]\nenabled = false\n\n'
         '[[patch]]\ntarget = "x"\n', encoding="utf-8")
     dist = tmp_path / "dist"
     dist.mkdir()
@@ -105,6 +105,7 @@ def test_publish_metadata_carries_the_label(tmp_path, monkeypatch):
     out = json_bridge.pack_mod_metadata("m")
     assert out["ok"] and out["privateOnly"] is True and out["privateOnlyReasons"]
     assert out["manifest"]["tags"] == ["heroes", "private-only"]
+    assert "enabled" not in out["manifest"]
 
 
 # ---- the store's copy of the check (packages/schemas/src/mod-scope.ts) --------

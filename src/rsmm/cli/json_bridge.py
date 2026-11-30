@@ -990,8 +990,6 @@ def pack_mod_metadata(mod_id: str) -> dict[str, Any]:
     tags = MS.private_only_tags(tags if isinstance(tags, list) else [], verdict)
     if tags:
         out_manifest["tags"] = tags
-    if isinstance(manifest.get("enabled"), bool):
-        out_manifest["enabled"] = bool(manifest["enabled"])
     deps = _deps_map(manifest)
     if deps:
         out_manifest["dependencies"] = deps

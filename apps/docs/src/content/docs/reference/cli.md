@@ -182,7 +182,8 @@ The author comes from `--author`, else your `git config user.name`. Fill in
 warnings; leave them out and the scaffold says what is still missing.
 
 `--kind` takes `item`, `talent`, `enemy`, `boss`, `map` or `hero`. Kinds that
-aren't confirmed are scaffolded with `experimental = true` and `enabled = false`.
+aren't confirmed have a commented-out `experimental = true` setting. Uncomment
+it when you're ready to test that content.
 
 For `--kind item` the block is read out of the base you clone rather than
 templated — its icon, rarity and every patchable value field with its true
