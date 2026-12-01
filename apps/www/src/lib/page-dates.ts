@@ -17,6 +17,7 @@ export const PAGE_UPDATED: Record<string, { date: string; dir: string }> = {
   '/guides': { date: '2026-10-28', dir: 'guides' },
   '/modding': { date: '2026-11-24', dir: 'modding' },
   '/about': { date: '2026-11-23', dir: 'about' },
+  '/changelog': { date: '2026-12-01', dir: 'changelog' },
   '/contact': { date: '2026-11-23', dir: 'contact' },
   '/privacy': { date: '2026-11-25', dir: 'privacy' },
   '/legal': { date: '2026-11-25', dir: 'legal' },
