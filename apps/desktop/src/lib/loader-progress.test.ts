@@ -6,7 +6,9 @@ import { formatBytes, parseProgressLine } from './rsmm';
 // to pick progress lines out of a stream that also carries real diagnostics.
 describe('parseProgressLine', () => {
   it('reads a progress line', () => {
-    const p = parseProgressLine('{"progress": {"phase": "download", "received": 1024, "total": 6000}}');
+    const p = parseProgressLine(
+      '{"progress": {"phase": "download", "received": 1024, "total": 6000}}',
+    );
     expect(p).toEqual({ phase: 'download', received: 1024, total: 6000 });
   });
 

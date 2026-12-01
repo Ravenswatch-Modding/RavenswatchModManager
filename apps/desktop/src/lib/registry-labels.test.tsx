@@ -1,4 +1,4 @@
-import { RegistryListingGallery, RegistryListingCard, getRegistryMedia } from '@rsmm/ui';
+import { RegistryListingCard, RegistryListingGallery, getRegistryMedia } from '@rsmm/ui';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { type Locale, type Vars, localeTag, translate } from './i18n';

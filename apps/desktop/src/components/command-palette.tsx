@@ -1,4 +1,5 @@
 import { RegistrySearchBar } from '@rsmm/ui';
+import { Dialog } from '@rsmm/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { X } from 'lucide-react';
@@ -9,7 +10,6 @@ import { closeOverlay, openOverlay, resetPosition, toggleOverlay } from '../lib/
 import { type PaletteAction, type PaletteRow, buildRows } from '../lib/palette';
 import { restoreAll } from '../lib/rsmm';
 import { useApp } from '../store';
-import { Dialog } from '@rsmm/ui';
 import { useLaunch } from './launch';
 import { useDeclaredOverlays } from './overlay-button';
 import { useDialog, useToast } from './toast';
