@@ -673,9 +673,14 @@ export const zhCN: Record<string, string> = {
   'Search {n} options…': '在 {n} 个选项中搜索…',
   'Sections ({n})': '区段（{n}）',
   'Send crash reports': '发送崩溃报告',
-  'Count this install': '统计此安装',
-  'Once a day, send a random install id, the RSMM version and OS so we know how many people use the manager. Never linked to your account; no mod list, no file paths.':
-    '每天发送一次随机安装 ID、RSMM 版本和操作系统，让我们了解有多少人在使用管理器。绝不与你的账户关联；不包含模组列表和文件路径。',
+  'Send usage stats': '发送使用统计',
+  'Once a day, send a random install id, the RSMM version and OS so we know how many people use the manager. After a modded game session, send how long each mod’s scripts ran, with the mod ids, so slow mods can be found. Never linked to your account and no file paths.':
+    '每天发送一次随机安装 ID、RSMM 版本和操作系统，让我们了解有多少人在使用管理器。每次带模组的游戏结束后，发送各模组脚本的运行时长及模组 ID，以便找出拖慢游戏的模组。绝不与你的账户关联，不包含文件路径。',
+  'Help improve RSMM?': '帮助改进 RSMM？',
+  'Nothing is sent unless you tick it. You can change this later in Settings → Privacy.':
+    '不勾选就不会发送任何内容。之后可以在“设置 → 隐私”中更改。',
+  'Read the privacy policy': '阅读隐私政策',
+  'Save my choice': '保存我的选择',
   'Set the game folder in Settings → Paths, then run the command again.':
     '请在“设置 → 路径”中设置游戏文件夹，然后重新运行该命令。',
   'Set your game install path under General, then reopen Settings to manage loader features.':
@@ -811,8 +816,8 @@ export const zhCN: Record<string, string> = {
   'Welcome back, modder.': '欢迎回来，模组玩家。',
   'What the script loader wrote inside the game, live.': '脚本加载器在游戏内写下的实时记录。',
   'What went wrong? (optional)': '出了什么问题？（选填）',
-  'When the app hits an unexpected error, send the error type, message, stack trace, RSMM version and OS to the RSMM API so it can be fixed. No mod list, no file paths, no account details. Turning this off keeps crashes in your local launcher log only.':
-    '当本程序遇到意外错误时，把错误类型、错误信息、堆栈、RSMM 版本和操作系统发送到 RSMM API，以便修复。不含模组列表、文件路径和账户信息。关掉之后，崩溃信息只会留在本地启动器日志里。',
+  'When the app hits an unexpected error, send the error type, message, stack trace, RSMM version and OS to the RSMM API so it can be fixed. A stack trace can contain file paths from your computer, which may include your user name. No mod list and no account details. With this off, crashes go to your local launcher log only.':
+    '当本程序遇到意外错误时，把错误类型、错误信息、堆栈、RSMM 版本和操作系统发送到 RSMM API，以便修复。堆栈中可能含有你电脑上的文件路径，其中可能包含你的用户名。不含模组列表和账户信息。关掉之后，崩溃信息只会留在本地启动器日志里。',
   'Which run to read': '要查看哪一次运行',
   'Working…': '处理中…',
   'Write the current profile into the game install without launching.':

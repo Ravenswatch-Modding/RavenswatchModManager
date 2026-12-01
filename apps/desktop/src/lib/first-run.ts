@@ -1,6 +1,6 @@
 /**
- * Persistence for the one-time AI-assistance disclosure and the release notes
- * read in Settings.
+ * Persistence for the one-time AI-assistance disclosure, the privacy choice
+ * and the release notes read in Settings.
  *
  * Both live in `localStorage` rather than the zustand store because the store
  * is the *user's* state — profiles, load order, settings — and is exported,
@@ -16,6 +16,7 @@ import { LIBRARY_PREVIEW } from './browser-preview';
 
 const DISCLOSURE_KEY = 'rsmm:ai-disclosure-ack';
 const CHANGELOG_SEEN_KEY = 'rsmm:changelog-seen';
+const PRIVACY_KEY = 'rsmm:privacy-choice';
 /** The zustand persist key. Its presence means this profile has run before. */
 const STORE_KEY = 'rsmm-grimoire';
 
@@ -53,6 +54,30 @@ export function disclosureAck(): string | null {
  */
 export function ackDisclosure(revision: string): void {
   write(DISCLOSURE_KEY, revision);
+}
+
+/**
+ * Revision of what the reports contain. Bump it when a report starts carrying
+ * something new: every user is asked again, and nothing is sent until they
+ * answer.
+ */
+export const PRIVACY_REVISION = '1';
+
+/** Revision of the privacy choice the user last answered, or null. */
+export function privacyChoice(): string | null {
+  return read(PRIVACY_KEY);
+}
+
+/**
+ * Record that the user answered a specific revision of the privacy dialog.
+ *
+ * No report leaves the machine until this is set, whatever the reporting
+ * switches say: a switch that was on by default is not a choice anyone made.
+ * Kept out of the store so a backup code from another person never carries
+ * their answer onto this machine.
+ */
+export function recordPrivacyChoice(revision: string): void {
+  write(PRIVACY_KEY, revision);
 }
 
 /** Newest release whose notes the user has already been shown, or null. */

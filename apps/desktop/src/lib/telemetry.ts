@@ -3,7 +3,17 @@ import { isTauri } from '@tauri-apps/api/core';
 import { useApp } from '../store';
 import { api } from './api';
 import { RSMM_VERSION } from './app-version';
+import { PRIVACY_REVISION, privacyChoice } from './first-run';
 import { appendLauncherLog } from './launcher-log';
+
+/**
+ * True when the user answered the current privacy dialog and ticked this
+ * report. A switch left at its stored value from before the dialog existed
+ * counts for nothing.
+ */
+export function reportingAllowed(kind: 'crashReports' | 'usageReports'): boolean {
+  return privacyChoice() === PRIVACY_REVISION && useApp.getState().settings[kind];
+}
 
 export function detectOs(): TelemetryRun['os'] {
   if (typeof navigator === 'undefined') return 'unknown';
@@ -57,8 +67,8 @@ export async function reportCrash(args: {
   };
   // The local log entry below is written either way — it never leaves the
   // machine and is what `rsmm doctor` / a bug report needs. Only the upload
-  // is opt-out (Settings → Privacy).
-  if (!useApp.getState().settings.crashReports) {
+  // waits on the user's yes (the privacy dialog, or Settings → Privacy).
+  if (!reportingAllowed('crashReports')) {
     await appendLauncherLog('error', 'Frontend crash (reporting disabled)', crashPayload);
     return;
   }
@@ -100,7 +110,7 @@ const INSTALL_ID_KEY = 'rsmm.installId';
  * the API upserts one row per install per day, so calling this on every
  * launch (or from every window) is fine. */
 export async function pingInstall() {
-  if (!useApp.getState().settings.usageReports) return;
+  if (!reportingAllowed('usageReports')) return;
   try {
     let installId = localStorage.getItem(INSTALL_ID_KEY);
     if (!installId) {
@@ -215,7 +225,7 @@ const PERF_SENT_KEY = 'rsmm.perfSentSession';
  *  while the game runs (the report is still being rewritten) and when usage
  *  reports are off. Best-effort: any failure just tries again next start. */
 export async function reportLoaderPerf() {
-  if (!useApp.getState().settings.usageReports || !shouldUploadCrash()) return;
+  if (!reportingAllowed('usageReports') || !shouldUploadCrash()) return;
   try {
     const { gameStatus, loaderPerf } = await import('./rsmm');
     const st = await gameStatus();

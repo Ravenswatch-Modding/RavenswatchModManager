@@ -11,7 +11,6 @@ import {
   Palette,
   ScrollText,
   Settings2,
-  ShieldAlert,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -21,6 +20,7 @@ import { Button, Fleuron, MonoTag, SectionHeader } from '../components/chrome';
 import { CommandsPanel } from '../components/commands-panel';
 import { GameLogPanel } from '../components/game-log-panel';
 import { useLaunch } from '../components/launch';
+import { REPORT_CHOICES } from '../components/privacy-consent';
 import { ReleaseNotesPanel } from '../components/release-notes-panel';
 import { useExitSettings } from '../components/settings-navigation';
 import { useToast } from '../components/toast';
@@ -37,6 +37,7 @@ import {
   normalizeFontScale,
 } from '../lib/appearance';
 import { useChangelog } from '../lib/changelog-state';
+import { PRIVACY_REVISION, privacyChoice, recordPrivacyChoice } from '../lib/first-run';
 import { LOCALES, LOCALE_CHOICES, type Locale, msg, t as tr } from '../lib/i18n';
 import { TParts, useT } from '../lib/i18n-react';
 import {
@@ -689,48 +690,45 @@ function PrivacyPanel() {
   const t = useT();
   const settings = useApp((s) => s.settings);
   const update = useApp((s) => s.updateSettings);
+  const [answered, setAnswered] = useState(() => privacyChoice() === PRIVACY_REVISION);
 
   return (
     <section className="settings-section">
       <h3 className="mb-4 settings-section-title text-parchment">{t('Privacy')}</h3>
-      <label className="flex cursor-pointer items-start gap-3 text-parchment">
-        <input
-          type="checkbox"
-          checked={settings.crashReports}
-          onChange={(e) => update({ crashReports: e.target.checked })}
-          className="mt-1 h-4 w-4 accent-crimson"
-        />
-        <span>
-          <span className="font-mono text-sm flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4 text-crimson" />
-            {t('Send crash reports')}
-          </span>
-          <span className="font-serif-italic mt-1 block text-sm text-ash">
-            {t(
-              'When the app hits an unexpected error, send the error type, message, stack trace, RSMM version and OS to the RSMM API so it can be fixed. No mod list, no file paths, no account details. Turning this off keeps crashes in your local launcher log only.',
-            )}
-          </span>
-        </span>
-      </label>
-      <label className="mt-4 flex cursor-pointer items-start gap-3 text-parchment">
-        <input
-          type="checkbox"
-          checked={settings.usageReports}
-          onChange={(e) => update({ usageReports: e.target.checked })}
-          className="mt-1 h-4 w-4 accent-crimson"
-        />
-        <span>
-          <span className="font-mono text-sm flex items-center gap-2">
-            <Activity className="h-4 w-4 text-crimson" />
-            {t('Count this install')}
-          </span>
-          <span className="font-serif-italic mt-1 block text-sm text-ash">
-            {t(
-              'Once a day, send a random install id, the RSMM version and OS so we know how many people use the manager. Never linked to your account; no mod list, no file paths.',
-            )}
-          </span>
-        </span>
-      </label>
+      <div className="space-y-4">
+        {(Object.keys(REPORT_CHOICES) as Array<keyof typeof REPORT_CHOICES>).map((key) => {
+          const { label, detail, Icon } = REPORT_CHOICES[key];
+          return (
+            <label key={key} className="flex cursor-pointer items-start gap-3 text-parchment">
+              <input
+                type="checkbox"
+                // Shows what is actually sent: a switch stored by an older
+                // build reads as off until the privacy dialog is answered.
+                checked={answered && settings[key]}
+                onChange={(e) => {
+                  // A switch flipped here is an answer too. The other one
+                  // keeps what is actually sent, which is off before an answer.
+                  update({
+                    crashReports: answered && settings.crashReports,
+                    usageReports: answered && settings.usageReports,
+                    [key]: e.target.checked,
+                  });
+                  recordPrivacyChoice(PRIVACY_REVISION);
+                  setAnswered(true);
+                }}
+                className="mt-1 h-4 w-4 accent-crimson"
+              />
+              <span>
+                <span className="font-mono text-sm flex items-center gap-2">
+                  <Icon className="h-4 w-4 text-crimson" />
+                  {t(label)}
+                </span>
+                <span className="font-serif-italic mt-1 block text-sm text-ash">{t(detail)}</span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
     </section>
   );
 }

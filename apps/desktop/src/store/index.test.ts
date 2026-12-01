@@ -3,6 +3,7 @@ import type { LocalMod } from '../lib/rsmm';
 import {
   type Profile,
   detectConflicts,
+  hydrateImportedSettings,
   hydrateSettings,
   isEnabledIn,
   outdatedCount,
@@ -762,11 +763,20 @@ describe('hydrateSettings (persisted store → live settings)', () => {
     expect(merged.gameDir).toBe('/games/Ravenswatch');
   });
 
-  it('keeps crash reporting on unless it was explicitly turned off', () => {
-    const { crashReports, ...withoutFlag } = defaults;
-    expect(hydrateSettings(defaults, withoutFlag).crashReports).toBe(true);
+  it('starts with reporting off and turns it on only for an explicit true', () => {
+    expect(defaults.crashReports).toBe(false);
+    expect(defaults.usageReports).toBe(false);
+    const { crashReports, usageReports, ...withoutFlags } = defaults;
+    expect(hydrateSettings(defaults, withoutFlags).crashReports).toBe(false);
+    expect(hydrateSettings(defaults, withoutFlags).usageReports).toBe(false);
     expect(hydrateSettings(defaults, { crashReports: false }).crashReports).toBe(false);
     expect(hydrateSettings(defaults, { crashReports: true }).crashReports).toBe(true);
+  });
+
+  it('never takes the reporting choice from an imported backup', () => {
+    const imported = hydrateImportedSettings(defaults, { crashReports: true, usageReports: true });
+    expect(imported.crashReports).toBe(false);
+    expect(imported.usageReports).toBe(false);
   });
 
   it('sanitizes values that would otherwise reach the stylesheet', () => {

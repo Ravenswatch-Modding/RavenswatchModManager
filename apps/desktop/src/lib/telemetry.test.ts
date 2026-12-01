@@ -1,10 +1,30 @@
 import { describe, expect, it } from 'vitest';
+import { useApp } from '../store';
+import { PRIVACY_REVISION, recordPrivacyChoice } from './first-run';
 import {
   firstInSession,
   isExpectedUserError,
   isShellOpenAclNoise,
+  reportingAllowed,
   shouldUploadCrash,
 } from './telemetry';
+
+describe('reporting consent', () => {
+  it('sends nothing until the current privacy dialog is answered', () => {
+    localStorage.clear();
+    useApp.getState().updateSettings({ crashReports: true, usageReports: true });
+    expect(reportingAllowed('crashReports')).toBe(false);
+    expect(reportingAllowed('usageReports')).toBe(false);
+
+    recordPrivacyChoice('0');
+    expect(reportingAllowed('crashReports')).toBe(false);
+
+    recordPrivacyChoice(PRIVACY_REVISION);
+    expect(reportingAllowed('crashReports')).toBe(true);
+    useApp.getState().updateSettings({ usageReports: false });
+    expect(reportingAllowed('usageReports')).toBe(false);
+  });
+});
 
 describe('crash upload filters', () => {
   it('uploads only from a packaged Tauri build', () => {
