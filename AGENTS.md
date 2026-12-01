@@ -10,6 +10,10 @@ issues, PR titles and descriptions, documentation, and release notes. Review the
 finished text against its checklist before sharing it. The guide also lives in
 the published docs and the mod-authoring feed for agents working outside a clone.
 
+## Build generic surfaces
+
+When a change starts from one mod's need, build the capability any mod could use. Keep that mod's names and cases out of RSMM, and let the mod adapt to the new surface. [When RSMM is missing something](apps/docs/src/content/docs/guides/agent-instructions.md#when-rsmm-is-missing-something) gives the mod author's side.
+
 ## Pull requests that impact UX
 
 Every PR that impacts user experience, including a draft PR, **MUST include before and after screenshots at the top of its description**, before the summary, rationale, or testing notes. This applies to visual changes, user-facing copy, interactions, and user flows.

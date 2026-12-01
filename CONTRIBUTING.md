@@ -36,6 +36,8 @@ are all welcome.
 - **Mods ship data, not code.** New capability goes into the SDK; mods consume it
   through a `manifest.toml` and high-level `R.*` calls. `rsmm lint` enforces this.
   A mod author asks for that capability in an issue.
+- **Build generic surfaces.** A mod's request becomes an SDK capability any mod can use.
+  Keep mod-specific names and cases out of RSMM; the mod adapts.
 - **No hardcoded engine addresses.** RSMM developers add a symbol to
   `data/symbols.json` instead.
 
