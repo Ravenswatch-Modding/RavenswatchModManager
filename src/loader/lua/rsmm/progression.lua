@@ -1006,23 +1006,41 @@ local GL_SEEN_MAX = 8
 -- A hook belongs to the ONE Lua state that installed it: a second mod calling
 -- R.xp.arm() gets "already-hooked" and its own `_gl_seen` stays empty forever
 -- (2026-09-26: Gretel's grant said "XP component not found" in the same second
--- Nyx's state captured it). So the capturing state publishes the pointer in a
--- process-wide Lua-publisher slot and every state reads it back, validating
--- it like its own. Needs a loader with Lua-writable slots 20..23; on an older
+-- Nyx's state captured it). So the capturing state publishes what it sees in
+-- process-wide Lua-publisher slots and every state reads them back, validating
+-- each like its own. Needs a loader with Lua-writable slots 20..23; on an older
 -- DLL the write raises, pcall swallows it, and R.xp behaves as before.
+--
+-- Slot 20 holds the live pick: the component XP flowed into, or one a state
+-- found with a usable curve. Slots 21..23 hold the three newest constructions,
+-- newest first. One first-wins slot was not enough (#471): it kept a template
+-- built before the run's real component, and once that template was freed the
+-- next run's construction never reached the other states.
 local GROUP_LEVEL_SLOT = 20
-local function _gl_publish(p, only_if_empty)
+local GROUP_LEVEL_RING_FIRST, GROUP_LEVEL_RING_LAST = 21, 23
+local function _gl_publish(p)
     if not I.shared_set or not p or p == 0 then return end
-    if only_if_empty and I.shared_get then
-        local ok, cur = pcall(I.shared_get, GROUP_LEVEL_SLOT)
-        if ok and type(cur) == "number" and cur ~= 0 then return end
-    end
     pcall(I.shared_set, GROUP_LEVEL_SLOT, p)
 end
+local function _gl_ring_push(p)
+    if not (I.shared_get and I.shared_set) or not p or p == 0 then return end
+    local ok, newest = pcall(I.shared_get, GROUP_LEVEL_RING_FIRST)
+    if ok and newest == p then return end
+    for s = GROUP_LEVEL_RING_LAST, GROUP_LEVEL_RING_FIRST + 1, -1 do
+        local okp, prev = pcall(I.shared_get, s - 1)
+        pcall(I.shared_set, s, okp and type(prev) == "number" and prev or 0)
+    end
+    pcall(I.shared_set, GROUP_LEVEL_RING_FIRST, p)
+end
+-- Every published pointer: the live pick first, then the constructions.
 local function _gl_shared()
-    if not I.shared_get then return nil end
-    local ok, p = pcall(I.shared_get, GROUP_LEVEL_SLOT)
-    return (ok and type(p) == "number" and p ~= 0) and p or nil
+    local out = {}
+    if not I.shared_get then return out end
+    for s = GROUP_LEVEL_SLOT, GROUP_LEVEL_RING_LAST do
+        local ok, p = pcall(I.shared_get, s)
+        if ok and type(p) == "number" and p ~= 0 then out[#out + 1] = p end
+    end
+    return out
 end
 
 --- Pure-memory (tick-thread-safe) probe: does this component have a level
@@ -1113,8 +1131,8 @@ local function _arm_group_level_capture()
             table.insert(_gl_seen, 1, self)
             for i = #_gl_seen, GL_SEEN_MAX + 1, -1 do table.remove(_gl_seen, i) end
             -- Raw memory until the original runs; readers validate lazily.
-            -- Only into an EMPTY slot: menu/template instances are built too.
-            _gl_publish(self, true)
+            -- Into the ring, not the live slot: templates are built too.
+            _gl_ring_push(self)
         end
         return nil
     end)
@@ -1153,7 +1171,7 @@ local function _arm_group_level_capture()
                 for i = #_gl_seen, GL_SEEN_MAX + 1, -1 do table.remove(_gl_seen, i) end
             end
             -- XP flowing into it: this is the live one, for every mod.
-            if comp and comp ~= 0 then _gl_publish(comp, false) end
+            if comp and comp ~= 0 then _gl_publish(comp) end
             return nil
         end)
         if gok and gslot ~= nil then
@@ -1188,8 +1206,7 @@ local function _group_level()
     local fallback = nil
     -- This state's own captures, then whatever the capturing state published.
     local cands = { table.unpack(_gl_seen) }
-    local shared = _gl_shared()
-    if shared then
+    for _, shared in ipairs(_gl_shared()) do
         local dup = false
         for _, q in ipairs(cands) do if q == shared then dup = true end end
         if not dup then cands[#cands + 1] = shared end
@@ -1199,7 +1216,7 @@ local function _group_level()
             if _gl_curve_usable(p) then
                 if _gl_comp ~= p then
                     _gl_comp = p
-                    _gl_publish(p, false)
+                    _gl_publish(p)
                     R.log(string.format("[rsmm.xp] group-level component "
                         .. "captured @0x%x (level %d, curve present)", p,
                         I.read_u32(I.read_u64(p + XP_PROGRESS_OFF)) or 0))
@@ -1229,6 +1246,18 @@ end
 native.on_event("setup", function()
     local ok, err = pcall(_arm_group_level_capture)
     if not ok then R.log("[rsmm.xp] arming level capture failed: " .. tostring(err)) end
+end)
+
+-- A run's end frees its level component, but freed memory can still pass
+-- _gl_valid, and grant hands the pointer to the engine. Drop every capture so
+-- the next run's construction is the only candidate. Not on chapter end: the
+-- party level carries across chapters.
+R.on("run:end", function()
+    for i = #_gl_seen, 1, -1 do _gl_seen[i] = nil end
+    _gl_comp = nil
+    if I.shared_set then
+        for s = GROUP_LEVEL_SLOT, GROUP_LEVEL_RING_LAST do pcall(I.shared_set, s, 0) end
+    end
 end)
 
 -- Locate the hero's XpComponent. `allow_engine` (MAIN THREAD ONLY — the
@@ -1308,6 +1337,14 @@ function R.xp.grant(amount)
     -- place the engine-walk lookup is safe.
     local comp = _xp_component(hero, true)
     if not comp then R.log("[rsmm.xp] XP component not found for this build — refusing"); return false end
+    -- The engine's max-level gate does not catch every curveless instance:
+    -- on 2026-12-01 it passed a template, which took 2000 xp and never
+    -- leveled; the run's real component turned up two seconds later.
+    if not _gl_curve_usable(comp) then
+        _log_throttled("xp.nocurve", "[rsmm.xp] grant refused: the level "
+            .. "component has no level curve yet")
+        return false
+    end
     -- Snapshot progress so a silent engine no-op is detectable afterwards.
     local prog = I.read_u64(comp + XP_PROGRESS_OFF)
     local lvl0 = prog and prog ~= 0 and I.read_u32(prog) or nil
@@ -1363,6 +1400,11 @@ local function _xp_set_target(fn)
     local comp = _xp_component(R.entity.hero(), true)
     if not comp then
         _log_throttled("xp.nocomp", "[rsmm.xp] " .. fn .. ": level component not found yet")
+        return nil
+    end
+    if not _gl_curve_usable(comp) then
+        _log_throttled("xp.nocurve", "[rsmm.xp] " .. fn .. " refused: the level "
+            .. "component has no level curve yet")
         return nil
     end
     local prog = I.read_u64(comp + XP_PROGRESS_OFF)
