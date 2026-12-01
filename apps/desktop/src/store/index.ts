@@ -110,6 +110,9 @@ export interface AppSettings {
   /** Send the daily anonymous "app opened" ping (install id, version, OS) and
    * the loader performance report after a game session. */
   usageReports: boolean;
+  /** Show RSMM activity (state + enabled mod count) on the user's Discord
+   * profile through the local Discord client. Off until turned on. */
+  discordPresence: boolean;
 }
 
 interface ModArtwork {
@@ -350,6 +353,7 @@ export function hydrateSettings(
     // the privacy dialog, which overwrites both.
     crashReports: merged.crashReports === true,
     usageReports: merged.usageReports === true,
+    discordPresence: merged.discordPresence === true,
     // An unknown tag (a build that shipped a language this one dropped, a
     // hand-edited blob) falls back to English rather than leaving the UI
     // looking up messages in a catalog that does not exist.
@@ -383,6 +387,7 @@ export function hydrateImportedSettings(
   // not of whoever made the backup.
   next.crashReports = current.crashReports;
   next.usageReports = current.usageReports;
+  next.discordPresence = current.discordPresence;
   return next;
 }
 
@@ -424,6 +429,7 @@ export const useApp = create<State>()(
         browseView: 'grid',
         crashReports: false,
         usageReports: false,
+        discordPresence: false,
         fontFamily: DEFAULT_FONT,
         fontScale: DEFAULT_FONT_SCALE,
       },

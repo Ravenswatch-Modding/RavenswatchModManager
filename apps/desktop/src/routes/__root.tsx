@@ -13,6 +13,7 @@ import { AccountStrip } from '../components/account-strip';
 import { ChannelStatusBanner } from '../components/channel-status-banner';
 import { CopyButton } from '../components/chrome';
 import { CommandPalette } from '../components/command-palette';
+import { DiscordPresence } from '../components/discord-presence';
 import { FirstRunDialogs } from '../components/first-run-dialogs';
 import { BrowseIcon } from '../components/icons/BrowseIcon';
 import { ConflictsIcon } from '../components/icons/ConflictsIcon';
@@ -421,7 +422,12 @@ function WindowControls() {
         aria-label={t('Minimize')}
         className="wc-btn wc-minimize"
       >
-        <WindowMinimizeIcon size={20} absoluteStrokeWidth strokeWidth={1.5} className="text-parchment" />
+        <WindowMinimizeIcon
+          size={20}
+          absoluteStrokeWidth
+          strokeWidth={1.5}
+          className="text-parchment"
+        />
       </button>
       <button
         type="button"
@@ -431,9 +437,19 @@ function WindowControls() {
         className="wc-btn wc-maximize"
       >
         {maximized ? (
-          <WindowRestoreIcon size={14} absoluteStrokeWidth strokeWidth={1.5} className="text-parchment" />
+          <WindowRestoreIcon
+            size={14}
+            absoluteStrokeWidth
+            strokeWidth={1.5}
+            className="text-parchment"
+          />
         ) : (
-          <WindowMaximizeIcon size={16} absoluteStrokeWidth strokeWidth={1.5} className="text-parchment" />
+          <WindowMaximizeIcon
+            size={16}
+            absoluteStrokeWidth
+            strokeWidth={1.5}
+            className="text-parchment"
+          />
         )}
       </button>
       <button
@@ -501,6 +517,7 @@ function RootLayout() {
       <DialogProvider>
         <LaunchProvider>
           <StartupSelfHeal />
+          <DiscordPresence />
           <div className="flex h-screen w-screen overflow-hidden">
             {settingsOpen ? null : (
               <aside

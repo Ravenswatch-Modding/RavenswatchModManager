@@ -25,9 +25,16 @@
  * pieces. Use `{name}` placeholders and pass `vars`.
  */
 
+import { de } from '../locales/de';
+import { es } from '../locales/es';
+import { fr } from '../locales/fr';
+import { ja } from '../locales/ja';
+import { ko } from '../locales/ko';
+import { ptBR } from '../locales/pt-BR';
+import { ru } from '../locales/ru';
 import { zhCN } from '../locales/zh-CN';
 
-export type Locale = 'en' | 'zh-CN';
+export type Locale = 'en' | 'de' | 'fr' | 'es' | 'pt-BR' | 'ru' | 'ja' | 'ko' | 'zh-CN';
 
 export interface LocaleMeta {
   /** Name of the language *in* that language — what a speaker looks for. */
@@ -36,13 +43,32 @@ export interface LocaleMeta {
   english: string;
   /** `lang` attribute + `Intl` locale for dates and numbers. */
   tag: string;
-  /** CJK locales need a font stack the grimoire faces cannot supply. */
-  cjk?: boolean;
+  /**
+   * Fallback faces for scripts the grimoire faces cannot draw (Han, Kana,
+   * Hangul). Per language, because the same code point is drawn differently in
+   * Chinese and Japanese, and a Chinese face shown to a Japanese reader looks
+   * wrong. Alegreya covers Latin and Cyrillic, so only CJK needs one.
+   */
+  cjk?: string;
 }
+
+const CJK_SC =
+  '"Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "WenQuanYi Micro Hei", sans-serif';
+const CJK_JP =
+  '"Noto Sans JP", "Source Han Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif';
+const CJK_KR =
+  '"Noto Sans KR", "Source Han Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", "NanumGothic", sans-serif';
 
 export const LOCALES: Record<Locale, LocaleMeta> = {
   en: { native: 'English', english: 'English', tag: 'en' },
-  'zh-CN': { native: '简体中文', english: 'Chinese (Simplified)', tag: 'zh-CN', cjk: true },
+  de: { native: 'Deutsch', english: 'German', tag: 'de' },
+  fr: { native: 'Français', english: 'French', tag: 'fr' },
+  es: { native: 'Español', english: 'Spanish', tag: 'es' },
+  'pt-BR': { native: 'Português (Brasil)', english: 'Portuguese (Brazil)', tag: 'pt-BR' },
+  ru: { native: 'Русский', english: 'Russian', tag: 'ru' },
+  ja: { native: '日本語', english: 'Japanese', tag: 'ja', cjk: CJK_JP },
+  ko: { native: '한국어', english: 'Korean', tag: 'ko', cjk: CJK_KR },
+  'zh-CN': { native: '简体中文', english: 'Chinese (Simplified)', tag: 'zh-CN', cjk: CJK_SC },
 };
 
 export const LOCALE_CHOICES = Object.keys(LOCALES) as Locale[];
@@ -53,6 +79,13 @@ export type Catalog = Record<string, string>;
 
 const CATALOGS: Record<Locale, Catalog | null> = {
   en: null, // English is the source; a catalog would be an identity map.
+  de,
+  fr,
+  es,
+  'pt-BR': ptBR,
+  ru,
+  ja,
+  ko,
   'zh-CN': zhCN,
 };
 
@@ -80,8 +113,13 @@ export function detectLocale(
     if (typeof raw !== 'string') continue;
     const tag = raw.toLowerCase();
     if (isLocale(raw)) return raw;
-    if (tag.startsWith('zh')) return 'zh-CN';
-    if (tag.startsWith('en')) return 'en';
+    const primary = tag.split(/[-_]/)[0];
+    // One catalog per language, so any regional variant gets it: a pt-PT or
+    // zh-TW reader is better served by pt-BR or zh-CN than by English, and
+    // the language picker lets them switch.
+    if (primary === 'zh') return 'zh-CN';
+    if (primary === 'pt') return 'pt-BR';
+    if (isLocale(primary)) return primary;
   }
   return DEFAULT_LOCALE;
 }

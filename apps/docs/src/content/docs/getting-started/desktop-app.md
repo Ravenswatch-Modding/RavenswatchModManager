@@ -204,17 +204,31 @@ window, and press it again to hide it.
 | **General** | Where the game is installed (**Game install**), where your mods are kept (**Mods folder**), mod sources and app updates. |
 | **Appearance** | Language, font, text size, spacing and animations. |
 | **Game** | Online server, loader features, and **Disable GPU acceleration** if the app draws badly or crashes your graphics driver. |
-| **Diagnostics** | The app's own log and crash reports. |
+| **Diagnostics** | The app's own log, crash and usage reports, and **Show on Discord**. |
 | **About** | The app's version, release notes and credits. |
 
 ### Language
 
-**Settings → Appearance → Language** switches the app between English and
-简体中文 (Simplified Chinese). It changes right away, no restart needed. On first
-start the app picks Chinese if your computer is set to Chinese, otherwise English.
+**Settings → Appearance → Language** sets the app's language: English, Deutsch,
+Français, Español, Português (Brasil), Русский, 日本語, 한국어 or 简体中文. It
+changes right away, no restart needed. On first start the app picks the language
+your computer is set to, or English if it isn't one of these. The German, French,
+Spanish, Portuguese, Russian, Japanese and Korean text was machine-translated, so
+some wording may read oddly. Corrections from native speakers are welcome.
 
 Some text always stays in its original language: messages from the `rsmm`
 command-line tool, text that mods write themselves, and the game's own text.
+
+### Discord status
+
+**Settings → Diagnostics → Privacy → Show on Discord** lets your Discord friends
+see what you are doing in RSMM: *Managing mods*, *Playing modded* or *Playing
+vanilla*, for how long, and how many mods are enabled. It never shows mod or
+profile names. It is off until you turn it on.
+
+It works only while the Discord desktop app is running on the same computer. RSMM
+talks to that app directly and sends nothing to RSMM's servers. Turning the
+setting off clears your status straight away.
 
 ## Where your files are
 

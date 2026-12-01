@@ -38,7 +38,7 @@ import {
 } from '../lib/appearance';
 import { useChangelog } from '../lib/changelog-state';
 import { PRIVACY_REVISION, privacyChoice, recordPrivacyChoice } from '../lib/first-run';
-import { LOCALES, LOCALE_CHOICES, type Locale, msg, t as tr } from '../lib/i18n';
+import { LOCALES, LOCALE_CHOICES, type Locale, msg, normalizeLocale, t as tr } from '../lib/i18n';
 import { TParts, useT } from '../lib/i18n-react';
 import {
   type LauncherLogEntry,
@@ -728,6 +728,27 @@ function PrivacyPanel() {
             </label>
           );
         })}
+        {/* Not part of the privacy dialog: nothing reaches RSMM's servers.
+            It only talks to the Discord app on this computer. */}
+        <label className="flex cursor-pointer items-start gap-3 text-parchment">
+          <input
+            type="checkbox"
+            checked={settings.discordPresence}
+            onChange={(e) => update({ discordPresence: e.target.checked })}
+            className="mt-1 h-4 w-4 accent-crimson"
+          />
+          <span>
+            <span className="font-mono text-sm flex items-center gap-2">
+              <DiscordIcon className="h-4 w-4 text-[#5865F2]" />
+              {t('Show on Discord')}
+            </span>
+            <span className="font-serif-italic mt-1 block text-sm text-ash">
+              {t(
+                'Your Discord friends see that you are using RSMM, whether you are playing modded or vanilla, for how long, and how many mods are enabled. No mod or profile names. RSMM talks only to the Discord app on this computer; nothing is sent to RSMM.',
+              )}
+            </span>
+          </span>
+        </label>
       </div>
     </section>
   );
@@ -784,42 +805,39 @@ function LanguageControl() {
   const update = useApp((s) => s.updateSettings);
 
   return (
-    <section className="settings-section">
-      <fieldset className="flex flex-col gap-2">
-        <legend className="font-mono mb-2 text-ash">{t('Language')}</legend>
-        <div className="settings-choices">
+    <section className="settings-section flex flex-col gap-2">
+      <label htmlFor="settings-language" className="settings-section-title">
+        {t('Language')}
+      </label>
+      <div className="relative w-full max-w-sm">
+        <select
+          id="settings-language"
+          value={language}
+          onChange={(e) => update({ language: normalizeLocale(e.target.value) })}
+          className="select-grim w-full"
+        >
           {LOCALE_CHOICES.map((choice: Locale) => {
             const meta = LOCALES[choice];
-            const active = language === choice;
+            // The native name leads and is never translated: someone looking
+            // for their own language looks for it written their way. The
+            // English name follows for everyone else.
             return (
-              <label key={choice} className="settings-choice" data-selected={active}>
-                <input
-                  type="radio"
-                  name="language"
-                  checked={active}
-                  onChange={() => update({ language: choice })}
-                  className="mt-1 accent-crimson"
-                />
-                <span className="min-w-0">
-                  {/* The native name is never translated — someone looking for
-                    their own language looks for it written their way. */}
-                  <span className="block text-parchment" lang={meta.tag}>
-                    {meta.native}
-                  </span>
-                  <span className="font-serif-italic block text-sm text-ash">
-                    {t(meta.english)}
-                  </span>
-                </span>
-              </label>
+              <option key={choice} value={choice} lang={meta.tag}>
+                {meta.native === meta.english ? meta.native : `${meta.native} — ${meta.english}`}
+              </option>
             );
           })}
-        </div>
-        <p className="font-serif-italic text-sm text-ash">
-          {t(
-            'Applies immediately. Text that comes from the rsmm command-line tool, from a mod, or from the game itself stays in its own language.',
-          )}
-        </p>
-      </fieldset>
+        </select>
+        <ChevronDown
+          className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ash"
+          aria-hidden="true"
+        />
+      </div>
+      <p className="font-serif-italic text-sm text-ash">
+        {t(
+          'Applies immediately. Text that comes from the rsmm command-line tool, from a mod, or from the game itself stays in its own language.',
+        )}
+      </p>
     </section>
   );
 }

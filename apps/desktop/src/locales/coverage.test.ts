@@ -1,13 +1,27 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { LOCALES, LOCALE_CHOICES } from '../lib/i18n';
-import { readFileSync } from 'node:fs';
+import { de } from './de';
+import { es } from './es';
 import { extractFromSource, extractMessages } from './extract';
+import { fr } from './fr';
+import { ja } from './ja';
+import { ko } from './ko';
+import { ptBR } from './pt-BR';
+import { ru } from './ru';
 import { zhCN } from './zh-CN';
 
 const SRC = new URL('..', import.meta.url).pathname;
 
 const CATALOGS: Record<string, Record<string, string> | null> = {
   en: null, // the source language has no catalog by design
+  de,
+  fr,
+  es,
+  'pt-BR': ptBR,
+  ru,
+  ja,
+  ko,
   'zh-CN': zhCN,
 };
 
