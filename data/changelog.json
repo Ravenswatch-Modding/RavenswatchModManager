@@ -1,6 +1,15 @@
 {
-  "generated": "2026-11-27",
+  "generated": "2026-12-01",
   "entries": [
+    {
+      "version": "",
+      "date": "2026-12-01",
+      "summary": "Correct native boolean return signatures and add Lua SDK symbols for UI textures.",
+      "highlights": [
+        "Correct native boolean return signatures and add Lua SDK symbols for UI textures."
+      ],
+      "loader_version": 68
+    },
     {
       "version": "",
       "date": "2026-11-27",
@@ -502,15 +511,6 @@
         "Clearer message when a source checkout's pattern DB is out of date"
       ],
       "cli_version": 21
-    },
-    {
-      "version": "",
-      "date": "2026-10-30",
-      "summary": "Custom Mode: R.modifier.max_selected(n) raises the 5-modifier cap (book page + run start); UiLayouterEntityCpntSettings schema for entity mods (#72)",
-      "highlights": [
-        "Custom Mode: R.modifier.max_selected(n) raises the 5-modifier cap (book page + run start); UiLayouterEntityCpntSettings schema for entity mods (#72)"
-      ],
-      "loader_version": 50
     }
   ]
 }
