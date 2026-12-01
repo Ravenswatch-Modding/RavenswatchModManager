@@ -17,6 +17,25 @@ completion adds, or as a path (`mods/MyMod`). A misspelled id or subcommand gets
 
 ---
 
+## Optional translation checks
+
+```sh
+rsmm lint MyMod                  # English-only is allowed
+rsmm lint MyMod --translations   # Check EN/ZH-S coverage
+rsmm lint --translations         # Check all mods
+```
+
+The optional check requires `lang/EN.toml` and `lang/ZH-S.toml`, checks populated
+manifest fields, config labels and static choices, declared overlay labels, and
+English `[strings]` entries. It reports empty/missing Chinese entries, translated
+keys without an English source, stale English metadata mirrors, and mismatched
+brace placeholders such as `{name}` or `{0}`. It returns exit code 1 on a failure.
+Ordinary lint, watch, and publishing do not enable this check.
+
+`rsmm new` creates an English catalog and a commented Chinese template. Omitted
+Chinese entries fall back to English. See [Translate your mod](/guides/translating-mods/)
+for drafting translations, limitations, and packaging.
+
 ## Core commands
 
 ### `rsmm apply`

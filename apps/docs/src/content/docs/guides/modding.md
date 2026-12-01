@@ -12,6 +12,10 @@ If you're setting up your tools or making your first mod, follow
 [Make your first mod](/getting-started/first-mod/). For exact fields, file
 layouts, and examples, use the [Mod authoring reference](/reference/mod-authoring/).
 
+Translations are optional. [Translate your mod](/guides/translating-mods/)
+explains how to ship English and Simplified Chinese catalogs, ask an agent for
+editable drafts, and check coverage with `rsmm lint <id> --translations`.
+
 ## 1. Start with cooked data
 
 RSMM's cooked bridge applies manifest patches, content definitions, and asset

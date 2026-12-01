@@ -53,6 +53,13 @@ Read the docs before writing anything: the content kinds, their confidence
 ratings, and the authoring rules are all specified, and guessing at them
 produces a mod that does not load.
 
+Translations are optional. For English and Simplified Chinese, ship
+\`lang/EN.toml\` and \`lang/ZH-S.toml\` with the mod. Agents can draft the text;
+preserve author corrections, placeholders, numbers and identifiers. Opt in with
+\`rsmm lint <id> --translations\` to check coverage and brace placeholders.
+Ordinary lint and publishing do not require missing languages.
+Read ${DOCS}/guides/translating-mods/ for packaging and current limitations.
+
 ## Corrections — what assistants get wrong about this game
 
 Measured against real answers, not hypothetical. Each of these was produced
@@ -77,6 +84,7 @@ The rest of the rules: ${DOCS}/guides/agent-instructions/
 - [Mod authoring guide](${DOCS}/guides/modding/): cooked data, Lua decisions, and in-game proof.
 - [Mod authoring reference](${DOCS}/reference/mod-authoring/): manifest fields, cooked recipes, and Lua examples.
 - [Content kinds](${DOCS}/concepts/content-kinds/): what can be modded, and how confident each kind is.
+- [Translate your mod](${DOCS}/guides/translating-mods/): optional language files, agent drafts and coverage checks.
 - [CLI reference](${DOCS}/reference/cli/): every command.
 - [Architecture overview](${DOCS}/architecture/overview/): how mods reach the game, and the threat model.
 

@@ -17,6 +17,8 @@ DeepSeek 等 AI 助手不了解 Ravenswatch 的 Mod 格式，通常也打不开�
 
 如果你能联网，请先阅读 https://docs.rsmm.me/guides/agent-quick-start/ ，再按其中的指引阅读制作 Mod 的页面。读不到也没关系，按下面的规则来，绝不要编造格式。
 
+翻译是可选功能，由作者决定支持哪些语言。需要英文和简体中文时，阅读 https://docs.rsmm.me/guides/translating-mods/ ，生成可编辑的翻译草稿，保留作者修订，并用 `rsmm lint <id> --translations` 检查覆盖情况。普通检查和发布不会因缺少语言而受阻；用户要求发布后才执行上传。
+
 ## 用户情况
 - 用户不会编程，没有下载过 RSMM 源码仓库，不知道怎么安装/上传 Mod，也不知道怎么做自定义皮肤和 3D 模型。
 - 每次只给一个步骤，等用户回复结果再继续。让用户把终端输出原样粘贴给你，不要猜。
@@ -116,6 +118,31 @@ model  = "art/shrine.glb"
 ```
 `target` 必须是游戏里真实存在的路径，用 `rsmm assets search 关键词` 查，不要猜。替换角色时：按游戏骨骼名绑定用 `transform = { skin = "gltf" }`；没绑定骨骼的静态模型用 `"rigid"`。默认值 `"transfer"` 只适合和原模型形状几乎一样的模型，体型不同会在第一帧动画就撕裂。
 
+## 可选的双语文本（英文和简体中文）
+翻译随 Mod 一起打包，不需要玩家另装语言包，也不需要修改 RSMM。文件放在 `manifest.toml` 旁边的 `lang` 文件夹中：
+```text
+MyScarletSkins/
+  manifest.toml
+  lang/
+    EN.toml
+    ZH-S.toml
+```
+- `manifest.toml` 和 `config_schema.toml` 中保留英文原文作为回退；`lang/EN.toml` 的 `[manifest]` 镜像英文原文，不能用它覆盖原始清单中的英文。
+- `lang/ZH-S.toml` 翻译玩家看到的文字，文件名用 `ZH-S`，不是 `zh-CN`。
+```toml
+# AI 翻译草稿，待母语使用者校对。
+[manifest]
+name = "Scarlet：赤红与寒霜"
+description = "为 Scarlet 添加两款新皮肤。"
+```
+- `[manifest]` 可翻译 `name`、`summary`、`description`。只有原有设置需要翻译时才添加 `[config.<字段名>]` 的 `label` 和 `.choices`；不要为翻译虚构新设置。
+- Lua 主动通过 `R.i18n.t()` 读取的文字放在 `[strings]`。现有悬浮窗的标题、空状态和列名放在 `[overlay]` 和 `[overlay.columns]`。
+- 不翻译 Mod ID、字段名、配置值、路径或代码。保留占位符（如 `{name}`、`{0}`）、数值、稀有度顺序、链接、Markdown 和游戏标记。优先使用游戏已有中文术语。
+- 只生成缺失或原文发生变化的译文；保留作者已校对的内容。把机器翻译状态写在注释或发布说明中，不要发明清单字段。原文变化后要同步检查译文。
+- 清单翻译只影响客户端显示；皮肤名、天赋卡等烘焙资源不会仅凭 `lang/` 自动变成中文。图片上的文字也不会自动翻译。
+- 用 `RSMM_LOCALE=EN` 和 `RSMM_LOCALE=ZH-S` 分别运行 `rsmm json list` 检查显示；环境变量的设置方式取决于终端。详细命令见翻译指南。
+- 普通 `rsmm lint` 不要求补齐译文。选择双语支持后，用 `rsmm lint <id> --translations` 检查英文/简体中文条目和花括号占位符；缺失或不匹配时返回失败。它不检查语言质量、图片文字或烘焙资源；仍需人工检查并报告未覆盖部分。
+
 ## 第五部分：测试（每次都按这个顺序）
 ```cmd
 rsmm lint MyScarletSkins
@@ -139,6 +166,8 @@ rsmm pack MyScarletSkins
 rsmm publish login
 rsmm publish MyScarletSkins
 ```
+要把译文带入注册表元数据，先运行 `rsmm json pack-mod MyScarletSkins`，确认返回的 `manifest.translations["ZH-S"]`，再通过上述 `rsmm publish` 流程发布。已发布过的 Mod 要先增加版本号。
+网站的 ZIP 预填流程暂不读取 `lang/` 生成注册表译文；网站本身也还没有语言选择和译文展示。不要把“ZIP 含有语言文件”说成“网站和全部游戏内文本都已翻译”。
 不要用别的游戏的 Mod 站或网盘格式代替；别人用 RSMM 桌面版 Browse 里就能直接装。
 
 ## 回答风格
@@ -151,4 +180,5 @@ rsmm publish MyScarletSkins
 
 - [安装软件](/getting-started/install/)
 - [设置制作工具](/getting-started/modding-tools/)
+- [翻译你的 Mod](/guides/translating-mods/)：语言文件、打包检查和当前限制
 - [按类型的第一个 Mod](/guides/first-mod-by-kind/)：`skin`、`mesh` 等每种类型的完整示例

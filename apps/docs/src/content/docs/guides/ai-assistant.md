@@ -17,6 +17,10 @@ I'm modding Ravenswatch with the Ravenswatch Mod Manager (RSMM).
 Read https://docs.rsmm.me/guides/agent-quick-start/ first
 and follow it to the pages on building a mod. Do not invent a mod
 format. Then help me build: <what you want>.
+If I want translations, follow https://docs.rsmm.me/guides/translating-mods/
+for English and Simplified Chinese. Generate editable drafts, preserve my
+corrections, and run rsmm lint <id> --translations to report missing coverage.
+Translations are optional; do not block an English-only release on this check.
 ```
 
 Any assistant that can fetch a URL will then be working from the real
@@ -64,6 +68,12 @@ Re-read https://docs.rsmm.me/guides/agent-instructions/ and follow it.
 ```
 
 ## Verify what it produced
+
+**If you choose to translate the mod**, follow
+[Translate your mod](/guides/translating-mods/) for the language files,
+agent-generated drafts, and the optional `rsmm lint <id> --translations` check.
+The guide includes instructions to keep in your own mods repository's `AGENTS.md`.
+Ordinary lint and publishing do not require additional languages.
 
 An assistant's mod is a hypothesis until the toolchain agrees. Three commands,
 in order — each one catches a different class of wrong:

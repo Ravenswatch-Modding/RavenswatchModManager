@@ -20,6 +20,7 @@ Surfaces problems before `rsmm apply`:
 Usage:
     rsmm lint                # every mod
     rsmm lint <id>           # one mod
+    rsmm lint <id> --translations  # opt in to EN/ZH-S coverage + placeholder checks
 """
 
 from __future__ import annotations
@@ -108,7 +109,7 @@ def _report_unknown(mod_s: str, where: str, block: dict, allowed,
     return len(bad)
 
 
-def lint_one(entry: Path) -> tuple[int, int]:
+def lint_one(entry: Path, *, translations: bool = False) -> tuple[int, int]:
     """Return (errors, warnings)."""
     mf = entry / "manifest.toml"
     mod_s = _ST.bold(entry.name)
@@ -221,7 +222,12 @@ def lint_one(entry: Path) -> tuple[int, int]:
     # lang/ — translations. A file that does not parse is dropped silently at
     # runtime (a bad translation must not hide the mod), which is exactly why
     # it has to be caught here.
-    if (entry / "lang").is_dir():
+    if translations:
+        from rsmm.cli._translation_lint import translation_issues
+        for issue in translation_issues(entry, t):
+            print(f"  {_T_FAIL} {mod_s}: {issue}")
+            errs += 1
+    elif (entry / "lang").is_dir():
         import tomllib
 
         from rsmm.sdk.i18n import I18nBundle
@@ -1359,6 +1365,9 @@ def _lint_lua_api(modname: str, entry: Path) -> tuple[int, int]:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Validate mod manifests + assets")
     ap.add_argument("mod_id", nargs="?", default=None)
+    ap.add_argument("--translations", action="store_true",
+                    help="also require EN/ZH-S coverage and matching brace placeholders "
+                         "(optional; ordinary lint and publishing do not require translations)")
     args = ap.parse_args()
 
     if not MODS_DIR.is_dir():
@@ -1386,7 +1395,7 @@ def main() -> int:
 
     total_e = total_w = 0
     for c in candidates:
-        e, w = lint_one(c)
+        e, w = lint_one(c, translations=args.translations)
         total_e += e
         total_w += w
 

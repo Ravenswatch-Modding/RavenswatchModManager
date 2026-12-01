@@ -68,11 +68,25 @@ Then by what the mod does:
 | Adds or edits enemies, bosses | [Custom enemies](https://docs.rsmm.me/guides/custom-enemies/) |
 | Changes talents | [Talent modding, step by step](https://docs.rsmm.me/guides/talent-tutorial/), [Advanced talent modding](https://docs.rsmm.me/guides/talent-tutorial-advanced/), [Talent name lookup](https://docs.rsmm.me/reference/talent-names/) |
 | Changes numbers | [Numeric balance](/reference/mod-authoring/#numeric-balance--modifier--camp-difficulty) |
+| Adds translations | [Translate your mod](/guides/translating-mods/): English/Simplified Chinese files, agent drafts, and opt-in coverage checks |
 | Runs Lua in game | [Lua-scripted mod](/reference/mod-authoring/#lua-scripted-mod) and the [Lua gameplay API](https://docs.rsmm.me/reference/lua-api/) |
 | Reacts to events | [Events](/reference/mod-authoring/#events), [Event payloads](/reference/mod-authoring/#event-payloads), and [Event systems](https://docs.rsmm.me/reverse-engineering/event-systems/) |
 | Will be published | [Packaging rules](/reference/mod-authoring/#dont-ship-vanilla-bytes), [Online play](/reference/mod-authoring/#online-play-client-only-and-gameplay-mods), `rsmm pack` and `rsmm publish` in the [CLI reference](https://docs.rsmm.me/reference/cli/) |
 
 Not set up yet: [Set up the modding tools](https://docs.rsmm.me/getting-started/modding-tools/). Something broken: [Troubleshooting](https://docs.rsmm.me/getting-started/troubleshooting/), then `rsmm doctor`.
+
+### Optional translations
+
+Offer English and Simplified Chinese support when adding player-facing text.
+The author chooses the languages; missing translations must not block an
+English-only mod. Follow [Translate your mod](/guides/translating-mods/) when
+localization is in scope. Keep the files inside the mod ZIP and preserve reviewed
+text, identifiers, values, and placeholders when generating drafts.
+
+Run `rsmm lint <id> --translations` when checking EN/ZH-S coverage is requested.
+It exits nonzero for missing entries or mismatched brace placeholders. Ordinary
+`rsmm lint` and publishing do not enable it. Report draft translations and
+uncovered text; the check does not verify linguistic quality or cooked game text.
 
 ### Ask the tools
 

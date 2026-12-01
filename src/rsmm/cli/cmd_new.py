@@ -128,6 +128,9 @@ def _toml_str(value: str) -> str:
     string takes no escapes at all, which is exactly what these need.
     """
     text = str(value)
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+        import json
+        return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
     if "'" not in text:
         return f"'{text}'"
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -486,13 +489,39 @@ def main(argv: list[str] | None = None) -> int:
         encoding="utf-8",
     )
     (target / "lang").mkdir()
+    name = _toml_str(opts["name"] or mod_id)
+    description = _toml_str(opts["desc"] or "")
     (target / "lang" / "EN.toml").write_text(
-        '[strings]\n'
-        f'name = "{opts["name"] or mod_id}"\n',
+        '# English metadata mirrors manifest.toml; keep them in sync.\n'
+        '[manifest]\n'
+        f'name = {name}\n'
+        + (f'description = {description}\n' if opts["desc"] else '')
+        + '\n[strings]\n'
+        f'name = {name}\n',
+        encoding="utf-8",
+    )
+    (target / "lang" / "ZH-S.toml").write_text(
+        '# Optional Simplified Chinese translations.\n'
+        '# Uncomment entries after translating; omitted text falls back to English.\n'
+        '# An agent can draft translations. Mark drafts and preserve author corrections.\n'
+        '# Guide: https://docs.rsmm.me/guides/translating-mods/\n'
+        '[manifest]\n'
+        f'# name = {name}\n'
+        + (f'# description = {description}\n' if opts["desc"] else '')
+        + '\n[strings]\n'
+        f'# name = {name}\n',
         encoding="utf-8",
     )
     (target / "README.md").write_text(
-        f"# {mod_id}\n\nDescribe your mod here.\n", encoding="utf-8",
+        f"# {mod_id}\n\nDescribe your mod here.\n\n"
+        "## Optional translations\n\n"
+        "Keep English metadata in manifest.toml and lang/EN.toml in sync.\n"
+        "Translate and uncomment the entries in lang/ZH-S.toml to add Simplified Chinese.\n"
+        "An agent can draft translations; review its terminology and preserve placeholders.\n"
+        f"Check coverage with `rsmm lint {mod_id} --translations`. Ordinary lint and\n"
+        "publishing do not require translations. See the [translation guide]"
+        "(https://docs.rsmm.me/guides/translating-mods/).\n",
+        encoding="utf-8",
     )
     print(f"Created {target}" + (f" (kind={kind}, confidence={conf})" if kind else ""))
     for note in notes:
