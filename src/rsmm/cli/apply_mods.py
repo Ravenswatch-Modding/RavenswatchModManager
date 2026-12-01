@@ -1414,6 +1414,17 @@ def _installed_aliases(additions, game_dir: Path) -> list:
     return H.aliases(src.read_text(encoding="utf-8", errors="surrogateescape"))
 
 
+class UnreadableOverride(OSError):
+    """A mod's override file exists but cannot be read (permissions, a
+    file locked by another program). Raised by `plan_apply` so `cmd_apply`
+    can name the mod and the file instead of crashing with a traceback."""
+
+    def __init__(self, mod_id: str, path: Path, cause: OSError):
+        super().__init__(f"{mod_id}: cannot read {path} ({cause.strerror or cause})")
+        self.mod_id = mod_id
+        self.path = path
+
+
 def plan_apply(mods: list[Mod],
                dec2enc: dict[str, str],
                cooking: Path,
@@ -1606,7 +1617,10 @@ def plan_apply(mods: list[Mod],
                 print(f"  [warn] {mod_id}: skipping {src.name} ({e})",
                       file=sys.stderr)
                 continue
-        src_sha = sha256(src)
+        try:
+            src_sha = sha256(src)
+        except OSError as e:
+            raise UnreadableOverride(mod_id, src, e) from e
         # Legacy `src_sha1` entries never match — they're treated as
         # "needs re-apply" which is a no-op shutil.copy2 plus a state
         # rewrite into the sha256 field. See the State docstring.
@@ -2906,8 +2920,14 @@ def cmd_apply(args, repo: Path, cooking: Path, game_dir: Path) -> int:
     )
     restore_flipped_options(mods, state, game_dir, args.dry_run)
 
-    additions, removals, registrations, synthesized = plan_apply(
-        mods, dec2enc, cooking, game_dir, state, args.dry_run)
+    try:
+        additions, removals, registrations, synthesized = plan_apply(
+            mods, dec2enc, cooking, game_dir, state, args.dry_run)
+    except UnreadableOverride as e:
+        # Planning writes nothing, so failing here leaves the install as it was.
+        print(f"{_ST.err('[FAIL]')} {e}. Fix the file's permissions or remove "
+              f"the mod, then apply again.", file=sys.stderr)
+        return 1
 
     # Register/unregister brand-new assets in the engine's master manifest
     # so they're actually loaded (or cleanly dropped). Self-correcting:

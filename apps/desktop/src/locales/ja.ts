@@ -714,6 +714,9 @@ export const ja: Record<string, string> = {
   'Share this log': 'このログを共有',
   'Show NSFW content': 'NSFWコンテンツを表示',
   'Show details': '詳細を表示',
+  'Hide details': '詳細を隠す',
+  'Apply failed': '適用に失敗しました',
+  'Mods applied': 'MODを適用しました',
   'Show every mod currently installed in the local mods folder.':
     'ローカルのModフォルダーに現在インストールされているModをすべて表示します。',
   'Showing lines the loader flagged. Only failures it was taught to classify carry a tag, so an unflagged line means “not classified”, not “fine”.':

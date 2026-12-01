@@ -161,6 +161,21 @@ count. Preparation, cooking and finalization remain indeterminate; never imply
 that a file phase's 100% means the whole apply has finished. It clears on every
 completion or failure and respects both motion preferences.
 
+When an apply ends, the same slot shows how it went, from either Launch Modded or
+Settings → Diagnostics → Apply mods.
+
+- **Success:** a gilt `CircleCheck`, **Mods applied** as the primary text, and the
+  CLI's plan line (`Plan: 12 apply, 0 restore`).
+- **Failure:** the danger `CircleAlert`, **Apply failed**, and the CLI's own
+  `[FAIL]`/`[error]` lines (or its last line).
+
+The CLI text is set in `font-data`. In both cases a small text button with a Lucide
+`ChevronDown`, labelled **Show details**, expands the full apply output in an inset
+`pre`, without progress records and capped at `max-h-48` with scrolling. A failure
+has `role="alert"` and stays until it is dismissed with its × or until the next apply
+starts, because it carries the reason a launch did not happen. A success has
+`role="status"` and closes itself after eight seconds, unless its details are open.
+
 Browse and Library list rows both use `RegistryListingCard` with `view="list"`.
 The shared component owns thumbnails, title/author/summary, scope badges, spacing,
 and row surfaces. Library supplies `listLeading` for load order and enable toggles,

@@ -719,6 +719,9 @@ export const fr: Record<string, string> = {
   'Share this log': 'Partager ce journal',
   'Show NSFW content': 'Afficher le contenu NSFW',
   'Show details': 'Afficher les détails',
+  'Hide details': 'Masquer les détails',
+  'Apply failed': 'Échec de l’application',
+  'Mods applied': 'Mods appliqués',
   'Show every mod currently installed in the local mods folder.':
     'Afficher tous les mods actuellement installés dans le dossier de mods local.',
   'Showing lines the loader flagged. Only failures it was taught to classify carry a tag, so an unflagged line means “not classified”, not “fine”.':

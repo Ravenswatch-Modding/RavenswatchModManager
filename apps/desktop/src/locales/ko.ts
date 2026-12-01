@@ -707,6 +707,9 @@ export const ko: Record<string, string> = {
   'Share this log': '이 로그 공유',
   'Show NSFW content': 'NSFW 콘텐츠 보기',
   'Show details': '세부 정보 보기',
+  'Hide details': '세부 정보 숨기기',
+  'Apply failed': '적용 실패',
+  'Mods applied': '모드 적용됨',
   'Show every mod currently installed in the local mods folder.':
     '현재 로컬 모드 폴더에 설치된 모든 모드를 보여줘요.',
   'Showing lines the loader flagged. Only failures it was taught to classify carry a tag, so an unflagged line means “not classified”, not “fine”.':
