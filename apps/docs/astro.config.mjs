@@ -84,7 +84,8 @@ export default defineConfig({
         },
       ],
       editLink: {
-        baseUrl: 'https://github.com/Ravenswatch-Modding/RavenswatchModManager/edit/main/apps/docs/',
+        baseUrl:
+          'https://github.com/Ravenswatch-Modding/RavenswatchModManager/edit/main/apps/docs/',
       },
       social: [
         {
@@ -132,6 +133,7 @@ export default defineConfig({
           label: 'Guides',
           items: [
             { label: 'Authoring mods', slug: 'guides/modding' },
+            { label: 'Translate your mod', slug: 'guides/translating-mods' },
             { label: 'Agent quick start', slug: 'guides/agent-quick-start' },
             { label: 'Build a mod with an AI assistant', slug: 'guides/ai-assistant' },
             { label: 'Instructions for AI agents', slug: 'guides/agent-instructions' },

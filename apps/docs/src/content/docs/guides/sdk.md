@@ -46,7 +46,7 @@ src/rsmm/sdk/
   health.py           # apply-canary + crash-history bisect
   transaction.py      # stage -> swap install pipeline
   config.py           # schema-driven per-mod config, generates UI rows
-  i18n.py             # lang/<locale>.toml merge into text banks
+  i18n.py             # lang/<locale>.toml parsing and namespaced merge helper
   content.py          # R.content.register(kind, def) facade
   plugins.py          # entry-point discovery, version-gated load
   repo.py             # repo.json schema + sign/verify (Ed25519)
@@ -217,6 +217,11 @@ Validation errors at write-time → rejected with explicit message.
 
 ## i18n
 
+For the complete author workflow, see [Translate your mod](/guides/translating-mods/):
+English and Simplified Chinese catalogs, agent-generated drafts, verification,
+and publishing. The formats below serve different surfaces; they are not an
+automatic translation service.
+
 `mods/<id>/lang/<locale>.toml` (a `.json` object of the same key/value pairs
 works too):
 
@@ -229,8 +234,10 @@ desc   = "An icy weapon."
 Locales: `EN, JA, KO, RU, ES, DE, PL, FR, IT, PT-BR, ZH-S, ZH-T` (game's
 existing 12 user locales + the `RAW` QA pseudo-locale).
 
-At apply time, RSMM merges strings into per-locale text-bank overrides,
-keys namespaced as `RSMM_<modid>_<key>`.
+Apply copies language files alongside the runtime mod. The loader reads each
+mod's `[strings]` table for Lua. The host-side `merge_bundles()` helper returns
+namespaced mappings (`RSMM_<modid>_<key>`), but apply does not automatically
+inject those mappings into cooked game text banks.
 
 Lua API:
 
@@ -239,8 +246,9 @@ R.i18n.t("title")               -- "Frost Blade"
 R.i18n.t("hello", {name="X"})   -- substitution: "Hello, X"
 ```
 
-Missing locale → fall back to `EN`. Missing key in `EN` → return the key
-literally and log warning.
+The loader merges `EN` first, then the selected locale, providing per-key English
+fallback. A key missing from both returns literally; `R.i18n.t()` does not itself
+log a missing-key warning.
 
 **Which language.** The loader follows the language the player picked for
 Ravenswatch in Steam (`schinese` → `ZH-S`, `japanese` → `JA`, …), so a
@@ -250,13 +258,17 @@ translated mod needs no setup from the player. `RSMM_LOCALE` (before
 **Write the English inline.** `R.i18n.t` returns the key itself when the
 string is missing, so a mod that only looks text up reads as keys on a loader
 without your `lang/` file. Prefer the English in the code, swapped for the
-translation when there is one:
+translation when there is one, preserving unresolved placeholders:
 
 ```lua
 local function T(key, vars, english)
   local s = english
   if R.i18n and R.i18n.has(key) then s = R.i18n.t(key) end
-  return (s:gsub("{(%w+)}", function(k) return tostring(vars and vars[k]) end))
+  return (s:gsub("{(%w+)}", function(k)
+    local value = vars and vars[k]
+    if value == nil then return "{" .. k .. "}" end
+    return tostring(value)
+  end))
 end
 T("title_slay", { n = 20 }, "Slay {n} enemies")
 ```
@@ -268,9 +280,11 @@ are drawn by the desktop app from `manifest.toml` and `config_schema.toml`,
 and a lang file can translate those too. Every section is optional; anything
 left out shows the manifest/schema's own text. The app asks for its own UI
 language (Chinese UI → `ZH-S`). `[manifest]` also travels with `rsmm publish`:
-the registry stores it as the version's `translations`, so a player browsing
-in that language sees your translated name, summary and description before
-installing, not only after.
+the registry stores it as the version's `translations`, so desktop Browse can
+show translated names, summaries and descriptions before installing. The website
+does not yet display these translations. Its ZIP-prefill workflow also does not
+extract language files into registry metadata; use the CLI publishing workflow
+documented in [Translate your mod](/guides/translating-mods/#4-include-the-files-in-your-normal-release).
 
 ```toml
 [manifest]
