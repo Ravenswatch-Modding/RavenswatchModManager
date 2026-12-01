@@ -40,6 +40,31 @@ async function resolveLevel(
   return parsed.success ? parsed.data : TELEMETRY_LEVEL_DEFAULT;
 }
 
+/**
+ * The last desktop release that sent reports without asking first. Later
+ * releases send nothing until the user agrees in the app's privacy dialog, so
+ * a report from this version or older carries no consent and is dropped.
+ * If a release ships before the dialog does, raise this to that version.
+ */
+export const LAST_UNASKED_VERSION = '6.2.1';
+
+function versionParts(version: string): number[] | null {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** True when `rsmmVersion` is a release that asks before it reports. An
+ * unparseable version is treated as one that did not ask. */
+export function versionAskedConsent(rsmmVersion: string): boolean {
+  const got = versionParts(rsmmVersion);
+  const last = versionParts(LAST_UNASKED_VERSION);
+  if (!got || !last) return false;
+  for (let i = 0; i < 3; i++) {
+    if (got[i] !== last[i]) return (got[i] ?? 0) > (last[i] ?? 0);
+  }
+  return false;
+}
+
 // Telemetry endpoints accept anonymous writes (so launchers that never
 // signed in still report crashes), which makes them a soft target for
 // row-spam. Key on user id when present, otherwise the forwarded IP —
@@ -81,6 +106,8 @@ telemetryRouter.use(
 telemetryRouter.post('/run', zValidator('json', telemetryRunSchema), async (c) => {
   const user = c.get('user');
   const body = c.req.valid('json');
+  // Answers ok either way, so an old client neither retries nor shows an error.
+  if (!versionAskedConsent(body.rsmmVersion)) return c.json({ ok: true as const });
   const level = await resolveLevel(user?.id, 'telemetryLevel');
   // 'off' answers ok so a client that is behind on the preference does not
   // retry or surface an error to the user — the row simply is not written.
@@ -104,6 +131,7 @@ telemetryRouter.post('/run', zValidator('json', telemetryRunSchema), async (c) =
 telemetryRouter.post('/ping', zValidator('json', installPingSchema), async (c) => {
   const user = c.get('user');
   const body = c.req.valid('json');
+  if (!versionAskedConsent(body.rsmmVersion)) return c.json({ ok: true as const });
   if ((await resolveLevel(user?.id, 'telemetryLevel')) === 'off')
     return c.json({ ok: true as const });
   await getDb()
@@ -119,6 +147,7 @@ telemetryRouter.post('/ping', zValidator('json', installPingSchema), async (c) =
 telemetryRouter.post('/crash', zValidator('json', crashReportSchema), async (c) => {
   const user = c.get('user');
   const body = c.req.valid('json');
+  if (!versionAskedConsent(body.rsmmVersion)) return c.json({ ok: true as const });
   const level = await resolveLevel(user?.id, 'crashReportLevel');
   if (level === 'off') return c.json({ ok: true as const });
   await getDb()

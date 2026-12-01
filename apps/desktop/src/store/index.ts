@@ -104,7 +104,8 @@ export interface AppSettings {
   /** Send frontend crash reports to the RSMM API. Local launcher-log entries
    * are written either way — this only controls what leaves the machine. */
   crashReports: boolean;
-  /** Send the daily anonymous "app opened" ping (install id, version, OS). */
+  /** Send the daily anonymous "app opened" ping (install id, version, OS) and
+   * the loader performance report after a game session. */
   usageReports: boolean;
 }
 
@@ -333,11 +334,11 @@ export function hydrateSettings(
     // payload has no such key, and `undefined` must read as expanded.
     sidebarCollapsed: merged.sidebarCollapsed === true,
     browseView: merged.browseView === 'list' ? 'list' : 'grid',
-    // Anything that isn't an explicit `false` keeps reporting on — but a
-    // stored `false` must survive, so this can't be a truthiness coercion
-    // of a possibly-undefined value.
-    crashReports: merged.crashReports !== false,
-    usageReports: merged.usageReports !== false,
+    // Reporting is on only when explicitly true. Older builds stored `true`
+    // as the default; `reportingAllowed` ignores that until the user answers
+    // the privacy dialog, which overwrites both.
+    crashReports: merged.crashReports === true,
+    usageReports: merged.usageReports === true,
     // An unknown tag (a build that shipped a language this one dropped, a
     // hand-edited blob) falls back to English rather than leaving the UI
     // looking up messages in a catalog that does not exist.
@@ -367,6 +368,10 @@ export function hydrateImportedSettings(
   for (const key of MACHINE_LOCAL_SETTING_KEYS) {
     next[key] = current[key];
   }
+  // Whether this machine sends reports is the choice of the person using it,
+  // not of whoever made the backup.
+  next.crashReports = current.crashReports;
+  next.usageReports = current.usageReports;
   return next;
 }
 
@@ -406,8 +411,8 @@ export const useApp = create<State>()(
         animations: DEFAULT_ANIMATIONS,
         sidebarCollapsed: false,
         browseView: 'grid',
-        crashReports: true,
-        usageReports: true,
+        crashReports: false,
+        usageReports: false,
         fontFamily: DEFAULT_FONT,
         fontScale: DEFAULT_FONT_SCALE,
       },
