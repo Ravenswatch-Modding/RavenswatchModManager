@@ -209,9 +209,12 @@ window, and press it again to hide it.
 
 ### Language
 
-**Settings → Appearance → Language** switches the app between English and
-简体中文 (Simplified Chinese). It changes right away, no restart needed. On first
-start the app picks Chinese if your computer is set to Chinese, otherwise English.
+**Settings → Appearance → Language** sets the app's language: English, Deutsch,
+Français, Español, Português (Brasil), Русский, 日本語, 한국어 or 简体中文. It
+changes right away, no restart needed. On first start the app picks the language
+your computer is set to, or English if it isn't one of these. The German, French,
+Spanish, Portuguese, Russian, Japanese and Korean text was machine-translated, so
+some wording may read oddly. Corrections from native speakers are welcome.
 
 Some text always stays in its original language: messages from the `rsmm`
 command-line tool, text that mods write themselves, and the game's own text.
