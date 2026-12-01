@@ -1,6 +1,6 @@
 {
- "cli_version": 51,
+ "cli_version": 52,
  "abi": 1,
  "note": "Monotonic stamp for the Python CLI. The desktop app embeds this file at build time and runs a CLI from the rolling `cli` channel only when that build's cli_version is HIGHER and its abi EQUAL. scripts/publish_cli.py bumps cli_version; bump abi by hand when the app <-> CLI JSON contract breaks.",
- "built_from": "929b599a70c14a6c0045c6df1ffa2b2950f322b7"
+ "built_from": "fa77ec30cd52f460ae7767dd121902475839124b"
 }
