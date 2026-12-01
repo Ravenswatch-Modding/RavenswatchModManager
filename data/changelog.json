@@ -4,6 +4,15 @@
     {
       "version": "",
       "date": "2026-12-01",
+      "summary": "Cook mod PNGs for custom status icons and support split mod manifests, local ZIP installs, and custom hero skins.",
+      "highlights": [
+        "Cook mod PNGs for custom status icons and support split mod manifests, local ZIP installs, and custom hero skins."
+      ],
+      "cli_version": 51
+    },
+    {
+      "version": "",
+      "date": "2026-12-01",
       "summary": "Correct native boolean return signatures and add Lua SDK symbols for UI textures.",
       "highlights": [
         "Correct native boolean return signatures and add Lua SDK symbols for UI textures."
@@ -501,16 +510,6 @@
         "New ability steps: override (replace an inherited part) and replace_subobject; add_subobject can copy from another hero"
       ],
       "cli_version": 22
-    },
-    {
-      "version": "",
-      "date": "2026-10-30",
-      "summary": "update-loader now refreshes the pattern DB with a new SDK (fixes 'symbols unavailable' for R.modifier.max_selected); clearer resolve-gate message for a stale local pattern DB",
-      "highlights": [
-        "Custom Mode modifier cap mods work right after a loader update — no manual update-data needed",
-        "Clearer message when a source checkout's pattern DB is out of date"
-      ],
-      "cli_version": 21
     }
   ]
 }
