@@ -1636,7 +1636,7 @@
    "raw": "FUN_1403a2710",
    "status": "ok",
    "signature": "void(oCEntity* hero, void* a2, void* valueCtx)",
-   "note": "⚠ 2026-09-18: +0x15c8 is DREAM SHARDS, not HP (see Hero_ModifyDreamShards); the 'Damage' call here is the dream-shards-lost-on-damage path. — Hero damage-taken handler (param_1 = hero HP-carrier; reads current HP @+0x15c8, value ctx @+0x2f8, and the dream-shards-on-damage / damage-reduction value keys 0x188831a6/0x188832a9/0x1887e5ac/0x1ab19456, calling Hero_ModifyDreamShards for 'Damage' / 'Dream Shards on Damage'). Pointer-only args (ptr,ptr,ptr). RE-ANCHORED 2026-07-13: the prior raw FUN_1403a7710 was mid-function on the current build. Used read-only as a hero-capture anchor (the mirror plausibility check filters non-hero entities that also take damage).",
+   "note": "⚠ 2026-09-18: +0x15c8 is DREAM SHARDS, not HP (see Hero_ModifyDreamShards); the 'Damage' call here is the dream-shards-lost-on-damage path. — Hero damage-taken handler (param_1 = hero HP-carrier; reads current HP @+0x15c8, value ctx @+0x2f8, and the dream-shards-on-damage / damage-reduction value keys 0x188831a6/0x188832a9/0x1887e5ac/0x1ab19456, calling Hero_ModifyDreamShards for 'Damage' / 'Dream Shards on Damage'). Pointer-only args (ptr,ptr,ptr). RE-ANCHORED 2026-07-13: the prior raw FUN_1403a7710 was mid-function on the current build. Used read-only as a hero-capture anchor (the mirror plausibility check filters non-hero entities that also take damage). On build e04db5c457dd the shard float is at hero+0x15e8 (R.ui P2 probe 2026-12-01: it fell by exactly each Sandman price; the SDK reads +0x15e8).",
    "refs": [
     "src/loader/lib/rsmm.lua"
    ],
@@ -2223,7 +2223,7 @@
      "void*"
     ]
    },
-   "note": "Constructor of oCDtEntityCpntHeroController — THE object R.entity/R.combat capture (the 'hero pointer'); it is the hero CONTROLLER COMPONENT, not the top-level entity. Confirms the capture layout: vftable @+0x0; current HP f32 @+0x15c8, max HP @+0x15cc, missing-health ratio @+0x15d0 (default 1.0f), ratio divisor @+0x15d4 (default 0.5f); HUD HP-mirror pointer @+0x1d80 (index 0x3b0) is built here via HeroController_HudMirror_Ctor (FUN_1403b2f20) — this is why +0x1d80 is the local-hero discriminator. Component size ~0x1e40. ARCHITECTURE: the hero's stats are oe::EntityCpntValueSignal<bool|int|float|oCVec3> reactive-signal sub-components (dozens of them) — a change to a signal fires on the gameplay bus, which is why stat changes are observable as named events. HP is additionally MIRRORED to the plain f32 at +0x15c8 for the hot path, which is exactly why R.combat can read/write it directly while most other stats live inside signal objects (no fixed plain-float offset). A 10-slot ability/input config block of int tags sits at +0x1fc..+0x220 = {0,1,1,1,2,1,1,1,1,3}. [2026-07-10: recovered via live-Ghidra decompile-verified anchor/call-graph after the July-9 remap mis-placed it mid-instruction.]",
+   "note": "Constructor of oCDtEntityCpntHeroController — THE object R.entity/R.combat capture (the 'hero pointer'); it is the hero CONTROLLER COMPONENT, not the top-level entity. Confirms the capture layout: vftable @+0x0; current HP f32 @+0x15c8, max HP @+0x15cc, missing-health ratio @+0x15d0 (default 1.0f), ratio divisor @+0x15d4 (default 0.5f); HUD HP-mirror pointer @+0x1d80 (index 0x3b0) is built here via HeroController_HudMirror_Ctor (FUN_1403b2f20) — this is why +0x1d80 is the local-hero discriminator. Component size ~0x1e40. ARCHITECTURE: the hero's stats are oe::EntityCpntValueSignal<bool|int|float|oCVec3> reactive-signal sub-components (dozens of them) — a change to a signal fires on the gameplay bus, which is why stat changes are observable as named events. HP is additionally MIRRORED to the plain f32 at +0x15c8 for the hot path, which is exactly why R.combat can read/write it directly while most other stats live inside signal objects (no fixed plain-float offset). A 10-slot ability/input config block of int tags sits at +0x1fc..+0x220 = {0,1,1,1,2,1,1,1,1,3}. [2026-07-10: recovered via live-Ghidra decompile-verified anchor/call-graph after the July-9 remap mis-placed it mid-instruction.] On build e04db5c457dd the shard float is at hero+0x15e8 (R.ui P2 probe 2026-12-01: it fell by exactly each Sandman price; the SDK reads +0x15e8).",
    "refs": [
     "src/loader/lib/rsmm.lua"
    ],
@@ -2358,9 +2358,9 @@
    "kind": "function",
    "category": "skill",
    "raw": "FUN_1403b2b80",
-   "status": "unverified",
-   "signature": "void*(void* heroCtrl, void* outChoices, void* poolCtx)",
-   "note": "e04d Run 4 gameplay drcov: rolls candidate level-up/shop talent choices and assigns initial tiers via SkillController_SetTier.",
+   "status": "ok",
+   "signature": "void*(void* heroCtrl, void* outChoices, const void* excludeChoices)",
+   "note": "e04d Run 4 gameplay drcov: rolls candidate level-up/shop talent choices and assigns initial tiers via SkillController_SetTier. PROVEN: Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): returns outChoices, a vector of SkillController* (data, count at +8). The first open fills 4, later level-ups 2; the caller moves the buffer into hero+0x1380 (count +0x1388, cap +0x138c). On a reroll, excludeChoices is the current hero+0x1380 list and the new roll avoids it.",
    "locator": {
     "calls": [
      "SkillController_SetTier",
@@ -2396,9 +2396,9 @@
    "kind": "function",
    "category": "skill",
    "raw": "FUN_1403b34f0",
-   "status": "unverified",
+   "status": "ok",
    "signature": "void(void* heroCtrl, void* selectionMenu)",
-   "note": "e04d Run 4 gameplay drcov: handles talent reroll requests by checking HeroController_CheckRerollThreshold, invoking HeroController_RollSkillChoices, and refreshing SelectionMenuUiController_OpenChoiceList.",
+   "note": "e04d Run 4 gameplay drcov: handles talent reroll requests by checking HeroController_CheckRerollThreshold, invoking HeroController_RollSkillChoices, and refreshing SelectionMenuUiController_OpenChoiceList. PROVEN: Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): fired by SelectionMenuUiController_PurchaseReroll on a talent reroll; calls RollSkillChoices with the shown offers as the exclude list, then OpenChoiceList.",
    "locator": {
     "calls": [
      "HeroController_RollSkillChoices",
@@ -2851,7 +2851,7 @@
      "void*"
     ]
    },
-   "note": "RENAMED 2026-09-18 from Entity_ModifyHealth (the SDK still falls back to that name, which is what players' installed pattern DB carries until it is republished). SETTLED by static RE: this modifies the hero's DREAM SHARDS, not HP. Evidence: (1) the gained/lost events it fires are 0x12e831f3/0x12e831f4 = dt_shard_gain/dt_shard_loss (gamevalues.lua); (2) it clamps only at 0 (maxss with 0), never to a maximum; (3) gains accumulate into mirror+0x10 and 'Purchase'-tagged spends into mirror+0x4 (lifetime earned/spent totals); (4) the Sandman buy routine 0x140370f10 checks [ctrl+0xc8]+0x15c8 >= price then calls this with -price and tags {Sandman, Purchase}; (5) hero capture always landed within 0.2 s of GAIN_DREAM_SHARDS and +0x15c8 reads 0 at run start. So +0x15c8 = current dream shards; +0x15cc/+0x15d4 feed a ratio at +0x15d0 and are NOT max HP. R.combat.heal/damage/set_hp and R.entity.hp/max_hp/hp_frac therefore read/write shards. Earlier text below is kept for history and is WRONG about HP. — Core HP-modification routine on the hero CHARACTER object (delta>0 heals, delta<0 damages) — the engine's own heal/damage primitive, with clamping, the UI mirror write, analytics submit, and the gained/lost named-event cascade. IMPORTANT: hero is NOT the bus dispatcher and NOT dispatcher-0x4d8 (that was a wrong guess that crashed; the dispatcher and the hero character are separate heap objects). The hero is baked into each event subscription as the handler's param_1 — capture it by hooking a hero-bound handler (Entity_GainHealthHandler / Entity_GiveHandler, both param_1=hero, pointer-only sigs). HERO HEALTH LAYOUT: current HP f32 @hero+0x15c8, max HP f32 @hero+0x15cc, missing-health ratio @+0x15d0, UI/display mirror pointer @hero+0x1d80 (the routine writes new HP to both +0x15c8 and *(*(hero+0x1d80))). HERO-ONLY — DO NOT call on enemies: param_1+0x1d80 (the HUD mirror) is dereferenced UNCONDITIONALLY for any nonzero delta (`**(param_1+0x1d80)=newHP`, plus `*(*(param_1+0x1d80)+0x10)` on heal and a +0x1db0 secondary mirror) — an enemy/non-player entity has no HUD mirror there, so calling this on one access-violates. Enemy damage must use a different path (the hit-data network-damage event NamedEvent_EmitNetworkDamageFromHit / oCGameNamedEventNetworkDamage, which carries a full oCEntityHitData), NOT this routine. R.combat is therefore correctly hero-scoped. sourceTags = an oCCustomFlagList ctx (vftable @va 0x140efc320, then {list=0, count=0}); an EMPTY flag list {vftable,0,0} is accepted. Verified by decompiling the inbound GAIN_HEALTH handler FUN_1403993f0, which calls this twice: damage = ModifyHealth(hero, -amt, tags{'Damage'}), heal = ModifyHealth(hero, +amt, tags). Exposed via R.entity / R.combat in rsmm.lua. Float arg requires the (ptr,float,ptr) prototype added to fn_call.cpp. [2026-07-09 patch: prologue changed, not re-confirmed; needs manual RE.] [2026-07-09: recovered — (hero,float) sig, heal/damage sign-branch, hero+0x1d80 carrier, decompile-verified.]",
+   "note": "RENAMED 2026-09-18 from Entity_ModifyHealth (the SDK still falls back to that name, which is what players' installed pattern DB carries until it is republished). SETTLED by static RE: this modifies the hero's DREAM SHARDS, not HP. Evidence: (1) the gained/lost events it fires are 0x12e831f3/0x12e831f4 = dt_shard_gain/dt_shard_loss (gamevalues.lua); (2) it clamps only at 0 (maxss with 0), never to a maximum; (3) gains accumulate into mirror+0x10 and 'Purchase'-tagged spends into mirror+0x4 (lifetime earned/spent totals); (4) the Sandman buy routine 0x140370f10 checks [ctrl+0xc8]+0x15c8 >= price then calls this with -price and tags {Sandman, Purchase}; (5) hero capture always landed within 0.2 s of GAIN_DREAM_SHARDS and +0x15c8 reads 0 at run start. So +0x15c8 = current dream shards; +0x15cc/+0x15d4 feed a ratio at +0x15d0 and are NOT max HP. R.combat.heal/damage/set_hp and R.entity.hp/max_hp/hp_frac therefore read/write shards. Earlier text below is kept for history and is WRONG about HP. — Core HP-modification routine on the hero CHARACTER object (delta>0 heals, delta<0 damages) — the engine's own heal/damage primitive, with clamping, the UI mirror write, analytics submit, and the gained/lost named-event cascade. IMPORTANT: hero is NOT the bus dispatcher and NOT dispatcher-0x4d8 (that was a wrong guess that crashed; the dispatcher and the hero character are separate heap objects). The hero is baked into each event subscription as the handler's param_1 — capture it by hooking a hero-bound handler (Entity_GainHealthHandler / Entity_GiveHandler, both param_1=hero, pointer-only sigs). HERO HEALTH LAYOUT: current HP f32 @hero+0x15c8, max HP f32 @hero+0x15cc, missing-health ratio @+0x15d0, UI/display mirror pointer @hero+0x1d80 (the routine writes new HP to both +0x15c8 and *(*(hero+0x1d80))). HERO-ONLY — DO NOT call on enemies: param_1+0x1d80 (the HUD mirror) is dereferenced UNCONDITIONALLY for any nonzero delta (`**(param_1+0x1d80)=newHP`, plus `*(*(param_1+0x1d80)+0x10)` on heal and a +0x1db0 secondary mirror) — an enemy/non-player entity has no HUD mirror there, so calling this on one access-violates. Enemy damage must use a different path (the hit-data network-damage event NamedEvent_EmitNetworkDamageFromHit / oCGameNamedEventNetworkDamage, which carries a full oCEntityHitData), NOT this routine. R.combat is therefore correctly hero-scoped. sourceTags = an oCCustomFlagList ctx (vftable @va 0x140efc320, then {list=0, count=0}); an EMPTY flag list {vftable,0,0} is accepted. Verified by decompiling the inbound GAIN_HEALTH handler FUN_1403993f0, which calls this twice: damage = ModifyHealth(hero, -amt, tags{'Damage'}), heal = ModifyHealth(hero, +amt, tags). Exposed via R.entity / R.combat in rsmm.lua. Float arg requires the (ptr,float,ptr) prototype added to fn_call.cpp. [2026-07-09 patch: prologue changed, not re-confirmed; needs manual RE.] [2026-07-09: recovered — (hero,float) sig, heal/damage sign-branch, hero+0x1d80 carrier, decompile-verified.] On build e04db5c457dd the shard float is at hero+0x15e8 (R.ui P2 probe 2026-12-01: it fell by exactly each Sandman price; the SDK reads +0x15e8).",
    "refs": [
     "src/loader/lib/rsmm.lua",
     "src/loader/src/fn_call.cpp"
@@ -3461,9 +3461,9 @@
    "kind": "function",
    "category": "items",
    "raw": "FUN_1402ceed0",
-   "status": "unverified",
-   "signature": "int64_t(void* objectCpnt)",
-   "note": "e04d Run 4 gameplay drcov: computes the scaled Dream Shard cost for purchasing a magical object at the Sandman shop.",
+   "status": "ok",
+   "signature": "int32_t(void* objectCpnt)",
+   "note": "e04d Run 4 gameplay drcov: computes the scaled Dream Shard cost for purchasing a magical object at the Sandman shop. PROVEN: Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): returns the price a Sandman buy charges: items priced 350 and 150 took shards 1500->1150 and 800->650; a 100 item took 1500->1400.",
    "locator": {
     "calls": [
      "EntityValue_Lookup",
@@ -6049,9 +6049,9 @@
    "kind": "function",
    "category": "items",
    "raw": "FUN_1402d3900",
-   "status": "unverified",
+   "status": "ok",
    "signature": "void(void* dropCpnt)",
-   "note": "e04d Run 4 gameplay drcov: clears previously rolled magical object drop choices (+0x230..+0x25c) and triggers MagicalObjectsDrop_RollChoices.",
+   "note": "e04d Run 4 gameplay drcov: clears previously rolled magical object drop choices (+0x230..+0x25c) and triggers MagicalObjectsDrop_RollChoices. PROVEN: Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): called by SelectionMenuUiController_PurchaseReroll on a chest reroll; calls RollChoices again, replacing both +0x230 and +0x250, and raises the reroll counter drop+0x228 from 0 to 1.",
    "locator": {
     "offsets": [
      "0x230",
@@ -6069,9 +6069,9 @@
    "kind": "function",
    "category": "items",
    "raw": "FUN_1402d3f50",
-   "status": "unverified",
+   "status": "ok",
    "signature": "void(void* dropCpnt)",
-   "note": "e04d Run 4 gameplay drcov: rolls weighted magical object drop options for chests/shrines/Sandman drops using MagicalObjectsDrop_GetDominantRarityTier.",
+   "note": "e04d Run 4 gameplay drcov: rolls weighted magical object drop options for chests/shrines/Sandman drops using MagicalObjectsDrop_GetDominantRarityTier. PROVEN: Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): fills drop+0x230 (prototypes) and drop+0x250 (instances) with the same count: 3 for a chest, 1-4 for Sandman drops. Runs inside MagicalObjectsDrop_Activate for Sandman drops and before OpenChoiceList for a chest.",
    "locator": {
     "called_by": [
      "MagicalObjectsDrop_ClearAndReroll"
@@ -7849,9 +7849,9 @@
    "kind": "function",
    "category": "ui",
    "raw": "FUN_14034b650",
-   "status": "unverified",
+   "status": "ok",
    "signature": "void(void* menuCtrl, void* viewerTypeDesc, int32_t choiceCount)",
-   "note": "e04d Run 4 gameplay drcov: opens/repopulates the selection choice menu UI list (talents/magical objects) with N slot viewers.",
+   "note": "e04d Run 4 gameplay drcov: opens/repopulates the selection choice menu UI list (talents/magical objects) with N slot viewers. PROVEN: Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): (menu, viewerType, count) binds count viewers; for an item drop it calls MagicalObjectsDrop_BindChoiceViewer once per index. Menu state at +0x138 is 0 while waiting and 1 once a choice is clicked; the clicked viewer is at menu+0x140.",
    "locator": {
     "called_by": [
      "HeroController_OnSkillRerollRequested"
@@ -7868,9 +7868,9 @@
    "kind": "function",
    "category": "ui",
    "raw": "FUN_14036bac0",
-   "status": "unverified",
-   "signature": "void(void* menuCtrl, void* slotViewer)",
-   "note": "e04d Run 4 gameplay drcov: Sandman shop purchase handler for a magical object slot (computes MagicalObject_ComputeScaledPrice, deducts shards via Hero_ModifyDreamShards, grants object).",
+   "status": "ok",
+   "signature": "void(void* menuCtrl, void** navigableCell)",
+   "note": "e04d Run 4 gameplay drcov: Sandman shop purchase handler for a magical object slot (computes MagicalObject_ComputeScaledPrice, deducts shards via Hero_ModifyDreamShards, grants object). PROVEN: Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): rdx is a stack cell holding an oCUINavigable whose +0x238 is the bought slot. Spends the computed price from hero+0x15e8, then grants through MagicalObjectsDrop_ClaimChoice.",
    "locator": {
     "calls": [
      "Hero_ModifyDreamShards",
@@ -7890,9 +7890,9 @@
    "kind": "function",
    "category": "ui",
    "raw": "FUN_14036c350",
-   "status": "unverified",
-   "signature": "void(void* menuCtrl, void* slotViewer)",
-   "note": "e04d Run 4 gameplay drcov: Sandman shop purchase handler for upgrading a talent tier (computes SkillController_ComputeUpgradeCost, deducts shards via Hero_ModifyDreamShards, calls SkillController_SetTier).",
+   "status": "ok",
+   "signature": "void(void* menuCtrl, void** navigableCell)",
+   "note": "e04d Run 4 gameplay drcov: Sandman shop purchase handler for upgrading a talent tier (computes SkillController_ComputeUpgradeCost, deducts shards via Hero_ModifyDreamShards, calls SkillController_SetTier). PROVEN: Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): each buy raised the slot skill's tier by one and spent 70, 120, 160 in a row.",
    "locator": {
     "calls": [
      "Hero_ModifyDreamShards",
@@ -8803,6 +8803,140 @@
    "signature": null,
    "refs": [],
    "note": "Engine empty string {\"\", 0x80000000}."
+  },
+  {
+   "name": "HeroController_SkillSelectionMenuState",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1403a5990",
+   "status": "ok",
+   "signature": "void(void* heroCtrl, int32_t phase)",
+   "note": "Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): Drives the level-up talent pick. Phases 0, 2, 1: it spawns the SelectionMenu, waits, and in the leave phase (1) commits the picked SkillController (menu+0x140 -> +0x88) into the first empty owned slot at hero+0x1020 (stride 0x20). The talent pick opens SelectionMenu, not InventoryMenu."
+  },
+  {
+   "name": "SelectionMenuUiController_PurchaseReroll",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_14034c690",
+   "status": "ok",
+   "signature": "void(void* menuCtrl)",
+   "note": "Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): The reroll button of the shared SelectionMenu. For talents it calls HeroController_OnSkillRerollRequested; for an item drop, MagicalObjectsDrop_ClearAndReroll. Both spend one Star of Fate: *(hero+0x1dc0)+0x16 (u16) fell by 1 and shards stayed put. menu+0xf4 reads the cost (1)."
+  },
+  {
+   "name": "MagicalObjectsDrop_Activate",
+   "kind": "function",
+   "category": "items",
+   "raw": "FUN_1402d2a40",
+   "status": "ok",
+   "signature": "void(void* dropCpnt)",
+   "note": "Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): vf28 of oCDtEntityCpntMagicalObjectsDrop (vftable 0x140f1c890). Rolls the choices once per drop; a second call on a rolled drop skips the roll."
+  },
+  {
+   "name": "MagicalObjectsDrop_Deactivate",
+   "kind": "function",
+   "category": "items",
+   "raw": "FUN_1402d3070",
+   "status": "ok",
+   "signature": "void(void* dropCpnt)",
+   "note": "Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): vf29 of oCDtEntityCpntMagicalObjectsDrop. Runs after activation on every Sandman drop with no menu, and after MagicalObjectsDrop_CloseDropUi on a chest, where it grants the picked item (menu+0x140 -> +0xf0) through Hero_GrantMagicalObject(hero, item, 1, ...)."
+  },
+  {
+   "name": "MagicalObjectsDrop_ClaimChoice",
+   "kind": "function",
+   "category": "items",
+   "raw": "FUN_1402d3c60",
+   "status": "ok",
+   "signature": "bool(void* dropCpnt, void* objectCpnt)",
+   "note": "Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): vf30 of oCDtEntityCpntMagicalObjectsDrop. Called once per Sandman item buy with the bought item (a member of drop+0x250); calls Hero_GrantMagicalObject(hero, item, 1, 1, tags) and returns true."
+  },
+  {
+   "name": "MagicalObjectsDrop_BindChoiceViewer",
+   "kind": "function",
+   "category": "items",
+   "raw": "FUN_1402d4770",
+   "status": "ok",
+   "signature": "void(void* dropCpnt, void* viewer, int32_t index)",
+   "note": "Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): Called by OpenChoiceList for each index; sets the oe::dt::MagicalObjectUiViewerEntityCpnt viewer's +0xf0 to drop+0x250[index] and appends the viewer to drop+0x260 (a reroll appends again: 3 then 6)."
+  },
+  {
+   "name": "MagicalObjectsDrop_CloseDropUi",
+   "kind": "function",
+   "category": "items",
+   "raw": "FUN_1402d4700",
+   "status": "ok",
+   "signature": "void(void* dropCpnt, void* menuCtrl)",
+   "note": "Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): Chest pick: runs when the player confirms, with menu state 1 and menu+0x140 = the picked viewer (its +0xf0 is the item); MagicalObjectsDrop_Deactivate then grants it."
+  },
+  {
+   "name": "SandmanMenuUi_Activate",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_140368ed0",
+   "status": "ok",
+   "signature": "void(void* menuCtrl)",
+   "note": "Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): vf28 of oCDtEntityCpntSandmanMenuUiController: opens the shop and stores the hero at ctrl+0xc8. Stock is 7 MagicalObjectsDrop components at ctrl+0x138.., rolled once behind ctrl+0x25c; a second visit in the same scene showed the same stock."
+  },
+  {
+   "name": "SandmanMenuUi_Deactivate",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_140369af0",
+   "status": "ok",
+   "signature": "void(void* menuCtrl)",
+   "note": "Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): vf29 of oCDtEntityCpntSandmanMenuUiController: closes the shop and clears ctrl+0xc8, right before ui:close."
+  },
+  {
+   "name": "SandmanMenuUi_PopulateObjectSlots",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_14036a140",
+   "status": "ok",
+   "signature": "void(void* menuCtrl)",
+   "note": "Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): Fills the 6 item slots (stride 0x20 at ctrl+0x170; viewer at slot+0x10, item at viewer+0xf0, bought flag slot+0x00 and viewer+0x5e1) from the stock drops."
+  },
+  {
+   "name": "SandmanMenuUi_PopulateUpgradeSlots",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_14036acc0",
+   "status": "ok",
+   "signature": "void(void* menuCtrl, void* skills)",
+   "note": "Probe 2026-12-01 on e04db5c457dd (R.ui P2, issue #158; evidence RSMM/evidence/2026-12-01-r-ui-inrun-re/NOTES.md, runs 1-5): Fills the talent-upgrade slots (array at ctrl+0x230, 9 entries; three bound to the hero's picked skills)."
+  },
+  {
+   "name": "EntitySpawner_SpawnSelectionMenu",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_1402ebb00",
+   "status": "unverified",
+   "note": "2026-12-01 static RE of the e04d corpus (R.ui P2, issue #158). Static RE only: spawns oCDtEntityCpntSelectionMenuUiController for HeroController_SkillSelectionMenuState. 0x1402dad80 is a third caller, unread."
+  },
+  {
+   "name": "MagicalObject_GetRarityIndex",
+   "kind": "function",
+   "category": "items",
+   "raw": "FUN_1402cee80",
+   "status": "unverified",
+   "signature": "int32_t(void* objectCpnt)",
+   "note": "2026-12-01 static RE of the e04d corpus (R.ui P2, issue #158). Static RE only: reads the rarity int at obj+0x1b0 (override indirection at +0x1b8) and clamps it to 0..5. A raw read of +0x1b0 in game gave pointer-like values, so call this rather than read the field."
+  },
+  {
+   "name": "MagicalObjectUiViewer_BindObject",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_1404467f0",
+   "status": "unverified",
+   "signature": "void(void* viewer, void* objectCpnt)",
+   "note": "2026-12-01 static RE of the e04d corpus (R.ui P2, issue #158). Static RE only: sets viewer+0xf0 = obj and the displayed price viewer+0x190 = MagicalObject_ComputeScaledPrice(obj)."
+  },
+  {
+   "name": "SandmanMenuUi_RefreshAllPrices",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_14036c940",
+   "status": "unverified",
+   "signature": "void(void* menuCtrl)",
+   "note": "2026-12-01 static RE of the e04d corpus (R.ui P2, issue #158). Static RE only: refreshes the displayed prices of the 6 item viewers and the upgrade viewers."
   }
  ],
  "_event_catalog_doc": "Observation events the loader republishes by raw name from the central telemetry sink (Analytics_SubmitNamedEvent). No address — the firehose detour reads the name at runtime, so any name the game adds also fires even if absent here. These are confirmed names harvested by string-xref (cluster 0x140f13a00-0x140f13f00); subscribe via R.on('<name>', cb) with RSMM_ENABLE_GAME_EVENTS=1. Shown by `rsmm symbols events`. Each entry's `fields` are the property names the emitter passes (literals in the emitting function, 2026-09-11 catalog); the loader decodes them onto the event table, so a handler reads ev.<field>. Entries with `confirmed` were seen firing in game with those fields (solo run, 2026-10-10); the rest are from the static catalog only.",
