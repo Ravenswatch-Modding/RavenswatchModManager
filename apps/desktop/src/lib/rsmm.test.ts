@@ -11,6 +11,7 @@ vi.mock('@tauri-apps/plugin-shell', () => ({
 
 import { defaultGameDir, useApp } from '../store';
 import {
+  configSaveOptions,
   formatBytes,
   parseProgressLine,
   profileEnabledMods,
@@ -217,5 +218,15 @@ describe('writesGameState', () => {
     ]) {
       expect(writesGameState(args), args.join(' ')).toBe(true);
     }
+  });
+});
+
+describe('configSaveOptions', () => {
+  it('saves live and merged when no cooked asset depends on the config', () => {
+    expect(configSaveOptions(false)).toEqual({ live: true, merge: true });
+  });
+
+  it('keeps the library-only save for a cooked-asset source', () => {
+    expect(configSaveOptions(true)).toEqual({});
   });
 });

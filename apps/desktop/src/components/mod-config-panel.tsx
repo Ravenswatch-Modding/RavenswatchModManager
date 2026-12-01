@@ -11,6 +11,7 @@ import {
   type ModConfigChoice,
   type ModConfigField,
   type ModConfigValue,
+  configSaveOptions,
   getModConfig,
   setModConfig,
 } from '../lib/rsmm';
@@ -54,6 +55,13 @@ export function ModConfigPanel({
     staleTime: 30_000,
   });
   const schemaFields = configQuery.data?.schema?.fields;
+  // A provider-backed field picks from the game's own catalog, and for most
+  // sources `apply` turns that selection into rewritten cooked assets. That is
+  // the edit that costs a rebuild on the next launch, so it gets the louder
+  // wording. Sources a mod only reads at runtime are exempt.
+  const cooksAssets = Object.values(schemaFields ?? {}).some(
+    (f) => Boolean(f.source) && !RUNTIME_ONLY_SOURCES.has(f.source ?? ''),
+  );
   const wide = Object.values(schemaFields ?? {}).some((f) => f.type === 'item-grid');
   useEffect(() => {
     onWideChange?.(wide);
@@ -68,7 +76,7 @@ export function ModConfigPanel({
 
   const saveMutation = useMutation({
     mutationFn: async (values: Record<string, ConfigValue>) => {
-      const result = await setModConfig(modId, values);
+      const result = await setModConfig(modId, values, configSaveOptions(cooksAssets));
       if (!result.ok) {
         throw new Error(result.error || `Could not save config for ${modName}`);
       }
@@ -96,13 +104,6 @@ export function ModConfigPanel({
   const choices: Record<string, ModConfigChoice[]> = configQuery.data?.choices ?? {};
   // Game textures an `item-grid` field declared as its theme, per field.
   const themes: Record<string, Record<string, string>> = configQuery.data?.themes ?? {};
-  // A provider-backed field picks from the game's own catalog, and for most
-  // sources `apply` turns that selection into rewritten cooked assets. That is
-  // the edit that costs a rebuild on the next launch, so it gets the louder
-  // wording. Sources a mod only reads at runtime are exempt.
-  const cooksAssets = Object.values(schemaFields ?? {}).some(
-    (f) => Boolean(f.source) && !RUNTIME_ONLY_SOURCES.has(f.source ?? ''),
-  );
   const defaults = useMemo(() => buildDefaultDraft(schema), [schema]);
   const loadedDraft = useMemo(() => buildDraft(schema, loadedValues), [schema, loadedValues]);
   const validation = useMemo(
@@ -262,21 +263,32 @@ export function ModConfigPanel({
         <p className="mt-4 text-sm text-crimson">{saveMutation.error.message}</p>
       ) : null}
 
-      {/* Nothing here is hot-reloaded: the loader hands a mod its config once,
-          at load, and any config that feeds COOKED content is baked into the
-          game's asset files by the `apply` that runs on Play. So a saved value
-          reaches a running game never — it needs a full quit and relaunch. */}
+      {/* A plain value is written to the installed copy the running game polls
+          (`--live`), so it reaches the mod through R.config. Config that feeds
+          COOKED content is baked into the game's asset files by the `apply`
+          that runs on Play, so it keeps the quit-and-relaunch wording. */}
       {saveMutation.isSuccess && !isDirty ? (
         <div className="ember-banner mt-4 px-4 py-3">
-          <p className="font-serif-italic text-base">
-            {t('Saved — the running game will not see it.')}
-          </p>
-          <p className="font-mono mt-1 text-ash">
-            {t('Quit Ravenswatch completely, then press Play.')}{' '}
-            {cooksAssets
-              ? t('Launch rebuilds the affected game assets first, which takes a moment.')
-              : t('The mod reads its config when the game loads it.')}
-          </p>
+          {cooksAssets ? (
+            <>
+              <p className="font-serif-italic text-base">
+                {t('Saved — the running game will not see it.')}
+              </p>
+              <p className="font-mono mt-1 text-ash">
+                {t('Quit Ravenswatch completely, then press Play.')}{' '}
+                {t('Launch rebuilds the affected game assets first, which takes a moment.')}
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="font-serif-italic text-base">
+                {t('Saved — the running game’s mod receives the new values.')}
+              </p>
+              <p className="font-mono mt-1 text-ash">
+                {t('A mod that reads a value only when it loads still needs a relaunch.')}
+              </p>
+            </>
+          )}
         </div>
       ) : (
         <p className="font-mono mt-4 text-ash">
@@ -285,7 +297,7 @@ export function ModConfigPanel({
                 'Config is read at game load and baked into game assets on launch — changes need a full game restart, not just a new run.',
               )
             : t(
-                'Config is read at game load — changes need a full game restart, not just a new run.',
+                'Saved values reach the running game’s mod. The enable switch applies on the next launch.',
               )}
         </p>
       )}

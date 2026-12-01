@@ -1004,6 +1004,15 @@ export async function getModConfig(modId: string): Promise<ModConfigResponse> {
 }
 
 /**
+ * Options for the config panel's save. A value no cooked asset depends on goes
+ * to the installed copy the running game polls; a cooked-asset source keeps the
+ * library-only save, since `apply` bakes it in on the next launch.
+ */
+export function configSaveOptions(cooksAssets: boolean): { live?: boolean; merge?: boolean } {
+  return cooksAssets ? {} : { live: true, merge: true };
+}
+
+/**
  * Save a mod's config. `live` also writes the installed copy the running game
  * re-reads (the loader polls its mtime), so the change reaches a mod mid-run
  * through `R.config.on_change` — what an overlay control needs. `merge`
