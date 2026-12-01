@@ -1,0 +1,6 @@
+{
+  "build": {
+    "beforeDevCommand": "pnpm dev:vite --mode no-updates",
+    "beforeBuildCommand": "pnpm build:vite --mode no-updates"
+  }
+}

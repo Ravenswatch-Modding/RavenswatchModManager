@@ -118,7 +118,7 @@ function useUpdateStatus(): [UpdateStatus, (s: UpdateStatus) => void] {
   return [s, setStatus];
 }
 
-let autoCheckScheduled = false;
+let autoCheckStarted = false;
 
 async function runCheck(): Promise<void> {
   if (sharedStatus.state === 'checking' || sharedStatus.state === 'downloading') return;
@@ -328,13 +328,17 @@ function UpdateBlocker({
 export function UpdaterBanner() {
   const t = useT();
   const [status, set] = useUpdateStatus();
-  const startedRef = useRef(false);
 
   useEffect(() => {
-    if (autoCheckScheduled || startedRef.current) return;
-    autoCheckScheduled = true;
-    startedRef.current = true;
+    if (import.meta.env.MODE === 'no-updates') {
+      setAppUpdateBusy(APP_UPDATE_BUSY.has(sharedStatus.state));
+      return;
+    }
+    if (autoCheckStarted) return;
     const handle = window.setTimeout(() => {
+      // Strict Mode can cancel and replay this effect before the timer fires.
+      if (autoCheckStarted) return;
+      autoCheckStarted = true;
       runCheck().catch(() => {
         /* silent — errors already logged via appendLauncherLog */
       });
