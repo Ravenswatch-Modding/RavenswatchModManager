@@ -718,6 +718,9 @@ export const ptBR: Record<string, string> = {
   'Share this log': 'Compartilhar este log',
   'Show NSFW content': 'Mostrar conteúdo NSFW',
   'Show details': 'Mostrar detalhes',
+  'Hide details': 'Ocultar detalhes',
+  'Apply failed': 'Falha ao aplicar',
+  'Mods applied': 'Mods aplicados',
   'Show every mod currently installed in the local mods folder.':
     'Mostrar todos os mods instalados atualmente na pasta de mods local.',
   'Showing lines the loader flagged. Only failures it was taught to classify carry a tag, so an unflagged line means “not classified”, not “fine”.':
