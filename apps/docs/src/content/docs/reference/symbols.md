@@ -25,7 +25,7 @@ corpus (survives game updates); **va** = base-relative absolute (data globals);
 Functions tagged `callable` have a typed C++ accessor in `engine::` and a Lua
 resolver entry. See [CLAUDE.md] for the workflow.
 
-Total: **494** symbols across 29 categories.
+Total: **509** symbols across 29 categories.
 
 ## analytics
 
@@ -299,12 +299,18 @@ Total: **494** symbols across 29 categories.
 | `InitialLoading_SpawnMagicalObjects` | `0x14025b1d0` | ✅ ok |  | Boot 'InitialLoading - MagicalObject SpawnAllObjects' caller that invokes SpawnAllObjec… |
 | `MagicalObjectPool_Grow` | `0x140156dc0` | ❓ unverified | ✔ | void(void* pool_plus_0x10, uint32_t count, uint32_t by) |
 | `MagicalObjectPool_SourceLookup` | `0x140253f10` | ❓ unverified | ✔ | void*(void* pool, void* out, void* id) |
-| `MagicalObject_ComputeScaledPrice` | `0x1402ceed0` | ❓ unverified |  | int64_t(void* objectCpnt) |
+| `MagicalObject_ComputeScaledPrice` | `0x1402ceed0` | ✅ ok |  | int32_t(void* objectCpnt) |
+| `MagicalObject_GetRarityIndex` | `0x1402cee80` | ❓ unverified |  | int32_t(void* objectCpnt) |
 | `MagicalObject_RegisterInstance` | `0x1403b4a60` | ✅ ok | ✔ | void(oCDtEntityCpntHeroController* hero, void* instance, char addToActive) |
 | `MagicalObject_SpawnAllObjects` | `0x1402535b0` | ✅ ok | ✔ | void(void* pool, void* scene) |
-| `MagicalObjectsDrop_ClearAndReroll` | `0x1402d3900` | ❓ unverified |  | void(void* dropCpnt) |
+| `MagicalObjectsDrop_Activate` | `0x1402d2a40` | ✅ ok |  | void(void* dropCpnt) |
+| `MagicalObjectsDrop_BindChoiceViewer` | `0x1402d4770` | ✅ ok |  | void(void* dropCpnt, void* viewer, int32_t index) |
+| `MagicalObjectsDrop_ClaimChoice` | `0x1402d3c60` | ✅ ok |  | bool(void* dropCpnt, void* objectCpnt) |
+| `MagicalObjectsDrop_ClearAndReroll` | `0x1402d3900` | ✅ ok |  | void(void* dropCpnt) |
+| `MagicalObjectsDrop_CloseDropUi` | `0x1402d4700` | ✅ ok |  | void(void* dropCpnt, void* menuCtrl) |
+| `MagicalObjectsDrop_Deactivate` | `0x1402d3070` | ✅ ok |  | void(void* dropCpnt) |
 | `MagicalObjectsDrop_GetDominantRarityTier` | `0x1402d4850` | ❓ unverified |  | uint32_t(void* dropCpnt) |
-| `MagicalObjectsDrop_RollChoices` | `0x1402d3f50` | ❓ unverified |  | void(void* dropCpnt) |
+| `MagicalObjectsDrop_RollChoices` | `0x1402d3f50` | ✅ ok |  | void(void* dropCpnt) |
 | `g_MagicalObjectPool` | `0x14143de08` | 📍 va |  | [2026-07-10: re-derived post 2026-07-09 patch (was 0x1414365d0); confirmed via readers … |
 
 ## library
@@ -531,12 +537,13 @@ Total: **494** symbols across 29 categories.
 | `HeroController_AddSkill` | `0x14039fec0` | ✅ ok | ✔ | void(HeroController* hero, oCDtEntityCpntSkillController* ctrl) |
 | `HeroController_CheckRerollThreshold` | `0x1403a42c0` | ❓ unverified |  | uint32_t(void* heroCtrl, uint32_t defaultVal, uint32_t rerollCount) |
 | `HeroController_CountHeldSkills` | `0x1403a0420` | ❓ unverified |  | uint32_t(HeroController* hero) |
-| `HeroController_OnSkillRerollRequested` | `0x1403b34f0` | ❓ unverified |  | void(void* heroCtrl, void* selectionMenu) |
+| `HeroController_OnSkillRerollRequested` | `0x1403b34f0` | ✅ ok |  | void(void* heroCtrl, void* selectionMenu) |
 | `HeroController_RecountSkillCategories` | `0x1403b2860` | ❓ unverified |  | void(HeroController* hero) |
 | `HeroController_RecountSkillTiers` | `0x1403b2590` | ❓ unverified |  | void(HeroController* hero) |
 | `HeroController_RefreshSkillSlotStates` | `0x1403b24a0` | ❓ unverified |  | void(HeroController* hero) |
 | `HeroController_RemoveSkill` | `0x1403a01c0` | ✅ ok | ✔ | void(HeroController* hero, oCDtEntityCpntSkillController* ctrl, bool clear_hud) |
-| `HeroController_RollSkillChoices` | `0x1403b2b80` | ❓ unverified |  | void*(void* heroCtrl, void* outChoices, void* poolCtx) |
+| `HeroController_RollSkillChoices` | `0x1403b2b80` | ✅ ok |  | void*(void* heroCtrl, void* outChoices, const void* excludeChoices) |
+| `HeroController_SkillSelectionMenuState` | `0x1403a5990` | ✅ ok |  | void(void* heroCtrl, int32_t phase) |
 | `SkillController_ComputeUpgradeCost` | `0x1402e9800` | ❓ unverified |  | int64_t(void* skillCtrl) |
 | `SkillController_Ctor` | `0x1402f3740` | ✅ ok |  | void*(void* self) |
 | `SkillController_SetTier` | `0x1402e89b0` | ✅ ok | ✔ | void(oCDtEntityCpntSkillController* ctrl, int32_t tier) |
@@ -570,6 +577,7 @@ Total: **494** symbols across 29 categories.
 | `BookPage_OpenChild` | `0x1403dc9f0` | ✅ ok | ✔ | void(void* parentPage, void* desc) |
 | `EntityComponent_RunActivate` | `0x140711c60` | ✅ ok | ✔ | void(oIEntityCpnt* cpnt) |
 | `EntityComponent_RunDeactivate` | `0x140711dc0` | ✅ ok | ✔ | void(oIEntityCpnt* cpnt) |
+| `EntitySpawner_SpawnSelectionMenu` | `0x1402ebb00` | ❓ unverified |  | 2026-12-01 static RE of the e04d corpus (R.ui P2, issue #158). Static RE only: spawns o… |
 | `GameUiCpnt_SetParentWindow` | `0x1407d70f0` | ✅ ok | ✔ | void(void* gameUiCpnt, void* parentWindow) |
 | `GameUiCpnt_UpdateAll` | `0x1407d73c0` | ✅ ok | ✔ | void(void* ctx, void* list) |
 | `GameUiCpnt_UpdatePosition` | `0x1407d7600` | ✅ ok | ✔ | void(void* gameUiCpnt) |
@@ -584,6 +592,7 @@ Total: **494** symbols across 29 categories.
 | `InGameMenuGs_OnLeave` | `0x140292a70` | ✅ ok | ✔ | void(oe::dt::InGameMenuGs* self, void* ctx) |
 | `LoadingScreenUiController_OnHide` | `0x140348c10` | ✅ ok | ✔ | void(void* uiController) |
 | `LoadingScreenUiController_OnShow` | `0x1403482d0` | ✅ ok | ✔ | void(void* uiController) |
+| `MagicalObjectUiViewer_BindObject` | `0x1404467f0` | ❓ unverified |  | void(void* viewer, void* objectCpnt) |
 | `ModalUiController_OnHide` | `0x1407e20e0` | ✅ ok | ✔ | void(void* uiController) |
 | `ModalUiController_OnShow` | `0x1407e1d80` | ✅ ok | ✔ | void(void* uiController) |
 | `OptionsMenuElement_SetTitle` | `0x14044e3e0` | ✅ ok | ✔ | void(void* element, const oCString* text) |
@@ -603,9 +612,15 @@ Total: **494** symbols across 29 categories.
 | `OptionsMenu_Teardown` | `0x1403f13c0` | ✅ ok | ✔ | void(void* ctrl) |
 | `OptionsMenu_Update` | `0x1403f1c00` | ✅ ok | ✔ | void(void* optionsCtrl) |
 | `PauseMenu_GetActionCallback` | `0x14034d570` | ✅ ok | ✔ | void*(void* pauseMenuCtrl, void* outCallback, uint32_t actionKey, void* unused) |
-| `SandmanMenuUi_OnBuyMagicalObject` | `0x14036bac0` | ❓ unverified |  | void(void* menuCtrl, void* slotViewer) |
-| `SandmanMenuUi_OnBuySkillUpgrade` | `0x14036c350` | ❓ unverified |  | void(void* menuCtrl, void* slotViewer) |
-| `SelectionMenuUiController_OpenChoiceList` | `0x14034b650` | ❓ unverified |  | void(void* menuCtrl, void* viewerTypeDesc, int32_t choiceCount) |
+| `SandmanMenuUi_Activate` | `0x140368ed0` | ✅ ok |  | void(void* menuCtrl) |
+| `SandmanMenuUi_Deactivate` | `0x140369af0` | ✅ ok |  | void(void* menuCtrl) |
+| `SandmanMenuUi_OnBuyMagicalObject` | `0x14036bac0` | ✅ ok |  | void(void* menuCtrl, void** navigableCell) |
+| `SandmanMenuUi_OnBuySkillUpgrade` | `0x14036c350` | ✅ ok |  | void(void* menuCtrl, void** navigableCell) |
+| `SandmanMenuUi_PopulateObjectSlots` | `0x14036a140` | ✅ ok |  | void(void* menuCtrl) |
+| `SandmanMenuUi_PopulateUpgradeSlots` | `0x14036acc0` | ✅ ok |  | void(void* menuCtrl, void* skills) |
+| `SandmanMenuUi_RefreshAllPrices` | `0x14036c940` | ❓ unverified |  | void(void* menuCtrl) |
+| `SelectionMenuUiController_OpenChoiceList` | `0x14034b650` | ✅ ok |  | void(void* menuCtrl, void* viewerTypeDesc, int32_t choiceCount) |
+| `SelectionMenuUiController_PurchaseReroll` | `0x14034c690` | ✅ ok |  | void(void* menuCtrl) |
 | `StatusUiViewer_Bind` | `0x140442cf0` | ✅ ok | ✔ | void(void* self) |
 | `StatusUiViewer_RefreshIcon` | `0x140443750` | ✅ ok | ✔ | void(void* self, void* holder) |
 | `Status_FindIconStep` | `0x14024f760` | ✅ ok | ✔ | void*(void* statusRow, float value) |
