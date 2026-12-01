@@ -248,6 +248,20 @@ describe('share codes (export/import round-trip)', () => {
     expect(imported.disabled.has('mod-b')).toBe(true);
   });
 
+  it('keeps playtime out of a share code and starts an import at zero', () => {
+    const s = useApp.getState();
+    const srcId = s.createProfile('Played');
+    s.addPlaytime(srcId, 90 * 60_000);
+    s.addPlaytime(srcId, Number.NaN);
+    s.addPlaytime(srcId, -5);
+    expect(profileById(srcId).playtimeMs).toBe(90 * 60_000);
+
+    const code = useApp.getState().exportProfile(srcId);
+    expect(atob(code)).not.toContain('playtime');
+    const importedId = useApp.getState().importProfile(code) as string;
+    expect(profileById(importedId).playtimeMs ?? 0).toBe(0);
+  });
+
   it('rejects garbage / wrong-kind codes without throwing', () => {
     const s = useApp.getState();
     expect(s.importProfile('!!!not base64!!!')).toBeNull();

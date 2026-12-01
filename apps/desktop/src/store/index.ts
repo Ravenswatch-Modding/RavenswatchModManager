@@ -34,6 +34,9 @@ export interface Profile {
   /** Mod IDs marked disabled inside this profile. */
   disabled: Set<string>;
   createdAt: string;
+  /** Milliseconds of modded play launched from this profile. Local only:
+   *  never in a share code, never uploaded. Missing on older stores. */
+  playtimeMs?: number;
 }
 
 interface ProfileSerialized extends Omit<Profile, 'disabled'> {
@@ -139,6 +142,8 @@ interface State {
   renameProfile: (id: string, name: string) => void;
   deleteProfile: (id: string) => void;
   setActiveProfile: (id: string) => void;
+  /** Add a finished slice of modded play to a profile's total. */
+  addPlaytime: (id: string, ms: number) => void;
   exportProfile: (id: string) => string;
   importProfile: (payload: string) => string | null;
   exportBackup: () => string;
@@ -210,6 +215,11 @@ const INITIAL_PROFILE: Profile = {
   disabled: new Set(),
   createdAt: new Date().toISOString(),
 };
+
+/** A backup code or hand-edited store can carry anything here. */
+function sanitizePlaytime(ms: unknown): number {
+  return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : 0;
+}
 
 function normalizeDisabled(disabled: unknown): Set<string> {
   if (disabled instanceof Set) return new Set([...disabled].filter((x) => typeof x === 'string'));
@@ -294,6 +304,7 @@ function normalizeProfiles(profiles: Profile[] | undefined): Profile[] {
           : 'Profile',
     loadOrder: sanitizeIdList(p.loadOrder),
     disabled: normalizeDisabled(p.disabled),
+    playtimeMs: sanitizePlaytime(p.playtimeMs),
   }));
 
   // Never recreate a deleted starter profile alongside a user's saved lists.
@@ -584,11 +595,22 @@ export const useApp = create<State>()(
 
       setActiveProfile: (id) => set({ activeProfileId: id }),
 
+      addPlaytime: (id, ms) => {
+        if (!(ms > 0) || !Number.isFinite(ms)) return;
+        set((s) => ({
+          profiles: s.profiles.map((p) =>
+            p.id === id ? { ...p, playtimeMs: (p.playtimeMs ?? 0) + ms } : p,
+          ),
+        }));
+      },
+
       exportProfile: (id) => {
         const p = get().profiles.find((x) => x.id === id);
         if (!p) return '';
+        // Playtime is this player's history, not part of the loadout they share.
+        const { playtimeMs: _playtime, ...shared } = p;
         const payload: ProfileSerialized = {
-          ...p,
+          ...shared,
           disabled: [...p.disabled],
         };
         const utf8 = new TextEncoder().encode(

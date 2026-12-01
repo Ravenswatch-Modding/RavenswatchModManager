@@ -156,6 +156,12 @@ export default function PrivacyPage() {
               they are what a bug report needs.
             </p>
             <p className="pt-2">
+              The desktop app keeps a playtime total for each of your profiles, counted while a game
+              it launched with mods is running. It is stored only on your computer. It is not
+              uploaded, is not linked to your account, and is left out of shared profile codes.
+              Deleting a profile deletes its playtime.
+            </p>
+            <p className="pt-2">
               <strong className="text-foreground">Shared logs are different.</strong> When you press{' '}
               <em>Share link</em> on the app’s Log screen, the app uploads the log text you were
               shown in the preview and gives you a URL to paste into a bug report. This is not
