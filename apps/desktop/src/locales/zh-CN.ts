@@ -680,6 +680,9 @@ export const zhCN: Record<string, string> = {
   'Search {n} options…': '在 {n} 个选项中搜索…',
   'Sections ({n})': '区段（{n}）',
   'Send crash reports': '发送崩溃报告',
+  'Show on Discord': '在 Discord 上显示',
+  'Your Discord friends see that you are using RSMM, whether you are playing modded or vanilla, for how long, and how many mods are enabled. No mod or profile names. RSMM talks only to the Discord app on this computer; nothing is sent to RSMM.':
+    '你的 Discord 好友会看到你正在使用 RSMM、在玩模组版还是原版、玩了多久，以及启用了多少个模组。不会显示模组名或方案名。RSMM 只与这台电脑上的 Discord 应用通信，不会向 RSMM 发送任何内容。',
   'Send usage stats': '发送使用统计',
   'Once a day, send a random install id, the RSMM version and OS so we know how many people use the manager. After a modded game session, send how long each mod’s scripts ran, with the mod ids, so slow mods can be found. Never linked to your account and no file paths.':
     '每天发送一次随机安装 ID、RSMM 版本和操作系统，让我们了解有多少人在使用管理器。每次带模组的游戏结束后，发送各模组脚本的运行时长及模组 ID，以便找出拖慢游戏的模组。绝不与你的账户关联，不包含文件路径。',
