@@ -1,8 +1,10 @@
 'use client';
-import { Button } from './button';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { UserRound } from 'lucide-react';
 import { useState } from 'react';
-import { reviewText, type ReviewTextOptions } from '../lib/review-text';
+import { type ReviewTextOptions, reviewText } from '../lib/review-text';
+import { Button } from './button';
+import { ReviewEntry } from './review-entry';
 
 /**
  * The owner's public reply under a review (mods, collections, guides), with
@@ -45,7 +47,7 @@ export function ReviewReplyBlock({
 
   if (editing) {
     return (
-      <div className="mt-3 space-y-2 border-l-2 border-gilt/50 pl-3">
+      <div className="mt-3 space-y-2 border-s border-border ps-2 sm:ps-3">
         <textarea
           aria-label={t('Reply to review')}
           value={text}
@@ -60,7 +62,7 @@ export function ReviewReplyBlock({
             {save.error instanceof Error ? save.error.message : t('Failed to save reply')}
           </p>
         ) : null}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             size="sm"
@@ -77,53 +79,52 @@ export function ReviewReplyBlock({
     );
   }
 
-  return (
-    <>
-      {remove.isError ? (
-        <p role="alert" className="mt-2 text-xs text-crimson">
-          {t('Your reply couldn’t be deleted. Please try again.')}
-        </p>
-      ) : null}
+  const actions = canReply ? (
+    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+      <button
+        type="button"
+        className="text-muted-foreground underline-offset-2 hover:text-gilt hover:underline"
+        disabled={remove.isPending}
+        onClick={() => {
+          save.reset();
+          remove.reset();
+          setText(review.ownerReply ?? '');
+          setEditing(true);
+        }}
+      >
+        {review.ownerReply ? t('Edit reply') : t('Reply')}
+      </button>
       {review.ownerReply ? (
-        <div className="mt-3 border-l-2 border-gilt/50 pl-3">
-          <p className="font-mono text-xs uppercase tracking-wide text-gilt">
-            {t('Author reply')}
-            {review.ownerReplyAt
-              ? ` · ${new Date(review.ownerReplyAt).toLocaleDateString(locale)}`
-              : ''}
-          </p>
-          <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">
-            {review.ownerReply}
-          </p>
-        </div>
+        <button
+          type="button"
+          className="text-muted-foreground underline-offset-2 hover:text-crimson hover:underline"
+          disabled={remove.isPending || save.isPending}
+          onClick={() => remove.mutate()}
+        >
+          {t('Delete reply')}
+        </button>
       ) : null}
-      {canReply ? (
-        <div className="mt-2 flex gap-3 text-xs">
-          <button
-            type="button"
-            className="text-muted-foreground underline-offset-2 hover:text-gilt hover:underline"
-            disabled={remove.isPending}
-            onClick={() => {
-              save.reset();
-              remove.reset();
-              setText(review.ownerReply ?? '');
-              setEditing(true);
-            }}
-          >
-            {review.ownerReply ? t('Edit reply') : t('Reply')}
-          </button>
-          {review.ownerReply ? (
-            <button
-              type="button"
-              className="text-muted-foreground underline-offset-2 hover:text-crimson hover:underline"
-              disabled={remove.isPending || save.isPending}
-              onClick={() => remove.mutate()}
-            >
-              {t('Delete reply')}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-    </>
+    </div>
+  ) : null;
+
+  if (!review.ownerReply) return actions;
+
+  return (
+    <div className="mt-3 border-s border-border ps-2 sm:ps-3">
+      <ReviewEntry
+        avatar={<UserRound className="h-4 w-4" aria-hidden />}
+        byline={<span className="text-sm font-medium">{t('Author reply')}</span>}
+        date={review.ownerReplyAt}
+        locale={locale}
+        body={review.ownerReply}
+      >
+        {remove.isError ? (
+          <p role="alert" className="mt-2 text-xs text-crimson">
+            {t('Your reply couldn’t be deleted. Please try again.')}
+          </p>
+        ) : null}
+        {actions}
+      </ReviewEntry>
+    </div>
   );
 }

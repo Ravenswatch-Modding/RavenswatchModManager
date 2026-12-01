@@ -9,6 +9,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { type ReviewTextOptions, reviewText } from '../lib/review-text';
 import { Button } from './button';
 import { Input } from './input';
+import { ReviewEntry } from './review-entry';
 import { ReviewReplyBlock } from './review-reply';
 
 export type ReviewTarget = 'mod' | 'collection';
@@ -373,9 +374,9 @@ function ListingReviewsContent({
         <ul className="space-y-4">
           {items.map((r) => (
             <li key={r.id} className="border-t border-border/40 pt-4 first:border-t-0 first:pt-0">
-              <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-muted text-xs font-semibold">
-                  {r.userImage ? (
+              <ReviewEntry
+                avatar={
+                  r.userImage ? (
                     <CachedImage
                       loading="lazy"
                       src={r.userImage}
@@ -384,10 +385,10 @@ function ListingReviewsContent({
                     />
                   ) : (
                     <span>{(r.userName ?? '?').slice(0, 2).toUpperCase()}</span>
-                  )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
+                  )
+                }
+                byline={
+                  <>
                     {profileLink(
                       r.userId,
                       r.userName ?? t('anonymous'),
@@ -399,27 +400,23 @@ function ListingReviewsContent({
                       </span>
                     ) : null}
                     <StarRating t={t} value={r.rating} size="sm" />
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {new Date(r.updatedAt).toLocaleDateString(locale)}
-                    </span>
-                  </div>
-                  {r.title ? <p className="mt-1 text-sm font-semibold">{r.title}</p> : null}
-                  {r.body ? (
-                    <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">
-                      {r.body}
-                    </p>
-                  ) : null}
-                  <ReviewReplyBlock
-                    t={t}
-                    locale={locale}
-                    review={r}
-                    canReply={!!isOwner}
-                    queryKey={source.queryKey}
-                    onSave={(text) => source.reply(r.id, text)}
-                    onDelete={() => source.removeReply(r.id)}
-                  />
-                </div>
-              </div>
+                  </>
+                }
+                date={r.updatedAt}
+                locale={locale}
+                title={r.title}
+                body={r.body}
+              >
+                <ReviewReplyBlock
+                  t={t}
+                  locale={locale}
+                  review={r}
+                  canReply={!!isOwner}
+                  queryKey={source.queryKey}
+                  onSave={(text) => source.reply(r.id, text)}
+                  onDelete={() => source.removeReply(r.id)}
+                />
+              </ReviewEntry>
             </li>
           ))}
         </ul>
