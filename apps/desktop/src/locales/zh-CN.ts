@@ -230,8 +230,6 @@ export const zhCN: Record<string, string> = {
   Config: '配置',
   'Config is read at game load and baked into game assets on launch — changes need a full game restart, not just a new run.':
     '配置在游戏加载时读取，并在启动时写入游戏资源——修改需要完全重启游戏，仅开始新一局无效。',
-  'Config is read at game load — changes need a full game restart, not just a new run.':
-    '配置在游戏加载时读取——修改需要完全重启游戏，仅开始新一局无效。',
   'Configure this mod': '配置此模组',
   'Configure {name}': '配置 {name}',
   "Configure — open this mod's settings": '配置——打开此模组的设置',
@@ -657,6 +655,12 @@ export const zhCN: Record<string, string> = {
   'Your system serif everywhere, for long reading.': '全程使用系统衬线字体，适合长时间阅读。',
   Save: '保存',
   'Saved — the running game will not see it.': '已保存——正在运行的游戏读不到它。',
+  'Saved — the running game’s mod receives the new values.':
+    '已保存——正在运行的游戏中的模组会收到新值。',
+  'Saved values reach the running game’s mod. The enable switch applies on the next launch.':
+    '保存的值会送达正在运行的游戏中的模组。启用开关在下次启动时生效。',
+  'A mod that reads a value only when it loads still needs a relaunch.':
+    '只在加载时读取某个值的模组仍需重新启动游戏。',
   'Saving…': '正在保存…',
   'Screenshot {n}': '截图 {n}',
   'Screenshot {n} of {total}': '第 {n} 张截图，共 {total} 张',
@@ -736,7 +740,6 @@ export const zhCN: Record<string, string> = {
     '加载器通道需要更新版本的启动器——请先更新启动器。',
   'The log is empty for this run — the loader attached but wrote nothing.':
     '这次运行的日志是空的——加载器已注入，但没有写入任何内容。',
-  'The mod reads its config when the game loads it.': '模组会在游戏加载它时读取配置。',
   'The new loader takes effect in a fresh session — a running game keeps the one it started with.':
     '新加载器要到下一次会话才生效——正在运行的游戏用的仍是启动时的那一个。',
   'The quick brown fox jumps over the lazy dog — 0123456789':
