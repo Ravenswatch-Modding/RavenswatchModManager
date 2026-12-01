@@ -12,6 +12,7 @@ import { t } from '../lib/i18n';
 import { appendLauncherLog, clearLauncherLog } from '../lib/launcher-log';
 import { getPlatform } from '../lib/platform';
 import { getLoaderFlags, restoreAll, runModded, runVanilla } from '../lib/rsmm';
+import { useApp } from '../store';
 import { LaunchOptionsDialog } from './launch-options-dialog';
 import { noteModdedLaunch } from './support-nudge';
 
@@ -27,6 +28,7 @@ import { noteModdedLaunch } from './support-nudge';
 
 const GAME_POLL_INTERVAL_MS = 5000;
 const GAME_START_TIMEOUT_MS = 5 * 60_000;
+const PLAYTIME_BANK_MS = 60_000;
 
 export type LaunchMode = 'vanilla' | 'modded';
 
@@ -96,7 +98,7 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
   const [optionsPrompt, setOptionsPrompt] = useState(false);
   const skipOptionsCheck = useRef(false);
 
-  const trackGameLifecycle = useCallback((mode: LaunchMode, seq: number) => {
+  const trackGameLifecycle = useCallback((mode: LaunchMode, seq: number, profileId: string) => {
     void (async () => {
       const startedAt = Date.now();
       let sawGameRunning = false;
@@ -122,9 +124,19 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
       }
 
       await appendLauncherLog('info', `Ravenswatch started; waiting for ${mode} session to end`);
+      // Modded play counts toward the profile it launched with. Banked every
+      // minute so quitting RSMM mid-session loses at most that much.
+      let banked = Date.now();
+      const bank = () => {
+        const now = Date.now();
+        if (mode === 'modded') useApp.getState().addPlaytime(profileId, now - banked);
+        banked = now;
+      };
       while (launchSeq.current === seq && (await isRavenswatchRunning())) {
         await delay(GAME_POLL_INTERVAL_MS);
+        if (Date.now() - banked >= PLAYTIME_BANK_MS) bank();
       }
+      bank();
 
       if (launchSeq.current !== seq) return;
 
@@ -168,6 +180,7 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
     async (mode: LaunchMode): Promise<RunResult | null> => {
       if (launching || running) return null;
       const seq = ++launchSeq.current;
+      const launchProfileId = useApp.getState().activeProfileId;
       setLaunching(mode);
       setLaunchError(null);
       try {
@@ -202,7 +215,7 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
         setRunning(mode);
         if (mode === 'modded') noteModdedLaunch();
         await appendLauncherLog('info', `Launch handoff complete: ${mode} (running state set)`);
-        trackGameLifecycle(mode, seq);
+        trackGameLifecycle(mode, seq, launchProfileId);
         return result;
       } catch (e) {
         const message = String(e);

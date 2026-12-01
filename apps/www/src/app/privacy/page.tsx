@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 // Bump whenever a section changes materially. Shown at the top so a returning
 // reader can tell at a glance whether anything moved since they last agreed.
-const LAST_UPDATED = '25 November 2026';
+const LAST_UPDATED = '1 December 2026';
 
 function Section({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
@@ -145,6 +145,12 @@ export default function PrivacyPage() {
               The desktop app also has its own local switch for crash uploads. Either switch being
               off is enough to stop the upload. Local log entries are written on your machine
               regardless — they never leave it, and they are what a bug report needs.
+            </p>
+            <p className="pt-2">
+              The desktop app keeps a playtime total for each of your profiles, counted while a game
+              it launched with mods is running. It is stored only on your computer. It is not
+              uploaded, is not linked to your account, and is left out of shared profile codes.
+              Deleting a profile deletes its playtime.
             </p>
             <p className="pt-2">
               <strong className="text-foreground">Shared logs are different.</strong> When you press{' '}
