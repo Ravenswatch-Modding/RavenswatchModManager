@@ -698,6 +698,9 @@ export const zhCN: Record<string, string> = {
   'Share this log': '分享此日志',
   'Show NSFW content': '显示成人内容',
   'Show details': '显示详情',
+  'Hide details': '隐藏详情',
+  'Apply failed': '应用失败',
+  'Mods applied': '模组已应用',
   'Show every mod currently installed in the local mods folder.':
     '列出本地模组文件夹中已安装的全部模组。',
   'Showing lines the loader flagged. Only failures it was taught to classify carry a tag, so an unflagged line means “not classified”, not “fine”.':

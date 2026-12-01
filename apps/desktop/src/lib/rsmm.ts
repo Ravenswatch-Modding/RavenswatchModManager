@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { type Child, Command } from '@tauri-apps/plugin-shell';
 import { defaultGameDir, isEnabledIn, useApp } from '../store';
-import { beginApplyProgress } from './apply-progress';
+import { beginApplyProgress, describeApplyOutcome, reportApplyOutcome } from './apply-progress';
 import { LIBRARY_PREVIEW } from './browser-preview';
 import { getLocale } from './i18n';
 import { getPlatform, joinPathEntries } from './platform';
@@ -1499,8 +1499,28 @@ export const applyMods = async (opts: ApplyOptions = {}) => {
         rsmmOpts.onStderr?.(line);
       },
     });
+    // A dry run changed nothing, so it gets no "Mods applied" card.
+    if (result && !(dryRun && result.ok !== false)) {
+      reportApplyOutcome(
+        describeApplyOutcome(
+          result.ok !== false,
+          result.stdout ?? '',
+          result.stderr ?? '',
+          result.code,
+        ),
+      );
+    }
     followMenuToggles(result, rsmmOpts.profileId);
     return result;
+  } catch (e) {
+    // Both callers (Launch Modded, Settings → Apply mods) report their own
+    // headline; this keeps the CLI's actual error where the progress was.
+    reportApplyOutcome(
+      e instanceof RsmmExitError
+        ? describeApplyOutcome(false, e.stdout, e.stderr, e.code)
+        : { ok: false, summary: e instanceof Error ? e.message : String(e), details: '' },
+    );
+    throw e;
   } finally {
     progress.finish();
   }

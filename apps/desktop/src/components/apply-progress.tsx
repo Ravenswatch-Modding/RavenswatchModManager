@@ -1,14 +1,21 @@
-import { LoaderCircle } from 'lucide-react';
-import { useSyncExternalStore } from 'react';
-import { getApplyProgress, subscribeApplyProgress } from '../lib/apply-progress';
+import { ChevronDown, CircleAlert, CircleCheck, LoaderCircle, X } from 'lucide-react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  type ApplyOutcome,
+  dismissApplyOutcome,
+  getApplyOutcome,
+  getApplyProgress,
+  subscribeApplyProgress,
+} from '../lib/apply-progress';
 import { useT } from '../lib/i18n-react';
 import './notification-surface.css';
 
 /** Visible for both Launch Modded and the explicit Apply mods command. */
 export function ApplyProgressToast() {
   const progress = useSyncExternalStore(subscribeApplyProgress, getApplyProgress, getApplyProgress);
+  const outcome = useSyncExternalStore(subscribeApplyProgress, getApplyOutcome, getApplyOutcome);
   const t = useT();
-  if (!progress) return null;
+  if (!progress) return outcome ? <ApplyOutcomeToast outcome={outcome} /> : null;
   const labels = {
     preparing: t('Preparing mods…'),
     building: t('Building mod assets…'),
@@ -53,6 +60,78 @@ export function ApplyProgressToast() {
             />
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** A success closes itself unless its details are open. */
+const SUCCESS_LIFETIME_MS = 8000;
+
+/**
+ * How the last apply ended. A failure stays until dismissed, because it
+ * carries the reason a launch did not happen. A success closes itself after a
+ * few seconds unless its details are open. Both keep the full output one click
+ * away.
+ */
+function ApplyOutcomeToast({ outcome }: { outcome: ApplyOutcome }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!outcome.ok || open) return;
+    const timer = setTimeout(dismissApplyOutcome, SUCCESS_LIFETIME_MS);
+    return () => clearTimeout(timer);
+  }, [outcome, open]);
+  const Icon = outcome.ok ? CircleCheck : CircleAlert;
+  return (
+    <div
+      role={outcome.ok ? 'status' : 'alert'}
+      className="apply-progress-toast toast-card notification-surface grimoire-card grimoire-card--raised pointer-events-auto p-4"
+    >
+      <div className="flex items-start gap-3">
+        <Icon
+          className={`h-5 w-5 shrink-0 ${outcome.ok ? 'text-gilt' : 'text-danger'}`}
+          aria-hidden
+        />
+        <div className="min-w-0 flex-1">
+          <p className="font-medium leading-5 text-parchment">
+            {outcome.ok ? t('Mods applied') : t('Apply failed')}
+          </p>
+          {outcome.summary ? (
+            <p className="font-data mt-1 whitespace-pre-wrap break-words text-sm text-smoke">
+              {outcome.summary}
+            </p>
+          ) : null}
+          {outcome.details ? (
+            <>
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => setOpen((v) => !v)}
+                className="mt-2 flex items-center gap-1 text-sm text-ash transition-colors duration-150 hover:text-parchment"
+              >
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+                  aria-hidden
+                />
+                {open ? t('Hide details') : t('Show details')}
+              </button>
+              {open ? (
+                <pre className="font-data mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-pitch/50 p-2 text-xs text-smoke">
+                  {outcome.details}
+                </pre>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          onClick={dismissApplyOutcome}
+          aria-label={t('Dismiss')}
+          className="shrink-0 text-ash transition-colors duration-150 hover:text-parchment"
+        >
+          <X className="h-4 w-4" aria-hidden />
+        </button>
       </div>
     </div>
   );
