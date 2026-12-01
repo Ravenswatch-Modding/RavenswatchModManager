@@ -1763,6 +1763,71 @@ def test_a_scratch_projectiles_material_names_only_preloaded_maps(tmp_path):
 
 @needs_corpus
 @needs_install
+def test_skin_block_adds_multiple_wolf_skins_and_preserves_dlc_ownership(tmp_path):
+    from rsmm.engine import hero_cook as H
+    from rsmm.engine import herodef_frame as HDF
+    from rsmm.engine import herodef_skins as HS
+    from rsmm.engine import herodefs
+    from rsmm.sdk.content import ContentRegistry
+    from rsmm.sdk.kinds.skins import frame_materials
+
+    registry = ContentRegistry("wolf_skins")
+    registry.register("skin", id="WolfSkins", hero="SoloWolf",
+                      skins=[{"from": n}
+                             for n in ("Carnage", "Huntress", "Cinder", "FullMoon", "Raven")])
+    registry.register("hero", id="SoloWolf", frame={
+        "rig": "Hero_Red",
+        "mesh": r"Characters\Heroes\RED\RED_wolf_GEO.fbx",
+        "material": r"Characters\Heroes\RED\Textures\M_RED_Wolf.mat.ot",
+    }, memoirs=[{"title": "A wolf's story", "text": "The first page.", "unlock_rank": 3}])
+    registry.emit(tmp_path)
+    hero = tmp_path / heros._rel("SoloWolf")
+    blob = hero.read_bytes()
+    skins = HS.skins(blob)
+    assert [s.entity.rsplit("\\", 1)[-1] for s in skins] == [
+        "Hero_SoloWolf_Default.entity.ot",
+        "Hero_SoloWolf_Carnage.entity.ot",
+        "Hero_SoloWolf_Huntress.entity.ot",
+        "Hero_SoloWolf_Cinder.entity.ot",
+        "Hero_SoloWolf_Fullmoon.entity.ot",
+        "Hero_SoloWolf_Raven.entity.ot",
+    ]
+    for skin in skins[1:]:
+        entity = tmp_path / H.entity_rel(skin.entity)
+        materials = frame_materials(entity.read_bytes()).values()
+        assert materials and all("wolf" in material.lower() for material in materials)
+        cache = RC.parse((tmp_path / RC.cache_path_for(H.entity_rel(skin.entity))).read_bytes())
+        assert {f"3D|{material}|oCMaterial" for material in materials} <= set(cache)
+    assert all(s.unlocked for s in skins[:-1])
+    raven = skins[-1]
+    source_blob = corpus.read(herodefs.rel("Scarlet"))
+    shipped = next(s for s in HS.skins(source_blob) if s.entity.endswith("_Raven.entity.ot"))
+    original = HDF.decode(source_blob)
+    emitted = HDF.decode(blob)
+    [(original_kind, original_lock)] = [original.objects[i] for i in shipped.conditions]
+    [(emitted_kind, emitted_lock)] = [emitted.objects[i] for i in raven.conditions]
+    assert original_kind == emitted_kind == HDF.DLC
+    assert emitted_lock["app"] == original_lock["app"] > 0
+    assert emitted.objects[raven.obj_id][1]["desc2"] == original.objects[shipped.obj_id][1]["desc2"]
+    [(page_lock,)] = [emitted.objects[i][1]["lock"].ids for i in emitted.root["stories"]]
+    assert emitted.objects[page_lock][0] == HDF.RANK
+    assert emitted.objects[page_lock][1]["rank"] == 3
+
+    retail = ContentRegistry("retail_skins")
+    retail.register("skin", id="RetailSkins", hero="Scarlet",
+                    skins=[{"from": "Raven", "name": "Raven Variant"}])
+    retail.emit(tmp_path / "retail")
+    retail_blob = (tmp_path / "retail" / herodefs.rel("Scarlet")).read_bytes()
+    retail_skins = HS.skins(retail_blob)
+    assert retail_skins[:-1] == HS.skins(source_blob)
+    variant = retail_skins[-1]
+    assert variant.conditions == shipped.conditions
+    assert HDF.decode(retail_blob).objects[variant.obj_id][1]["desc2"] == \
+        original.objects[shipped.obj_id][1]["desc2"]
+
+
+@needs_corpus
+@needs_install
 def test_a_scratch_hero_on_a_two_form_rig_with_a_bleeding_combo_and_a_dressed_summon(tmp_path):
     """Three things a second from-scratch hero (a wolf on Scarlet's rig) hit:
     - a two-form rig fills slots of its own form base (`Alt Form Preview

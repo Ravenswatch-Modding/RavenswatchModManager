@@ -998,11 +998,11 @@ global — every run fights the new boss there.
 
 ---
 
-## `skin` — new skins for a shipped hero
+## `skin` — add skins to a hero
 
 **What the player sees.** One or more new skins at the end of a hero's skin
-list, in the hero book and on the hero-select page: always unlocked, with
-their own name, description and (optionally) icon. The hero keeps every skin
+list, in the hero book and on the hero-select page, with
+their own name, description and optional icon. The hero keeps every skin
 the game ships.
 
 ```toml
@@ -1019,7 +1019,7 @@ id   = "scarlet_skins"
 hero = "Scarlet"
 skins = [
   { name = "Crimson", description = "Red as the hood.", tint = "#c41e1e" },
-  { name = "Frost", from = "Raven", tint = "#7ad0ff", icon = "art/frost_icon.png" },
+  { name = "Frost", from = "Huntress", tint = "#7ad0ff", icon = "art/frost_icon.png" },
   { name = "Painted", albedo = "art/painted_ALB.png" },
 ]
 ```
@@ -1030,6 +1030,35 @@ wears (a hero with a second form, like Scarlet's wolf, is recoloured too),
 keeping shading and line art; `albedo` / `mra` / `normal` are your own maps
 for the body material. `icon` is a PNG for the book; without it the source
 skin's icon is shown.
+
+To reuse a shipped rig's skins on a frame hero, set `hero` to the id of
+the frame hero in the same mod. For example, a frame hero called
+`BloodWolf` that uses Scarlet's shipped wolf mesh and Default wolf
+material can add these looks:
+
+```toml
+[[content]]
+kind = "skin"
+id = "blood_wolf_skins"
+hero = "BloodWolf"
+skins = [
+  { from = "Carnage" },
+  { from = "Huntress" },
+  { from = "Cinder" },
+  { from = "FullMoon" },
+]
+```
+
+You can also put that `skins` list directly under `[content.frame]`. The
+hero keeps its own Default skin. Each alternate uses the donor's material
+for the matching body form and inherits its title, description, and icon.
+You can override those with `name`, `description`, and `icon`. Set `id` to
+keep the same saved skin identity if you later change its donor.
+
+Variants from DLC skins retain the game's ownership requirement for the
+original pack. Known non-DLC progression and event skins appear as unlocked
+variants. RSMM rejects unsupported unlock conditions. Shipped skins keep
+their original unlock rules.
 
 **Prove it.** Open the hero book on that hero: the new skins follow the
 shipped ones. Pick one on the hero-select page and start a run wearing it.

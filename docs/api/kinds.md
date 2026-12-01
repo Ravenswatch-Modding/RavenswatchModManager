@@ -30,7 +30,7 @@ Do not edit by hand, and do not restate a rating in prose — link here. Run `rs
 | `entity` | ✅ confirmed | `rsmm.sdk.kinds.entities` | Edits to shipped entity files, in place. |
 | `challenge` | ❓ guess | `rsmm.sdk.kinds.challenges` | Custom **challenge** content builder — a new entry on the challenge screen. |
 | `scenery` | ⚠️ experimental | `rsmm.sdk.kinds.scenery` | Chapter scenery content builder. |
-| `skin` | ✅ confirmed | `rsmm.sdk.kinds.skins` | ``kind = "skin"`` — NEW skins for a shipped hero, in the hero's own skin list. |
+| `skin` | ✅ confirmed | `rsmm.sdk.kinds.skins` | Add skins to a shipped hero or a custom frame hero in the same mod. |
 | `ingredient` | ✅ confirmed | `rsmm.sdk.kinds.ingredients` | A NEW ingredient — the carried resource of a collect-and-deliver quest. |
 | `status` | ✅ confirmed | `rsmm.sdk.kinds.statuses` | ``kind = "status"`` — a status of the mod's own: a HUD icon, a buff or debuff |
 

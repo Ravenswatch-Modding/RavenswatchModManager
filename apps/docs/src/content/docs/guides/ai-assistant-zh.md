@@ -73,7 +73,7 @@ id    = "scarlet_skins"
 hero  = "Scarlet"
 skins = [
   { name = "Crimson", description = "Red as the hood.", tint = "#c41e1e" },
-  { name = "Frost", from = "Raven", tint = "#7ad0ff", icon = "art/frost_icon.png" },
+  { name = "Frost", from = "Huntress", tint = "#7ad0ff", icon = "art/frost_icon.png" },
   { name = "Painted", albedo = "art/painted_ALB.png" },
 ]
 ```

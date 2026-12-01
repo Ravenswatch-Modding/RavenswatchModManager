@@ -19,9 +19,10 @@ is what makes it always available; the DLC skins name an
 ``AdditionalContentGameUnlockConditionSettings`` object holding the Steam DLC
 app id, the earned ones a game-event or progression condition.
 
-Adding a skin = append a copy of an unlocked skin object as the LAST
-sub-object (id ``n``), add its class to the object table and its id to the
-root's skin list. Appending at the end is the rule that matters: inserting a
+Adding a skin appends a skin object as the last sub-object (id ``n``) and
+adds its class to the object table and its id to the root's skin list. The
+template is normally unlocked. A DLC variant uses the donor's original
+condition ids in the same graph. Appending at the end matters: inserting a
 sub-object mid-table renumbers every object after it while every reference to
 them (the root's lists, each skin's condition ids) keeps the old number.
 That is what ``skill_clone.clone_skill`` does, and its net-new talent crashed
@@ -41,6 +42,7 @@ import struct
 from dataclasses import dataclass
 
 from . import cooked
+from .herodef_frame import DLC
 
 SKIN_CLASS = "SkinProfileDataSettings"
 _TEXT_HEAD = b"\x04\x00\x00\x00Text"
@@ -174,6 +176,21 @@ def skins(blob: bytes) -> list[Skin]:
     return [_parse_skin(k, cf.sections[k + 1].payload) for k in order]
 
 
+def condition_classes(blob: bytes, skin: Skin) -> tuple[str, ...]:
+    """Resolve a shipped skin's lock ids against its own HeroDef."""
+    cf = cooked.parse(blob)
+    return _condition_classes(cf, _object_table(cf), skin.conditions)
+
+
+def _condition_classes(cf: cooked.CookedFile, table: list[int],
+                       ids: tuple[int, ...]) -> tuple[str, ...]:
+    names = [c.name for c in cf.classes]
+    try:
+        return tuple(names[table[i]] for i in ids)
+    except IndexError as e:
+        raise HerodefSkinError("skin has an invalid unlock-condition reference") from e
+
+
 # --------------------------------------------------------------------------
 # writing
 # --------------------------------------------------------------------------
@@ -185,7 +202,8 @@ class NewSkin:
     icon: str                        # BookMenu\Skins\<file>.png
     title: TextRef
     description: TextRef
-    unlock_text: TextRef | None = None   # shown under a locked skin; ours never are
+    unlock_text: TextRef | None = None
+    dlc_template: int | None = None  # optional shipped skin object id in this HeroDef
 
 
 def _set_text(p: bytes, index: int, ref: TextRef) -> bytes:
@@ -202,17 +220,17 @@ def _set_after(p: bytes, tag: str, value: str) -> bytes:
     return p[:s] + _lstr(value) + p[e:]
 
 
-def _skin_object(template: bytes, spec: NewSkin) -> bytes:
+def _skin_object(template: bytes, spec: NewSkin, *, keep_lock: bool) -> bytes:
     if len(spec.guid) != 16:
         raise HerodefSkinError("a skin GUID is 16 bytes")
     p = template[:4] + spec.guid + template[20:]
-    if _conditions(p):
+    if _conditions(p) and not keep_lock:
         raise HerodefSkinError("the template skin is locked; build from an unlocked one")
     n_text = len(_text_refs(p))
     p = _set_text(p, 0, spec.title)
     if n_text > 1:
         p = _set_text(p, 1, spec.description)
-    if n_text > 2:
+    if n_text > 2 and (not keep_lock or spec.unlock_text is not None):
         p = _set_text(p, 2, spec.unlock_text or spec.description)
     p = _set_after(p, "Ui", spec.icon)
     return _set_after(p, "EntitySettings", spec.entity)
@@ -223,6 +241,7 @@ def add_skins(blob: bytes, specs: list[NewSkin], *, template: int | None = None)
 
     Each new skin is a copy of ``template`` (an object id; default: the first
     unlocked skin, i.e. Default) with its own GUID, texts, icon and entity.
+    A spec with a DLC template retains that skin's original ownership lock.
     Fails closed on any shape it cannot account for, and re-reads its own
     output to prove the graph is consistent before returning it.
     """
@@ -251,9 +270,20 @@ def add_skins(blob: bytes, specs: list[NewSkin], *, template: int | None = None)
     at = _root_skin_list(root, sorted(order))
     new_ids = []
     objects = []
+    by_id = {s.obj_id: s for s in have}
+    expected_locks = []
     for spec in specs:
         new_ids.append(len(table) + len(new_ids))
-        objects.append(cooked.Section(payload=_skin_object(tpl, spec)))
+        skin_tpl = tpl
+        if spec.dlc_template is not None:
+            donor = by_id.get(spec.dlc_template)
+            if (donor is None or not donor.conditions
+                    or set(_condition_classes(cf, table, donor.conditions)) != {DLC}):
+                raise HerodefSkinError("DLC template has no supported ownership lock")
+            skin_tpl = cf.sections[donor.obj_id + 1].payload
+        expected_locks.append(_conditions(skin_tpl))
+        payload = _skin_object(skin_tpl, spec, keep_lock=spec.dlc_template is not None)
+        objects.append(cooked.Section(payload=payload))
 
     # Append-only: the new objects are the last sub-objects, so no existing
     # id moves; the root is still the last section.
@@ -268,7 +298,9 @@ def add_skins(blob: bytes, specs: list[NewSkin], *, template: int | None = None)
 
     # Prove it: the graph reads back with every new skin at the end, in order.
     back = skins(out)
-    if [s.obj_id for s in back] != order + new_ids or \
-            [s.entity for s in back[len(order):]] != [s.entity for s in specs]:
+    added = back[len(order):]
+    if ([s.obj_id for s in back] != order + new_ids
+            or [s.entity for s in added] != [s.entity for s in specs]
+            or [s.conditions for s in added] != expected_locks):
         raise HerodefSkinError("the edited herodef does not read back as written")
     return out

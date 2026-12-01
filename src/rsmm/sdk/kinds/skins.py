@@ -1,4 +1,4 @@
-"""``kind = "skin"`` — NEW skins for a shipped hero, in the hero's own skin list.
+"""Add skins to a shipped hero or a custom frame hero in the same mod.
 
 One block per hero::
 
@@ -9,7 +9,7 @@ One block per hero::
     skins = [
       { name = "Crimson", description = "Red as the hood.", tint = "#c01818",
         icon = "art/crimson_icon.png" },
-      { name = "Ghost", from = "Raven", albedo = "art/ghost_ALB.png" },
+      { name = "Ghost", from = "Huntress", albedo = "art/ghost_ALB.png" },
     ]
 
 Each skin is a copy of an existing skin of that hero (``from``, default
@@ -17,7 +17,7 @@ Each skin is a copy of an existing skin of that hero (``from``, default
 with the mod's maps (``albedo`` / ``mra`` / ``normal``) or, with no art at all,
 its albedo recoloured to ``tint``. It is appended to the hero's skin list, so
 the hero keeps every shipped skin and the new ones show after them in the
-book, always unlocked (no DLC, no quest).
+book. DLC donors keep their original ownership lock.
 
 What is written (all ADDED files except the herodef and its cache, which are
 the shipped ones edited):
@@ -32,12 +32,18 @@ the shipped ones edited):
 
 The skins' GUIDs are derived from mod id + hero + skin id, so the profile
 remembers a skin across re-applies and updates of the mod.
+
+For a frame hero, ``hero`` names that hero's id in the same mod. Each entry
+names an alternate of the frame's rig with ``from`` and can override
+its ``id``, ``name``, ``description``, and ``icon``. The same list can
+go directly in ``frame.skins``.
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
+from dataclasses import replace
 from pathlib import Path
 
 from ..content import ContentDef, ContentError, SchemaNotMined, written_this_run
@@ -46,6 +52,11 @@ from . import _common as C
 _FIELDS = frozenset({"hero", "skins"})
 _SKIN_FIELDS = frozenset({"id", "name", "description", "from", "icon", "tint",
                           "albedo", "mra", "normal"})
+_FRAME_SKIN_FIELDS = frozenset({"from", "id", "name", "description", "icon"})
+_NON_DLC_CONDITIONS = frozenset({
+    "GameEventGameUnlockConditionSettings", "NamedEventGameLockConditionSettings",
+    "HeroProgressionUnlockConditionSettings", "HeroRankGameLockConditionSettings",
+})
 _TEXTURE_FIELDS = {"albedo": "ALB", "mra": "MRA", "normal": "NRM"}
 #: Big enough to keep a hero's albedo crisp, small enough that the pure-Python
 #: recolour of a tint stays a few seconds (memoised after the first apply).
@@ -68,6 +79,83 @@ def _skin_id(o: dict, n: int, block: str) -> str:
 def skin_guid(mod_id: str, hero: str, skin_id: str) -> bytes:
     """Stable per (mod, hero, skin): the profile keys skins by this GUID."""
     return hashlib.sha256(f"rsmm-skin/{mod_id}/{hero}/{skin_id}".encode()).digest()[:16]
+
+
+def entries_for(defn: ContentDef) -> list[dict]:
+    C.validate_id("skin", defn.id)
+    unknown = sorted(set(defn.fields) - _FIELDS)
+    if unknown:
+        raise _err(defn.id, f"unsupported field(s) {unknown}; known: {sorted(_FIELDS)}")
+    entries = defn.fields.get("skins")
+    if not isinstance(entries, list) or not entries or not all(isinstance(o, dict)
+                                                              for o in entries):
+        raise _err(defn.id, "`skins` is a non-empty list of tables")
+    return entries
+
+
+def _dlc_template(herodef: bytes, source, block: str, where: str) -> int | None:
+    from ...engine import herodef_skins as HS
+    from ...engine.herodef_frame import DLC
+
+    try:
+        conditions = set(HS.condition_classes(herodef, source))
+    except HS.HerodefSkinError as e:
+        raise _err(block, f"{where}: {e}") from e
+    if conditions == {DLC}:
+        return source.obj_id
+    if conditions - _NON_DLC_CONDITIONS:
+        raise _err(block, f"{where}: {source.entity} has an unsupported skin lock")
+    return None
+
+
+def frame_sources(entries: list[dict], herodef: bytes, hid: str):
+    """Validate every donor against the shipped rig before reading its art."""
+    from ...engine import herodef_skins as HS
+
+    try:
+        default, *variants = HS.skins(herodef)
+    except HS.HerodefSkinError as e:
+        raise _err(hid, str(e)) from e
+    suffix = "Default.entity.ot"
+    if not default.entity.endswith(suffix):
+        raise _err(hid, "the rig's first skin is not Default")
+    prefix = default.entity.removesuffix(suffix)
+    donors = {s.entity.removeprefix(prefix).removesuffix(".entity.ot").casefold(): s
+              for s in variants if s.entity.startswith(prefix)}
+    used = {"default"}
+    result = []
+    for n, entry in enumerate(entries):
+        where = f"frame.skins[{n}]"
+        if not isinstance(entry, dict) or set(entry) - _FRAME_SKIN_FIELDS:
+            raise _err(hid, f"{where}: expected {', '.join(sorted(_FRAME_SKIN_FIELDS))}")
+        name = entry.get("from")
+        source = donors.get(name.replace(" ", "").casefold()) if isinstance(name, str) else None
+        if source is None:
+            raise _err(hid, f"{where}: `from` must name an alternate skin of the rig")
+        dlc = _dlc_template(herodef, source, hid, where)
+        sid = _skin_id({"id": entry.get("id") or name}, n, hid)
+        if sid.casefold() in used:
+            raise _err(hid, f"{where}: duplicate or reserved skin id {sid!r}")
+        used.add(sid.casefold())
+        result.append((sid, source, entry, dlc))
+    if _dlc_template(herodef, default, hid, "frame skin default") is not None:
+        raise _err(hid, "a DLC skin cannot be used as the hero's unlocked Default")
+    return default, result
+
+
+def frame_materials(raw: bytes) -> dict[str, str]:
+    """Read material Values by their component path, including alternate forms."""
+    from ...engine import entity_graph as EG
+    from ...engine import entity_strings as ES
+
+    materials = {}
+    for part in EG.parse(raw).components:
+        if not part.name.endswith(" Material Value"):
+            continue
+        refs = [path for _, path in ES._scan_payload(part.body) if path.endswith(".mat.ot")]
+        if len(refs) == 1:
+            materials[part.path] = refs[0]
+    return materials
 
 
 def _body_mat(entity_raw: bytes) -> str | None:
@@ -140,20 +228,13 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     from .meshes import _mod_source
 
     block = defn.id
-    C.validate_id("skin", block)
     f = defn.fields
-    unknown = sorted(set(f) - _FIELDS)
-    if unknown:
-        raise _err(block, f"unsupported field(s) {unknown}; known: {sorted(_FIELDS)}")
+    entries = entries_for(defn)
     hero = f.get("hero")
     stem = HD.stem(hero) if isinstance(hero, str) else None
     if not stem:
-        raise _err(block, f"`hero` must name a shipped hero ({', '.join(HD.names())})")
-    entries = f.get("skins")
-    if not isinstance(entries, list) or not entries or not all(isinstance(o, dict)
-                                                              for o in entries):
-        raise _err(block, "`skins` is a non-empty list of tables ({ name = ..., ... })")
-
+        raise _err(block, f"`hero` must name a frame hero in this mod or a shipped hero "
+                          f"({', '.join(HD.names())})")
     herodef_rel = H.herodef_rel(stem)
     herodef_dest = out_dir / Path(*herodef_rel.split("/"))
     if written_this_run(herodef_dest):
@@ -214,6 +295,7 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         if src is None:
             raise _err(block, f"skins[{n}]: {hero} has no skin {o.get('from')!r}; have "
                               f"{', '.join(sorted(by_name))}")
+        dlc = _dlc_template(herodef, src, block, f"skins[{n}]")
         src_rel = H.entity_rel(src.entity)
         src_raw = corpus.read(src_rel)
         src_cache = corpus.read(RC.cache_path_for(src_rel))
@@ -295,7 +377,8 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         pairs[f"{key}_Description"] = str(o.get("description") or name).strip()
         keys.append((f"{key}_Title", f"{key}_Description"))
         specs.append(HS.NewSkin(guid=skin_guid(mod_id, stem, sid), entity=new_ref, icon=icon,
-                                title=HS.TextRef(bank, 0, ""), description=HS.TextRef(bank, 0, "")))
+                                title=HS.TextRef(bank, 0, ""), description=HS.TextRef(bank, 0, ""),
+                                dlc_template=dlc))
 
     # Text: the keys are appended to the hero's skins bank; each reference
     # carries the row its key lands on (the book reads by row).
@@ -304,7 +387,7 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     dec = f"Text/{bank}.LocalText.gen"
     for tok, blob in TP.append_bank_keys(bank_gen, pairs).items():
         put(dec if tok == "__base__" else dec + tok, blob)
-    specs = [HS.NewSkin(guid=s.guid, entity=s.entity, icon=s.icon,
+    specs = [replace(s,
                         title=HS.TextRef(bank, rows[t], t),
                         description=HS.TextRef(bank, rows[d], d))
              for s, (t, d) in zip(specs, keys, strict=True)]
