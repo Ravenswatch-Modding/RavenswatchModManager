@@ -1,7 +1,12 @@
 param(
     [Parameter(Mandatory=$true)][string]$LogDir,
-    [Parameter(Mandatory=$true)][string]$Prefix
+    [Parameter(Mandatory=$true)][string]$Prefix,
+    [string]$GameDir = $env:RSMM_GAME_DIR
 )
+
+if (-not $GameDir) { throw "Pass -GameDir or set RSMM_GAME_DIR to the Ravenswatch install folder." }
+$exe = Join-Path $GameDir "Ravenswatch.exe"
+if (-not (Test-Path $exe)) { throw "Ravenswatch.exe not found in $GameDir" }
 
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
@@ -43,8 +48,7 @@ public class DesktopLauncher {
 "@
 
 $drrun = "$env:LOCALAPPDATA\Programs\DynamoRIO\bin64\drrun.exe"
-$exe = "E:\SteamLibrary\steamapps\common\Ravenswatch\Ravenswatch.exe"
-$workDir = "E:\SteamLibrary\steamapps\common\Ravenswatch"
+$workDir = $GameDir
 $stdout = "$Prefix-stdout.txt"
 $stderr = "$Prefix-stderr.txt"
 $cmdLine = "cmd.exe /c `"`"$drrun`" -t drcov -logdir `"$LogDir`" -- `"$exe`" > `"$stdout`" 2> `"$stderr`"`""
