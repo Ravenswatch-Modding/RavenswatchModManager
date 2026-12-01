@@ -697,6 +697,9 @@ export const ptBR: Record<string, string> = {
   'Search {n} options…': 'Pesquisar entre {n} opções…',
   'Sections ({n})': 'Seções ({n})',
   'Send crash reports': 'Enviar relatórios de falhas',
+  'Show on Discord': 'Mostrar no Discord',
+  'Your Discord friends see that you are using RSMM, whether you are playing modded or vanilla, for how long, and how many mods are enabled. No mod or profile names. RSMM talks only to the Discord app on this computer; nothing is sent to RSMM.':
+    'Seus amigos do Discord veem que você está usando o RSMM, se está jogando com mods ou a versão original, por quanto tempo e quantos mods estão ativados. Sem nomes de mods ou perfis. O RSMM se comunica apenas com o app do Discord neste computador; nada é enviado ao RSMM.',
   'Send usage stats': 'Enviar estatísticas de uso',
   'Once a day, send a random install id, the RSMM version and OS so we know how many people use the manager. After a modded game session, send how long each mod’s scripts ran, with the mod ids, so slow mods can be found. Never linked to your account and no file paths.':
     'Uma vez por dia, enviar um ID de instalação aleatório, a versão do RSMM e o sistema operacional para sabermos quantas pessoas usam o gerenciador. Depois de uma sessão de jogo com mods, enviar quanto tempo os scripts de cada mod rodaram, com os IDs dos mods, para encontrar mods lentos. Nunca vinculado à sua conta e sem caminhos de arquivos.',

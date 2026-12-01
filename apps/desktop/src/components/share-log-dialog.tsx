@@ -1,5 +1,5 @@
-import { Dialog } from '@rsmm/ui';
 import { isRateLimited } from '@rsmm/api-client';
+import { Dialog } from '@rsmm/ui';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { Check, Copy, ExternalLink, Link2, Loader2, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';

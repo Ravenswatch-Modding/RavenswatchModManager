@@ -1,8 +1,8 @@
 import {
-  ListingRatingSummary as SharedRatingSummary,
-  ListingReviews as SharedListingReviews,
-  createReviewSource,
   type ReviewTarget,
+  ListingReviews as SharedListingReviews,
+  ListingRatingSummary as SharedRatingSummary,
+  createReviewSource,
 } from '@rsmm/ui/reviews';
 import { Link } from '@tanstack/react-router';
 import { api } from '../lib/api';
