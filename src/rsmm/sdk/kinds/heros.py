@@ -1297,7 +1297,7 @@ _SCRATCH_FIELDS = frozenset({"rig", "mesh", "material", "albedo", "materials", "
                              "talents", "sort", "portrait", "animations", "model",
                              "projectiles", "book", "new_hero", "skin_icon", "codex",
                              "banner", "effects", "sounds", "entities", "pets", "edits",
-                             "skeleton"})
+                             "skeleton", "skins"})
 #: ``frame.skeleton``: the model's own armature in place of the rig's.
 _SKELETON_FIELDS = frozenset({"sockets", "split", "fallback"})
 #: Bones the shared hero parts name (their locators, the health bar, the
@@ -1377,6 +1377,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     from ...engine import text_patches as TP
     from ...engine.character_export import material_slots
     from .meshes import _mod_source
+    from .skins import frame_materials, frame_sources, skin_guid
     hid, f = defn.id, defn.fields
     if hid in _RESERVED_IDS or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", hid):
         raise ContentError(f"hero {hid}: a hero id is letters and digits, not a reserved name")
@@ -1405,6 +1406,23 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     if rig_def is None or rig_herodef is None:
         raise ContentError(f"hero {hid}: rig {rig!r} is not a shipped hero (e.g. Hero_Kintaro)")
     rig_rec = HDF.decode(rig_herodef)
+    alternate_skins = []
+    if "skins" in frame:
+        _refuse_paid(hid, (rig,))
+        entries = frame["skins"]
+        if not isinstance(entries, list) or not entries:
+            raise ContentError(f"hero {hid}: frame.skins is a non-empty list of tables")
+        default_skin, alternate_skins = frame_sources(entries, rig_herodef, hid)
+        default_raw = corpus.read(H.entity_rel(default_skin.entity))
+        if default_raw is None:
+            raise SchemaNotMined(f"hero {hid}: {default_skin.entity} is missing")
+        slots_for_material = [slot for slot, ref in frame_materials(default_raw).items()
+                              if slot.endswith(" Mesh Material Value")
+                              and ref.casefold() == material.casefold()]
+        if len(slots_for_material) != 1:
+            raise ContentError(f"hero {hid}: frame.skins requires a material matching "
+                               "one form of the rig's Default skin")
+        source_slot, = slots_for_material
 
     written: list[Path] = []
 
@@ -2551,6 +2569,38 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         entities[ref] = HF.skin_frame(alias, HF.guid(scope, ref), skin_values,
                                       seed=f"{mod_id}:{hid}:{ref}")
 
+    rig_skin = next((d for c, d in rig_rec.objects if c == HDF.SKIN), None)
+    skin_rows = [HDF.Skin(skin_ref, own_art(frame.get("skin_icon"),
+                                          rig_skin["icon"] if rig_skin else ("", ""),
+                                          "Skin_Default", "frame.skin_icon"))]
+    alternate_refs: list[str] = []
+    entity_paths = {H.entity_rel(ref).casefold() for ref in entities}
+    entity_paths.update(p.relative_to(out_dir).as_posix().casefold() for p in written)
+    for sid, source, entry, dlc in alternate_skins:
+        ref = f"{folder}\\{scope}_{sid}.entity.ot"
+        if H.entity_rel(ref).casefold() in entity_paths:
+            raise ContentError(f"hero {hid}: skin id {sid!r} collides with another entity")
+        raw = read(source.entity)
+        if raw is None:
+            raise SchemaNotMined(f"hero {hid}: {source.entity} is missing")
+        donor_mat = frame_materials(raw).get(source_slot)
+        if donor_mat is None:
+            raise ContentError(f"hero {hid}: {source.entity} has no material for {source_slot}")
+        values = [(name, group, guid, label, root, donor_mat)
+                  for name, group, guid, label, root, _mat in skin_values]
+        entities[ref] = HF.skin_frame(alias, HF.guid(scope, ref), values,
+                                      seed=f"{mod_id}:{hid}:{ref}")
+        alternate_refs.append(ref)
+        donor = rig_rec.objects[source.obj_id][1]
+        title, desc = donor["title"], donor["desc"]
+        if "name" in entry:
+            title = HDF.Text.of(bank, key(f"Skin_{sid}_Title", entry["name"]))
+        if "description" in entry:
+            desc = HDF.Text.of(bank, key(f"Skin_{sid}_Desc", entry["description"]))
+        icon = own_art(entry.get("icon"), donor["icon"], f"Skin_{sid}", f"frame.skins.{sid}.icon")
+        skin_rows.append(HDF.Skin(ref, icon, title, desc, skin_guid(mod_id, hid, sid),
+                                  dlc_source=dlc))
+
     # Its roster record, every value its own; the rig lends only UI art.
     # Every shipped hero's record has 22 talents (+ 6 ultimate rows = 28) and
     # 7 story pages; a shorter hero builds, but its book has gaps theirs lack.
@@ -2573,7 +2623,6 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             art_page["corner"] if art_page else ("", ""),
             _unlock_rank(m, f"memoirs[{n}]", hid,
                          _PAGE_RANKS[min(n, len(_PAGE_RANKS)) - 1])))
-    rig_skin = next((d for c, d in rig_rec.objects if c == HDF.SKIN), None)
     # Its UI art: each picture its own when the frame gives one (a PNG in the
     # mod), else the rig's.
     book_spec = frame.get("book")
@@ -2602,9 +2651,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         new_hero=(ui_art(frame.get("new_hero"), rr["new_hero"][1], "NewHero", "frame.new_hero")
                   if frame.get("new_hero") else ("", "")),
         codex=codex, talents=rows, pages=pages,
-        skins=[HDF.Skin(skin_ref, own_art(frame.get("skin_icon"),
-                                          rig_skin["icon"] if rig_skin else ("", ""),
-                                          "Skin_Default", "frame.skin_icon"))],
+        skins=skin_rows,
         lowres=lowres_ref)
     herodef = HDF.build(record, rig_herodef)
 
@@ -2629,7 +2676,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     # Its preload lists: its own files, and the closure of every shipped asset
     # its files name (the rig's mesh and clips, the shared hero base, UI art),
     # taken from the game's own caches.
-    own = {main_ref, fx_ref, skin_ref, lowres_ref, *own_projectiles} | \
+    own = {main_ref, fx_ref, skin_ref, lowres_ref, *alternate_refs, *own_projectiles} | \
         {c.ref for c in kit_copies if not c.shipped}
     # its own projectiles preload the shared hero projectile they are written
     # on (and what it preloads) and their trail and impact effects
@@ -2673,7 +2720,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     lines |= {f"EntitySettings|{r}|oCEntitySettingsResource" for r in own}
     lines.add(_self_line(hid))
     put(RC.cache_path_for(_rel(hid)), RC.render(sorted(lines)))
-    for ref in (skin_ref, lowres_ref):
+    for ref in (skin_ref, lowres_ref, *alternate_refs):
         put(RC.cache_path_for(H.entity_rel(ref)), RC.render(sorted(lines - {_self_line(hid)})))
     _check_scratch(hid, entities, app, H.Alias(alias, scope, main_ref), lines)
     return written

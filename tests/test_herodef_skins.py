@@ -8,6 +8,7 @@ corpus is present, keep the reader honest about the real layout.
 from __future__ import annotations
 
 import struct
+from dataclasses import replace
 
 import pytest
 
@@ -41,7 +42,7 @@ def _herodef() -> bytes:
     classes = [cooked.ClassDef("oCDtHeroDefinition", 1, 1, 1, 0),
                cooked.ClassDef("SkinProfileDataSettings", 2, 1, 5, 0),
                cooked.ClassDef("SkillProfileDataSettings", 3, 1, 4, 0),
-               cooked.ClassDef("Cond", 4, 1, 0, 0)]
+               cooked.ClassDef("AdditionalContentGameUnlockConditionSettings", 4, 1, 0, 0)]
     table = [2, 1, 1, 3]
     objs = [struct.pack("<I", 2) + b"talent",
             _skin(1, "Default", []),
@@ -69,6 +70,19 @@ def test_reads_skins_in_root_order():
                                                          "Hero_X_Dark.entity.ot"]
     assert ss[0].unlocked and ss[1].conditions == (3,)
     assert ss[0].title == HS.TextRef("Skins~GAM.xls", 11, "Default_Title")
+
+
+def test_paid_skin_donor_keeps_its_ownership_condition():
+    from rsmm.sdk.kinds.skins import frame_sources
+
+    blob = _herodef()
+    _, [(sid, donor, _, template)] = frame_sources([{"from": "Dark"}], blob, "Custom")
+    assert sid == "Dark" and template == donor.obj_id
+    out = HS.add_skins(blob, [replace(_spec(1), dlc_template=template)])
+    assert HS.skins(out)[-1].conditions == donor.conditions == (3,)
+    assert HS.condition_classes(out, HS.skins(out)[-1]) == HS.condition_classes(blob, donor)
+    with pytest.raises(HS.HerodefSkinError, match="ownership lock"):
+        HS.add_skins(blob, [replace(_spec(1), dlc_template=1)])
 
 
 def test_add_skins_appends_without_moving_any_object():

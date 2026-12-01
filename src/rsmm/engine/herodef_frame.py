@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import struct
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import cooked
 
@@ -342,9 +342,8 @@ def encode(h: Herodef) -> bytes:
 #: metadata: each class's engine id, version and parent, read from the game).
 _CLASSES = ("oCDtHeroDefinition", "oCDtDefinition", "oIResource", "oISerializable", SKILL,
             STORY, SKIN, _LOCK, _LISTENER, _FILTER, _FLAGS, _SPAWNER, _PICKER)
-#: Added after them only when a row or page is locked: no shipped table names a
-#: class no object uses.
-_LOCK_CLASSES = ("oIGameUnlockConditionSettings", RANK)
+#: Base metadata for rank and DLC conditions. Include it only when used.
+_UNLOCK_BASE = "oIGameUnlockConditionSettings"
 #: Format constants every shipped herodef has (13/13), and the most common
 #: value where heroes differ (flags whose meaning is not known yet).
 _HEAD = bytes.fromhex("000000000101")
@@ -385,6 +384,8 @@ class Skin:
                                                         0x12A))
     desc: Text = field(default_factory=lambda: Text.of(_COMMON, "Book_Page_DefaultSkin_Desc",
                                                        0x12B))
+    guid: bytes | None = None
+    dlc_source: int | None = None  # skin object id in class_source
 
 
 @dataclass
@@ -417,11 +418,13 @@ def _guid(hid: str, what: str) -> bytes:
 
 def build(rec: Record, class_source: bytes) -> bytes:
     """``rec`` as a cooked herodef. ``class_source`` is any shipped herodef,
-    read only for its class table's format metadata (ids, versions)."""
+    supplying format metadata and the original ownership locks of DLC donors."""
     src = cooked.parse(class_source)
     by_name = {c.name: c for c in src.classes}
     locked = any(x.rank is not None for x in [*rec.talents, *rec.pages])
-    classes = _CLASSES + (_LOCK_CLASSES if locked else ())
+    paid = any(k.dlc_source is not None for k in rec.skins)
+    classes = (_CLASSES + ((_UNLOCK_BASE,) if locked or paid else ())
+               + ((RANK,) if locked else ()) + ((DLC,) if paid else ()))
     missing = [n for n in classes if n not in by_name]
     if missing:
         raise HerodefError(f"class metadata missing: {missing}")
@@ -432,11 +435,13 @@ def build(rec: Record, class_source: bytes) -> bytes:
     names = list(classes)
     # The "unlocks at level N" text the shipped book shows, read from the same
     # herodef (its row moves if a game patch reorders Common~GAM.xls).
-    unlock_text = next((d["text"] for c, d in decode(class_source).objects
+    source = decode(class_source) if locked or paid else None
+    unlock_text = next((d["text"] for c, d in source.objects
                         if c == RANK and isinstance(d, dict)),
                        Text.of(_COMMON, "Book_Page_Skill_Unlock_Lvl", 128)) if locked else None
     objects: list[tuple[str, dict | bytes]] = []
     ranks: list[tuple[list, int]] = []      # (object list, rank) of each locked row/page
+    dlc_locks: list[tuple[Lock, list[int]]] = []
 
     def lock(rank: int | None) -> Lock:
         # A shipped lock names one HeroRank condition object (13/13 heroes);
@@ -460,17 +465,37 @@ def build(rec: Record, class_source: bytes) -> bytes:
             "corner": p.corner, "guid": _guid(rec.hid, f"page:{i}"), "tail": bytes(6)}))
     pages = list(range(len(rows), len(objects)))
     for i, k in enumerate(rec.skins):
+        skin_lock, unlock_desc = Lock(), k.desc
+        if k.dlc_source is not None:
+            if k.dlc_source not in source.root["skins"]:
+                raise HerodefError("DLC donor is absent from the source skin list")
+            cls, donor = source.objects[k.dlc_source]
+            if cls != SKIN or not donor["lock"].ids:
+                raise HerodefError("DLC donor has no ownership lock")
+            skin_lock = replace(donor["lock"], ids=[])
+            unlock_desc = donor["desc2"]
+            dlc_locks.append((skin_lock, donor["lock"].ids))
         objects.append((SKIN, {
-            "cls": names.index(SKIN), "guid": _guid(rec.hid, f"skin:{i}"), "pre": bytes(5),
+            "cls": names.index(SKIN), "guid": k.guid or _guid(rec.hid, f"skin:{i}"),
+            "pre": bytes(5),
             "title": k.title, "icon": k.icon, "entity": ("EntitySettings", k.entity),
-            "lock": Lock(), "mid": bytes(2), "desc": k.desc, "mid2": bytes(1),
-            "desc2": k.desc}))
+            "lock": skin_lock, "mid": bytes(2), "desc": k.desc, "mid2": bytes(1),
+            "desc2": unlock_desc}))
     skins = list(range(len(rows) + len(pages), len(objects)))
     for ids, rank in ranks:
         ids.append(len(objects))
         objects.append((RANK, {
             "cls": names.index(RANK), "text": unlock_text,
             "hero": ("Definitions", f"Heroes\\{rec.hid}.herodef.ot"), "rank": rank}))
+    for skin_lock, condition_ids in dlc_locks:
+        for condition_id in condition_ids:
+            if not 0 <= condition_id < len(source.objects):
+                raise HerodefError("DLC donor has an invalid ownership condition reference")
+            cls, condition = source.objects[condition_id]
+            if cls != DLC or not condition["app"]:
+                raise HerodefError("DLC donor's lock is not a valid ownership condition")
+            skin_lock.ids.append(len(objects))
+            objects.append((DLC, {**condition, "cls": names.index(DLC)}))
     root = {
         "head": _HEAD, "sort": rec.sort, "portrait": rec.portrait, "name": rec.name,
         "book_standard": rec.book[0], "book_active": rec.book[1],
