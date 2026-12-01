@@ -1,6 +1,6 @@
 {
- "loader_version": 67,
+ "loader_version": 68,
  "abi": 1,
  "note": "Monotonic stamp for the loader/SDK payload bundled into this rsmm build. `rsmm update-loader` only plants a remote bundle whose loader_version is HIGHER than this, so a restore + install-loader cycle can never downgrade a user. scripts/publish_loader.sh bumps it; commit the bump with the change.",
- "built_from": "e66603515f724d617e022dfd7cd228a0f9041573"
+ "built_from": "1419d3c4dbb723fb6308d0bd83cee1bdd91222c7"
 }
