@@ -686,6 +686,9 @@ export const ko: Record<string, string> = {
   'Search {n} options…': '선택지 {n}개에서 검색…',
   'Sections ({n})': '섹션 ({n})',
   'Send crash reports': '오류 보고서 보내기',
+  'Show on Discord': 'Discord에 표시',
+  'Your Discord friends see that you are using RSMM, whether you are playing modded or vanilla, for how long, and how many mods are enabled. No mod or profile names. RSMM talks only to the Discord app on this computer; nothing is sent to RSMM.':
+    'Discord 친구들에게 RSMM을 사용 중이라는 것, 모드 버전인지 바닐라인지, 플레이 시간, 활성화된 모드 수가 표시됩니다. 모드 이름이나 프로필 이름은 표시되지 않습니다. RSMM은 이 컴퓨터의 Discord 앱과만 통신하며, RSMM으로는 아무것도 전송되지 않습니다.',
   'Send usage stats': '사용 통계 보내기',
   'Once a day, send a random install id, the RSMM version and OS so we know how many people use the manager. After a modded game session, send how long each mod’s scripts ran, with the mod ids, so slow mods can be found. Never linked to your account and no file paths.':
     '하루에 한 번 무작위 설치 ID, RSMM 버전, OS를 보내서 관리자를 쓰는 사람 수를 알 수 있게 해요. 모드로 게임을 한 뒤에는 느린 모드를 찾기 위해 각 모드의 스크립트 실행 시간을 모드 ID와 함께 보내요. 계정과 연결되지 않으며 파일 경로도 없어요.',

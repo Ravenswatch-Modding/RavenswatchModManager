@@ -693,6 +693,9 @@ export const ja: Record<string, string> = {
   'Search {n} options…': '{n} 個の選択肢から検索…',
   'Sections ({n})': 'セクション（{n}）',
   'Send crash reports': 'クラッシュレポートを送信',
+  'Show on Discord': 'Discordに表示',
+  'Your Discord friends see that you are using RSMM, whether you are playing modded or vanilla, for how long, and how many mods are enabled. No mod or profile names. RSMM talks only to the Discord app on this computer; nothing is sent to RSMM.':
+    'Discordのフレンドには、あなたがRSMMを使っていること、MOD入りかバニラか、プレイ時間、有効なMODの数が表示されます。MOD名やプロファイル名は表示されません。RSMMはこのコンピューター上のDiscordアプリとだけ通信し、RSMMには何も送信されません。',
   'Send usage stats': '使用統計を送信',
   'Once a day, send a random install id, the RSMM version and OS so we know how many people use the manager. After a modded game session, send how long each mod’s scripts ran, with the mod ids, so slow mods can be found. Never linked to your account and no file paths.':
     '1日1回、ランダムなインストールID、RSMMのバージョン、OSを送信し、マネージャーの利用者数を把握します。Modありのゲームセッション後には、遅いModを見つけるため、各Modのスクリプトの実行時間をModのIDとともに送信します。アカウントとは紐付けられず、ファイルパスも含みません。',
