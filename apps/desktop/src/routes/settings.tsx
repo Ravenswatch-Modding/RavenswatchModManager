@@ -728,6 +728,27 @@ function PrivacyPanel() {
             </label>
           );
         })}
+        {/* Not part of the privacy dialog: nothing reaches RSMM's servers.
+            It only talks to the Discord app on this computer. */}
+        <label className="flex cursor-pointer items-start gap-3 text-parchment">
+          <input
+            type="checkbox"
+            checked={settings.discordPresence}
+            onChange={(e) => update({ discordPresence: e.target.checked })}
+            className="mt-1 h-4 w-4 accent-crimson"
+          />
+          <span>
+            <span className="font-mono text-sm flex items-center gap-2">
+              <DiscordIcon className="h-4 w-4 text-[#5865F2]" />
+              {t('Show on Discord')}
+            </span>
+            <span className="font-serif-italic mt-1 block text-sm text-ash">
+              {t(
+                'Your Discord friends see that you are using RSMM, whether you are playing modded or vanilla, for how long, and how many mods are enabled. No mod or profile names. RSMM talks only to the Discord app on this computer; nothing is sent to RSMM.',
+              )}
+            </span>
+          </span>
+        </label>
       </div>
     </section>
   );

@@ -38,10 +38,10 @@ export default function PrivacyPage() {
           <p className="rounded-md border border-border/70 bg-background/50 p-3">
             <strong className="text-foreground">The short version.</strong> An account needs an
             email address and a display name. The desktop app sends usage and crash reports{' '}
-            <strong className="text-foreground">only if you agree</strong> when it first starts,
-            and they are anonymous unless you choose to link them to your account. Your game files
-            and save data are never uploaded. Change your choice in the app’s Settings → Privacy, or
-            for a signed-in account in{' '}
+            <strong className="text-foreground">only if you agree</strong> when it first starts, and
+            they are anonymous unless you choose to link them to your account. Your game files and
+            save data are never uploaded. Change your choice in the app’s Settings → Privacy, or for
+            a signed-in account in{' '}
             <Link href="/account" className="underline underline-offset-2 hover:text-foreground">
               Account → Privacy &amp; data sharing
             </Link>
@@ -103,10 +103,10 @@ export default function PrivacyPage() {
             <p>
               The desktop app can send two kinds of report: usage stats and crash reports. When it
               first starts, it asks whether you allow each one. Both boxes start unticked, and the
-              app sends nothing until you answer. You can change your answer at any time in the app’s
-              Settings → Privacy. If the reports change to include something new, the app asks
-              again. Versions 6.2.1 and older did not ask, so the server discards every report
-              they send.
+              app sends nothing until you answer. You can change your answer at any time in the
+              app’s Settings → Privacy. If the reports change to include something new, the app asks
+              again. Versions 6.2.1 and older did not ask, so the server discards every report they
+              send.
             </p>
             <ul className="list-disc space-y-1 pl-5">
               <li>
@@ -160,6 +160,15 @@ export default function PrivacyPage() {
               it launched with mods is running. It is stored only on your computer. It is not
               uploaded, is not linked to your account, and is left out of shared profile codes.
               Deleting a profile deletes its playtime.
+            </p>
+            <p className="pt-2">
+              <strong className="text-foreground">Discord status</strong> — off unless you turn on{' '}
+              <em>Show on Discord</em> in Settings → Privacy. When it is on, the desktop app passes
+              your status to the Discord app running on your computer: whether you are playing
+              Ravenswatch modded or vanilla, for how long, and how many mods are enabled. Discord
+              then shows it on your profile to the people who can see your activity there, under
+              Discord’s own privacy policy. No mod or profile names are included, and none of this
+              is sent to RSMM. Turning the setting off clears the status.
             </p>
             <p className="pt-2">
               <strong className="text-foreground">Shared logs are different.</strong> When you press{' '}
