@@ -7,6 +7,7 @@ import pkg from '../../package.json';
 import {
   describeCliSource,
   describeLoaderInstall,
+  getChannelPhases,
   getLaunchActive,
   loaderMismatchNote,
   setAppUpdateBusy,
@@ -50,6 +51,7 @@ import {
   relaunchApp,
   relaunchMigrated,
 } from '../lib/updater';
+import { ChannelVersion } from './channel-version';
 import { Button, Fleuron, Panel } from './chrome';
 import { useDialog, useToast } from './toast';
 
@@ -665,20 +667,11 @@ export function UpdaterBanner() {
 }
 
 /**
- * The two versions that matter, parked in the bottom-right corner.
- *
- * They are two SEPARATE channels and a bug report is nearly useless without
- * both: the launcher ships through the Tauri updater, while the game loader and
- * Lua SDK update out of band (see rsmm.engine.loader_update), so the pair can
- * legitimately disagree. Settings shows the same numbers with the update
- * controls; this is the at-a-glance copy.
- *
- * `checkOnly` — a read of what is planted in the game directory. Nothing is
- * written, and a failure leaves the loader half absent rather than showing an
- * error in the corner of every screen.
+ * The running versions and the loader/CLI check status, in the bottom-right corner.
  */
 export function VersionFooter() {
   const t = useT();
+  const phases = useSyncExternalStore(subscribeChannelPhases, getChannelPhases);
   const [appVersion, setAppVersion] = useState<string>(pkg.version ?? '0.0.0');
   const [loaderText, setLoaderText] = useState<string | null>(null);
   const [cli, setCli] = useState<CliChannel | null>(null);
@@ -731,13 +724,19 @@ export function VersionFooter() {
   );
 
   return (
-    // `pointer-events-none`: this is a caption, not a control, and it sits over
-    // the scrolling content — it must never eat a click meant for what is
-    // underneath it.
-    <div className="font-mono pointer-events-none fixed bottom-0 right-0 z-20 select-none px-3 py-1.5 text-xs leading-tight text-ash/80">
+    // Only failure tooltip triggers receive pointer events over scrolling content.
+    <div className="font-mono pointer-events-none fixed bottom-0 right-0 z-20 flex flex-wrap justify-end gap-x-1 max-w-full select-none px-3 py-1.5 text-xs leading-tight text-ash/80">
       <span>{t('launcher v{version}', { version: appVersion })}</span>
-      {loaderText != null ? <span> · {t('loader {state}', { state: loaderText })}</span> : null}
-      {cli?.dir ? <span> · {t('cli {source}', { source: describeCliSource(cli) })}</span> : null}
+      <ChannelVersion
+        name="loader"
+        version={loaderText != null ? t('loader {state}', { state: loaderText }) : null}
+        phase={phases.loader}
+      />
+      <ChannelVersion
+        name="cli"
+        version={cli?.dir ? t('cli {source}', { source: describeCliSource(cli) }) : null}
+        phase={phases.cli}
+      />
     </div>
   );
 }

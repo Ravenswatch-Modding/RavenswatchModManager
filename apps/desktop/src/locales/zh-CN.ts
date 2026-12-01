@@ -445,6 +445,7 @@ export const zhCN: Record<string, string> = {
   'Game loader{version} installed - restart Ravenswatch to pick it up.':
     '游戏加载器{version} 已安装 - 重启 Ravenswatch 后生效。',
   '{what} update failed: {reason}': '{what}更新失败：{reason}',
+  '{what} update failed': '{what}更新失败',
   'no answer from the CLI': 'CLI 没有响应',
   'unknown error': '未知错误',
   none: '无',

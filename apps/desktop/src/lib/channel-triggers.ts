@@ -105,7 +105,7 @@ function startRun(deps: TriggerDeps): Promise<CheckResult> {
     try {
       loader = await deps.loader();
     } catch {
-      // Published to the banner by the tracked wrapper.
+      // Published to the version footer by the tracked wrapper.
     }
     const result: CheckResult = { loader };
     noteLoaderResult(result.loader);
@@ -137,7 +137,7 @@ async function capped(run: Promise<CheckResult>, deps: TriggerDeps): Promise<voi
 /**
  * Check the channels for `reason`. Resolves with the loader's result; the CLI
  * check runs alongside without being waited on. Never rejects; a failure is
- * published to the status banner by the tracked wrappers.
+ * published to the version footer by the tracked wrappers.
  */
 export async function checkChannels(
   reason: CheckReason,
