@@ -11594,6 +11594,59 @@ do
     check(R.hero.unlock_hero_select() == 2 and hook_calls == before, "second call does not re-hook")
 end
 
+-- The Random chooser sees names only, before the stock handler commits the pick.
+do
+    local grid, random, list, comps, defs = 0x6a000000, 0x6a001000, 0x6a002000, 0x6a003000, 0x6a004000
+    local mini, comp, holder, def, path = 0x6a005000, 0x6a006000, 0x6a007000, 0x6a008000, 0x6a009000
+    local saved_hash, saved_hook = I.exe_sha256, R.hook
+    local cb, firing, candidates, result
+    R.hook = function(_, _, fn) cb = fn; return 0 end
+    I.exe_sha256 = function() return "unknown" end
+    local function choose(names)
+        candidates = names
+        if firing then return firing() end
+    end
+    check(not R.hero.on_random_pick(choose) and cb == nil, "unknown portrait layout declines registration")
+    I.exe_sha256 = function() return "e04db5c457dd301016e2f22d18bd780b368ae9e3a34653fa363457b42dd17a68" end
+    check(R.hero.on_random_pick(choose), "Random chooser armed")
+    for _, obj in ipairs({mini, comp, holder, def}) do I.write_u64(obj, I.module_base() + 0x100) end
+    I.write_u64(grid + 0x198, random)
+    I.write_u64(grid + 0x1f0, list); I.write_u32(grid + 0x1f8, 2)
+    I.write_u64(grid + 0x1e0, comps); I.write_u32(grid + 0x1e8, 2)
+    I.write_u64(grid + 0x200, defs); I.write_u32(grid + 0x208, 1)
+    I.write_u64(list, random); I.write_u64(list + 8, mini)
+    I.write_u64(comps + 8, comp); I.write_u64(defs, def)
+    I.write_u64(mini + 0x238, holder); I.write_u64(holder + 0x78, def)
+    I.write_u64(def + 0x2c8, path); wbytes(path, "Heroes/Red/Test")
+    local function click(p)
+        result = nil
+        cb(grid, p, function(g, chosen) assert(g == grid and result == nil); result = chosen end)
+        return result
+    end
+    check(click(mini) == mini and candidates == nil, "ordinary pick passes through")
+    I.write_u32(grid + 0x1f8, 1)
+    check(click(random) == random and candidates == nil, "invalid layout passes through without calling chooser")
+    I.write_u32(grid + 0x1f8, 2)
+    check(click(random) == nil, "declined pick keeps current hero")
+    firing = function() return "Red" end
+    check(click(random) == mini and #candidates == 1 and candidates[1] == "Red", "eligible name selects stock portrait")
+    I.write_u8(comp + 0x64, 8)
+    check(click(random) == nil and #candidates == 0, "locked or taken portrait is unavailable")
+    I.write_u8(comp + 0x64, 0)
+    firing = function() I.write_u8(comp + 0x64, 8); return "Red" end
+    check(click(random) == nil, "became unavailable during callback")
+    I.write_u8(comp + 0x64, 0)
+    firing = function() I.write_u32(grid + 0x1f8, 1); return "Red" end
+    check(click(random) == nil, "invalidated layout cannot commit after callback")
+    I.write_u32(grid + 0x1f8, 2)
+    firing = function() error("bad chooser") end
+    check(click(random) == nil, "chooser error keeps current hero")
+    R.hook = function() return nil, "already-hooked" end
+    local ok, why = R.hero.on_random_pick(choose)
+    check(not ok and why == "already-hooked", "hook ownership conflict is reported")
+    I.exe_sha256, R.hook = saved_hash, saved_hook
+end
+
 -- R.hero.allow_taken_pick: a click on a TAKEN portrait is swapped -- the
 -- original (which would refuse) does not run, the lobby is not told, and the
 -- hero becomes your run-start play_as rule, applied to your own entry when a

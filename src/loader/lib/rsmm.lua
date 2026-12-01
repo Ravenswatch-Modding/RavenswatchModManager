@@ -2181,6 +2181,7 @@ local function _hero_folder(def)
     local path = _ptr_plausible(p) and I.read_cstr(p, 160)
     return type(path) == "string" and path:match("^Heroes[\\/]([^\\/]+)[\\/]") or nil
 end
+_submodule_fn("random_pick", { R = R, I = I, hero_folder = _hero_folder })
 local _roster_arm
 
 function R.hero.on_roster(cb)
