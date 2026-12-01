@@ -139,6 +139,18 @@ describe('language', () => {
     }
   });
 
+  it('gives Japanese and Korean their own CJK faces, not the Chinese ones', () => {
+    for (const [language, face] of [
+      ['ja', 'Noto Sans JP'],
+      ['ko', 'Noto Sans KR'],
+    ]) {
+      const { el, vars } = fakeRoot();
+      applyAppearance({ language }, el);
+      expect(vars['--font-body']).toContain(face);
+      expect(vars['--font-body']).not.toContain('Noto Sans SC');
+    }
+  });
+
   it('leaves a non-CJK language untouched', () => {
     const { el, vars } = fakeRoot();
     applyAppearance({ language: 'en' }, el);

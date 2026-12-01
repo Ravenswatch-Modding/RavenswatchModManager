@@ -30,19 +30,6 @@ const SYSTEM_SERIF = 'Georgia, "Times New Roman", "Liberation Serif", serif';
 const SYSTEM_MONO =
   '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace';
 
-/**
- * Appended to every font var while a CJK language is active.
- *
- * None of the grimoire faces carry Han glyphs, and a browser falling back on
- * its own picks a different face per var — headings in one font, body in
- * another, both unrelated to the preset. Naming the fallbacks keeps the CJK
- * text coherent (and picks the system UI face on each platform) while Latin
- * text still renders in the chosen preset, because the preset fonts come
- * first and only the glyphs they lack fall through.
- */
-const CJK_FALLBACK =
-  '"Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "WenQuanYi Micro Hei", sans-serif';
-
 export const FONT_PRESETS: Record<FontChoice, FontPreset> = {
   grimoire: {
     label: msg('Grimoire'),
@@ -140,9 +127,18 @@ export function normalizeDensity(value: unknown): Density {
   return value === 'compact' ? 'compact' : DEFAULT_DENSITY;
 }
 
-/** Suffix a preset stack with the CJK faces, for a CJK UI language. */
+/**
+ * Suffix a preset stack with the language's CJK faces (`LOCALES[…].cjk`).
+ *
+ * None of the grimoire faces carry Han, Kana or Hangul glyphs, and a browser
+ * falling back on its own picks a different face per var — headings in one
+ * font, body in another. Naming the fallbacks keeps CJK text coherent while
+ * Latin text still renders in the chosen preset, because the preset fonts come
+ * first and only the glyphs they lack fall through.
+ */
 function withCjk(stack: string, locale: Locale): string {
-  return LOCALES[locale].cjk ? `${stack}, ${CJK_FALLBACK}` : stack;
+  const cjk = LOCALES[locale].cjk;
+  return cjk ? `${stack}, ${cjk}` : stack;
 }
 
 export function applyAppearance(
