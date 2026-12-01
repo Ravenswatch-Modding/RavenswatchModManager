@@ -34,6 +34,9 @@ export interface Profile {
   /** Mod IDs marked disabled inside this profile. */
   disabled: Set<string>;
   createdAt: string;
+  /** Milliseconds of modded play launched from this profile. Local only:
+   *  never in a share code, never uploaded. Missing on older stores. */
+  playtimeMs?: number;
 }
 
 interface ProfileSerialized extends Omit<Profile, 'disabled'> {
@@ -104,8 +107,12 @@ export interface AppSettings {
   /** Send frontend crash reports to the RSMM API. Local launcher-log entries
    * are written either way — this only controls what leaves the machine. */
   crashReports: boolean;
-  /** Send the daily anonymous "app opened" ping (install id, version, OS). */
+  /** Send the daily anonymous "app opened" ping (install id, version, OS) and
+   * the loader performance report after a game session. */
   usageReports: boolean;
+  /** Show RSMM activity (state + enabled mod count) on the user's Discord
+   * profile through the local Discord client. Off until turned on. */
+  discordPresence: boolean;
 }
 
 interface ModArtwork {
@@ -138,6 +145,8 @@ interface State {
   renameProfile: (id: string, name: string) => void;
   deleteProfile: (id: string) => void;
   setActiveProfile: (id: string) => void;
+  /** Add a finished slice of modded play to a profile's total. */
+  addPlaytime: (id: string, ms: number) => void;
   exportProfile: (id: string) => string;
   importProfile: (payload: string) => string | null;
   exportBackup: () => string;
@@ -209,6 +218,11 @@ const INITIAL_PROFILE: Profile = {
   disabled: new Set(),
   createdAt: new Date().toISOString(),
 };
+
+/** A backup code or hand-edited store can carry anything here. */
+function sanitizePlaytime(ms: unknown): number {
+  return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : 0;
+}
 
 function normalizeDisabled(disabled: unknown): Set<string> {
   if (disabled instanceof Set) return new Set([...disabled].filter((x) => typeof x === 'string'));
@@ -293,6 +307,7 @@ function normalizeProfiles(profiles: Profile[] | undefined): Profile[] {
           : 'Profile',
     loadOrder: sanitizeIdList(p.loadOrder),
     disabled: normalizeDisabled(p.disabled),
+    playtimeMs: sanitizePlaytime(p.playtimeMs),
   }));
 
   // Never recreate a deleted starter profile alongside a user's saved lists.
@@ -333,11 +348,12 @@ export function hydrateSettings(
     // payload has no such key, and `undefined` must read as expanded.
     sidebarCollapsed: merged.sidebarCollapsed === true,
     browseView: merged.browseView === 'list' ? 'list' : 'grid',
-    // Anything that isn't an explicit `false` keeps reporting on — but a
-    // stored `false` must survive, so this can't be a truthiness coercion
-    // of a possibly-undefined value.
-    crashReports: merged.crashReports !== false,
-    usageReports: merged.usageReports !== false,
+    // Reporting is on only when explicitly true. Older builds stored `true`
+    // as the default; `reportingAllowed` ignores that until the user answers
+    // the privacy dialog, which overwrites both.
+    crashReports: merged.crashReports === true,
+    usageReports: merged.usageReports === true,
+    discordPresence: merged.discordPresence === true,
     // An unknown tag (a build that shipped a language this one dropped, a
     // hand-edited blob) falls back to English rather than leaving the UI
     // looking up messages in a catalog that does not exist.
@@ -367,6 +383,11 @@ export function hydrateImportedSettings(
   for (const key of MACHINE_LOCAL_SETTING_KEYS) {
     next[key] = current[key];
   }
+  // Whether this machine sends reports is the choice of the person using it,
+  // not of whoever made the backup.
+  next.crashReports = current.crashReports;
+  next.usageReports = current.usageReports;
+  next.discordPresence = current.discordPresence;
   return next;
 }
 
@@ -406,8 +427,9 @@ export const useApp = create<State>()(
         animations: DEFAULT_ANIMATIONS,
         sidebarCollapsed: false,
         browseView: 'grid',
-        crashReports: true,
-        usageReports: true,
+        crashReports: false,
+        usageReports: false,
+        discordPresence: false,
         fontFamily: DEFAULT_FONT,
         fontScale: DEFAULT_FONT_SCALE,
       },
@@ -579,11 +601,22 @@ export const useApp = create<State>()(
 
       setActiveProfile: (id) => set({ activeProfileId: id }),
 
+      addPlaytime: (id, ms) => {
+        if (!(ms > 0) || !Number.isFinite(ms)) return;
+        set((s) => ({
+          profiles: s.profiles.map((p) =>
+            p.id === id ? { ...p, playtimeMs: (p.playtimeMs ?? 0) + ms } : p,
+          ),
+        }));
+      },
+
       exportProfile: (id) => {
         const p = get().profiles.find((x) => x.id === id);
         if (!p) return '';
+        // Playtime is this player's history, not part of the loadout they share.
+        const { playtimeMs: _playtime, ...shared } = p;
         const payload: ProfileSerialized = {
-          ...p,
+          ...shared,
           disabled: [...p.disabled],
         };
         const utf8 = new TextEncoder().encode(

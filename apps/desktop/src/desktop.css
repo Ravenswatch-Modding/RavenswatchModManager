@@ -4,6 +4,12 @@
   --app-spacing: 20px;
   /* Tighter spacing between related controls. */
   --app-spacing-sm: 10px;
+  --app-bottom-fade-height: 7rem;
+}
+
+/* Scroll the final row beyond the footer fade at every density and UI scale. */
+.rsmm-main {
+  padding-bottom: calc(var(--app-bottom-fade-height) + 1rem);
 }
 
 /* The app shell supplies the page gutters and scrolls beneath its own chrome. */
@@ -15,6 +21,9 @@
 }
 
 .desktop-mod-detail .mod-section-nav {
+  /* Sticky offsets start inside the scroller's padding. Cover its top gutter
+     so description text cannot peek above the pinned navigation. */
+  top: calc(-1 * var(--app-spacing));
   overflow-x: auto;
   white-space: nowrap;
 }
@@ -264,4 +273,62 @@
 .app-sidebar[data-collapsed="true"] .sidebar-expanded-content {
   opacity: 0;
   pointer-events: none;
+}
+
+/* One notification stack avoids collisions during apply and never shifts the page. */
+.toast-viewport {
+  right: var(--app-spacing);
+  bottom: var(--app-spacing);
+  width: min(24rem, calc(100vw - 2 * var(--app-spacing)));
+}
+.toast-card {
+  position: relative;
+  animation: toast-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.apply-progress-spinner {
+  animation: spin 1s linear infinite;
+}
+.apply-progress-track {
+  height: 0.25rem;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: hsl(var(--char));
+}
+.apply-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: hsl(var(--gilt));
+}
+.apply-progress-track[data-indeterminate="true"] .apply-progress-fill {
+  animation: apply-progress 1.5s ease-in-out infinite alternate;
+}
+@keyframes apply-progress {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(230%);
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+:root[data-motion="reduced"] .toast-card,
+:root[data-motion="reduced"] .apply-progress-spinner,
+:root[data-motion="reduced"] .apply-progress-fill {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-card,
+  .apply-progress-spinner,
+  .apply-progress-track[data-indeterminate="true"] .apply-progress-fill {
+    animation: none;
+  }
 }

@@ -13,6 +13,7 @@ import { AccountStrip } from '../components/account-strip';
 import { ChannelStatusBanner } from '../components/channel-status-banner';
 import { CopyButton } from '../components/chrome';
 import { CommandPalette } from '../components/command-palette';
+import { DiscordPresence } from '../components/discord-presence';
 import { FirstRunDialogs } from '../components/first-run-dialogs';
 import { BrowseIcon } from '../components/icons/BrowseIcon';
 import { ConflictsIcon } from '../components/icons/ConflictsIcon';
@@ -29,6 +30,7 @@ import { SidebarTooltip } from '../components/sidebar-tooltip';
 import { StartupSelfHeal } from '../components/startup-self-heal';
 import { DialogProvider, ToastProvider } from '../components/toast';
 import { UpdaterBanner, VersionFooter } from '../components/updater';
+import { ApplyProgressPreview } from '../dev/apply-progress-preview';
 import { LIBRARY_PREVIEW } from '../lib/browser-preview';
 import { initializeChangelog, useChangelog } from '../lib/changelog-state';
 import { hasRunBefore } from '../lib/first-run';
@@ -406,6 +408,8 @@ function WindowControls() {
 
   if (!available) return null;
 
+  // Lucide glyphs have different internal padding. Size each to paint about 12px across.
+
   return (
     <div
       className="window-controls absolute right-3 top-3 z-40 flex items-center gap-2"
@@ -418,7 +422,12 @@ function WindowControls() {
         aria-label={t('Minimize')}
         className="wc-btn wc-minimize"
       >
-        <WindowMinimizeIcon className="h-4 w-4 text-parchment" />
+        <WindowMinimizeIcon
+          size={20}
+          absoluteStrokeWidth
+          strokeWidth={1.5}
+          className="text-parchment"
+        />
       </button>
       <button
         type="button"
@@ -428,9 +437,19 @@ function WindowControls() {
         className="wc-btn wc-maximize"
       >
         {maximized ? (
-          <WindowRestoreIcon className="h-4 w-4 text-parchment" />
+          <WindowRestoreIcon
+            size={14}
+            absoluteStrokeWidth
+            strokeWidth={1.5}
+            className="text-parchment"
+          />
         ) : (
-          <WindowMaximizeIcon className="h-4 w-4 text-parchment" />
+          <WindowMaximizeIcon
+            size={16}
+            absoluteStrokeWidth
+            strokeWidth={1.5}
+            className="text-parchment"
+          />
         )}
       </button>
       <button
@@ -440,7 +459,7 @@ function WindowControls() {
         aria-label={t('Close')}
         className="wc-btn wc-close"
       >
-        <WindowCloseIcon className="h-4 w-4 text-crimson" />
+        <WindowCloseIcon size={24} absoluteStrokeWidth strokeWidth={1.5} className="text-crimson" />
       </button>
     </div>
   );
@@ -498,6 +517,7 @@ function RootLayout() {
       <DialogProvider>
         <LaunchProvider>
           <StartupSelfHeal />
+          <DiscordPresence />
           <div className="flex h-screen w-screen overflow-hidden">
             {settingsOpen ? null : (
               <aside
@@ -618,6 +638,7 @@ function RootLayout() {
               {LIBRARY_PREVIEW && !settingsOpen ? (
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-app py-2 text-sm text-ash">
                   <span>Library preview · sample mods · reload to reset</span>
+                  <ApplyProgressPreview />
                   <a
                     href="/?preview=off"
                     className="underline underline-offset-4 hover:text-parchment"
@@ -628,11 +649,10 @@ function RootLayout() {
               ) : null}
               <main
                 ref={mainRef}
-                // Clear the 7rem footer fade, with another 1rem below the last item.
                 className={
                   settingsOpen
                     ? 'settings-main min-h-0 flex-1 overflow-hidden'
-                    : 'rsmm-main min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] px-app pt-app pb-32'
+                    : 'rsmm-main min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] px-app pt-app'
                 }
               >
                 <div className={settingsOpen ? 'h-full min-h-0 w-full' : 'w-full animate-page-in'}>
@@ -645,7 +665,7 @@ function RootLayout() {
               {settingsOpen ? null : (
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-28 bg-gradient-to-t from-[hsl(var(--pitch))] via-[hsl(var(--pitch)/0.7)] to-transparent backdrop-blur-sm [mask-image:linear-gradient(to_top,black_35%,transparent)]"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[var(--app-bottom-fade-height)] bg-gradient-to-t from-[hsl(var(--pitch))] via-[hsl(var(--pitch)/0.7)] to-transparent backdrop-blur-sm [mask-image:linear-gradient(to_top,black_35%,transparent)]"
                 />
               )}
             </div>

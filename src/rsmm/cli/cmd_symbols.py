@@ -526,7 +526,9 @@ def _cabi_code(ctype: str) -> str:
 
 def _cabi_sig(cabi: dict) -> str:
     """Full native signature string: ret code followed by one code per arg."""
-    return _cabi_code(cabi["ret"]) + "".join(_cabi_code(p) for p in cabi["params"])
+    # On Windows x64 only the low byte of a bool result is defined.
+    ret = "b" if cabi["ret"].strip() == "bool" else _cabi_code(cabi["ret"])
+    return ret + "".join(_cabi_code(p) for p in cabi["params"])
 
 
 def _gen_api_header(smap: SymbolMap) -> str:
@@ -1029,7 +1031,10 @@ def _cmd_gen(smap: SymbolMap, check: bool) -> int:
         (SITE_DOCS_PAGE, _gen_docs_site(smap)),
     ]
     if check:
-        stale = [p for p, content in targets if not p.is_file() or p.read_text() != content]
+        stale = [
+            p for p, content in targets
+            if not p.is_file() or p.read_text(encoding="utf-8") != content
+        ]
         if stale:
             print("generated symbol files are stale; run `rsmm symbols gen`:", file=sys.stderr)
             for p in stale:

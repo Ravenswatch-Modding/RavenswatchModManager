@@ -30,7 +30,7 @@ why.
   ```
 
 - **These are gameplay mods.** Online, a mod that uses any of these counts as a
-  gameplay mod (see [Online play](/guides/modding/#online-play-client-only-and-gameplay-mods)).
+  gameplay mod (see [Online play](/reference/mod-authoring/#online-play-client-only-and-gameplay-mods)).
 
 A typical shape:
 
@@ -261,7 +261,7 @@ These work in the menus, not in a run, and they are not gameplay calls: they
 send no event to the hero. Register pages and entries from `init.lua`. Every call
 returns `nil` and a reason when it cannot work here. The guide has the full
 description and an example:
-[Book menu pages](/guides/modding/#book-menu-pages-ruimenus).
+[Book menu pages](/reference/mod-authoring/#book-menu-pages-ruimenus).
 
 | Call | Does |
 |---|---|
@@ -292,3 +292,9 @@ The log line says why. The common ones:
 | `is experimental and off — call R.stat.enable_writes() first` | call it once before `R.xp.*` writes |
 | `no chapter is in play` / `world dispatcher has not been seen` | call `R.run.*` during a chapter, after it has started |
 | `unknown slot` / `unknown rarity` / `no ingredient named` / `no melody named` | check the spelling against the lists above |
+
+## Choose a hero when the player confirms Random
+
+Register `R.hero.on_random_pick(choose)` from mod initialization. When the local player confirms the Random portrait, the callback receives an array of selectable hero folder names (for example, `Red` and `SnowQueen`). Return a name from that array to select the hero before ready-up. Return `nil` to keep the current pick. An empty pool, an invalid return, or a callback error also leaves the pick alone. Ordinary portrait selections continue through the game. If the SDK cannot validate the portrait list before calling the chooser, the game handles Random normally.
+
+Registration returns `true` on success or `false, reason` on failure. Only one mod can own the portrait handler at a time, including mods using `R.hero.allow_taken_pick()`. Unsupported game builds decline registration.

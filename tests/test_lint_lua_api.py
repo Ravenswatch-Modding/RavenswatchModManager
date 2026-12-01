@@ -18,7 +18,7 @@ def _mod(tmp_path, lua: str, name="LuaMod"):
     return d
 
 
-def test_valid_events_and_calls_pass(tmp_path):
+def test_valid_events_and_known_engine_call_warns(tmp_path):
     d = _mod(
         tmp_path,
         'local R = require "rsmm"\n'
@@ -27,7 +27,7 @@ def test_valid_events_and_calls_pass(tmp_path):
         'R.on("level_up", function() end)\n'
         'R.engine.call("Resource_LookupByPath")\n',
     )
-    assert lint._lint_lua_api("LuaMod", d) == (0, 0)
+    assert lint._lint_lua_api("LuaMod", d) == (0, 1)
 
 
 def test_unknown_event_warns(tmp_path):
@@ -257,3 +257,11 @@ def test_r_debug_warns_unless_the_mod_is_tagged_debug_or_test(tmp_path):
 def test_sdk_assigned_to_an_earlier_local_is_still_the_sdk():
     found = lint.sdk_surface_findings('local R\nR = require "rsmm"\nR.x = 1\n')
     assert len(found) == 1 and "monkey-patching" in found[0][2]
+
+def test_engine_migration_warns_for_debug_mod_and_alias(tmp_path, capsys):
+    mod = _mod(tmp_path, 'local S = require "rsmm"\nlocal call = S.engine["call_safe"]\n'
+               'local fn = S.engine.fn.Foo\n-- S.engine.call("ignored")\n')
+    (mod / "manifest.toml").write_text('[mod]\nid = "LuaMod"\ntags = ["debug"]\n')
+    assert lint._lint_lua_api("LuaMod", mod) == (0, 2)
+    output = capsys.readouterr().out
+    assert "S.engine.call_safe" in output and "S.engine.fn.Foo" in output

@@ -49,6 +49,27 @@ describe('the store never passes what the engine labels', () => {
 
 describe('it fails closed on what it cannot follow', () => {
   it.each([
+    'include = ["content/items.toml"]',
+    '"include" = ["content/items.toml"]',
+    "'include' = ['content/items.toml']",
+    '"\\u0069nclude" = ["content/items.toml"]',
+    'include = [\n  "content/items.toml",\n]',
+    'include = []',
+    '[include]\nfiles = ["content/items.toml"]',
+  ])('labels split manifests even when fragment text is unavailable: %s', (declaration) => {
+    expect(
+      modScopeReasons([
+        { path: 'manifest.toml', text: `${declaration}\n[mod]\nid = "split"\n` },
+        { path: 'content/items.toml' },
+      ]).join(' '),
+    ).toContain('includes TOML definitions');
+  });
+
+  it('does not interpret a comment or mod metadata as a root include', () => {
+    expect(manifestReasons('# include = ["x.toml"]\n[mod]\ninclude = ["x.toml"]')).toEqual([]);
+  });
+
+  it.each([
     ['local f = load("return require(\\"rsmm\\")")()\nf.give.by_name("x")', 'load'],
     ['local f = loadstring(src)\nf()', 'loadstring'],
     ['dofile("other.lua")', 'dofile'],

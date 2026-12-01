@@ -459,3 +459,85 @@ def test_read_supports_bool_value_slots():
     ])
     assert 0x103b05af in _accessors(out, "Trait Ability Controller",
                                     "Is Trait Ability Active Condition")
+
+
+@needs_corpus
+def test_animatic_clip_uses_custom_clip_lengths():
+    """``animatic_clip`` sets ``oCCinematic`` duration from ``clip_lengths`` for custom clips."""
+    from rsmm.engine import corpus
+    from rsmm.engine.entity_graph_edit import _B, EntityFile
+    rel = "EntitySettings/Enemies/Wolves/Wolves_Model.entity.ot.EntitySettingsResource.gen"
+    wm = corpus.read(rel)
+    assert wm is not None
+    clip = "Characters\\Enemies\\Wolves\\Animations\\Hero_Test_Leap.fbx"
+    out = AE.apply(
+        {"Wolves_Model": wm},
+        [{"animatic_clip": "Attack Giant Leap Anim", "value": clip}],
+        main="Wolves_Model",
+        seed="test:clip_len",
+        clip_lengths={clip: 0.6667},
+    ).files["Wolves_Model"]
+    ef = EntityFile(out, "Wolves_Model")
+    c = ef.component("Attack Giant Leap Anim")
+    assert clip.encode("ascii") in c.body
+    p = bytes(ef.objects[c.index - 1])
+    pos = p.find(_B + struct.pack("<I", ef._class_index("oCCinematic")))
+    cnt = struct.unpack_from("<I", p, pos + 8)[0]
+    dur = struct.unpack_from("<f", p, pos + 12 + 4 * cnt)[0]
+    assert dur == pytest.approx(0.6667)
+
+
+@needs_corpus
+def test_set_updates_resource_value_slots():
+    """``set`` writes a new asset path into a ``resource`` value union slot."""
+    from rsmm.engine import corpus
+    from rsmm.engine import entity_fields as EF
+    rel = "EntitySettings/Enemies/Wolves/Wolves_Model.entity.ot.EntitySettingsResource.gen"
+    wm = corpus.read(rel)
+    assert wm is not None
+    mat = "Characters\\Enemies\\Wolves\\Textures\\M_Hero_Test_BigWolf.mat.ot"
+    out = AE.apply(
+        {"Wolves_Model": wm},
+        [{"set": "Character Mesh.value_15", "value": mat}],
+        main="Wolves_Model",
+        seed="test:res_set",
+    ).files["Wolves_Model"]
+    c = next(c for c in EG.parse(out, "Wolves_Model").components if c.name == "Character Mesh")
+    f15 = next(f for f in EF.fields(c) if f.name == "value_15")
+    assert mat.replace("\\", "\\\\") in f15.text
+
+
+@needs_corpus
+def test_set_refuses_a_blank_resource_slot_and_leaves_it_intact():
+    """A sourced resource slot has no package to keep: ``set`` refuses and rolls back."""
+    from rsmm.engine import corpus
+    from rsmm.engine.entity_graph_edit import EntityEditError, EntityFile
+    rel = "EntitySettings/Heroes/Hero_Kintaro/Hero_Kintaro.entity.ot.EntitySettingsResource.gen"
+    raw = corpus.read(rel)
+    assert raw is not None
+    ef = EntityFile(raw, "Hero_Kintaro")
+    with pytest.raises(EntityEditError, match="blank resource"):
+        ef.set_value("Character Mesh Kintaro", "value_21", "Characters\\X\\M_X.mat.ot")
+    assert ef.to_bytes() == raw
+
+
+@needs_corpus
+def test_clone_as_new_clears_override():
+    """``clone`` with ``as_new = True`` turns an override into a new component."""
+    from rsmm.engine import corpus
+    rel = "EntitySettings/Enemies/Wolves/Wolves_Model.entity.ot.EntitySettingsResource.gen"
+    wm = corpus.read(rel)
+    assert wm is not None
+    res = AE.apply(
+        {"Wolves_Model": wm},
+        [{"clone": {"Character Mesh": "Alt Character Mesh"}, "as_new": True}],
+        main="Wolves_Model",
+        seed="test:as_new",
+    )
+    out = res.files["Wolves_Model"]
+    assert EC.check(out, wm, name="Wolves_Model") == []
+    by_name = {c.name: c for c in EG.parse(out, "Wolves_Model").components}
+    assert by_name["Character Mesh"].override is not None
+    alt = by_name["Alt Character Mesh"]
+    assert alt.override is None
+    assert "Wolf_Alpha_GEO.fbx" in "".join(alt.literals)

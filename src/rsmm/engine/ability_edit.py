@@ -18,6 +18,9 @@ One step per table::
                                           EntitySettings ("Objects/Magical_Objects/
                                           Common/Dash_Crit_Chance")
 
+    clone = { "Step 2" = "Step 3" }       copy parts under exact new names
+                                          (may still specify "from")
+
     set = "Primary Ability Shots Delay.value"
     value = 0.2                           a number, bool or [x, y, z]; a number
                                           linked to another part becomes this
@@ -160,6 +163,8 @@ from dataclasses import dataclass, field
 from . import entity_check as CK
 from .entity_graph_edit import EntityEditError, EntityFile, id_list_bounds
 
+MAX_NUMBERED_EDITS = 10_000
+
 _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "add_subobject",
         "replace_subobject", "switch_off", "override", "retarget", "retarget_targets", "event",
         "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip", "sound_volume",
@@ -171,7 +176,7 @@ _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "add_subob
 #: Every key a step may carry; anything else is a typo that would otherwise be
 #: ignored silently (a `rename` the old clone did not read left its copies
 #: under the default suffix, and the next step found nothing).
-_KEYS = {*_OPS, "value", "to", "entity", "as", "suffix", "from", "rename",
+_KEYS = {*_OPS, "value", "to", "entity", "as", "as_new", "suffix", "from", "rename",
          "donor_index", "donor", "replace_ref", "node", "from_kind", "condition", "talent",
          "values", "tag", "flag", "factor", "base", "status", "switch", "duration", "amount",
          "accessor", "text", "inputs", "count", "radius", "hit"}
@@ -367,9 +372,57 @@ def hero_entity_ref(name: str) -> str:
     return f"Heroes\\{stem}\\{stem}.entity.ot"
 
 
+def _substitute_index(value, index: int, where: str):
+    if isinstance(value, str):
+        return value.replace("{n}", str(index))
+    if isinstance(value, list):
+        return [_substitute_index(item, index, where) for item in value]
+    if isinstance(value, dict):
+        expanded = {}
+        for key, item in value.items():
+            key = _substitute_index(key, index, where)
+            if key in expanded:
+                raise AbilityEditError(f"{where}: each index {index} repeats key {key!r}")
+            expanded[key] = _substitute_index(item, index, where)
+        return expanded
+    return value
+
+
+def expand_numbered_steps(steps: list[dict]) -> list[dict]:
+    """Expand `each` before numbering edits, just as if they were written out."""
+    expanded = []
+    for position, step in enumerate(steps, 1):
+        if not isinstance(step, dict) or "each" not in step:
+            expanded.append(step)
+            continue
+        where = f"ability step {position}"
+        bounds = step["each"]
+        if (not isinstance(bounds, list) or len(bounds) != 2
+                or any(type(bound) is not int for bound in bounds) or bounds[0] > bounds[1]):
+            raise AbilityEditError(f"{where}: each needs [first, last] "
+                                   "with integer bounds in order")
+        first, last = bounds
+        count = last - first + 1
+        if count > MAX_NUMBERED_EDITS:
+            raise AbilityEditError(f"{where}: each can expand to at most "
+                                   f"{MAX_NUMBERED_EDITS:,} edits")
+        template = {key: value for key, value in step.items() if key != "each"}
+        if "set" in template and "values" in template:
+            values = template.pop("values")
+            if "value" in template or not isinstance(values, list) or len(values) != count:
+                raise AbilityEditError(f"{where}: use either value or values with {count} entries")
+            expanded.extend(_substitute_index({**template, "value": value}, index, where)
+                            for index, value in enumerate(values, first))
+        else:
+            expanded.extend(_substitute_index(template, index, where)
+                            for index in range(first, last + 1))
+    return expanded
+
+
 def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
           read=None, aliases: dict[bytes, str] | None = None,
-          refs: dict[str, str] | None = None) -> Result:
+          refs: dict[str, str] | None = None,
+          clip_lengths: dict[str, float] | None = None) -> Result:
     """Apply ``steps`` to ``files`` (entity stem -> bytes, the base family).
     ``aliases`` (alias GUID -> entity ref) lets an override reach an ancestor
     the entity inherits by alias (a hero written from scratch reaches
@@ -394,7 +447,8 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
 
     # A building block keeps its own step number (its errors and its one
     # clone's seed), so the steps after it number as they did before.
-    flat = [(n, s) for n, st in enumerate(steps, 1) for s in _expand(st, n)]
+    flat = [(n, s) for n, st in enumerate(expand_numbered_steps(steps), 1)
+            for s in _expand(st, n)]
     for n, step in flat:
         if not isinstance(step, dict):
             raise AbilityEditError(f"ability step {n} is not a table")
@@ -444,7 +498,8 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
             elif op == "animatic_clip":
                 if not step.get("value"):
                     raise AbilityEditError("animatic_clip needs value = <.fbx clip path>")
-                _animatic_clip(ef, str(step["animatic_clip"]), str(step["value"]))
+                _animatic_clip(ef, str(step["animatic_clip"]), str(step["value"]),
+                               clip_lengths=clip_lengths)
             elif op == "sound_volume":
                 if "value" not in step:
                     raise AbilityEditError("sound_volume needs value = <volume>")
@@ -604,6 +659,17 @@ def _link_index(ef: EntityFile, part: str, field: str, to: str) -> int:
 
 
 def _clone(ef: EntityFile, step: dict, seed: str, read) -> None:
+    what = step["clone"]
+    rename = step.get("rename") or {}
+    if isinstance(what, dict):
+        if "rename" in step:
+            raise AbilityEditError("clone map already supplies new names; omit 'rename'")
+        if not what or not all(name and isinstance(target, str) and target
+                               for name, target in what.items()):
+            raise AbilityEditError("clone map needs source part names mapped to new part names")
+        rename = what
+        what = list(what)
+
     src = ef
     if step.get("from"):
         ref = source_entity_ref(str(step["from"]))
@@ -611,7 +677,6 @@ def _clone(ef: EntityFile, step: dict, seed: str, read) -> None:
         if raw is None:
             raise AbilityEditError(f"no entity {ref}")
         src = EntityFile(raw, ref.rsplit("\\", 1)[-1][:-len(".entity.ot")])
-    what = step["clone"]
     new_group = str(step.get("as") or "")
     groups = src.graph().groups()
     if isinstance(what, str) and what in groups:
@@ -630,24 +695,30 @@ def _clone(ef: EntityFile, step: dict, seed: str, read) -> None:
     by_name = {c.name: c for c in src.graph().components}
     overrides = [x for x in names if not regroup
                  and x in by_name and by_name[x].override is not None]
-    if overrides:
+    as_new = bool(step.get("as_new"))
+    if overrides and not as_new:
         verb = "is an override" if len(overrides) == 1 else "are overrides"
         raise AbilityEditError(
             f"clone: {', '.join(overrides)} {verb}"
             " of an ancestor's part; a copy would replace that part, not add one. "
             "Copy a part of the entity's own, or use `override` to change the ancestor's")
     suffix = str(step.get("suffix", f" {new_group}" if new_group else " Copy"))
-    rename = step.get("rename") or {}
     if not isinstance(rename, dict) or set(rename) - set(names):
         raise AbilityEditError(f"rename maps copied parts to new names; it names "
                                f"{', '.join(sorted(set(rename) - set(names))) or rename!r}, "
                                "which this clone does not copy")
+    if as_new and overrides:
+        unrenamed = [x for x in overrides if not rename.get(x) or rename.get(x) == x]
+        if unrenamed:
+            raise AbilityEditError(
+                f"clone: as_new requires renaming {', '.join(unrenamed)} to a new name")
     ef.clone(names, rename={x: str(rename.get(x, x + suffix)) for x in names},
              group=regroup, seed=seed,
-             source=None if src is ef else src)
+             source=None if src is ef else src, clear_override=as_new)
 
 
-def _animatic_clip(ef: EntityFile, part: str, clip: str) -> None:
+def _animatic_clip(ef: EntityFile, part: str, clip: str, *,
+                   clip_lengths: dict[str, float] | None = None) -> None:
     """Swap an animatic's ``.fbx`` clip and match its duration to the clip."""
     import re
 
@@ -661,7 +732,7 @@ def _animatic_clip(ef: EntityFile, part: str, clip: str) -> None:
     if old is None:
         raise AbilityEditError(f"{part!r} holds no animation clip path")
     HF.replace_in_slot(ef, part, old.group(0).decode(), clip)
-    length = HF.clip_length(clip)
+    length = (clip_lengths or {}).get(clip) or HF.clip_length(clip)
     if length:
         HF._set_duration(ef, part, length)
 

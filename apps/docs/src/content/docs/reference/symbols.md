@@ -25,12 +25,13 @@ corpus (survives game updates); **va** = base-relative absolute (data globals);
 Functions tagged `callable` have a typed C++ accessor in `engine::` and a Lua
 resolver entry. See [CLAUDE.md] for the workflow.
 
-Total: **423** symbols across 29 categories.
+Total: **494** symbols across 29 categories.
 
 ## analytics
 
 | name | address | status | callable | signature / note |
 |------|---------|--------|----------|------------------|
+| `AnalyticsBag_SetFloat` | `0x140204990` | ❓ unverified |  | void*(void* bag, void* keyDesc, float value, void* alloc) |
 | `AnalyticsBag_SetInt` | `0x140204830` | ✅ ok |  | void*(void* bag, void* keyDesc, uint64_t value, void* alloc) |
 | `AnalyticsBag_SetString` | `0x1401fb7e0` | ✅ ok |  | void*(void* bag, void* keyDesc, void* valueDesc, void* alloc) |
 | `Analytics_EmitActiveBoss` | `0x1401f2d40` | ✅ ok |  | void(void* analyticsCtx, void* args, void* unused) |
@@ -61,6 +62,12 @@ Total: **423** symbols across 29 categories.
 | name | address | status | callable | signature / note |
 |------|---------|--------|----------|------------------|
 | `CharacterController_ClearStagger` | `0x1403c38a0` | ✅ ok | ✔ | void(void* charController) |
+| `CharacterController_PopulateDamageFromStats` | `0x1403be4a0` | ❓ unverified |  | void(void* charCtrl, void* damageObj) |
+| `EntityCpntDamage_GetSlotCritChanceBonus` | `0x1403ceea0` | ❓ unverified |  | float(void* damageCpnt, void* valueStore) |
+| `EntityCpntDamage_GetSlotDamageMultiplierBonus` | `0x1403ceaa0` | ❓ unverified |  | float(void* damageCpnt, void* valueStore) |
+| `EntityCpntHittable_ProcessIncomingHit` | `0x140823500` | ❓ unverified |  | void(void* hittable, void* hitData, void* source) |
+| `HeroController_ApplyAbilityDamageModifiers` | `0x1403a2090` | ❓ unverified |  | void(void* heroCtrl, void* damageObj) |
+| `HeroController_ApplyArmorDamageReduction` | `0x1403a25f0` | ❓ unverified |  | void(void* heroCtrl, void* unused, void* hitData) |
 | `HeroStats_OnDamageDealt` | `0x1403a3900` | ✅ ok |  | void(oCDtEntityCpntHeroController* hero, oCEntity* victim, oCDtProcessedDamage* payload… |
 | `HeroStats_OnDamageTaken` | `0x1403a9330` | ✅ ok |  | void(void* hero, void* payload) |
 | `ProjectileAttack_BeginAttack` | `0x14083d1e0` | ✅ ok | ✔ | void(void* projectile_attack_cpnt) |
@@ -112,7 +119,9 @@ Total: **423** symbols across 29 categories.
 | `Engine_MainThreadId` | `0x141444408` | 📍 va |  | Thread id of the engine main thread. LevelLoad_ProgressTick compares GetCurrentThreadId… |
 | `Engine_Singleton` | `0x14143ddc0` | 📍 va |  | Pointer to the oe::Engine singleton (object at 0x14143daf0; ctor FUN_1404564d0 stores b… |
 | `GameScene_FindContextByTester` | `0x14066b8c0` | ✅ ok |  | void*(void* gameScene, void* kindOfTypeTester) |
+| `MetaClassRegistry_EnqueueInit` | `0x14050b970` | ❓ unverified |  | void(void* unused, void* metaClass, void* init_cb) |
 | `MetaClass_AddMember` | `0x14050a060` | ✅ ok |  | void(void* metaClass, void* member, uint32_t id, void* name, void* unused, void* userData) |
+| `MetaClass_Alloc` | `0x1401a1d40` | ❓ unverified |  | void*(uint8_t flags, void* arg) |
 | `MetaClass_Construct_Zero16` | `0x1401a2010` | ❓ unverified |  | void(void* obj) |
 | `MetaClass_Construct_Zero8` | `0x1401a1ea0` | ❓ unverified |  | void(void* obj) |
 | `MetaClass_DestructInPlace` | `0x1401a1e60` | ❓ unverified | ✔ | void(void* obj) |
@@ -144,6 +153,7 @@ Total: **423** symbols across 29 categories.
 |------|---------|--------|----------|------------------|
 | `EnemyController_Ctor` | `0x140392340` | ✅ ok | ✔ | oCDtEntityCpntEnemyController*(oCDtEntityCpntEnemyController* self) |
 | `EnemyController_vftable` | `0x140f36f40` | 📍 va |  | Vftable of oCDtEntityCpntEnemyController. Derived from MSVC RTTI (type descriptor .?AVo… |
+| `EntityComponentSettings_ResolveDisplayName` | `0x140710ef0` | ❓ unverified |  | void*(void* settings) |
 | `EntityPool_AllocNode` | `0x14068fbb0` | ✅ ok |  | void*(void* pool) |
 | `EntitySpawner_InstantiateRecord` | `0x14072fd80` | ✅ ok |  | void(oCEntityCpntEntitySpawner* self, void* spawnRecord) |
 | `EntitySpawner_SpawnOne` | `0x14072ef50` | ✅ ok |  | void(oCEntityCpntEntitySpawner* self) |
@@ -151,9 +161,11 @@ Total: **423** symbols across 29 categories.
 | `EntityValueEntry_Ctor` | `0x1407469c0` | ✅ ok | ✔ | void(void*, void*) |
 | `EntityValueOverride_Alloc` | `0x14076e5e0` | ✅ ok | ✔ | void*(void*, uint32_t, uint32_t) |
 | `EntityValueStore_ApplyModifierEvent` | `0x14074ab90` | ✅ ok | ✔ | void(void* store, void* modifierEvent, void* a3, void* a4) |
+| `EntityValueStore_EraseModifierFromTable` | `0x14074c650` | ❓ unverified |  | void(void* store, int32_t* modifier_id) |
 | `EntityValueStore_GetModifierHolder` | `0x1407491d0` | ✅ ok | ✔ | void*(void* store, uint32_t statKey) |
 | `EntityValueStore_InitBaseValues` | `0x1407477c0` | ✅ ok | ✔ | void(void* store) |
 | `EntityValueStore_Recompute` | `0x140749330` | ✅ ok | ✔ | void(void* store, void* valueDef) |
+| `EntityValueStore_RemoveModifierById` | `0x1407490c0` | ❓ unverified |  | void(void* store, uint32_t modifier_id, bool immediate) |
 | `EntityValueUnion_Compare` | `0x14082b4c0` | ✅ ok | ✔ | uint32_t(void*, void*) |
 | `EntityValueUnion_CopyAssign` | `0x1408297e0` | ✅ ok | ✔ | void(void*, void*) |
 | `EntityValueUnion_DefaultCtor` | `0x140829070` | ✅ ok | ✔ | void*(void*) |
@@ -169,6 +181,7 @@ Total: **423** symbols across 29 categories.
 | `Entity_GetComponentByTester` | `0x1406e1fd0` | ✅ ok | ✔ | void*(void*, void*) |
 | `Entity_GetComponentFast` | `0x1406e1f60` | ✅ ok | ✔ | void*(void*, void*, uint32_t) |
 | `Entity_ResolveAttackHits` | `0x1403d5c60` | ✅ ok | ✔ | float(void* attacker, uint hitDefIndex, TargetList* targets, float damageMul, float bas… |
+| `Entity_Teleport` | `0x1406e27f0` | ❓ unverified |  | void(void* entity, void* pos, void* rot) |
 | `FloatObservable_Set` | `0x1402e9e70` | ✅ ok | ✔ | void(void* observable, float value) |
 | `HeroController_Ctor` | `0x140397540` | ✅ ok | ✔ | oCDtEntityCpntHeroController*(oCDtEntityCpntHeroController* self) |
 | `HeroController_HudMirror_Ctor` | `0x140400920` | ✅ ok |  | Builds the hero's HUD HP-mirror object whose pointer is stored at hero+0x1d80 by HeroCo… |
@@ -236,7 +249,11 @@ Total: **423** symbols across 29 categories.
 |------|---------|--------|----------|------------------|
 | `GroupLevelComponent_Ctor` | `0x1402dca10` | ✅ ok | ✔ | void*(void* self) |
 | `Hero_GainExperience` | `0x1402ddb30` | ✅ ok | ✔ | void(void*, void*) |
+| `XpComponent_AddLevels` | `0x1402ddd70` | ❓ unverified |  | void(void* xp, void* request) |
+| `XpComponent_GetLevel` | `0x1402dd800` | ❓ unverified |  | uint32_t(void* xp) |
 | `XpComponent_GetMaxLevel` | `0x1402dd960` | ✅ ok | ✔ | uint32_t(void*) |
+| `XpComponent_GetXp` | `0x1402dd830` | ❓ unverified |  | uint32_t(void* xp) |
+| `XpComponent_GetXpForCurrentLevel` | `0x1402dd8d0` | ❓ unverified |  | uint32_t(void* xp) |
 | `XpComponent_IsMaxLevel` | `0x1402dd9c0` | ✅ ok | ✔ | bool(void*) |
 | `XpComponent_SetLevel` | `0x1402dddc0` | ✅ ok | ✔ | void(void*, uint32_t) |
 | `XpComponent_SetXp` | `0x1402de260` | ✅ ok | ✔ | void(void*, uint32_t) |
@@ -282,8 +299,12 @@ Total: **423** symbols across 29 categories.
 | `InitialLoading_SpawnMagicalObjects` | `0x14025b1d0` | ✅ ok |  | Boot 'InitialLoading - MagicalObject SpawnAllObjects' caller that invokes SpawnAllObjec… |
 | `MagicalObjectPool_Grow` | `0x140156dc0` | ❓ unverified | ✔ | void(void* pool_plus_0x10, uint32_t count, uint32_t by) |
 | `MagicalObjectPool_SourceLookup` | `0x140253f10` | ❓ unverified | ✔ | void*(void* pool, void* out, void* id) |
+| `MagicalObject_ComputeScaledPrice` | `0x1402ceed0` | ❓ unverified |  | int64_t(void* objectCpnt) |
 | `MagicalObject_RegisterInstance` | `0x1403b4a60` | ✅ ok | ✔ | void(oCDtEntityCpntHeroController* hero, void* instance, char addToActive) |
 | `MagicalObject_SpawnAllObjects` | `0x1402535b0` | ✅ ok | ✔ | void(void* pool, void* scene) |
+| `MagicalObjectsDrop_ClearAndReroll` | `0x1402d3900` | ❓ unverified |  | void(void* dropCpnt) |
+| `MagicalObjectsDrop_GetDominantRarityTier` | `0x1402d4850` | ❓ unverified |  | uint32_t(void* dropCpnt) |
+| `MagicalObjectsDrop_RollChoices` | `0x1402d3f50` | ❓ unverified |  | void(void* dropCpnt) |
 | `g_MagicalObjectPool` | `0x14143de08` | 📍 va |  | [2026-07-10: re-derived post 2026-07-09 patch (was 0x1414365d0); confirmed via readers … |
 
 ## library
@@ -358,8 +379,10 @@ Total: **423** symbols across 29 categories.
 
 | name | address | status | callable | signature / note |
 |------|---------|--------|----------|------------------|
+| `EntityCpntNetwork_ResolveEntityByNetId` | `0x140726090` | ❓ unverified |  | void*(uint64_t* netId, void* replMgr) |
 | `Entity_GetNetComponent` | `0x14030d8b0` | ✅ ok | ✔ | void*(oCEntity* entity) |
 | `Entity_GetNetId` | `0x140726050` | ✅ ok |  | uint32_t(void* entity) |
+| `Entity_GetOwnerPeerId` | `0x140725fd0` | ❓ unverified |  | uint64_t*(uint64_t* out, void* entity) |
 | `Fcm2_OnClosedConnection` | `0x140ac90e0` | ✅ ok |  | void(FullyConnectedMesh2* this, const SystemAddress& addr, RakNetGUID guid, int reason) |
 | `Netcode_Channel_LookupById` | `0x14023bd10` | ✅ ok | ✔ | iter*(void* channel_map, iter* out, uint32_t* event_id) |
 | `Netcode_Channel_Unsubscribe` | `0x1401c18b0` | ✅ ok | ✔ | void(void* node_plus_8, void** sub_slot) |
@@ -373,6 +396,7 @@ Total: **423** symbols across 29 categories.
 | `P2PSession_OnFcm2NewHost` | `0x1408b76e0` | ✅ ok |  | The game's ID_FCM2_NEW_HOST handler -- i.e. where RakNet's FullyConnectedMesh2 host ELE… |
 | `P2PSession_SetState` | `0x14085b4b0` | ✅ ok |  | void(oCDtP2PSessionSceneContext* ctx, int newState) |
 | `P2PSession_StateNames` | `0x140eee920` | 📍 va |  | struct { const char* s; uint32 len; } [14]  // 0x10 stride |
+| `P2PSession_UpsertPeerRecord` | `0x1402a8310` | ❓ unverified |  | void(void* session, uint64_t peerId, void* peerInfo) |
 | `RakNetConnection_Ctor` | `0x140b997b0` | ✅ ok |  | Stormancer::RakNetConnection constructor. Ghidra 2026-08-21: installs Stormancer::IConn… |
 | `RakPeer_Ctor` | `0x140add300` | ✅ ok |  | RakNet::RakPeer* (RakNet::RakPeer* this) |
 | `RakPeer_DefaultTimeoutStore` | `0x140ade1b0` | ✅ ok |  | (code location, not callable) |
@@ -447,10 +471,20 @@ Total: **423** symbols across 29 categories.
 | `Registry_RegisterInstance` | `0x14030c700` | ✅ ok |  | void(void* definition) |
 | `Registry_UnregisterInstance` | `0x14030c780` | ✅ ok | ✔ | void(void*) |
 | `ResourceArchive_Default` | `0x141479580` | 📍 va |  | [2026-11-19: relocated 0x141472240 -> 0x141479580 for the 2026-11-17 patch (2a88a3bd564… |
+| `ResourceArchive_FindByName` | `0x14049d580` | ✅ ok | ✔ | void*(void* archiveMgr, void* nameStr, uint8_t walkLeaf) |
 | `ResourceCache_Parse` | `0x140492fa0` | ✅ ok |  | bool(void* outVector, void* cachePath) |
 | `ResourceCache_Submit` | `0x1404aa930` | ✅ ok |  | void(void* resourceSink, void* entryVector) |
+| `ResourceLibrary_FindLoaded` | `0x14049fdf0` | ✅ ok | ✔ | void*(void* library, void* refBlock, uint64_t flags) |
+| `ResourceLibrary_GetDefault` | `0x1404a1f70` | ✅ ok | ✔ | void*(void* library) |
+| `ResourceLibrary_LoadFromArchive` | `0x1404a0c80` | ✅ ok | ✔ | void(void* library, void* archive, void* refBlock, uint64_t flags, void* outPtr, void* … |
+| `ResourceLibrary_Request` | `0x1404a0630` | ✅ ok | ✔ | void(void* library, void* refBlock, uint64_t flags, void* outPtr, void* callback) |
 | `ResourceRef_Resolve` | `0x140492ad0` | ✅ ok | ✔ | void(void* refBlock, void* classDesc, void** outResolved, void* policy) |
+| `Resource_LoadFromFile` | `0x1404a2a40` | ✅ ok | ✔ | uint8_t(void* resource, uint8_t useCookedPath) |
 | `Resource_LookupByPath` | `0x14049b830` | ✅ ok | ✔ | void*(const char* decoded_path, void*, void*, void*) |
+| `Texture_InitFallback` | `0x14064d330` | ✅ ok | ✔ | void(void* texture) |
+| `g_ResourceArchiveMgr` | `0x141476c40` | 📍 va |  | oCResourceArchiveManager singleton passed to ResourceArchive_FindByName. |
+| `g_TextureLibrary` | `0x14146d300` | 📍 va |  | oCTLibrary<oCTexture> singleton passed to ResourceLibrary_Request (and UiWindow_AddPict… |
+| `oCTexture_Class` | `0x1414773f0` | 📍 va |  | oCTexture class descriptor (oCDtStatusIconStep+0x30, provider 0x53b64d -> g_TextureLibr… |
 
 ## rewards
 
@@ -480,17 +514,30 @@ Total: **423** symbols across 29 categories.
 | `LobbyPlayerName_Registry` | `0x1414775a8` | 📍 va |  | std::string[]  // count at 0x141470270 |
 | `Netcode_PeerCount` | `0x141440a40` | 📍 va |  | uint32_t |
 | `Netcode_PeerSlots` | `0x1414408c0` | 📍 va |  | PeerSlot[]  // 0x60 stride; live count at Netcode_PeerCount |
+| `PauseInfoCpnt_UpdatePeerPauseDisplay` | `0x1402d7510` | ❓ unverified |  | void(void* cpnt, uint64_t peerId) |
+| `StatReport_FindPeerEntry` | `0x1402ebb70` | ❓ unverified |  | void*(void* peerMap, uint64_t* peerId) |
 | `Stormancer_StartMatchmaking` | `0x140916c30` | ✅ ok |  | void(void* stormancer_scene_ctx) |
 
 ## skill
 
 | name | address | status | callable | signature / note |
 |------|---------|--------|----------|------------------|
+| `AbilityController_ConsumeChargeAndStartCooldown` | `0x1402c7f70` | ❓ unverified |  | void(void* ctrl) |
 | `AbilityController_Ctor` | `0x1402c3a80` | ✅ ok |  | void*(void* self) |
+| `AbilityController_OnActivate` | `0x1402c6af0` | ❓ unverified |  | void(void* ctrl) |
+| `AbilityController_OnDeactivate` | `0x1402c72f0` | ❓ unverified |  | void(void* ctrl) |
 | `EntityComponent_Activate` | `0x140711b50` | ✅ ok | ✔ | void(void* unused, oIEntityCpnt* cpnt) |
 | `EntityEventTrigger_Fire` | `0x140712a00` | ✅ ok | ✔ | void(EventTrigger* trig) |
 | `HeroController_AddSkill` | `0x14039fec0` | ✅ ok | ✔ | void(HeroController* hero, oCDtEntityCpntSkillController* ctrl) |
+| `HeroController_CheckRerollThreshold` | `0x1403a42c0` | ❓ unverified |  | uint32_t(void* heroCtrl, uint32_t defaultVal, uint32_t rerollCount) |
+| `HeroController_CountHeldSkills` | `0x1403a0420` | ❓ unverified |  | uint32_t(HeroController* hero) |
+| `HeroController_OnSkillRerollRequested` | `0x1403b34f0` | ❓ unverified |  | void(void* heroCtrl, void* selectionMenu) |
+| `HeroController_RecountSkillCategories` | `0x1403b2860` | ❓ unverified |  | void(HeroController* hero) |
+| `HeroController_RecountSkillTiers` | `0x1403b2590` | ❓ unverified |  | void(HeroController* hero) |
+| `HeroController_RefreshSkillSlotStates` | `0x1403b24a0` | ❓ unverified |  | void(HeroController* hero) |
 | `HeroController_RemoveSkill` | `0x1403a01c0` | ✅ ok | ✔ | void(HeroController* hero, oCDtEntityCpntSkillController* ctrl, bool clear_hud) |
+| `HeroController_RollSkillChoices` | `0x1403b2b80` | ❓ unverified |  | void*(void* heroCtrl, void* outChoices, void* poolCtx) |
+| `SkillController_ComputeUpgradeCost` | `0x1402e9800` | ❓ unverified |  | int64_t(void* skillCtrl) |
 | `SkillController_Ctor` | `0x1402f3740` | ✅ ok |  | void*(void* self) |
 | `SkillController_SetTier` | `0x1402e89b0` | ✅ ok | ✔ | void(oCDtEntityCpntSkillController* ctrl, int32_t tier) |
 
@@ -523,6 +570,10 @@ Total: **423** symbols across 29 categories.
 | `BookPage_OpenChild` | `0x1403dc9f0` | ✅ ok | ✔ | void(void* parentPage, void* desc) |
 | `EntityComponent_RunActivate` | `0x140711c60` | ✅ ok | ✔ | void(oIEntityCpnt* cpnt) |
 | `EntityComponent_RunDeactivate` | `0x140711dc0` | ✅ ok | ✔ | void(oIEntityCpnt* cpnt) |
+| `GameUiCpnt_SetParentWindow` | `0x1407d70f0` | ✅ ok | ✔ | void(void* gameUiCpnt, void* parentWindow) |
+| `GameUiCpnt_UpdateAll` | `0x1407d73c0` | ✅ ok | ✔ | void(void* ctx, void* list) |
+| `GameUiCpnt_UpdatePosition` | `0x1407d7600` | ✅ ok | ✔ | void(void* gameUiCpnt) |
+| `GameUi_Project3dToWindow` | `0x14047ecb0` | ✅ ok | ✔ | void(void* gameUiMgr, void* window, void* worldPos3, void* cameraData, void* screenOffs… |
 | `GameUi_SetVisible` | `0x140551370` | ✅ ok | ✔ | void(void* window, u8 show, u8 instant) |
 | `HeroSelect_ConfirmBlockReason` | `0x1402685f0` | ✅ ok | ✔ | int(void* screen) |
 | `HeroSelect_ConfirmPressed` | `0x1403e1b90` | ✅ ok | ✔ | void(void* screen) |
@@ -552,6 +603,12 @@ Total: **423** symbols across 29 categories.
 | `OptionsMenu_Teardown` | `0x1403f13c0` | ✅ ok | ✔ | void(void* ctrl) |
 | `OptionsMenu_Update` | `0x1403f1c00` | ✅ ok | ✔ | void(void* optionsCtrl) |
 | `PauseMenu_GetActionCallback` | `0x14034d570` | ✅ ok | ✔ | void*(void* pauseMenuCtrl, void* outCallback, uint32_t actionKey, void* unused) |
+| `SandmanMenuUi_OnBuyMagicalObject` | `0x14036bac0` | ❓ unverified |  | void(void* menuCtrl, void* slotViewer) |
+| `SandmanMenuUi_OnBuySkillUpgrade` | `0x14036c350` | ❓ unverified |  | void(void* menuCtrl, void* slotViewer) |
+| `SelectionMenuUiController_OpenChoiceList` | `0x14034b650` | ❓ unverified |  | void(void* menuCtrl, void* viewerTypeDesc, int32_t choiceCount) |
+| `StatusUiViewer_Bind` | `0x140442cf0` | ✅ ok | ✔ | void(void* self) |
+| `StatusUiViewer_RefreshIcon` | `0x140443750` | ✅ ok | ✔ | void(void* self, void* holder) |
+| `Status_FindIconStep` | `0x14024f760` | ✅ ok | ✔ | void*(void* statusRow, float value) |
 | `StringFormat_ArgPointer` | `0x1402bd540` | ❓ unverified |  | void(void** arg, oCString* out, FormatSpec* spec) |
 | `StringFormat_ArgString` | `0x14052a680` | ❓ unverified |  | void(oCString* arg, oCString* out, FormatSpec* spec) |
 | `StringVector_AssignFromArray` | `0x1401ba380` | ✅ ok | ✔ | void(void* vec, const oCString* items, u32 count) |
@@ -564,17 +621,31 @@ Total: **423** symbols across 29 categories.
 | `UiController_UnbindComponent` | `0x140346bd0` | ❓ unverified |  | void(void* uiController) |
 | `UiLabel_MeasureWrapped` | `0x140564700` | ✅ ok | ✔ | float* (void* label, float out[2]) |
 | `UiLabel_New` | `0x14056e200` | ✅ ok | ✔ | oCUILabel* () |
+| `UiLayouter_ApplyPositions` | `0x1407e3f50` | ✅ ok | ✔ | void(void* layouterCpnt, uint32_t cols, uint32_t rows) |
+| `UiLayouter_ClearSpawned` | `0x1407e39a0` | ✅ ok | ✔ | void(void* layouterCpnt) |
+| `UiLayouter_RebuildLayout` | `0x1407e3b40` | ✅ ok | ✔ | void(void* layouterCpnt) |
+| `UiLayouter_SpawnAndLayout` | `0x1407e3630` | ✅ ok | ✔ | void(void* layouterCpnt) |
+| `UiPictureCpnt_SetTexture` | `0x1407dd690` | ✅ ok | ✔ | void(void* pictureCpnt, void* texPtrSlot) |
+| `UiPicture_Draw` | `0x140558270` | ✅ ok | ✔ | void(void* picture, void* renderCtx, void* rect, void* uvRect) |
 | `UiScrollPanel_EnsureVisible` | `0x140554190` | ✅ ok | ✔ | void(void* panel, int top, int bottom) |
 | `UiScrollPanel_Init` | `0x140553ce0` | ✅ ok | ✔ | void(void* panel, uint32_t vertical, uint32_t a, uint8_t b, uint8_t c) |
 | `UiScrollPanel_Layout` | `0x140553e90` | ✅ ok | ✔ | void(void* panel) |
 | `UiScrollPanel_New` | `0x140402450` | ✅ ok | ✔ | oCUIScrollPanel* () |
 | `UiScrollPanel_UpdateBar` | `0x140553f90` | ✅ ok | ✔ | void(void* panel) |
+| `UiWindowCpnt_ApplySize` | `0x1407dff80` | ✅ ok | ✔ | void(void* windowCpnt) |
+| `UiWindowCpnt_ComputeTransformMatrix` | `0x1407e00b0` | ✅ ok | ✔ | void(void* windowCpnt, void* outMat3x2) |
+| `UiWindowCpnt_SetAlphaAndVisible` | `0x1407dff10` | ✅ ok | ✔ | void(void* windowCpnt, float alpha) |
 | `UiWindow_AddChild` | `0x140551f80` | ✅ ok | ✔ | void(void* parent, void* child) |
+| `UiWindow_AddPicture` | `0x140553130` | ✅ ok | ✔ | void*(void* parentWindow, void* resRef) |
 | `UiWindow_Destroy` | `0x14054fea0` | ✅ ok | ✔ | void(void* w) |
+| `UiWindow_FindChildById` | `0x140550e10` | ✅ ok | ✔ | void*(void* rootWindow, void* idPtr) |
+| `UiWindow_FindChildByIdAndType` | `0x140550d80` | ✅ ok | ✔ | void*(void* rootWindow, void* idPtr, void* classDesc) |
 | `UiWindow_FitParentWidth` | `0x140552d50` | ✅ ok | ✔ | void(void* w) |
 | `UiWindow_MeasureChildren` | `0x1405504e0` | ✅ ok | ✔ | int* (void* w, int out[2]) |
 | `UiWindow_RemoveChild` | `0x140552320` | ✅ ok | ✔ | void(void* parent, void* child) |
+| `UiWindow_Render` | `0x1405506f0` | ✅ ok | ✔ | void(void* window, void* renderCtx) |
 | `UiWindow_SetFont` | `0x140550680` | ✅ ok | ✔ | void(void* w, const void* font_ref) |
+| `UiWindow_SetPosition` | `0x1405503f0` | ✅ ok | ✔ | void(void* window, int x, int y) |
 | `UiWindow_SetSize` | `0x140551bb0` | ✅ ok | ✔ | void(void* w, int width, int height) |
 
 ## world

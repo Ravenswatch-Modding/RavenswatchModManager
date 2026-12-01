@@ -8,6 +8,8 @@ are all welcome.
 - **Building a mod?** If it needs something RSMM doesn't have, or you hit a bug, you
   or your AI agent open an issue. The pull request steps below are for people
   developing RSMM itself.
+- **Writing:** Follow [Writing style](apps/docs/src/content/docs/contributing/writing-style.md)
+  for mod descriptions, PRs, docs, and release notes. It applies to people and AI agents.
 - **Set up:** [Development setup](https://docs.rsmm.me/contributing/setup/) covers the
   Python CLI, the desktop app, the website and the loader.
 - **How it fits together:** [Architecture](https://docs.rsmm.me/architecture/overview/).
@@ -34,6 +36,8 @@ are all welcome.
 - **Mods ship data, not code.** New capability goes into the SDK; mods consume it
   through a `manifest.toml` and high-level `R.*` calls. `rsmm lint` enforces this.
   A mod author asks for that capability in an issue.
+- **Build generic surfaces.** A mod's request becomes an SDK capability any mod can use.
+  Keep mod-specific names and cases out of RSMM; the mod adapts.
 - **No hardcoded engine addresses.** RSMM developers add a symbol to
   `data/symbols.json` instead.
 

@@ -16,8 +16,9 @@ from types import SimpleNamespace
 import pytest
 
 from rsmm.cli import compat, lint
-from rsmm.engine import cooked, corpus, named_id
+from rsmm.engine import cooked, corpus, icon_decode, named_id
 from rsmm.engine import status_table as ST
+from rsmm.engine.cooked_schemas.texture import TextureHandler
 from rsmm.sdk.content import ContentDef, ContentError, ContentRegistry
 from rsmm.sdk.kinds import statuses as SK
 
@@ -229,6 +230,37 @@ def test_emit_writes_the_contract_file_and_the_rows(tmp_path):
                       .read_text(encoding="utf-8"))
     assert [(r["look"], r["hidden"], r["combine"]) for r in rows] == \
         [("debuff", False, 3), ("buff", True, 0)]
+    assert [r["icon"] for r in rows] == ["HUD\\Debuff_Chilled.png", ""]
+
+
+def test_emit_cooks_mod_png_and_references_it_from_the_status_row(tmp_path):
+    png = icon_decode.rgba_to_png(bytes([240, 25, 165, 255]) * 16, 4, 4)
+    (tmp_path / "icon.png").write_bytes(png)
+    reg = ContentRegistry(mod_id="frost")
+    reg.register("status", id="Frostbite", name="Frostbite", look="debuff", icon="./icon.png")
+    assets = tmp_path / "assets"
+    written = reg.emit(assets)
+    rows = json.loads((assets / SK.STAGING / "rows.json").read_text(encoding="utf-8"))
+    ref = f"HUD\\RSMM_Status_{SK.status_id('frost', 'Frostbite'):08x}.png"
+    assert rows[0]["icon"] == ref
+    texture = assets / "Ui" / (ref.replace("\\", "/") + ".Texture.dxt")
+    assert texture in written
+    assert texture.read_bytes() == TextureHandler().encode_container(png)
+
+
+@pytest.mark.parametrize("icon, reason", [
+    ("./missing.png", "missing.png"),
+    ("./../outside.png", "inside the mod folder"),
+    ("./broken.png", "not a PNG"),
+])
+def test_invalid_mod_icon_fails_without_partial_status_output(tmp_path, icon, reason):
+    (tmp_path / "broken.png").write_bytes(b"not a PNG")
+    reg = ContentRegistry(mod_id="frost")
+    reg.register("status", id="Frostbite", name="Frostbite", look="debuff", icon=icon)
+    assets = tmp_path / "assets"
+    with pytest.raises(ContentError, match=reason):
+        reg.emit(assets)
+    assert not any(p.is_file() for p in assets.rglob("*"))
 
 
 def test_hud_combine_feeds_only_the_row(tmp_path):

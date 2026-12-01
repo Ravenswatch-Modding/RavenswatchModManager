@@ -13,6 +13,14 @@ import { CheckIcon } from './icons/CheckIcon';
 import { useDialog, useToast } from './toast';
 import './profile-popover.css';
 
+/** Modded time launched from a profile, at minute precision. */
+function playtimeLabel(t: ReturnType<typeof useT>, ms = 0): string {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return t('Not played yet');
+  if (minutes < 60) return t('{m} min played', { m: minutes });
+  return t('{h} h {m} min played', { h: Math.floor(minutes / 60), m: minutes % 60 });
+}
+
 /** Selection and management live beside the mod list they apply to. */
 export function ProfilePopover() {
   const t = useT();
@@ -148,6 +156,10 @@ export function ProfilePopover() {
                               active: enabled,
                               total: profile.loadOrder.length,
                             })}
+                            <span aria-hidden="true"> · </span>
+                            <span className="profile-picker-playtime">
+                              {playtimeLabel(t, profile.playtimeMs)}
+                            </span>
                           </span>
                         </span>
                       </button>

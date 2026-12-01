@@ -93,7 +93,7 @@ rarity      = "Common"
 The `kind = "item"` builder resolves the `base` donor, cooks the new item, and
 `rsmm apply` syncs the game-side registration (versiondef + UsedRscCache). You
 write the manifest; the SDK does the rest. See
-[Authoring mods](/guides/modding/) for every `[[content]]` kind.
+[Mod authoring reference](/reference/mod-authoring/) for every `[[content]]` kind.
 
 ## React to in-game events
 
@@ -130,21 +130,6 @@ end)
 
 These events are observation-grade: they fire after the action and carry the
 event name + sequence, not a live entity handle.
-
-## Call engine functions
-
-This is the last resort. Needing it usually means RSMM is missing something, so
-[open an issue](/guides/agent-instructions/#when-rsmm-is-missing-something)
-instead, and never pass it a pointer.
-
-`data/symbols.json` maps semantic names to engine functions and records each
-one's `cabi`, so a mod calls them like methods — no addresses, no signatures.
-Browse with `rsmm symbols list` or `R.engine.names()`.
-
-```lua
-local res = R.engine.fn.Resource_LookupByPath(path, 0, 0, 0)
--- equivalent: R.engine.call("Resource_LookupByPath", path, 0, 0, 0)
-```
 
 ## Persistent state
 
@@ -232,7 +217,6 @@ local exp = R.exp or { case = function() end, observe = function() end,
 ## More examples in the repo
 
 - `ExampleEvents` — subscribe to in-game events (`enemy_killed`, `unlock_hero`, …) and count them.
-- `ExampleEngineCall` — the last resort: call named engine functions via `R.engine.fn` / `R.engine.call`.
 - `ExampleSeedPin` — pin the run RNG seed with `R.options` + per-mod config (`R.config.get`).
 - `ExampleSdkAll` — exercises the full SDK surface.
 - `ExampleCustomSkill` — relabels one of Aladdin's skills into a custom talent (visible on his level-up cards & Skill Menu). See [Custom skills](/guides/custom-skills/).

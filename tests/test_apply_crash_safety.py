@@ -640,3 +640,24 @@ def test_apply_records_whether_it_was_for_a_launch(install, capsys):
     assert rc == 0
     data = json.loads(state.read_text())
     assert "applied_for" not in data and "steam_buildid" not in data
+
+
+def test_plan_apply_names_the_mod_when_an_override_cannot_be_read(tmp_path, monkeypatch):
+    src = tmp_path / "x"
+    src.write_bytes(b"data")
+
+    class _M:
+        id, enabled = "unreadable-mod", True
+
+        def files(self):
+            return [(src, "_root/readme.txt")]
+
+    def _denied(path):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(apply_mods, "sha256", _denied)
+    with pytest.raises(apply_mods.UnreadableOverride,
+                       match="unreadable-mod: cannot read .*Permission denied"):
+        apply_mods.plan_apply(
+            [_M()], apply_mods.load_asset_map(), tmp_path, tmp_path,
+            apply_mods.State(tmp_path), True)

@@ -1,0 +1,18 @@
+#:schema https://docs.rsmm.me/manifest.schema.json
+# Top-level keys go before [mod]. Files are read in this order.
+include = ["content/items.toml", "content/talents.toml", "content/patches.toml"]
+
+[mod]
+id = "ExampleSplitManifest"
+name = "Split Manifest Example"
+version = "1.0.0"
+author = "RSMM"
+summary = "Organize a mod into separate content and patch files."
+description = "Bans one item and one talent, and changes a stat, using three TOML fragments."
+license = "MIT"
+tags = ["balance"]
+enabled = false
+experimental = true
+
+[requires]
+cli = 51

@@ -69,15 +69,21 @@ def test_apply_moves_sinks_and_adds(chapter, shipped):
                 }
             },
             "removes": {str(b): {"entity": pb.ref, "at": list(pb.pos)}},
-            "adds": [{"entity": prop, "pos": list(pa.pos), "yaw": 0, "scale": 1}],
+            "adds": [{"entity": prop, "pos": list(pa.pos), "yaw": 0, "scale": 1},
+                     {"entity": prop, "pos": list(pa.pos), "quat": [0, 0, 2, 2],
+                      "scale": [1, 2, 3]}],
         },
     )
     after = LP.objects(out)
-    assert len(after) == len(objs) + 1 and len(notes) == 3
+    assert len(after) == len(objs) + 2 and len(notes) == 4
+    # Any rotation (normalised) and per-axis scale for an added object.
+    tilted = after[-1][1]
+    assert tilted.quat == pytest.approx((0, 0, 0.5 ** 0.5, 0.5 ** 0.5), abs=1e-5)
+    assert tilted.scale == pytest.approx((1, 2, 3))
     got = dict(after)
     assert got[b].pos[1] == pytest.approx(pb.pos[1] - SE.SINK)
     assert got[a].scale == (1.5, 1.5, 1.5)
-    assert after[-1][1].ref == prop
+    assert after[-2][1].ref == prop
 
 
 @needs_game
@@ -134,3 +140,19 @@ def test_kind_emit_and_manifest_round_trip(chapter, shipped, tmp_path):
     assert data["mod"]["multiplayer_scope"] == "deterministic-shared"
     assert [c["kind"] for c in data["content"]] == ["scenery"]  # no empty tilegen block
     assert ME.read_manifest(text)["scenery"] == {LEVEL: edits}
+
+
+@needs_game
+def test_an_edit_on_a_reseated_copy_is_checked_against_the_shipped_level(chapter, shipped):
+    """A blank map re-seats (or sinks) the level's objects in its own copy
+    before the author's edits are laid on it. The edit was made against the
+    shipped level, so that is where it is anchored; it lands in the copy."""
+    oid, p = LP.objects(shipped)[3]
+    lower = (p.pos[0], p.pos[1] - 7.0, p.pos[2])
+    reseated = LP.set_transforms(shipped, {oid: (lower, p.quat, p.scale)})
+    edit = {"removes": {str(oid): {"entity": p.ref, "at": list(p.pos)}}}
+    with pytest.raises(SE.SceneryEditError, match="no longer where"):
+        SE.apply(chapter, LEVEL, edit, reseated)
+    out, _notes = SE.apply(chapter, LEVEL, edit, reseated, anchor=shipped)
+    sunk = dict(LP.objects(out))[oid]
+    assert sunk.pos[1] == pytest.approx(p.pos[1] - 7.0 - SE.SINK, abs=1e-3)

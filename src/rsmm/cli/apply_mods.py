@@ -133,11 +133,12 @@ from rsmm.sdk.archive import (
     ArchiveError,
     windows_name,
 )
+from rsmm.sdk.manifest import include_names, include_paths, load_manifest
 from rsmm.sdk.transaction import ApplyTransaction
 
 
 def parse_toml(p: Path) -> dict:
-    return tomllib.loads(p.read_text(encoding="utf-8"))
+    return load_manifest(p)
 
 
 JOURNAL_FILE_NAME = ".rsmm_journal.jsonl"
@@ -388,6 +389,7 @@ class Mod:
         if not manifest.exists():
             raise FileNotFoundError(f"missing manifest: {manifest}")
         tbl = parse_toml(manifest)
+        self.manifest_includes = include_paths(manifest, tbl)
         # Shape checks raise ValueError deliberately, because `discover_mods`
         # already skips-and-warns on that. Valid TOML of the wrong shape
         # (`mod = 5`) used to reach `m.get` and raise AttributeError, which
@@ -741,16 +743,30 @@ def _detail(msg: str) -> None:
         print(msg)
 
 
+def _report_progress(phase: str, completed: int = 0, total: int | None = None) -> None:
+    """Opt-in desktop progress; stdout remains the terminal's human-readable log."""
+    if os.environ.get("RSMM_APPLY_PROGRESS") == "1":
+        print(json.dumps({"applyProgress": {
+            "phase": phase, "completed": completed, "total": total,
+        }}), file=sys.stderr, flush=True)
+
+
 class _Progress:
-    """One self-overwriting counter line, only on an interactive terminal and
-    only when per-file lines are off (they would interleave with it)."""
+    """Terminal counter plus opt-in, throttled desktop progress on stderr."""
 
     def __init__(self, label: str, total: int):
         self.label, self.total, self.n = label, total, 0
         self.live = total > 1 and not _VERBOSE and sys.stdout.isatty()
+        self.last_report = time.monotonic()
+        if total:
+            _report_progress(label, 0, total)
 
     def step(self) -> None:
         self.n += 1
+        now = time.monotonic()
+        if self.n == self.total or now - self.last_report >= 0.1:
+            _report_progress(self.label, self.n, self.total)
+            self.last_report = now
         if self.live:
             frac = self.n / self.total
             line = f"  {self.label} {_term.bar(frac, 24, _ST)} {self.n}/{self.total}"
@@ -1398,6 +1414,17 @@ def _installed_aliases(additions, game_dir: Path) -> list:
     return H.aliases(src.read_text(encoding="utf-8", errors="surrogateescape"))
 
 
+class UnreadableOverride(OSError):
+    """A mod's override file exists but cannot be read (permissions, a
+    file locked by another program). Raised by `plan_apply` so `cmd_apply`
+    can name the mod and the file instead of crashing with a traceback."""
+
+    def __init__(self, mod_id: str, path: Path, cause: OSError):
+        super().__init__(f"{mod_id}: cannot read {path} ({cause.strerror or cause})")
+        self.mod_id = mod_id
+        self.path = path
+
+
 def plan_apply(mods: list[Mod],
                dec2enc: dict[str, str],
                cooking: Path,
@@ -1590,7 +1617,10 @@ def plan_apply(mods: list[Mod],
                 print(f"  [warn] {mod_id}: skipping {src.name} ({e})",
                       file=sys.stderr)
                 continue
-        src_sha = sha256(src)
+        try:
+            src_sha = sha256(src)
+        except OSError as e:
+            raise UnreadableOverride(mod_id, src, e) from e
         # Legacy `src_sha1` entries never match — they're treated as
         # "needs re-apply" which is a no-op shutil.copy2 plus a state
         # rewrite into the sha256 field. See the State docstring.
@@ -2272,74 +2302,144 @@ def _sync_mod_manifests(mods: list[Mod], game_dir: Path, dry_run: bool) -> int:
     Returns the number of files synced.
     """
     game_mods = game_dir / "mods"
-    if not dry_run:
-        game_mods.mkdir(exist_ok=True)
     synced = 0
-
-    if not mods:
-        return synced
     for mod in mods:
-        mod_dir = mod.root
-        manifest = mod_dir / "manifest.toml"
-        if not manifest.is_file():
+        try:
+            synced += _sync_runtime_mod(mod, game_mods, dry_run)
+        except (OSError, ValueError) as e:
+            print(f"  [warn] {mod.id}: skipped runtime sync: {e}", file=sys.stderr)
+    return synced
+
+
+def _runtime_manifest_path(game_mods: Path, mod_name: str, relative: Path) -> Path:
+    """Check every destination component, including the runtime mods root."""
+    target = game_mods
+    for part in ("", mod_name, *relative.parts):
+        target /= part
+        if target.is_symlink():
+            raise ValueError(f"runtime include path uses a symlink: {target}")
+    if not target.resolve().is_relative_to((game_mods / mod_name).resolve()):
+        raise ValueError(f"runtime include path escapes mod folder: {relative}")
+    return target
+
+
+def _sync_runtime_mod(mod: Mod, game_mods: Path, dry_run: bool) -> int:
+    synced = 0
+    mod_dir = mod.root
+    manifest = mod_dir / "manifest.toml"
+    if not manifest.is_file():
+        return 0
+
+    enabled = mod.enabled
+    dst_dir = game_mods / mod_dir.name
+    dst_manifest = _runtime_manifest_path(game_mods, mod_dir.name, Path("manifest.toml"))
+    current = {source.relative_to(mod_dir.resolve()).as_posix(): source
+               for source in mod.manifest_includes}
+    copies = [(source, _runtime_manifest_path(game_mods, mod_dir.name, Path(name)))
+              for name, source in current.items()]
+    previous = []
+    if dst_manifest.is_file():
+        try:
+            previous = include_names(dst_manifest, tomllib.loads(
+                dst_manifest.read_text(encoding="utf-8")))
+        except (OSError, ValueError) as e:
+            # Repair the root, but never infer deletion targets from corrupt data.
+            print(f"  [warn] {mod.id}: cannot read previous runtime includes: {e}",
+                  file=sys.stderr)
+    retired = []
+    current_folded = {name.casefold(): name for name in current}
+    for name in set(previous) - current.keys():
+        alias = current_folded.get(name.casefold())
+        if alias and (dst_dir / alias).exists() and (dst_dir / name).exists():
+            if (dst_dir / alias).samefile(dst_dir / name):
+                continue               # a case-only rename can refer to the same file
+        relative = Path(name)
+        # A former include may still be an ordinary top-level or lang/ sidecar.
+        auxiliary = ((len(relative.parts) == 1 and relative.suffix in _RUNTIME_EXTENSIONS
+                      and relative.name not in _RUNTIME_BLOCKLIST)
+                     or (len(relative.parts) == 2 and relative.parts[0] == "lang"
+                         and relative.suffix in (".toml", ".json")))
+        if auxiliary and (mod_dir / relative).is_file():
             continue
+        retired.append(_runtime_manifest_path(game_mods, mod_dir.name, relative))
 
-        enabled = mod.enabled
-        dst_dir = game_mods / mod_dir.name
-        if not dry_run:                 # a dry run left an empty folder per mod
-            dst_dir.mkdir(exist_ok=True)
-
-        # Sync manifest (always).
-        if _sync_one_file(manifest, dst_dir / "manifest.toml", dry_run):
-            synced += 1
-
-        # Sync or remove init.lua based on enabled flag.
-        src_lua = mod_dir / "init.lua"
-        dst_lua = dst_dir / "init.lua"
-        if enabled and src_lua.is_file():
-            if _sync_one_file(src_lua, dst_lua, dry_run):
-                synced += 1
-        elif not enabled and dst_lua.exists():
+    # Validate all destinations before writing this mod's runtime files. Publish
+    # the root after its fragments; byte comparison also catches archive updates
+    # whose timestamps are older than the installed copies.
+    for source, target in [*copies, (manifest, dst_manifest)]:
+        content = source.read_bytes()
+        # On case-insensitive filesystems an update can rename Content/Items.toml
+        # to content/items.toml without changing its bytes. Keep the stored names
+        # exact too, so the runtime copy passes the same portable-path checks.
+        cursor = game_mods
+        renamed = False
+        for part in target.relative_to(game_mods).parts:
+            child = cursor / part
+            if child.exists() and part not in {p.name for p in cursor.iterdir()}:
+                actual = next(p for p in cursor.iterdir() if p.name.casefold() == part.casefold())
+                if not dry_run:
+                    actual.rename(child)
+                renamed = True
+            cursor = child
+        if target.is_file() and target.read_bytes() == content:
+            synced += renamed
+            continue
+        if not dry_run:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        synced += 1
+    for target in retired:
+        if target.is_file():
             if not dry_run:
-                dst_lua.unlink()
+                target.unlink()
             synced += 1
 
-        # The loader registers a mod's custom statuses from statuses.json; the
-        # `status` kind stages it under assets/ and it is copied from there.
-        staged = mod.assets_dir / "_pending_statuses" / "statuses.json"
-        dst_status = dst_dir / "statuses.json"
-        if enabled and staged.is_file():
-            if _sync_one_file(staged, dst_status, dry_run):
-                synced += 1
-        elif dst_status.exists() and not (mod_dir / "statuses.json").exists():
-            if not dry_run:
-                dst_status.unlink()
+    # Sync or remove init.lua based on enabled flag.
+    src_lua = mod_dir / "init.lua"
+    dst_lua = dst_dir / "init.lua"
+    if enabled and src_lua.is_file():
+        if _sync_one_file(src_lua, dst_lua, dry_run):
+            synced += 1
+    elif not enabled and dst_lua.exists():
+        if not dry_run:
+            dst_lua.unlink()
+        synced += 1
+
+    # The loader registers a mod's custom statuses from statuses.json; the
+    # `status` kind stages it under assets/ and it is copied from there.
+    staged = mod.assets_dir / "_pending_statuses" / "statuses.json"
+    dst_status = dst_dir / "statuses.json"
+    if enabled and staged.is_file():
+        if _sync_one_file(staged, dst_status, dry_run):
+            synced += 1
+    elif dst_status.exists() and not (mod_dir / "statuses.json").exists():
+        if not dry_run:
+            dst_status.unlink()
+        synced += 1
+
+    # Sync top-level auxiliary files so mods can ship data alongside
+    # init.lua (pointer tables, embedded configs, secondary scripts).
+    # Only top-level — never recurse into assets/ or _root/ (lang/ is
+    # copied below, on its own).
+    for src in mod_dir.iterdir():
+        if not src.is_file():
+            continue
+        if src.suffix.lower() not in _RUNTIME_EXTENSIONS:
+            continue
+        if src.name in _RUNTIME_BLOCKLIST or src.name == "init.lua":
+            continue
+        if _sync_one_file(src, dst_dir / src.name, dry_run):
             synced += 1
 
-        # Sync top-level auxiliary files so mods can ship data alongside
-        # init.lua (pointer tables, embedded configs, secondary scripts).
-        # Only top-level — never recurse into assets/ or _root/ (lang/ is
-        # copied below, on its own).
-        for src in mod_dir.iterdir():
-            if not src.is_file():
-                continue
-            if src.suffix.lower() not in _RUNTIME_EXTENSIONS:
-                continue
-            if src.name in _RUNTIME_BLOCKLIST or src.name == "init.lua":
-                continue
-            if _sync_one_file(src, dst_dir / src.name, dry_run):
-                synced += 1
-
-        # lang/ — the mod's translations. The loader reads
-        # <game>/mods/<mod>/lang/<LOCALE>.toml|json for R.i18n.t; without this
-        # copy every translated mod spoke English in game.
-        lang_src = mod_dir / "lang"
-        if lang_src.is_dir():
-            for src in lang_src.iterdir():
-                if src.is_file() and src.suffix.lower() in (".toml", ".json"):
-                    if _sync_one_file(src, dst_dir / "lang" / src.name, dry_run):
-                        synced += 1
-
+    # lang/ — the mod's translations. The loader reads
+    # <game>/mods/<mod>/lang/<LOCALE>.toml|json for R.i18n.t; without this
+    # copy every translated mod spoke English in game.
+    lang_src = mod_dir / "lang"
+    if lang_src.is_dir():
+        for src in lang_src.iterdir():
+            if src.is_file() and src.suffix.lower() in (".toml", ".json"):
+                if _sync_one_file(src, dst_dir / "lang" / src.name, dry_run):
+                    synced += 1
     return synced
 
 
@@ -2782,7 +2882,9 @@ def cmd_apply(args, repo: Path, cooking: Path, game_dir: Path) -> int:
     _write_skipped(requires_gate(mods, game_dir))
     # Materialize [[content]] declarations before computing the asset
     # plan so the emitted files are picked up like any other asset.
+    _report_progress("building")
     emit_content_blocks(mods, game_dir)
+    _report_progress("preparing")
     state = State(cooking)
 
     # If a previous apply crashed mid-write, the stage dir may still be
@@ -2818,8 +2920,14 @@ def cmd_apply(args, repo: Path, cooking: Path, game_dir: Path) -> int:
     )
     restore_flipped_options(mods, state, game_dir, args.dry_run)
 
-    additions, removals, registrations, synthesized = plan_apply(
-        mods, dec2enc, cooking, game_dir, state, args.dry_run)
+    try:
+        additions, removals, registrations, synthesized = plan_apply(
+            mods, dec2enc, cooking, game_dir, state, args.dry_run)
+    except UnreadableOverride as e:
+        # Planning writes nothing, so failing here leaves the install as it was.
+        print(f"{_ST.err('[FAIL]')} {e}. Fix the file's permissions or remove "
+              f"the mod, then apply again.", file=sys.stderr)
+        return 1
 
     # Register/unregister brand-new assets in the engine's master manifest
     # so they're actually loaded (or cleanly dropped). Self-correcting:
@@ -2921,7 +3029,6 @@ def cmd_apply(args, repo: Path, cooking: Path, game_dir: Path) -> int:
         staged: list[tuple[str, str, Path, str]] = []   # enc, mod_id, dest, src_sha
         prog = _Progress("installing", len(additions))
         for enc, src, dest, mod_id in additions:
-            prog.step()
             try:
                 apply_one(enc, src, dest, mod_id, state, args.dry_run,
                           force=bool(getattr(args, "force", False)),
@@ -2936,7 +3043,9 @@ def cmd_apply(args, repo: Path, cooking: Path, game_dir: Path) -> int:
                 # safe direction (the override simply isn't installed).
                 blocked += 1
                 print(f"  {_ST.err(_WARN_TOK)} {e}", file=sys.stderr)
+            prog.step()
         prog.done()
+        _report_progress("finalizing")
         _print_apply_summary(additions, removals, synthesized, blocked, args.dry_run)
         if blocked:
             print(f"  {_ST.err(_WARN_TOK)} "
@@ -2961,6 +3070,7 @@ def cmd_apply(args, repo: Path, cooking: Path, game_dir: Path) -> int:
         print(f"{'Would sync' if args.dry_run else 'Synced'} {manifest_syncs} mod file(s) "
               "(manifests/lua) to game mods directory")
 
+    _report_progress("finalizing")
     if not args.dry_run:
         state.set_enabled_mods([m.id for m in mods if m.enabled])
         _sync_loader_flags(game_dir, mods, state)
@@ -3439,6 +3549,7 @@ def main() -> int:
                          "(otherwise prompts interactively; set "
                          "RSMM_NONINTERACTIVE=1 to require --yes)")
     args = ap.parse_args()
+    _report_progress("preparing")
     if args.no_cache:
         os.environ["RSMM_NO_COOK_CACHE"] = "1"      # read by both caches
     global _VERBOSE
@@ -3504,6 +3615,7 @@ def main() -> int:
     # mods touching different fields of the same cooked file both take
     # effect. Disable with --no-merge.
     if not args.no_merge:
+        _report_progress("building")
         try:
             from rsmm.cli.merge import build_merged_mod
             out, conflicts = build_merged_mod(game_dir)

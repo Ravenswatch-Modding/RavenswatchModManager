@@ -653,111 +653,115 @@
   padding: 1rem 1.25rem;
   color: hsl(var(--foreground));
 }
-.md-editor-themed .w-md-editor-preview h1,
-.md-editor-themed .w-md-editor-preview h2,
-.md-editor-themed .w-md-editor-preview h3,
-.md-editor-themed .w-md-editor-preview h4,
-.md-editor-themed .w-md-editor-preview h5,
-.md-editor-themed .w-md-editor-preview h6,
-.md-editor-themed .w-md-editor-preview p,
-.md-editor-themed .w-md-editor-preview li,
-.md-editor-themed .w-md-editor-preview td,
-.md-editor-themed .w-md-editor-preview th,
-.md-editor-themed .w-md-editor-preview strong,
-.md-editor-themed .w-md-editor-preview em {
-  color: hsl(var(--foreground));
-}
-.md-editor-themed .w-md-editor-preview a {
-  color: hsl(var(--primary));
-}
-.md-editor-themed .w-md-editor-preview blockquote {
-  border-left-color: hsl(var(--border));
-  color: hsl(var(--muted-foreground));
-}
-.md-editor-themed .w-md-editor-preview code {
-  background: hsl(var(--muted));
-  color: hsl(var(--foreground));
+/* The client renderer and live editor both put their prose in an inner
+ * .wmde-markdown, not .w-md-editor-preview. Theme its own tokens so tables,
+ * code and heading anchors cannot fall back to the library's GitHub palette.
+ * The wrapper's color-mode attribute gives these tokens higher specificity
+ * than the library's dark/light selectors, even when its CSS loads later. */
+.md-editor-themed[data-color-mode] .wmde-markdown {
+  font-size: inherit;
+  --color-fg-default: hsl(var(--foreground));
+  --color-fg-muted: hsl(var(--muted-foreground));
+  --color-fg-subtle: hsl(var(--smoke));
+  --color-canvas-default: transparent;
+  --color-canvas-subtle: hsl(var(--muted) / 0.6);
+  --color-border-default: hsl(var(--border));
+  --color-border-muted: hsl(var(--border));
+  --color-neutral-muted: hsl(var(--muted) / 0.6);
+  --color-accent-fg: hsl(var(--gilt));
+  --color-accent-emphasis: hsl(var(--primary));
 }
 
-/* User-written Markdown rendered on the server (`ServerProse`): mod
-   descriptions, guide bodies, collection descriptions. Tailwind's preflight
-   strips every element back to plain text and this site has no typography
-   plugin, so without these rules a heading was the size of a paragraph, a list
-   had no bullets and a code block had no box. Every guide read as one wall of
-   text. `renderMarkdown` demotes headings one level, so h2 is the largest an
-   author can produce. */
-.user-prose {
+/* One prose theme for server descriptions, client fallbacks, release notes,
+ * guides, collections and editor previews. Tailwind resets list markers; the
+ * library does not restore top-level bullets. The scoped client selector also
+ * outranks its lazily loaded CSS, so route/load order cannot change the theme.
+ * Server headings are demoted one level by renderMarkdown; client previews
+ * can still contain h1. Keep these rules away from the editor's source layer. */
+:is(.user-prose, .md-editor-themed .wmde-markdown) {
+  color: hsl(var(--foreground));
+  background: transparent;
+  font-family: var(--font-body), system-ui, sans-serif;
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
-.user-prose > * + * {
+:is(.user-prose, .md-editor-themed .wmde-markdown) > * {
+  margin-block: 0;
+}
+:is(.user-prose, .md-editor-themed .wmde-markdown) > * + * {
   margin-top: 0.9em;
 }
-.user-prose > :first-child {
+:is(.user-prose, .md-editor-themed .wmde-markdown) > :first-child {
   margin-top: 0;
 }
-.user-prose :is(h2, h3, h4, h5, h6) {
+:is(.user-prose, .md-editor-themed .wmde-markdown) :is(h1, h2, h3, h4, h5, h6) {
+  padding: 0;
+  border: 0;
   font-family: var(--font-display), Georgia, serif;
   font-weight: 700;
   line-height: 1.25;
   color: hsl(var(--parchment));
 }
-.user-prose > :is(h2, h3, h4, h5, h6):not(:first-child) {
+:is(.user-prose, .md-editor-themed .wmde-markdown) > :is(h1, h2, h3, h4, h5, h6):not(:first-child) {
   margin-top: 1.5em;
 }
-.user-prose h2 {
+:is(.user-prose, .md-editor-themed .wmde-markdown) h1 {
+  font-size: 1.9rem;
+}
+:is(.user-prose, .md-editor-themed .wmde-markdown) h2 {
   font-size: 1.6rem;
 }
-.user-prose h3 {
+:is(.user-prose, .md-editor-themed .wmde-markdown) h3 {
   font-size: 1.3rem;
 }
-.user-prose h4 {
+:is(.user-prose, .md-editor-themed .wmde-markdown) h4 {
   font-size: 1.12rem;
 }
-.user-prose :is(h5, h6) {
+:is(.user-prose, .md-editor-themed .wmde-markdown) :is(h5, h6) {
   font-size: 1rem;
 }
-.user-prose strong {
+:is(.user-prose, .md-editor-themed .wmde-markdown) strong {
   font-weight: 700;
   color: hsl(var(--parchment));
 }
-.user-prose a {
+:is(.user-prose, .md-editor-themed .wmde-markdown) a {
   color: hsl(var(--gilt));
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.user-prose a:hover {
+:is(.user-prose, .md-editor-themed .wmde-markdown) a:hover {
   color: hsl(var(--parchment));
 }
-.user-prose ul {
+:is(.user-prose, .md-editor-themed .wmde-markdown) ul {
   list-style: disc;
   padding-left: 1.5em;
 }
-.user-prose ol {
+:is(.user-prose, .md-editor-themed .wmde-markdown) ol {
   list-style: decimal;
   padding-left: 1.5em;
 }
-.user-prose li + li,
-.user-prose li > :is(ul, ol) {
+:is(.user-prose, .md-editor-themed .wmde-markdown) li + li,
+:is(.user-prose, .md-editor-themed .wmde-markdown) li > :is(ul, ol) {
   margin-top: 0.3em;
 }
-.user-prose li::marker {
+:is(.user-prose, .md-editor-themed .wmde-markdown) li::marker {
   color: hsl(var(--smoke));
 }
-.user-prose blockquote {
+:is(.user-prose, .md-editor-themed .wmde-markdown) blockquote {
   border-left: 3px solid hsl(var(--border));
-  padding-left: 1em;
+  padding: 0 0 0 1em;
   color: hsl(var(--muted-foreground));
 }
-.user-prose code {
+:is(.user-prose, .md-editor-themed .wmde-markdown) code {
   font-family: var(--font-mono), ui-monospace, monospace;
   font-size: 0.875em;
   background: hsl(var(--muted) / 0.6);
   border-radius: 4px;
   padding: 0.1em 0.35em;
 }
-.user-prose pre {
+:is(.user-prose, .md-editor-themed .wmde-markdown) pre {
   overflow-x: auto;
+  font-family: var(--font-mono), ui-monospace, monospace;
   background: hsl(var(--background));
   border: 1px solid hsl(var(--border));
   border-radius: var(--radius-sm);
@@ -765,29 +769,33 @@
   font-size: 0.875rem;
   line-height: 1.6;
 }
-.user-prose pre code {
+:is(.user-prose, .md-editor-themed .wmde-markdown) pre code {
   background: none;
   padding: 0;
   font-size: inherit;
 }
-.user-prose img {
+:is(.user-prose, .md-editor-themed .wmde-markdown) img {
   max-width: 100%;
   height: auto;
   border-radius: var(--radius-sm);
 }
-.user-prose hr {
+:is(.user-prose, .md-editor-themed .wmde-markdown) hr {
+  height: 0;
+  padding: 0;
+  background: none;
+  border: 0;
   border-top: 1px solid hsl(var(--border));
   margin-block: 1.5em;
 }
 /* A wide table scrolls inside itself instead of widening the page. */
-.user-prose table {
+:is(.user-prose, .md-editor-themed .wmde-markdown) table {
   display: block;
   max-width: 100%;
   overflow-x: auto;
   border-collapse: collapse;
   font-size: 0.925em;
 }
-.user-prose :is(th, td) {
+:is(.user-prose, .md-editor-themed .wmde-markdown) :is(th, td) {
   border: 1px solid hsl(var(--border));
   padding: 0.4em 0.75em;
   text-align: left;
@@ -795,13 +803,13 @@
      per line; a table keeps its words and scrolls instead. */
   overflow-wrap: normal;
 }
-.user-prose :is(th, td)[align="center"] {
+:is(.user-prose, .md-editor-themed .wmde-markdown) :is(th, td)[align="center"] {
   text-align: center;
 }
-.user-prose :is(th, td)[align="right"] {
+:is(.user-prose, .md-editor-themed .wmde-markdown) :is(th, td)[align="right"] {
   text-align: right;
 }
-.user-prose th {
+:is(.user-prose, .md-editor-themed .wmde-markdown) th {
   background: hsl(var(--muted) / 0.35);
   font-weight: 700;
 }
@@ -849,6 +857,284 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .faq-item summary span {
+    transition: none;
+  }
+}
+
+/* A cinematic backdrop with a single, fanned-card path into the registry. */
+.home-intro {
+  position: relative;
+  isolation: isolate;
+  max-width: 1600px;
+  margin: 1rem auto 5rem;
+  width: calc(100% - 3rem);
+  border-radius: 16px;
+  background: hsl(var(--pitch));
+}
+.home-intro-media {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.home-intro-media img,
+.home-intro-media video {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.home-intro-media::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+      90deg,
+      hsl(var(--pitch) / 0.94),
+      hsl(var(--pitch) / 0.8) 38%,
+      hsl(var(--pitch) / 0.24) 75%
+    ), linear-gradient(0deg, hsl(var(--pitch) / 0.9), hsl(var(--pitch) / 0.08) 75%);
+}
+.home-intro-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(2rem, 4vw, 4rem);
+  min-height: 680px;
+  padding: 4rem clamp(2rem, 4vw, 4rem);
+}
+.home-intro-copy {
+  min-width: 0;
+  max-width: 34rem;
+}
+.home-intro h1 {
+  font-size: clamp(3rem, 5.5vw, 5.5rem);
+  text-wrap: balance;
+}
+.home-intro h1 span {
+  display: block;
+}
+.home-intro-description {
+  max-width: 31rem;
+  margin-top: 1.5rem;
+  color: hsl(var(--parchment) / 0.88);
+  font-size: 1.25rem;
+  line-height: 1.6;
+}
+.home-intro-download {
+  max-width: 24rem;
+  margin-top: 2rem;
+}
+.home-intro-platforms {
+  margin-top: 0.75rem;
+  color: hsl(var(--parchment) / 0.75);
+  font-size: 0.9375rem;
+}
+.home-intro-playback {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: hsl(var(--parchment));
+  background: hsl(var(--pitch) / 0.8);
+}
+.home-intro-playback:hover {
+  background: hsl(var(--pitch));
+}
+.home-mod-stack {
+  display: flow-root;
+  min-width: 0;
+  width: 100%;
+  max-width: 560px;
+  justify-self: end;
+  border-radius: 16px;
+  -webkit-tap-highlight-color: transparent;
+}
+.home-mod-stack-cards {
+  position: relative;
+  display: block;
+  aspect-ratio: 1.25;
+  margin-bottom: 6rem;
+}
+.home-mod-stack-card {
+  position: absolute;
+  display: block;
+  width: 72%;
+  /* Keep the hit area still while the artwork lifts, so edge hovers are stable. */
+}
+.home-mod-stack-card[data-position="0"] {
+  z-index: 3;
+  top: 36.5%;
+  left: 27%;
+  transform: rotate(9deg);
+}
+.home-mod-stack-card[data-position="1"] {
+  z-index: 2;
+  top: 19.5%;
+  left: 15.5%;
+  transform: rotate(-2.5deg);
+}
+.home-mod-stack-card[data-position="2"] {
+  z-index: 1;
+  top: 27%;
+  left: 0;
+  transform: rotate(-13.5deg);
+}
+.home-mod-stack-surface {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  padding: 8px 8px 0;
+  border-radius: 18px;
+  background: hsl(var(--surface-raised));
+  color: hsl(var(--parchment));
+  box-shadow: 0 0 0 1px hsl(var(--gilt) / 0.1), 0 24px 48px -12px rgb(0 0 0 / 0.6);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.home-mod-stack-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  opacity: 0.5;
+  /* Light catches the upper-left rim and falls into shade at the lower right. */
+  background: linear-gradient(
+    135deg,
+    hsl(var(--parchment) / 0.95),
+    hsl(var(--gilt) / 0.45) 22%,
+    hsl(var(--parchment) / 0.08) 42%,
+    hsl(var(--pitch) / 0.08) 60%,
+    hsl(var(--pitch) / 0.7) 82%,
+    hsl(var(--pitch) / 0.3)
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+.home-mod-stack-art {
+  position: relative;
+  display: grid;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background: hsl(var(--surface-raised));
+  color: hsl(var(--gilt));
+}
+.home-mod-stack-art img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.home-mod-stack-card-copy {
+  display: block;
+  padding: 1rem 1.25rem;
+  text-align: center;
+}
+.home-mod-stack-name {
+  display: block;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: clamp(1.125rem, 1.65vw, 1.5rem);
+  font-weight: 800;
+  line-height: 1.2;
+}
+.home-mod-stack-description {
+  display: block;
+  margin-top: 0.375rem;
+  font-size: 1rem;
+  line-height: 1.4;
+}
+.home-mod-stack-empty {
+  display: flex;
+  min-height: 18rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  color: hsl(var(--parchment));
+}
+.home-mod-stack-empty > span:first-of-type {
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 2rem;
+}
+.home-mod-stack-cards[data-count="1"] .home-mod-stack-card {
+  left: 20%;
+  top: 15%;
+}
+@media (hover: hover) {
+  .home-mod-stack-card:hover {
+    z-index: 4;
+  }
+  .home-mod-stack-card:hover .home-mod-stack-surface {
+    transform: translateY(-12px) scale(1.04);
+  }
+}
+@media (max-width: 1000px) {
+  .home-intro-content {
+    gap: 2rem;
+    padding-inline: 2rem;
+  }
+  .home-intro h1 {
+    font-size: clamp(2.75rem, 5.5vw, 4rem);
+  }
+}
+@media (max-width: 760px) {
+  .home-intro {
+    width: calc(100% - 2rem);
+    margin-block: 0.5rem 3.5rem;
+  }
+  .home-intro-content {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3rem;
+    min-height: auto;
+    padding: 3rem 1.5rem 4.5rem;
+  }
+  .home-intro-media::after {
+    background: linear-gradient(
+      180deg,
+      hsl(var(--pitch) / 0.84),
+      hsl(var(--pitch) / 0.7) 45%,
+      hsl(var(--pitch) / 0.86)
+    );
+  }
+  .home-intro h1 {
+    font-size: clamp(2.5rem, 8.5vw, 4rem);
+    text-align: center;
+  }
+  .home-intro-description {
+    font-size: 1.125rem;
+    line-height: 1.6;
+  }
+  .home-intro-download {
+    max-width: 100%;
+  }
+  .home-mod-stack {
+    width: 84%;
+    max-width: 360px;
+    justify-self: center;
+  }
+  .home-mod-stack-card-copy {
+    padding: 0.75rem 1rem;
+  }
+  .home-mod-stack-description {
+    font-size: 0.875rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-mod-stack-surface {
     transition: none;
   }
 }

@@ -53,9 +53,13 @@ def _looks_like_ref(s: bytes) -> bool:
     return s.lower().endswith(_ASSET_EXTS_B)
 
 
-#: Offsets whose u32 (little-endian) is in 1..=_MAX_REF (300 = 0x012c).
-_LEN_AT = re.compile(
-    rb"(?=[\x01-\xff]\x00\x00\x00|[\x00-\x2c]\x01\x00\x00)")
+#: Maximal runs of printable bytes long enough to be a ref. A ref's u32
+#: length prefix is at most 300 (0x012c), so its top byte is always 0x00:
+#: every ref's string therefore STARTS a printable run (and, being printable
+#: itself, is a prefix of it). Testing only run starts finds the same refs as
+#: testing every offset whose u32 is a plausible length, at a fraction of the
+#: candidates (a level has millions of those and a few thousand runs).
+_RUN = re.compile(rb"[\x20-\x7e]{%d,}" % _MIN_REF)
 
 
 def _split_refs(concat: bytes) -> tuple[list[str], list[str], list[int]]:
@@ -65,27 +69,31 @@ def _split_refs(concat: bytes) -> tuple[list[str], list[str], list[int]]:
     literal (len == len(refs)+1) is the trailing chunk. `ref_offsets[i]` is
     the byte offset of `refs[i]`'s string data within `concat` (for mapping
     edits back to a section).
+
+    A ref is a u32 length in 1..300 followed by that many printable bytes that
+    look path-like (`_looks_like_ref`), scanned left to right, never starting
+    its length prefix inside the previous ref.
     """
     literals: list[str] = []
     refs: list[str] = []
     offsets: list[int] = []
-    n = len(concat)
-    i = 0
+    end = 0                       # end of the last accepted ref
     lit_start = 0
-    for m in _LEN_AT.finditer(concat):
-        pos = m.start()
-        if pos < i:
+    unpack = struct.unpack_from
+    for m in _RUN.finditer(concat):
+        at = m.start()
+        i = at - 4                # where the length prefix would sit
+        if i < end:
             continue
-        i = pos
-        ln = struct.unpack_from("<I", concat, i)[0]
-        if i + 4 + ln <= n:
-            cand = concat[i + 4:i + 4 + ln]
-            if _looks_like_ref(cand):
-                literals.append(concat[lit_start:i].hex())
-                refs.append(cand.decode("utf-8", errors="replace"))
-                offsets.append(i + 4)
-                i = i + 4 + ln
-                lit_start = i
+        (ln,) = unpack("<I", concat, i)
+        if not (_MIN_REF <= ln <= _MAX_REF) or ln > m.end() - at:
+            continue
+        cand = concat[at:at + ln]
+        if b"\\" in cand or b"/" in cand or cand.lower().endswith(_ASSET_EXTS_B):
+            literals.append(concat[lit_start:i].hex())
+            refs.append(cand.decode("utf-8", errors="replace"))
+            offsets.append(at)
+            end = lit_start = at + ln
     literals.append(concat[lit_start:].hex())
     return literals, refs, offsets
 

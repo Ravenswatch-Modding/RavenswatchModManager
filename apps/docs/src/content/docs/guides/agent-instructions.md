@@ -7,6 +7,10 @@ For AI agents helping someone build a mod with Ravenswatch Mod Manager (RSMM). Y
 
 Read [Agent quick start](https://docs.rsmm.me/guides/agent-quick-start/) first, unless it sent you here.
 
+Follow [Writing style](/contributing/writing-style/) for the mod's description,
+README, in-game text, release notes, and issue reports. Review the finished text
+against its checklist before sharing it.
+
 ## The one rule: RSMM changes go through an issue
 
 **Never push to RSMM and never open a pull request against it.** RSMM is `Ravenswatch-Modding/RavenswatchModManager`. The rule covers direct pushes, branches, pull requests from a fork, and draft pull requests, however small the fix and even if the account you are using has write access.
@@ -52,7 +56,7 @@ Always, before the first line of a mod:
 
 1. [Mods ship data, not code](https://docs.rsmm.me/concepts/data-not-code/): the rule everything else follows from.
 2. [The mod lifecycle](https://docs.rsmm.me/concepts/mod-lifecycle/): how a mod gets into the game and back out.
-3. [Authoring mods](https://docs.rsmm.me/guides/modding/): the main reference. Read up to "Recipes", then the sections your mod touches.
+3. [Authoring mods](https://docs.rsmm.me/guides/modding/): the design workflow. Then use the [Mod authoring reference](/reference/mod-authoring/) for the fields and recipes your feature needs.
 4. [Content kinds & confidence](https://docs.rsmm.me/reference/sdk-api/kinds/): what can be added or changed, and how proven each kind is.
 
 Then by what the mod does:
@@ -63,10 +67,10 @@ Then by what the mod does:
 | Adds or edits items | [Custom items](https://docs.rsmm.me/guides/custom-items/) |
 | Adds or edits enemies, bosses | [Custom enemies](https://docs.rsmm.me/guides/custom-enemies/) |
 | Changes talents | [Talent modding, step by step](https://docs.rsmm.me/guides/talent-tutorial/), [Advanced talent modding](https://docs.rsmm.me/guides/talent-tutorial-advanced/), [Talent name lookup](https://docs.rsmm.me/reference/talent-names/) |
-| Changes numbers | "Numeric balance" in [Authoring mods](https://docs.rsmm.me/guides/modding/) |
-| Runs Lua in game | "Lua-scripted mod" and every `R.*` section in [Authoring mods](https://docs.rsmm.me/guides/modding/), then the [Lua gameplay API](https://docs.rsmm.me/reference/lua-api/) |
-| Reacts to events | "Events" and "Event payloads" in [Authoring mods](https://docs.rsmm.me/guides/modding/), [Event systems](https://docs.rsmm.me/reverse-engineering/event-systems/) |
-| Will be published | "Don't ship vanilla bytes" and "Online play" in [Authoring mods](https://docs.rsmm.me/guides/modding/), `rsmm pack` and `rsmm publish` in the [CLI reference](https://docs.rsmm.me/reference/cli/) |
+| Changes numbers | [Numeric balance](/reference/mod-authoring/#numeric-balance--modifier--camp-difficulty) |
+| Runs Lua in game | [Lua-scripted mod](/reference/mod-authoring/#lua-scripted-mod) and the [Lua gameplay API](https://docs.rsmm.me/reference/lua-api/) |
+| Reacts to events | [Events](/reference/mod-authoring/#events), [Event payloads](/reference/mod-authoring/#event-payloads), and [Event systems](https://docs.rsmm.me/reverse-engineering/event-systems/) |
+| Will be published | [Packaging rules](/reference/mod-authoring/#dont-ship-vanilla-bytes), [Online play](/reference/mod-authoring/#online-play-client-only-and-gameplay-mods), `rsmm pack` and `rsmm publish` in the [CLI reference](https://docs.rsmm.me/reference/cli/) |
 
 Not set up yet: [Set up the modding tools](https://docs.rsmm.me/getting-started/modding-tools/). Something broken: [Troubleshooting](https://docs.rsmm.me/getting-started/troubleshooting/), then `rsmm doctor`.
 
@@ -85,7 +89,7 @@ Not set up yet: [Set up the modding tools](https://docs.rsmm.me/getting-started/
 
 ### When sources disagree
 
-Trust `rsmm lint`, then the Lua SDK source (the module's header comment), then Authoring mods and the Lua API page, then everything else. Known out-of-date spot:
+Trust `rsmm lint`, then the Lua SDK source (the module's header comment), then the Mod authoring reference and the Lua API page, then everything else. Known out-of-date spot:
 
 - The reverse-engineering pages show raw engine calls, hooks and memory access (`rsmm.call`, `rsmm.hook`, `rsmm.write_*`) from a mod's `init.lua`. Follow [Off limits](#off-limits) instead.
 
@@ -93,13 +97,19 @@ Trust `rsmm lint`, then the Lua SDK source (the module's header comment), then A
 
 A mod is data: a `manifest.toml` and the assets it uses, plus Lua where needed. A Python script is never the deliverable. `rsmm lint` fails any `*.py` in a mod except the `on_disable.py` lifecycle hook, and an SDK generator stays outside the mod folder.
 
-Use the first of these that can do the job:
+Describe what the player should experience, including when it starts, stops, and can happen again. For each part, use the first option that can express it.
 
 1. **A `[[patch]]`** in `manifest.toml` for a number, a texture swap or a plaintext field. Patches from different mods merge.
 2. **A content definition**, in its own folder (`items/ember_charm/item.toml`) or as `[[content]]`, for something new or changed. Each content kind is rated `confirmed`, `experimental` or `guess`, and one rated below `confirmed` needs `experimental = true` under `[mod]` (`sdk.Mod(..., experimental=True)` in an SDK generator).
 3. **An asset override** under `assets/`. One mod owns the whole file, so two mods overriding the same file conflict.
-4. **`init.lua`** at the mod root (not `main.lua` or `scripts/main.lua`), for behaviour that depends on what happens during a run.
+4. **`init.lua`** at the mod root (not `main.lua` or `scripts/main.lua`), for decisions the supported cooked definitions cannot express. All game interaction from Lua must go through the public, high-level SDK.
 5. **An issue**, when none of the above can do it.
+
+Cooked definitions can describe runtime triggers, conditions, and timers. Check
+the relevant kind and fields before moving a rule into Lua. For a Lua dependency,
+verify the public SDK call and its prerequisites. If it relies on an engine
+event, look up only the events relevant to the feature and confirm the timing,
+payload, and repeat behavior in a focused playtest.
 
 Aim for mods that feel built into the game: its own menus, key bindings and events before anything drawn on top or forced every frame. For settings, a `config_schema.toml` gives the mod rows in Settings > Mods. For keys, `R.input.keybinds` adds rows to the game's Controls menu. `R.overlay` is for data the game has nowhere to show.
 
@@ -195,7 +205,7 @@ A namespace can be missing. If a submodule fails to load, or the player's loader
 | Players and network state | `R.player`, `R.lobby`, `R.net` |
 | Recording what a playtest showed | `R.exp` |
 
-A name in this table is not proof that it works. Some calls are experimental, some are kept only for older mods, and a few are placeholders that log "NOT IMPLEMENTED". Before using one, read its section in [Authoring mods](https://docs.rsmm.me/guides/modding/) or the [Lua gameplay API](https://docs.rsmm.me/reference/lua-api/), then the source comment for anything the docs leave open.
+A name in this table is not proof that it works. Some calls are experimental, some are kept only for older mods, and a few are placeholders that log "NOT IMPLEMENTED". Before using one, read its section in the [Mod authoring reference](/reference/mod-authoring/#lua-scripted-mod) or the [Lua gameplay API](https://docs.rsmm.me/reference/lua-api/), then the source comment for anything the docs leave open.
 
 In a clone, submodules are `src/loader/lua/rsmm/<name>.lua` (the file name can differ: `R.game` is `gamevalues.lua`) and the core is `src/loader/lib/rsmm.lua`. The comment above a namespace says what it owns, what was seen working in game, and its limits. `data/contracts/r_surface.txt` lists the names that exist.
 
@@ -210,7 +220,7 @@ Lint doesn't catch all of these, but leave them alone too:
 
 - Any name starting with an underscore, such as `R.stat._set`.
 - `R.debug` and `R.watch`, unless the mod is a debugging tool. `R.debug` needs the mod tagged `debug` or `test`.
-- `R.engine.call` and `R.engine.fn`. They reach a few hundred named functions. They pass lint, but needing one usually means a producer is missing, so write the issue. If the author decides to use one anyway, never pass it a pointer: that has been behind the loader's in-game crashes.
+- The loader's native `rsmm` table and direct engine calls, including `R.engine.call`, `R.engine.call_safe`, and `R.engine.fn`, are RSMM internals. If the mod needs a capability the public SDK lacks, follow [When RSMM is missing something](#when-rsmm-is-missing-something).
 
 ### Runtime rules
 
@@ -219,7 +229,7 @@ Lint doesn't catch all of these, but leave them alone too:
 - **Wait for the hero.** Calls that act on the hero refuse until the hero's first attack or ability. `R.give.ready()` says when.
 - **Each mod has its own Lua state.** Globals aren't shared. Signal with `R.emit` and `R.on`, and call with `R.api.expose` and `R.api.require`. Only data crosses: no functions as arguments or results.
 - **There is no `io` and no `debug`.** Save with `R.kv`; read settings with `R.config`.
-- **Keep handlers short.** Many run inside the game's own code.
+- **Keep handlers short.** Many run inside the game's own code. Prefer an event for the state change you care about. If polling is necessary, limit its frequency and the state it reads.
 - **Undo what you hold.** Pair `R.control.lock()` with `R.control.release()`. List pinned game options under `restore_options` in the manifest.
 - **Online, mods are sorted by what they do.** `rsmm modpack` says whether a mod counts as client-only or gameplay, and why. Set `multiplayer_scope` to match.
 
@@ -237,6 +247,7 @@ rsmm restore --all   # undo everything
 
 - `enabled = true` must be in the manifest, or `rsmm apply` skips the mod. Examples ship with it off.
 - No line about the mod in the log usually means the loader isn't installed or the mod is off. `rsmm doctor` checks the loader.
+- First prove one complete path in game. Check the qualifying action, an action that should have no effect, and how the behavior resets or expires. If runtime cost matters, measure how often the handler runs and how much work it does.
 - Lint passing means the mod is well formed. It doesn't mean it works. Only the game shows that, and the author is usually the one playing, so tell them exactly what to do in game and what they should see.
 - Report honestly: say what was linted, what was seen in game and by whom, and what is untested.
 - Before explaining a bug, settle what the author actually saw. Ask one question if the report could mean two things.

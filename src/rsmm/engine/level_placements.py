@@ -576,9 +576,25 @@ def add_placement(level_bytes: bytes, ref: str,
     record in the stream is not an ordinary placement but the tail, and copying
     it spliced the stream's ending into its middle — cannot arise here.
     """
+    return add_placements(level_bytes, [(ref, pos, quat, scale)], after=after)
+
+
+def add_placements(level_bytes: bytes, items, after: str | None = None) -> bytes:
+    """`add_placement` for many objects: ``items`` is ``(ref, pos, quat, scale)``
+    tuples. One parse and one rewrite instead of one per object (adding them
+    one by one re-walked the whole level each time: 1084 objects took 96 s).
+
+    The bytes are those of adding them one at a time: every copy differs from
+    the template only in the transform and entity ref it rewrites, so the
+    template the next add would pick (the last block of the modal class) is
+    the same block in every way that is copied.
+    """
+    items = list(items)
+    if not items:
+        return level_bytes
     cf, sec, inner = _inner(level_bytes)
     g = _graph(inner)
-    if g.count > _MAX_OBJECTS - 1:
+    if g.count + len(items) > _MAX_OBJECTS:
         raise LevelPlacementError(f"level already holds {g.count} objects")
 
     cands = [(i, p, got)
@@ -607,14 +623,17 @@ def add_placement(level_bytes: bytes, ref: str,
     tmpl_i, tmpl, (_ref, tr, _got) = next(
         c for c in reversed(cands) if g.class_idx[c[0]] == modal)
 
-    block = bytearray(tmpl)
-    struct.pack_into("<3f", block, tr, *pos)
-    struct.pack_into("<4f", block, tr + 12, *quat)
-    struct.pack_into("<3f", block, tr + 28, *scale)
-    k, ln = _entity_ref_span(bytes(block))
-    raw = ref.encode("utf-8")
-    block[k:k + 4 + ln] = struct.pack("<I", len(raw)) + raw
-    return _append(cf, sec, inner, g, bytes(block), g.class_idx[tmpl_i])
+    blocks = []
+    for ref, pos, quat, scale in items:
+        block = bytearray(tmpl)
+        struct.pack_into("<3f", block, tr, *pos)
+        struct.pack_into("<4f", block, tr + 12, *quat)
+        struct.pack_into("<3f", block, tr + 28, *scale)
+        k, ln = _entity_ref_span(bytes(block))
+        raw = ref.encode("utf-8")
+        block[k:k + 4 + ln] = struct.pack("<I", len(raw)) + raw
+        blocks.append(bytes(block))
+    return _append(cf, sec, inner, g, blocks, g.class_idx[tmpl_i])
 
 
 def copy_object(level_bytes: bytes, has: bytes, swaps: dict[bytes, bytes], *,
@@ -647,18 +666,19 @@ def copy_object(level_bytes: bytes, has: bytes, swaps: dict[bytes, bytes], *,
         (n,) = struct.unpack_from("<I", block, 4)
         raw = rename.encode("utf-8")
         block = block[:4] + struct.pack("<I", len(raw)) + raw + block[8 + n:]
-    return _append(cf, sec, inner, g, block, g.class_idx[i])
+    return _append(cf, sec, inner, g, [block], g.class_idx[i])
 
 
-def _append(cf, sec: bytes, inner: bytes, g: _Graph, block: bytes, cls: int) -> bytes:
-    if g.count > _MAX_OBJECTS - 1:
+def _append(cf, sec: bytes, inner: bytes, g: _Graph, blocks: list[bytes], cls: int) -> bytes:
+    n = len(blocks)
+    if g.count + n > _MAX_OBJECTS:
         raise LevelPlacementError(f"level already holds {g.count} objects")
-    # 1. the object table: one more object, of the template's class.
-    table = (struct.pack("<I", g.count + 1)
+    # 1. the object table: one more object per block, of the template's class.
+    table = (struct.pack("<I", g.count + n)
              + struct.pack(f"<{g.count}I", *g.class_idx)
-             + struct.pack("<I", cls))
+             + struct.pack(f"<{n}I", *([cls] * n)))
 
-    # 3. the root's vector: one more id, which is the new object's position.
+    # 3. the root's vector: one more id per block, each its object's position.
     root = g.root[2]
     (rn,) = struct.unpack_from("<I", root, 4)
     if 8 + 4 * rn > len(root):
@@ -672,8 +692,8 @@ def _append(cf, sec: bytes, inner: bytes, g: _Graph, block: bytes, cls: int) -> 
         raise LevelPlacementError(
             f"the level's root does not begin with a vector of object ids "
             f"({rn} entries against {g.count} objects); refusing to grow it")
-    new_root = (root[:4] + struct.pack("<I", rn + 1)
-                + struct.pack(f"<{rn + 1}I", *ids, g.count)
+    new_root = (root[:4] + struct.pack("<I", rn + n)
+                + struct.pack(f"<{rn + n}I", *ids, *range(g.count, g.count + n))
                 + root[8 + 4 * rn:])
 
     ot_begin, ot_end, _ = g.blocks[g.ot]
@@ -681,7 +701,7 @@ def _append(cf, sec: bytes, inner: bytes, g: _Graph, block: bytes, cls: int) -> 
     new_inner = (inner[:ot_begin]
                  + _frame(table)
                  + inner[ot_end:root_begin]      # 2. every existing payload, in order
-                 + _frame(block)                 #    then ours, id == g.count
+                 + b"".join(map(_frame, blocks))  #    then ours, ids g.count..
                  + _frame(new_root))
 
     new_sec = bytearray(sec[:_INNER_OFF]) + new_inner
@@ -764,3 +784,55 @@ def sink_walls(level_bytes: bytes, names: list[str] | None = None,
     new_sec = bytes(sec[:_INNER_OFF]) + bytes(out)
     cf.sections[-1] = cooked.Section(payload=new_sec)
     return cooked.emit(cf), sunk
+
+
+SPAWNER_CLASS = "oCEntitySpawnerGo"
+
+
+def sink_all(level_bytes: bytes, depth: float = 1000.0) -> tuple[bytes, int]:
+    """Move EVERY object a level stands ``depth`` metres under the map, in place:
+    all spawners, including the ones that own settings objects of their own
+    (collision volumes, which `set_transforms` refuses), and every static wall.
+    Nothing is renumbered and the file keeps its size. Returns ``(bytes, count)``.
+
+    An owner spawner keeps its transform at the same structural offset as a
+    plain placement (2378 of 2379 in the shipped levels, and all 138 in the
+    chapters' Collisions levels), so only its position's Y is rewritten, after
+    `_transform_at` has accepted the bytes there; a spawner it rejects is
+    refused rather than guessed at.
+    """
+    cf, sec, inner = _inner(level_bytes)
+    g = _graph(inner)
+    names = _class_names(g)
+    out = bytearray(inner)
+    n = 0
+    for oid, (begin, _end, p) in enumerate(g.objects):
+        if names[g.class_idx[oid]] != SPAWNER_CLASS:
+            continue
+        o = _transform_off(p)
+        got = None if o is None else _transform_at(p, o)
+        if got is None:
+            raise LevelPlacementError(f"spawner {oid}: no transform where one should be")
+        struct.pack_into("<f", out, begin + 4 + o + 4, got[0][1] - depth)
+        n += 1
+    new_sec = bytes(sec[:_INNER_OFF]) + bytes(out)
+    cf.sections[-1] = cooked.Section(payload=new_sec)
+    sunk_bytes, walls_sunk = sink_walls(cooked.emit(cf), None, depth)
+    return sunk_bytes, n + len(walls_sunk)
+
+
+def minimap_rect(level: bytes) -> tuple[float, float, float, float] | None:
+    """The world rectangle a gameplay level's minimap picture covers:
+    ``(x0, z0, width, depth)`` in metres, or None when the level has no
+    ``Minimap`` object. Read from the four floats 22 bytes after the object's
+    name (Dark Hills -225, -220, 450, 450; Storm Island -205, -215, 420, 440)."""
+    import struct as _st
+
+    i = level.find(b"_Mini_Map.png")
+    j = level.rfind(b"Minimap", 0, i) if i > 0 else -1
+    if j < 0 or j + 22 + 16 > len(level):
+        return None
+    x0, z0, w, h = _st.unpack_from("<4f", level, j + 22)
+    if not (all(abs(v) < 5000 for v in (x0, z0)) and 10 < w < 5000 and 10 < h < 5000):
+        return None
+    return x0, z0, w, h

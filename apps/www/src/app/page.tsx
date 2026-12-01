@@ -1,24 +1,52 @@
 import { type ModListItem, jsonLd } from '@rsmm/schemas';
 import { buttonVariants } from '@rsmm/ui';
-import { Search } from 'lucide-react';
-import type { Route } from 'next';
 import Link from 'next/link';
 import { getApiUrl } from '../lib/api-url';
 import { type LatestRelease, getLatestRelease } from '../lib/releases';
 import { FAQ } from './components/faq';
 import { faqs } from './components/faq-data';
 import { ListingCard } from './components/listing-card';
-import { OsDownload } from './os-download';
+import { DownloadOptions } from './download/download-options';
+import { type FeaturedHeroMod, FeaturedModStack } from './featured-mod-stack';
+import { HeroBackground } from './hero-background';
 
 export const revalidate = 300;
 
 interface HomeData {
   mods: ModListItem[];
   featured: ModListItem[];
+  heroMods: FeaturedHeroMod[];
   totalMods: number;
   totalModDownloads: number;
   appDownloads: number;
   release: LatestRelease;
+}
+
+const HERO_FEATURES = [
+  { slug: 'bloodwolf', title: 'Blood Wolf', description: 'Custom hero' },
+  { slug: 'camera-control', title: 'Camera control', description: 'Gameplay tools' },
+  { slug: 'shrek-replacement', title: 'SHREKwatch', description: 'Custom skin' },
+];
+
+async function getHeroMods(apiBase: string): Promise<FeaturedHeroMod[]> {
+  // Resolve pinned listings directly so a popularity change cannot remove them.
+  const results = await Promise.allSettled(
+    HERO_FEATURES.map(async (feature) => {
+      const response = await fetch(`${apiBase}/api/mods/${feature.slug}`);
+      if (!response.ok) return null;
+      const { mod }: { mod?: ModListItem } = await response.json();
+      if (!mod || mod.nsfw) return null;
+      return {
+        id: mod.id,
+        imageUrl: mod.imageUrl,
+        title: feature.title,
+        description: feature.description,
+      };
+    }),
+  );
+  return results.flatMap((result) =>
+    result.status === 'fulfilled' && result.value ? [result.value] : [],
+  );
 }
 
 // Installer bundles only. `latest.json` and `*.sig` are fetched by the updater on
@@ -68,6 +96,7 @@ async function getHomeData(): Promise<HomeData> {
   const fallback: HomeData = {
     mods: [],
     featured: [],
+    heroMods: [],
     totalMods: 0,
     totalModDownloads: 0,
     appDownloads: 0,
@@ -75,11 +104,12 @@ async function getHomeData(): Promise<HomeData> {
   };
 
   try {
-    const [modRes, featRes, ghRes, relRes] = await Promise.allSettled([
-      fetch(`${apiBase}/api/mods?limit=48`),
+    const [modRes, featRes, ghRes, relRes, heroRes] = await Promise.allSettled([
+      fetch(`${apiBase}/api/mods?sort=popular&limit=48`),
       fetch(`${apiBase}/api/mods?featured=true&sort=featured&limit=8`),
       getAppDownloads(),
       getLatestRelease(),
+      getHeroMods(apiBase),
     ]);
 
     let mods: ModListItem[] = [];
@@ -113,7 +143,8 @@ async function getHomeData(): Promise<HomeData> {
       release = relRes.value;
     }
 
-    return { mods, featured, totalMods, totalModDownloads, appDownloads, release };
+    const heroMods = heroRes.status === 'fulfilled' ? heroRes.value : [];
+    return { mods, featured, heroMods, totalMods, totalModDownloads, appDownloads, release };
   } catch {
     return fallback;
   }
@@ -155,18 +186,6 @@ const screens = [
   },
 ];
 
-// The registry's own category filters, so each one lands on a real result list.
-const categories = [
-  'gameplay',
-  'balance',
-  'cosmetic',
-  'qol',
-  'audio',
-  'difficulty',
-  'speedrun',
-  'utility',
-];
-
 function fmt(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 10_000) return `${Math.round(n / 1_000)}K`;
@@ -174,7 +193,7 @@ function fmt(n: number): string {
 }
 
 export default async function Home() {
-  const { mods, featured, totalMods, totalModDownloads, appDownloads, release } =
+  const { mods, featured, heroMods, totalMods, totalModDownloads, appDownloads, release } =
     await getHomeData();
   const byDownloads = [...mods].sort((a, b) => (b.downloads ?? 0) - (a.downloads ?? 0));
   const popular = [
@@ -184,86 +203,37 @@ export default async function Home() {
 
   return (
     <main className="home">
-      {/* Intro, in two zones that share a top and a bottom edge: get the app
-          (left) and find a mod (right). The product's own name is in the
-          sentence under the headline so "ravenswatch mod manager" and "rsmm"
-          have an on-page match. */}
-      <section className="container mx-auto px-6 pb-14 pt-12 lg:pb-20 lg:pt-16">
-        <div className="grid gap-8 lg:grid-cols-12 lg:gap-10">
-          <div className="lg:col-span-7">
-            <h1 className="font-display text-5xl text-parchment sm:text-6xl">
-              Mods for Ravenswatch
+      <section className="home-intro" aria-labelledby="home-heading">
+        <HeroBackground />
+        <div className="home-intro-content">
+          <div className="home-intro-copy">
+            <h1 id="home-heading" className="font-display text-parchment">
+              Mods for <span>Ravenswatch.</span>
             </h1>
-            <p className="mt-5 max-w-xl text-xl leading-relaxed text-parchment/80">
+            <p className="home-intro-description">
               Ravenswatch Mod Manager (RSMM) is a free app that installs Ravenswatch mods, keeps
               them in order and puts your game back the way it was whenever you ask.
             </p>
-            <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
-              <OsDownload release={release} showVersion={false} />
-              <Link
-                href="/download"
-                className="text-lg text-parchment/75 underline underline-offset-4 hover:text-parchment"
-              >
-                Other downloads
-              </Link>
-            </div>
-            <p className="mt-4 text-base text-parchment/60">
-              {release.tag ? `Version ${release.tag.replace(/^v/, '')} for` : 'For'} Windows, Linux
-              and Steam Deck. Free and open source.
-            </p>
+            <DownloadOptions release={release} placement="hero" />
+            {release.tag ? (
+              <p className="home-intro-platforms">Version {release.tag.replace(/^v/, '')}</p>
+            ) : null}
           </div>
-
-          <div className="lg:col-span-5">
-            <div className="grimoire-card flex h-full flex-col gap-5 p-6">
-              <h2 className="font-display text-2xl text-parchment">Find a mod</h2>
-              {/* A plain GET form: works without JavaScript and lands on the
-                  registry with the query already filled in. */}
-              <form action="/registry" method="get" className="flex gap-2">
-                <label htmlFor="home-search" className="sr-only">
-                  Search mods
-                </label>
-                <div className="relative flex-1">
-                  <Search
-                    className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-parchment/50"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="home-search"
-                    name="q"
-                    type="search"
-                    placeholder="Search mods"
-                    className="input-grim !py-3 !pl-11 !text-lg"
-                  />
-                </div>
-                <button type="submit" className={buttonVariants({ size: 'lg' })}>
-                  Search
-                </button>
-              </form>
-              <div className="flex flex-wrap gap-2">
-                {categories.map((c) => (
-                  <Link
-                    key={c}
-                    href={`/registry?category=${c}` as Route}
-                    className="rounded-full border border-border/80 px-3.5 py-1 text-base text-parchment/80 hover:border-gilt/60 hover:text-gilt"
-                  >
-                    {c}
-                  </Link>
-                ))}
-              </div>
-              <p className="mt-auto text-base text-parchment/60">
-                {totalMods > 0
-                  ? `${totalMods} mods, installed ${fmt(totalModDownloads)} times. Every upload is scanned for malware before it goes live.`
-                  : 'Every upload is scanned for malware before it goes live.'}
-              </p>
-            </div>
-          </div>
+          <FeaturedModStack mods={heroMods} />
         </div>
       </section>
 
       {/* Popular mods: the registry is the front page */}
       <section className="container mx-auto px-6 pb-16 lg:pb-24">
         <div className="flex items-baseline justify-between gap-6">
-          <h2 className="font-display text-3xl text-parchment sm:text-4xl">Popular mods</h2>
+          <div>
+            <h2 className="font-display text-3xl text-parchment sm:text-4xl">Popular mods</h2>
+            {totalMods > 0 ? (
+              <p className="mt-2 text-base text-parchment/70">
+                {totalMods} community mods · {fmt(totalModDownloads)} downloads
+              </p>
+            ) : null}
+          </div>
           <Link href="/registry" className="text-lg underline underline-offset-4 hover:text-gilt">
             Browse all mods
           </Link>

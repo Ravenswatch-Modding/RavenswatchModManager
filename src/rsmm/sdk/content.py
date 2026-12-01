@@ -538,7 +538,34 @@ class ContentRegistry:
         token = _EMITTED_THIS_RUN.set(run)
         guard = _Guard(out_dir, before)
         try:
+            # Frame skins share the hero's HeroDef, text bank, and preload caches.
+            # Feed them into the same build regardless of manifest block order.
+            frames = {d.id for d in self.defs
+                      if d.kind == "hero" and d.fields.get("frame") and not d.fields.get("base")}
+            frame_skins: dict[str, list[ContentDef]] = {}
             for d in self.defs:
+                hero = d.fields.get("hero")
+                if d.kind == "skin" and isinstance(hero, str) and hero in frames:
+                    frame_skins.setdefault(hero, []).append(d)
+            for d in self.defs:
+                hero = d.fields.get("hero")
+                if d.kind == "skin" and isinstance(hero, str) and hero in frame_skins:
+                    continue
+                if d.kind == "hero" and d.id in frame_skins and self._block_is_on(d, out_dir):
+                    from .kinds.skins import entries_for
+
+                    blocks = [skin for skin in frame_skins[d.id]
+                              if self._block_is_on(skin, out_dir)]
+                    if blocks:
+                        frame = d.fields["frame"]
+                        if len(blocks) > 1 or (isinstance(frame, dict) and "skins" in frame):
+                            raise ContentError(f"hero {d.id}: put its skins in one place")
+                        skin = blocks[0]
+                        attrs = {k: v for k, v in skin.fields.items() if k != "when"}
+                        entries = entries_for(replace(skin, fields=attrs))
+                        if isinstance(frame, dict):
+                            frame = {**frame, "skins": entries}
+                            d = replace(d, fields={**d.fields, "frame": frame})
                 got = self._emit_one(d, out_dir)
                 written.extend(got)
                 run.update(p.resolve() for p in got)
@@ -573,6 +600,8 @@ class ContentRegistry:
     def _block_is_on(d: ContentDef, out_dir: Path) -> bool:
         """The block's ``when = "<bool field>"``: the player's value of that
         config field (or its schema default)."""
+        if "when" not in d.fields:
+            return True
         from .config import ConfigError, ConfigStore, config_value
         where = f"{d.kind} {d.id}"
         try:

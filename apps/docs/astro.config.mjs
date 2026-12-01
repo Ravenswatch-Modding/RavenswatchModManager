@@ -112,6 +112,7 @@ export default defineConfig({
             { label: 'Make your first mod', slug: 'getting-started/first-mod' },
             { label: 'Set up the modding tools', slug: 'getting-started/modding-tools' },
             { label: 'Web editor (in your browser)', slug: 'guides/web-editor' },
+            { label: 'Map editor', slug: 'guides/map-editor' },
             { label: 'First mod, by kind', slug: 'guides/first-mod-by-kind' },
             { label: 'Example mods', slug: 'guides/examples' },
           ],
@@ -155,6 +156,7 @@ export default defineConfig({
         {
           label: 'Reference',
           items: [
+            { label: 'Mod authoring reference', slug: 'reference/mod-authoring' },
             { label: 'CLI commands', slug: 'reference/cli' },
             { label: 'Conventions & best practices', slug: 'reference/conventions' },
             { label: 'Lua gameplay API', slug: 'reference/lua-api' },
@@ -209,6 +211,7 @@ export default defineConfig({
           items: [
             { label: 'Development setup', slug: 'contributing/setup' },
             { label: 'Contributing guide', slug: 'contributing/contributing' },
+            { label: 'Writing style', slug: 'contributing/writing-style' },
             { label: 'Deployment', slug: 'contributing/deploy' },
           ],
         },

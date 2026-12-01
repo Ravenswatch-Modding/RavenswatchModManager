@@ -11,6 +11,8 @@ are all welcome.
 - **Building a mod?** If it needs something RSMM doesn't have, or you hit a bug, you
   or your AI agent open an issue. The pull request steps below are for people
   developing RSMM itself.
+- **Writing:** Follow [Writing style](/contributing/writing-style/) for mod
+  descriptions, PRs, docs, and release notes. It applies to people and AI agents.
 - **Set up:** [Development setup](/contributing/setup/) covers the
   Python CLI, the desktop app, the website and the loader.
 - **How it fits together:** [Architecture](/architecture/overview/).

@@ -193,6 +193,8 @@ def read(level_bytes: bytes, names: set[str] | None = None) -> Terrain:
             name = p[8:8 + ln].decode("latin-1")
             if names is not None and name not in names:
                 continue
+            if name in layers:
+                continue        # a painted grid of the same name wins (see `fill`)
             cells = array.array("f", [struct.unpack_from("<f", p, _const_value_off(p, name))[0]])
             layers[name] = Layer(name, 1, "const", cells)
         elif cn in (FLOAT_LAYER, COLOR_LAYER):
@@ -254,6 +256,34 @@ def _falloff(t: float, kind: str) -> float:
     if kind == "linear":
         return 1.0 - t
     return 1.0 - t * t * (3.0 - 2.0 * t)          # smoothstep
+
+
+def _cells(size: int, cc: float, cr: float, rc: float, fall: str):
+    """``(row, col, weight)`` of every cell a brush centred on cell (`cc`, `cr`)
+    with radius `rc` cells covers, row-major: the cells with
+    ``hypot(c - cc, r - cr) / rc < 1``, weighted by `_falloff`. Each row only
+    walks the columns its chord can reach (a margin either side, then the
+    exact test), not the whole bounding square."""
+    hypot, sqrt = math.hypot, math.sqrt
+    rc2 = rc * rc
+    c_lo, c_hi = max(0, int(cc - rc)), min(size, int(cc + rc) + 2)
+    for r in range(max(0, int(cr - rc)), min(size, int(cr + rc) + 2)):
+        dr = r - cr
+        rem = rc2 - dr * dr
+        if rem <= 0.0:
+            continue            # |dr| >= rc: every cell of the row has d >= 1
+        hw = sqrt(rem)
+        for c in range(max(c_lo, int(cc - hw) - 1), min(c_hi, int(cc + hw) + 2)):
+            d = hypot(c - cc, dr) / rc
+            if d >= 1.0:
+                continue
+            if fall == "constant":
+                w = 1.0
+            elif fall == "linear":
+                w = 1.0 - d
+            else:
+                w = 1.0 - d * d * (3.0 - 2.0 * d)
+            yield r, c, w
 
 
 def apply_strokes(t: Terrain, strokes: list[dict]) -> list[str]:
@@ -328,35 +358,31 @@ def apply_strokes(t: Terrain, strokes: list[dict]) -> list[str]:
             target = layer.at(cu, cv)
         src = array.array("f", cells) if op == "smooth" else cells
         touched = 0
-        for r in range(max(0, int(cr - rc)), min(size, int(cr + rc) + 2)):
-            for c in range(max(0, int(cc - rc)), min(size, int(cc + rc) + 2)):
-                d = math.hypot(c - cc, r - cr) / rc
-                if d >= 1.0:
-                    continue
-                w = _falloff(d, fall)
-                i = r * size + c
-                if op == "tint":
-                    for k in range(3):
-                        old = cells[i * 4 + k]
-                        cells[i * 4 + k] = round(old + (rgb[k] - old) * w * amount)
-                    touched += 1
-                    continue
-                v = cells[i]
-                if op == "raise":
-                    v += target * w
-                elif op == "lower":
-                    v -= target * w
-                elif op == "set":
-                    v = target if w > 0 else v
-                elif op == "flatten":
-                    v += (target - v) * w
-                else:
-                    ring = [src[rr * size + cc2]
-                            for rr in range(max(0, r - 1), min(size, r + 2))
-                            for cc2 in range(max(0, c - 1), min(size, c + 2))]
-                    v += (sum(ring) / len(ring) - v) * w
-                cells[i] = min(1.0, max(0.0, v))
+        for r, c, w in _cells(size, cc, cr, rc, fall):
+            i = r * size + c
+            if op == "tint":
+                for k in range(3):
+                    old = cells[i * 4 + k]
+                    cells[i * 4 + k] = round(old + (rgb[k] - old) * w * amount)
                 touched += 1
+                continue
+            v = cells[i]
+            if op == "raise":
+                v += target * w
+            elif op == "lower":
+                v -= target * w
+            elif op == "set":
+                v = target if w > 0 else v
+            elif op == "flatten":
+                v += (target - v) * w
+            else:
+                ring = [src[rr * size + cc2]
+                        for rr in range(max(0, r - 1), min(size, r + 2))
+                        for cc2 in range(max(0, c - 1), min(size, c + 2))]
+                v += (sum(ring) / len(ring) - v) * w
+            # min(1, max(0, v)), spelled out: same result for -0.0 and NaN (0.0).
+            cells[i] = v if 0.0 < v <= 1.0 else (1.0 if v > 1.0 else 0.0)
+            touched += 1
         if not touched:
             raise TerrainError(f"{what}: the brush at ({x:g}, {z:g}) misses the terrain")
         out.append(f"terrain: {op} {name} at ({x:g}, {z:g}) r {radius:g} m"
@@ -395,6 +421,8 @@ def write(level_bytes: bytes, t: Terrain) -> bytes:
         if layer is None:
             continue
         if cn == CONST_LAYER:
+            if layer.kind == "float":
+                continue        # a constant beside the painted grid `read` kept
             if layer.kind != "const":
                 raise TerrainError(f"{name}: a constant layer in the level, {layer.kind} here")
             at = b + 4 + _const_value_off(p, name)
@@ -420,6 +448,36 @@ def write(level_bytes: bytes, t: Terrain) -> bytes:
     missing = set(t.layers) - done
     if missing:
         raise TerrainError(f"layers not found in this level: {sorted(missing)}")
+    return _emit(cf, sec, bytes(out))
+
+
+def fill(level_bytes: bytes, name: str, value: float) -> bytes:
+    """`level_bytes` with EVERY float or constant layer called `name` set to
+    `value` (raw cell units, 0..1). Storm Island and Avalon carry two layers
+    named ``Base Water Height``, a constant and a painted grid, which `read`
+    can only hold one of; this sets both. Raises if no layer has the name."""
+    cf, sec, inner = LP._inner(level_bytes)
+    g = LP._graph(inner)
+    classes = _class_names(g)
+    out = bytearray(inner)
+    hit = 0
+    for b, _e, p in g.objects:
+        (ci,) = struct.unpack_from("<I", p, 0)
+        cn = classes[ci] if ci < len(classes) else ""
+        if cn not in (FLOAT_LAYER, CONST_LAYER):
+            continue
+        (ln,) = struct.unpack_from("<I", p, 4)
+        if p[8:8 + ln].decode("latin-1") != name:
+            continue
+        if cn == CONST_LAYER:
+            struct.pack_into("<f", out, b + 4 + _const_value_off(p, name), value)
+        else:
+            off = _grid_offset(p, 8 + ln)
+            _size, _h, nb = struct.unpack_from("<III", p, off)
+            out[b + 4 + off + 12:b + 4 + off + 12 + nb] = struct.pack("<f", value) * (nb // 4)
+        hit += 1
+    if not hit:
+        raise TerrainError(f"no float layer {name!r} in this level")
     return _emit(cf, sec, bytes(out))
 
 

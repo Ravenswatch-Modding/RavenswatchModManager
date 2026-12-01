@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import operator
 import re
-import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -305,7 +304,9 @@ def _load_one(path: Path, fallback_id: str) -> ManifestRecord:
     the `parse-error` issue code.
     """
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        from rsmm.sdk.manifest import load_manifest
+
+        data = load_manifest(path)
     except (OSError, ValueError) as e:      # TOMLDecodeError is a ValueError
         return ManifestRecord(
             id=fallback_id, path=path, enabled=False, parse_error=str(e),

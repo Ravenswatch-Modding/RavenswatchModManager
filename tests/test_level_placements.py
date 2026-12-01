@@ -138,6 +138,21 @@ def test_add_placement_survives_a_second_add():
 
 
 @needs_corpus
+def test_add_placements_is_adding_them_one_by_one():
+    """The batch (one parse for a map's whole object list) writes the very
+    bytes the one-at-a-time adds did."""
+    level = _level(_BLOCKER)
+    q, s = (0.0, 0.0, 0.0, 1.0), (1.0, 1.0, 1.0)
+    items = [(f"DarkHills\\Objects_DarkHills\\Prop_{i}.entity.ot", (float(i), 0.5, -float(i)), q, s)
+             for i in range(5)]
+    one_by_one = level
+    for ref, pos, quat, scale in items:
+        one_by_one = LP.add_placement(one_by_one, ref, pos, quat, scale)
+    assert LP.add_placements(level, items) == one_by_one
+    assert LP.add_placements(level, []) == level
+
+
+@needs_corpus
 def test_add_placement_refuses_a_level_it_cannot_read():
     """It writes into a level, so an unreadable template must stop it rather
     than produce a plausible-looking record at a guessed offset."""

@@ -358,11 +358,13 @@ def test_a_third_combo_step_from_a_renamed_clone_and_a_copied_combo_entry():
     from rsmm.engine import entity_fields as EF
     from rsmm.engine.entity_graph_edit import EntityFile
     step2, step3 = "State Wolf Basic Attack Step 2", "State Wolf Basic Attack Step 3"
-    out = AE.apply({"Hero_Red": corpus.read(_RED)}, [
-        {"clone": [step2], "rename": {step2: step3}},
-        {"add_subobject": "Wolf Basic Attack Combo.bytes_4", "donor_index": 1,
-         "replace_ref": {step2: step3}},
-    ], main="Hero_Red", seed="t")
+    base = {"Hero_Red": corpus.read(_RED)}
+    append = {"add_subobject": "Wolf Basic Attack Combo.bytes_4", "donor_index": 1,
+              "replace_ref": {step2: step3}}
+    long_form = AE.apply(base, [{"clone": [step2], "rename": {step2: step3}}, append],
+                         main="Hero_Red", seed="t")
+    out = AE.apply(base, [{"clone": {step2: step3}}, append], main="Hero_Red", seed="t")
+    assert out.files == long_form.files
     ef = EntityFile(out.files["Hero_Red"], "Hero_Red")
     combo = ef.component("Wolf Basic Attack Combo")
     f = next(x for x in EF.fields(combo) if x.name == "bytes_4")
@@ -370,6 +372,66 @@ def test_a_third_combo_step_from_a_renamed_clone_and_a_copied_combo_entry():
     assert ids[0] == "03"                     # three entries now
     new = int("".join(reversed(ids[-4:])), 16)
     assert ef.component(step3).guid in bytes(ef.objects[new])
+
+
+@needs_corpus
+def test_numbered_steps_match_handwritten_edits_byte_for_byte():
+    from rsmm.engine import ability_edit as AE
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    stem = "Hero_Piper"
+    rel = f"EntitySettings/Heroes/{stem}/{stem}.entity.ot.EntitySettingsResource.gen"
+    base = {stem: corpus.read(rel)}
+    part = "Primary Ability Shots Delay"
+    values = [0.2, 0.3, 0.4]
+    tail = {"clone": {part: "Tail Copy"}}
+    handwritten = [{"clone": {part: f"Extra Delay {index}"}} for index in range(4, 7)]
+    handwritten += [{"set": f"Extra Delay {index}.value", "value": value}
+                    for index, value in enumerate(values, 4)]
+    templates = [
+        {"each": [4, 6], "clone": {part: "Extra Delay {n}"}},
+        {"each": [4, 6], "set": "Extra Delay {n}.value", "values": values},
+    ]
+    before = AE.apply(base, [*handwritten, tail], main=stem, seed="run")
+    after = AE.apply(base, [*templates, tail], main=stem, seed="run")
+    assert after.files == before.files
+    ef = EntityFile(after.files[stem], stem)
+    assert [ef.get_value(f"Extra Delay {index}", "value") for index in range(4, 7)] \
+        == pytest.approx(values)
+
+
+def test_numbered_steps_expand_literals_and_preserve_native_values():
+    from rsmm.engine.ability_edit import expand_numbered_steps
+
+    steps = [
+        {"each": [4, 5], "set": "Hit {n}.position", "values": [[1, 2, 3], [4, 5, 6]]},
+        {"each": [4, 5], "set": "Hit {n}.enabled", "value": False},
+        {"each": [4, 4], "clone": {"Hit {n}": "Extra {n}"}, "from": "Donor {n}"},
+        {"each": [5, 5], "talent_number": "Hit {n}", "values": [1, 2, 3, 4]},
+    ]
+    assert expand_numbered_steps(steps) == [
+        {"set": "Hit 4.position", "value": [1, 2, 3]},
+        {"set": "Hit 5.position", "value": [4, 5, 6]},
+        {"set": "Hit 4.enabled", "value": False},
+        {"set": "Hit 5.enabled", "value": False},
+        {"clone": {"Hit 4": "Extra 4"}, "from": "Donor 4"},
+        {"talent_number": "Hit 5", "values": [1, 2, 3, 4]},
+    ]
+
+
+@pytest.mark.parametrize(("fields", "message"), [
+    ({"each": [True, 2], "set": "Hit {n}.value"}, "integer bounds"),
+    ({"each": [2, 1], "set": "Hit {n}.value"}, "integer bounds"),
+    ({"each": [1, 10_001], "set": "Hit {n}.value"}, "at most 10,000 edits"),
+    ({"each": [1, 1], "clone": {"Hit {n}": "A", "Hit 1": "B"}}, "repeats key 'Hit 1'"),
+    ({"each": [1, 1], "set": "Hit {n}.value", "value": 1, "values": [1]},
+     "either value or values"),
+])
+def test_numbered_steps_reject_invalid_templates(fields, message):
+    from rsmm.engine.ability_edit import AbilityEditError, expand_numbered_steps
+
+    with pytest.raises(AbilityEditError, match=message):
+        expand_numbered_steps([fields])
 
 
 _RED_BOMB = "EntitySettings/Heroes/Hero_Red/Hero_Red_Bomb.entity.ot.EntitySettingsResource.gen"
@@ -1219,10 +1281,8 @@ def test_a_scratch_heros_talents_take_effects(tmp_path):
 
 @needs_corpus
 @needs_install
-def test_a_scratch_heros_book_locks_follow_the_shipped_pattern(tmp_path):
-    """Starters stay open; the last twelve other talents lock at ranks 2..8 in
-    order, six always stay open; ``unlock_rank`` wins (0..9, never on a
-    starter); ultimates and story pages lock as shipped."""
+def test_a_scratch_hero_only_rank_locks_talents_with_an_explicit_rank(tmp_path):
+    """Regular talents default to open; explicit talent and book locks still work."""
     from rsmm.engine import herodef_frame as HDF
     from rsmm.sdk.content import ContentError
 
@@ -1255,9 +1315,7 @@ def test_a_scratch_heros_book_locks_follow_the_shipped_pattern(tmp_path):
     rows = {k.removeprefix("Skill Controller "): v for k, v in ranks(HDF.SKILL).items()}
     assert rows["Attack Start"] == rows["Attack Pinned"] == []
     assert rows["Dash Late"] == [9]
-    assert all(rows[f"Basic Extra {n}"] == [] for n in range(6))
-    assert [rows[f"Basic Extra {n}"][0] for n in range(6, 18)] == [2, 2, 3, 3, 4, 4, 5, 5,
-                                                                 7, 7, 8, 8]
+    assert all(rows[f"Basic Extra {n}"] == [] for n in range(18))
     assert rows["Ultimate Power 1"] == rows["Ultimate 1 Upgrade 1"] == []
     assert rows["Ultimate Power 2"] == rows["Ultimate 2 Upgrade 1"] == [6]
     assert rows["Ultimate 1 Upgrade 2"] == rows["Ultimate 2 Upgrade 2"] == [9]
@@ -1265,22 +1323,9 @@ def test_a_scratch_heros_book_locks_follow_the_shipped_pattern(tmp_path):
     # byte-stable: what the reader takes back out writes the same file
     assert HDF.encode(h) == gen.read_bytes()
 
-    # a small hero keeps six level-up talents open, locking the rest low first
-    small = emit("Small", [{"name": f"Basic Small {n}"} for n in range(8)])
-    hs = HDF.decode(next(p for p in small if p.name.startswith("Small.herodef")).read_bytes())
-    got = [[hs.objects[i][1]["rank"] for i in d["lock"].ids] for c, d in hs.objects
-           if c == HDF.SKILL and "Small" in d["name"]]
-    assert got == [[]] * 6 + [[2], [2]]
-
-    # talents pinned open count toward the six: two pinned, so four of 8 lock
-    pin = emit("Pin", [{"name": f"Basic Pin {n}", "unlock_rank": 0} for n in range(2)]
-               + [{"name": f"Basic Free {n}"} for n in range(8)])
-    hp = HDF.decode(next(p for p in pin if p.name.startswith("Pin.herodef")).read_bytes())
-    got = [[hp.objects[i][1]["rank"] for i in d["lock"].ids] for c, d in hp.objects
-           if c == HDF.SKILL and "Free" in d["name"]]
-    assert got == [[]] * 4 + [[2], [2], [3], [3]]
-    # the unlock text is the shipped book's own row
-    assert {v["text"].key for k, v in hp.objects if k == HDF.RANK} == {"Book_Page_Skill_Unlock_Lvl"}
+    assert {v["text"].key for k, v in h.objects if k == HDF.RANK} == {
+        "Book_Page_Skill_Unlock_Lvl",
+    }
 
     # nothing locked: no lock classes in the table (no shipped table lists an unused class)
     rec = HDF.decode(gen.read_bytes())
@@ -1427,6 +1472,65 @@ def test_a_scratch_hero_cooks_and_uses_its_own_clips(tmp_path):
             "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
             "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
             "slots": {"Default Idle Anim": {"clip": "anim:Nope"}}}}), tmp_path / "a2")
+
+
+@needs_corpus
+@needs_install
+def test_a_scratch_heros_own_materials_and_cross_rig_clips(tmp_path):
+    """`frame.materials`: a template material cloned with the mod's albedo,
+    named `mat:<name>` in `frame.edits`; a `Characters\\...` animation template
+    cooks a clip beside that template, not on the hero's rig."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine.cooked_schemas import animation as A
+    tpl = "Characters\\Enemies\\Wolves\\Animations\\Wolf_Alpha_GiantLeap"
+    rel = f"3D/{tpl.replace(chr(92), '/')}.fbx.Animation.gen"
+    payload = b"".join(s.payload for s in cooked.parse(corpus.read(rel)).sections)
+    mod = tmp_path / "mod"
+    (mod / "art").mkdir(parents=True)
+    (mod / "art" / "leap.glb").write_bytes(A._build_glb_preview(A.parse_payload(payload), payload))
+    _png(mod / "art" / "big.png")
+    wolf_mat = "Characters\\Enemies\\Wolves\\Textures\\M_WolfAlpha.mat.ot"
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "materials": {"Big": {"template": wolf_mat, "albedo": "art/big.png"}},
+        "animations": {"Leap": {"source": "art/leap.glb", "template": tpl}},
+        "edits": [{"set": "Character Mesh Material Value.value", "value": "mat:Big"}]}}),
+        mod / "assets")
+    names = {p.name for p in files}
+    assert any(n.startswith("T_Hero_Solo_Big_ALB.tga") for n in names)
+    assert any(n.startswith("M_Hero_Solo_Big.mat.ot") for n in names)
+    clip = next(p for p in files if p.name == "Hero_Solo_Leap.fbx.Animation.gen")
+    assert "Wolves" in clip.parts
+    mref = "Characters\\Enemies\\Wolves\\Textures\\M_Hero_Solo_Big.mat.ot"
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    c = next(c for c in EG.parse(main.read_bytes(), "Hero_Solo").components
+             if c.name == "Character Mesh Material Value")
+    assert mref.replace("\\", "\\\\") in next(f for f in EF.fields(c) if f.name == "value").text
+    cache = next(p for p in files if p.name == "Solo.herodef.UsedRscCache.ot").read_bytes()
+    assert f"3D|{mref}|oCMaterial".encode() in cache
+    assert b"Wolves\\Animations\\Hero_Solo_Leap.fbx|oCAnimation" in cache
+    with pytest.raises(ContentError, match="no materials.Nope"):
+        heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "edits": [{"set": "Character Mesh Material Value.value", "value": "mat:Nope"}]}}),
+            mod / "a2")
+    # another rig's clip never plays on the hero's own slots
+    with pytest.raises(ContentError, match="another rig's bones"):
+        heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "animations": {"Leap": {"source": "art/leap.glb", "template": tpl}},
+            "slots": {"Default Idle Anim": {"clip": "anim:Leap"}}}}), mod / "a3")
+    # a name goes into a file name: nothing that could leave the mod's folder
+    with pytest.raises(ContentError, match="letters, digits and _"):
+        heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "materials": {"x/../../pwn": {"template": wolf_mat, "albedo": "art/big.png"}}}}),
+            mod / "a4")
 
 
 @needs_corpus
@@ -1655,6 +1759,71 @@ def test_a_scratch_projectiles_material_names_only_preloaded_maps(tmp_path):
     cache = next(p for p in files if p.name == "Solo.herodef.UsedRscCache.ot")
     listed = {ln.split("|")[1] for ln in RC.parse(cache.read_bytes()) if ln.count("|") == 2}
     assert not [r for r in refs if r not in listed]
+
+
+@needs_corpus
+@needs_install
+def test_skin_block_adds_multiple_wolf_skins_and_preserves_dlc_ownership(tmp_path):
+    from rsmm.engine import hero_cook as H
+    from rsmm.engine import herodef_frame as HDF
+    from rsmm.engine import herodef_skins as HS
+    from rsmm.engine import herodefs
+    from rsmm.sdk.content import ContentRegistry
+    from rsmm.sdk.kinds.skins import frame_materials
+
+    registry = ContentRegistry("wolf_skins")
+    registry.register("skin", id="WolfSkins", hero="SoloWolf",
+                      skins=[{"from": n}
+                             for n in ("Carnage", "Huntress", "Cinder", "FullMoon", "Raven")])
+    registry.register("hero", id="SoloWolf", frame={
+        "rig": "Hero_Red",
+        "mesh": r"Characters\Heroes\RED\RED_wolf_GEO.fbx",
+        "material": r"Characters\Heroes\RED\Textures\M_RED_Wolf.mat.ot",
+    }, memoirs=[{"title": "A wolf's story", "text": "The first page.", "unlock_rank": 3}])
+    registry.emit(tmp_path)
+    hero = tmp_path / heros._rel("SoloWolf")
+    blob = hero.read_bytes()
+    skins = HS.skins(blob)
+    assert [s.entity.rsplit("\\", 1)[-1] for s in skins] == [
+        "Hero_SoloWolf_Default.entity.ot",
+        "Hero_SoloWolf_Carnage.entity.ot",
+        "Hero_SoloWolf_Huntress.entity.ot",
+        "Hero_SoloWolf_Cinder.entity.ot",
+        "Hero_SoloWolf_Fullmoon.entity.ot",
+        "Hero_SoloWolf_Raven.entity.ot",
+    ]
+    for skin in skins[1:]:
+        entity = tmp_path / H.entity_rel(skin.entity)
+        materials = frame_materials(entity.read_bytes()).values()
+        assert materials and all("wolf" in material.lower() for material in materials)
+        cache = RC.parse((tmp_path / RC.cache_path_for(H.entity_rel(skin.entity))).read_bytes())
+        assert {f"3D|{material}|oCMaterial" for material in materials} <= set(cache)
+    assert all(s.unlocked for s in skins[:-1])
+    raven = skins[-1]
+    source_blob = corpus.read(herodefs.rel("Scarlet"))
+    shipped = next(s for s in HS.skins(source_blob) if s.entity.endswith("_Raven.entity.ot"))
+    original = HDF.decode(source_blob)
+    emitted = HDF.decode(blob)
+    [(original_kind, original_lock)] = [original.objects[i] for i in shipped.conditions]
+    [(emitted_kind, emitted_lock)] = [emitted.objects[i] for i in raven.conditions]
+    assert original_kind == emitted_kind == HDF.DLC
+    assert emitted_lock["app"] == original_lock["app"] > 0
+    assert emitted.objects[raven.obj_id][1]["desc2"] == original.objects[shipped.obj_id][1]["desc2"]
+    [(page_lock,)] = [emitted.objects[i][1]["lock"].ids for i in emitted.root["stories"]]
+    assert emitted.objects[page_lock][0] == HDF.RANK
+    assert emitted.objects[page_lock][1]["rank"] == 3
+
+    retail = ContentRegistry("retail_skins")
+    retail.register("skin", id="RetailSkins", hero="Scarlet",
+                    skins=[{"from": "Raven", "name": "Raven Variant"}])
+    retail.emit(tmp_path / "retail")
+    retail_blob = (tmp_path / "retail" / herodefs.rel("Scarlet")).read_bytes()
+    retail_skins = HS.skins(retail_blob)
+    assert retail_skins[:-1] == HS.skins(source_blob)
+    variant = retail_skins[-1]
+    assert variant.conditions == shipped.conditions
+    assert HDF.decode(retail_blob).objects[variant.obj_id][1]["desc2"] == \
+        original.objects[shipped.obj_id][1]["desc2"]
 
 
 @needs_corpus
@@ -1939,9 +2108,8 @@ def test_a_scratch_heros_edits_reach_its_own_parts_and_entities(tmp_path):
                        "Skill Power Special Bomb Time Before Explosion Value"], "from": "Carmilla",
              "rename": {"Skill Power Special Bomb Modifier": "Seed Modifier",
                         "Skill Power Special Bomb Time Before Explosion Value": "Seed Time"}},
-            {"clone": ["Blood Bomb Explode Listener", "Skill Power Special Bomb Spawner"],
-             "from": "Carmilla", "rename": {"Blood Bomb Explode Listener": "Seed Listener",
-                                            "Skill Power Special Bomb Spawner": "Seed Spawner"}},
+            {"clone": {"Blood Bomb Explode Listener": "Seed Listener",
+                       "Skill Power Special Bomb Spawner": "Seed Spawner"}, "from": "Carmilla"},
             {"remove_link": "Seed Spawner.spawner_values[0]"},
             {"set": "Seed Spawner.template[1]", "value": "own:Bomb"},
             {"override": "Child Event Initialize", "from": "Character_Common/Character_Common"},

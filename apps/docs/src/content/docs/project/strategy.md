@@ -135,7 +135,7 @@ Native = framework-author territory.
 
 **Most critical gap. Today: undefined behavior under any non-cosmetic mod.**
 
-**Scope taxonomy.** Manifest field `multiplayer_scope`: the author's declaration. Online matching does not trust it: `rsmm.engine.mod_scope` derives *client-only* vs *gameplay* from the mod's contents (see the modding guide's [Online play](/guides/modding/#online-play-client-only-and-gameplay-mods)).
+**Scope taxonomy.** Manifest field `multiplayer_scope`: the author's declaration. Online matching does not trust it: `rsmm.engine.mod_scope` derives *client-only* vs *gameplay* from the mod's contents (see the modding guide's [Online play](/reference/mod-authoring/#online-play-client-only-and-gameplay-mods)).
 
 - **cosmetic** — textures, audio, UI strings. Local-only.
 - **deterministic-shared** — stat tweaks. MUST be identical on every
@@ -281,7 +281,7 @@ deliverable today.
 
 **Documentation tiers** (in place, refine):
 - **README.md** — landing, quickstart only.
-- [Modding guide](/guides/modding/) — recipe book, one section per content kind.
+- [Mod authoring reference](/reference/mod-authoring/) — recipe book, one section per content kind.
 - [SDK reference](/reference/sdk-api/) — API reference, auto-generated.
 - [Internals](/architecture/internals/) — engine RE notes, quarantined for the curious.
 - [Roadmap](/project/roadmap/) — open work + version targets.

@@ -282,7 +282,7 @@ for example `rsmm assets search Juliet`.
 When two mods replace the same file, the later one wins. `rsmm diff MyMod` lists
 the game files a mod changes and which other mods touch them too. Mods that use
 `[[patch]]` blocks can change different values in the same file without clashing;
-see [Two override strategies](/guides/modding/#two-override-strategies).
+see [Two override strategies](/reference/mod-authoring/#two-override-strategies).
 
 ## Still stuck?
 

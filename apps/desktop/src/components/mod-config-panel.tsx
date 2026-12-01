@@ -1,7 +1,7 @@
 import { CachedImage } from '@rsmm/ui';
 import { Input } from '@rsmm/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { LIBRARY_PREVIEW } from '../lib/browser-preview';
 import { t as tr } from '../lib/i18n';
 import { useT } from '../lib/i18n-react';
@@ -11,6 +11,7 @@ import {
   type ModConfigChoice,
   type ModConfigField,
   type ModConfigValue,
+  configSaveOptions,
   getModConfig,
   setModConfig,
 } from '../lib/rsmm';
@@ -26,23 +27,18 @@ export function ModConfigPanel({
   onToggleEnabled,
   onDirtyChange,
   onWideChange,
-  frameless,
 }: {
   modId: string;
   modName: string;
   enabled?: boolean;
   onToggleEnabled?: () => void;
-  onDirtyChange?: (modId: string, dirty: boolean) => void;
+  onDirtyChange?: (dirty: boolean) => void;
   /** Told whether the schema holds an editor that wants a wide host (an
    * `item-grid`), so a dialog can grow instead of cramming it. */
   onWideChange?: (wide: boolean) => void;
-  /** Drop the panel's own card chrome — for a host that already draws one
-   * (the per-mod config dialog), where nesting two cards doubles the border. */
-  frameless?: boolean;
 }) {
   const t = useT();
   const queryClient = useQueryClient();
-  const Shell = frameless ? FramelessShell : Panel;
   const [draft, setDraft] = useState<Record<string, ConfigValue>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
 
@@ -59,6 +55,13 @@ export function ModConfigPanel({
     staleTime: 30_000,
   });
   const schemaFields = configQuery.data?.schema?.fields;
+  // A provider-backed field picks from the game's own catalog, and for most
+  // sources `apply` turns that selection into rewritten cooked assets. That is
+  // the edit that costs a rebuild on the next launch, so it gets the louder
+  // wording. Sources a mod only reads at runtime are exempt.
+  const cooksAssets = Object.values(schemaFields ?? {}).some(
+    (f) => Boolean(f.source) && !RUNTIME_ONLY_SOURCES.has(f.source ?? ''),
+  );
   const wide = Object.values(schemaFields ?? {}).some((f) => f.type === 'item-grid');
   useEffect(() => {
     onWideChange?.(wide);
@@ -73,7 +76,7 @@ export function ModConfigPanel({
 
   const saveMutation = useMutation({
     mutationFn: async (values: Record<string, ConfigValue>) => {
-      const result = await setModConfig(modId, values);
+      const result = await setModConfig(modId, values, configSaveOptions(cooksAssets));
       if (!result.ok) {
         throw new Error(result.error || `Could not save config for ${modName}`);
       }
@@ -101,13 +104,6 @@ export function ModConfigPanel({
   const choices: Record<string, ModConfigChoice[]> = configQuery.data?.choices ?? {};
   // Game textures an `item-grid` field declared as its theme, per field.
   const themes: Record<string, Record<string, string>> = configQuery.data?.themes ?? {};
-  // A provider-backed field picks from the game's own catalog, and for most
-  // sources `apply` turns that selection into rewritten cooked assets. That is
-  // the edit that costs a rebuild on the next launch, so it gets the louder
-  // wording. Sources a mod only reads at runtime are exempt.
-  const cooksAssets = Object.values(schemaFields ?? {}).some(
-    (f) => Boolean(f.source) && !RUNTIME_ONLY_SOURCES.has(f.source ?? ''),
-  );
   const defaults = useMemo(() => buildDefaultDraft(schema), [schema]);
   const loadedDraft = useMemo(() => buildDraft(schema, loadedValues), [schema, loadedValues]);
   const validation = useMemo(
@@ -126,9 +122,9 @@ export function ModConfigPanel({
   );
 
   useEffect(() => {
-    onDirtyChange?.(modId, isDirty);
-    return () => onDirtyChange?.(modId, false);
-  }, [isDirty, onDirtyChange, modId]);
+    onDirtyChange?.(isDirty);
+    return () => onDirtyChange?.(false);
+  }, [isDirty, onDirtyChange]);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -142,7 +138,7 @@ export function ModConfigPanel({
 
   if (configQuery.isLoading) {
     return (
-      <Shell>
+      <div>
         <h3 className="font-fraktur text-xl text-parchment mb-3">{t('Config')}</h3>
         <Fleuron />
         {/* Say what the wait IS. A field backed by a catalog provider decodes
@@ -157,34 +153,34 @@ export function ModConfigPanel({
           <div className="h-10 rounded bg-oxblood/15" />
           <div className="h-10 rounded bg-oxblood/15" />
         </div>
-      </Shell>
+      </div>
     );
   }
 
   if (configQuery.error) {
     return (
-      <Shell>
+      <div>
         <h3 className="font-fraktur text-xl text-parchment mb-3">{t('Config')}</h3>
         <Fleuron />
         <p className="mt-4 text-sm text-ash">{configQuery.error.message}</p>
-      </Shell>
+      </div>
     );
   }
 
   if (!keys.length) {
     return (
-      <Shell>
+      <div>
         <h3 className="font-fraktur text-xl text-parchment mb-3">{t('Config')}</h3>
         <Fleuron />
         <p className="mt-4 text-sm text-ash">
           {t('This mod does not declare any editable config fields.')}
         </p>
-      </Shell>
+      </div>
     );
   }
 
   return (
-    <Shell>
+    <div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-fraktur text-xl text-parchment mb-3">{t('Config')}</h3>
@@ -267,21 +263,32 @@ export function ModConfigPanel({
         <p className="mt-4 text-sm text-crimson">{saveMutation.error.message}</p>
       ) : null}
 
-      {/* Nothing here is hot-reloaded: the loader hands a mod its config once,
-          at load, and any config that feeds COOKED content is baked into the
-          game's asset files by the `apply` that runs on Play. So a saved value
-          reaches a running game never — it needs a full quit and relaunch. */}
+      {/* A plain value is written to the installed copy the running game polls
+          (`--live`), so it reaches the mod through R.config. Config that feeds
+          COOKED content is baked into the game's asset files by the `apply`
+          that runs on Play, so it keeps the quit-and-relaunch wording. */}
       {saveMutation.isSuccess && !isDirty ? (
         <div className="ember-banner mt-4 px-4 py-3">
-          <p className="font-serif-italic text-base">
-            {t('Saved — the running game will not see it.')}
-          </p>
-          <p className="font-mono mt-1 text-ash">
-            {t('Quit Ravenswatch completely, then press Play.')}{' '}
-            {cooksAssets
-              ? t('Launch rebuilds the affected game assets first, which takes a moment.')
-              : t('The mod reads its config when the game loads it.')}
-          </p>
+          {cooksAssets ? (
+            <>
+              <p className="font-serif-italic text-base">
+                {t('Saved — the running game will not see it.')}
+              </p>
+              <p className="font-mono mt-1 text-ash">
+                {t('Quit Ravenswatch completely, then press Play.')}{' '}
+                {t('Launch rebuilds the affected game assets first, which takes a moment.')}
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="font-serif-italic text-base">
+                {t('Saved — the running game’s mod receives the new values.')}
+              </p>
+              <p className="font-mono mt-1 text-ash">
+                {t('A mod that reads a value only when it loads still needs a relaunch.')}
+              </p>
+            </>
+          )}
         </div>
       ) : (
         <p className="font-mono mt-4 text-ash">
@@ -290,21 +297,17 @@ export function ModConfigPanel({
                 'Config is read at game load and baked into game assets on launch — changes need a full game restart, not just a new run.',
               )
             : t(
-                'Config is read at game load — changes need a full game restart, not just a new run.',
+                'Saved values reach the running game’s mod. The enable switch applies on the next launch.',
               )}
         </p>
       )}
-    </Shell>
+    </div>
   );
 }
 
 /** Option sources whose selection is read by the mod at runtime and never
  *  baked into cooked assets (see `rsmm.sdk.config_choices.PROVIDERS`). */
 const RUNTIME_ONLY_SOURCES = new Set(['fmod-sounds']);
-
-function FramelessShell({ children }: { children: ReactNode }) {
-  return <div>{children}</div>;
-}
 
 /** Per-group accent, cycled by the order groups first appear.
  *

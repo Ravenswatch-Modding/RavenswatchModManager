@@ -226,18 +226,13 @@ _NEUTRAL_MAPS = {"_MRA.TGA": ("samples", "Dielectric_Rough.tga"),
 _RESERVED_IDS = frozenset({"Common", "Kintaro", "Alice"})
 
 
-#: Book locks every shipped hero shares (13/13, Update 6): the 22 talents keep
-#: 10 rows open and lock two each at ranks 2,3,4,5,7,8; the ultimate rows lock
-#: by name; the 7 story pages unlock at 2,4,6,8,9,9,9 (the last two also wait
-#: on campaign progress there, which a scratch hero does not copy).
-_TALENT_RANKS = (2, 2, 3, 3, 4, 4, 5, 5, 7, 7, 8, 8)
+#: Shipped book defaults for ultimate rows and story pages. The last two
+#: story pages also wait on campaign progress, which a scratch hero does not copy.
 _ULTIMATE_RANKS = {"Ultimate Power 2": 6, "Ultimate 2 Upgrade 1": 6,
                    "Ultimate 1 Upgrade 2": 9, "Ultimate 2 Upgrade 2": 9}
 _PAGE_RANKS = (2, 4, 6, 8, 9, 9, 9)
 #: the highest rank a shipped book lock names (13/13 heroes)
 _MAX_RANK = 9
-#: level-up talents a shipped book always leaves open (5-6 beside the starters)
-_MIN_OPEN = 6
 
 
 def _unlock_rank(spec: dict, where: str, hid: str, default: int | None = None) -> int | None:
@@ -253,22 +248,6 @@ def _unlock_rank(spec: dict, where: str, hid: str, default: int | None = None) -
         raise ContentError(f"hero {hid}: {where} is a starter: a locked one is never dealt "
                            "at the start of a run")
     return v or None
-
-
-def _default_talent_ranks(rows: list, talents: list) -> None:
-    """The shipped lock pattern on talents that set no ``unlock_rank``: the
-    starting picks stay open (a locked one could never be dealt at the start),
-    and the last twelve others take ranks 2..8 in list order, later talents
-    later, as the base game's books do. At least six level-up talents stay
-    open, so a smaller hero locks fewer (the lowest ranks first)."""
-    free = [row for row, t in zip(rows, talents, strict=True)
-            if "unlock_rank" not in t and not t.get("starter")]
-    # talents pinned open (unlock_rank = 0) count toward the ones kept open
-    pinned = sum(1 for t in talents if t.get("unlock_rank") == 0 and not t.get("starter"))
-    n = min(len(_TALENT_RANKS), len(free), max(0, len(free) + pinned - _MIN_OPEN))
-    free = free[len(free) - n:]
-    for row, rank in zip(free, _TALENT_RANKS[:n], strict=True):
-        row.rank = rank
 
 
 def _rel(hero: str) -> str:
@@ -1313,13 +1292,12 @@ def _build_talents(specs: dict, b, hid: str, mod_id: str):
 #: text is appended to.
 _SCRATCH_FOLDER, _SCRATCH_BANK = "Hero_Common", "Common~GAM.xls"
 _SCRATCH_SORT = 14000
-_SCRATCH_FIELDS = frozenset({"rig", "mesh", "material", "albedo", "slots", "abilities",
-                             "level_up",
-                             "ultimates", "weapon",
+_SCRATCH_FIELDS = frozenset({"rig", "mesh", "material", "albedo", "materials", "slots",
+                             "abilities", "level_up", "ultimates", "weapon",
                              "talents", "sort", "portrait", "animations", "model",
                              "projectiles", "book", "new_hero", "skin_icon", "codex",
                              "banner", "effects", "sounds", "entities", "pets", "edits",
-                             "skeleton"})
+                             "skeleton", "skins"})
 #: ``frame.skeleton``: the model's own armature in place of the rig's.
 _SKELETON_FIELDS = frozenset({"sockets", "split", "fallback"})
 #: Bones the shared hero parts name (their locators, the health bar, the
@@ -1367,6 +1345,12 @@ _BOOK_STATES = ("standard", "active", "locked", "unavailable")
 #: ``clip = "anim:<name>"`` in a slot or a button names one of the hero's own
 #: clips (``frame.animations``).
 _OWN_CLIP = "anim:"
+#: ``"mat:<name>"`` in ``frame.edits`` names one of the hero's own materials
+#: (``frame.materials``).
+_OWN_MAT = "mat:"
+#: A ``frame.animations`` / ``frame.materials`` name goes into a file name:
+#: anything but these characters could leave the mod's folder (``../``).
+_OWN_NAME = re.compile(r"[A-Za-z0-9_]+")
 
 
 def _descends(skel, i: int, ancestor: int) -> bool:
@@ -1393,6 +1377,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     from ...engine import text_patches as TP
     from ...engine.character_export import material_slots
     from .meshes import _mod_source
+    from .skins import frame_materials, frame_sources, skin_guid
     hid, f = defn.id, defn.fields
     if hid in _RESERVED_IDS or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", hid):
         raise ContentError(f"hero {hid}: a hero id is letters and digits, not a reserved name")
@@ -1421,6 +1406,23 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     if rig_def is None or rig_herodef is None:
         raise ContentError(f"hero {hid}: rig {rig!r} is not a shipped hero (e.g. Hero_Kintaro)")
     rig_rec = HDF.decode(rig_herodef)
+    alternate_skins = []
+    if "skins" in frame:
+        _refuse_paid(hid, (rig,))
+        entries = frame["skins"]
+        if not isinstance(entries, list) or not entries:
+            raise ContentError(f"hero {hid}: frame.skins is a non-empty list of tables")
+        default_skin, alternate_skins = frame_sources(entries, rig_herodef, hid)
+        default_raw = corpus.read(H.entity_rel(default_skin.entity))
+        if default_raw is None:
+            raise SchemaNotMined(f"hero {hid}: {default_skin.entity} is missing")
+        slots_for_material = [slot for slot, ref in frame_materials(default_raw).items()
+                              if slot.endswith(" Mesh Material Value")
+                              and ref.casefold() == material.casefold()]
+        if len(slots_for_material) != 1:
+            raise ContentError(f"hero {hid}: frame.skins requires a material matching "
+                               "one form of the rig's Default skin")
+        source_slot, = slots_for_material
 
     written: list[Path] = []
 
@@ -1617,6 +1619,51 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     else:
         body_mat = material
 
+    # Standalone custom materials (``frame.materials.<Name>``): each clones a
+    # shipped template ``.mat.ot`` with its own texture maps so enemy/shared
+    # assets are untouched. Referenced as ``"mat:<Name>"`` in ``frame.edits``.
+    own_mats: dict[str, str] = {}
+    own_mat_templates: set[str] = set()
+    mats = frame.get("materials") or {}
+    if mats:
+        if not isinstance(mats, dict):
+            raise ContentError(f"hero {hid}: frame.materials is a table of named materials")
+        allowed_mat_keys = {"template", *_TEXTURE_FIELDS}
+        for name, spec in sorted(mats.items()):
+            if not _OWN_NAME.fullmatch(str(name)):
+                raise ContentError(f"hero {hid}: materials.{name!r}: a name is letters, "
+                                   "digits and _ only")
+            if (not isinstance(spec, dict) or not spec.get("template")
+                    or not any(spec.get(k) for k in _TEXTURE_FIELDS)
+                    or set(spec) - allowed_mat_keys):
+                raise ContentError(f"hero {hid}: materials.{name} needs template (a .mat.ot) "
+                                   "and at least one of albedo, mra, normal")
+            tpl_mat = str(spec["template"]).replace("/", "\\")
+            if "\\Textures\\" not in tpl_mat:
+                raise ContentError(f"hero {hid}: materials.{name}.template {tpl_mat!r} has no "
+                                   "\\Textures\\ folder")
+            tpl_raw = corpus.read(PC.art_cooked_path(tpl_mat))
+            if tpl_raw is None:
+                raise ContentError(f"hero {hid}: materials.{name}: the game has no {tpl_mat!r}")
+            m_dir = tpl_mat.rsplit("\\Textures\\", 1)[0]
+            m_slots = material_slots(tpl_mat)
+            repoint: dict[str, str] = {}
+            for fld, slot in _TEXTURE_FIELDS.items():
+                if not spec.get(fld):
+                    continue
+                if slot not in m_slots:
+                    raise ContentError(f"hero {hid}: materials.{name}: {tpl_mat} has no {slot} map")
+                tref = f"{m_dir}\\Textures\\T_{scope}_{name}_{slot}.tga"
+                put(PC.art_cooked_path(tref), PC.cook_texture(
+                    _mod_source(out_dir, spec[fld], hid, f"materials.{name}.{fld}").read_bytes()))
+                repoint[m_slots[slot]] = tref
+                art.append(f"3D|{tref}|oCTexture")
+            mref = f"{m_dir}\\Textures\\M_{scope}_{name}.mat.ot"
+            put(PC.art_cooked_path(mref), PC.clone_material(tpl_raw, repoint))
+            art.append(f"3D|{mref}|oCMaterial")
+            own_mats[str(name)] = mref
+            own_mat_templates.add(tpl_mat)
+
     # Its own body (step D): a glb with the rig's bones at proportions of its
     # own, cooked onto the rig's mesh as template, then its SKELETON rewritten
     # with the glb armature's rest pose (engine/skeleton_codec.py), so mesh,
@@ -1761,6 +1808,9 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     # fields) into a NEW clip file of its own beside the rig's; the rig's
     # clips are untouched. `clip = "anim:<name>"` then names it.
     own_clips: dict[str, tuple[str, float]] = {}
+    # clips cooked on another rig's bones (a `Characters\\...` template): for
+    # the summon or pet of that rig, through frame.edits; never the hero's own
+    cross_clips: set[str] = set()
     anims = frame.get("animations") or {}
     if anims:
         import json as _json
@@ -1774,22 +1824,32 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             print(f"warning: hero {hid}: animations.{unused} is cooked but no slot or "
                   f"ability uses it (clip = \"anim:{unused}\")", file=sys.stderr)
         for name, spec in sorted(anims.items()):
+            if not _OWN_NAME.fullmatch(str(name)):
+                raise ContentError(f"hero {hid}: animations.{name!r}: a name is letters, "
+                                   "digits and _ only")
             spec = spec if isinstance(spec, dict) else {"source": spec}
             if not spec.get("source") or not spec.get("template"):
                 raise ContentError(f"hero {hid}: animations.{name} needs source (a .glb) "
                                    "and template (a rig clip, e.g. Kintaro_FightingIdle_Loop)")
-            tpl_ref = f"{rig_dir}\\{spec['template']}.fbx"
+            tpl_spec = str(spec["template"]).replace("/", "\\")
+            cross_rig = tpl_spec.lower().startswith("characters\\")
+            tpl_ref = (
+                tpl_spec if tpl_spec.lower().endswith(".fbx") else f"{tpl_spec}.fbx"
+            ) if cross_rig else f"{rig_dir}\\{tpl_spec}.fbx"
             tpl_raw = corpus.read(f"3D/{tpl_ref.replace(chr(92), '/')}.Animation.gen")
             if tpl_raw is None:
-                raise ContentError(f"hero {hid}: animations.{name}: the rig has no clip "
+                raise ContentError(f"hero {hid}: animations.{name}: the game has no clip "
+                                   f"{tpl_ref!r}" if cross_rig else
+                                   f"hero {hid}: animations.{name}: the rig has no clip "
                                    f"{spec['template']!r}")
             tcf = cooked.parse(tpl_raw)
             glb = _mod_source(out_dir, spec["source"], hid, f"animations.{name}").read_bytes()
             tpl_payload = b"".join(x.payload for x in tcf.sections)
-            if retarget_rest:   # bones the glb leaves alone keep the template's keys
+            if retarget_rest and not cross_rig:
+                # bones the glb leaves alone keep the template's keys
                 tpl_payload = AC.retarget(tpl_payload, *retarget_rest)
             try:
-                if skel_spec is not None:
+                if skel_spec is not None and not cross_rig:
                     # Its own bones: the template lends only the clip's tail
                     # fields, so pick one that loops (or not) as this does.
                     # A clip from another glb (an animation library on the
@@ -1830,6 +1890,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             art.append(f"3D|{ref}|oCAnimation")
             from ...engine.cooked_schemas import animation as A
             own_clips[str(name)] = (ref, A.parse_payload(payload).duration)
+            if cross_rig:
+                cross_clips.add(str(name))
 
     def own(fill: dict, what: str) -> dict:
         """``anim:<name>`` resolved to the hero's own clip (and its length)."""
@@ -1842,6 +1904,11 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 n = c[len(_OWN_CLIP):]
                 if n not in own_clips:
                     raise ContentError(f"hero {hid}: {what}: no animations.{n}")
+                if n in cross_clips:
+                    raise ContentError(f"hero {hid}: {what}: animations.{n} is keyed for "
+                                       "another rig's bones (its template is a "
+                                       "Characters\\ path); name it in frame.edits for "
+                                       "that rig's summon, not on the hero")
                 out.append(own_clips[n][0])
                 if not isinstance(clip, list) and "duration" not in fill:
                     fill["duration"] = own_clips[n][1]
@@ -1892,7 +1959,6 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             "show_counter": bool(t.get("show_counter"))}))
         rows.append(HDF.Talent(f"Skill Controller {name}", g,
                                rank=_unlock_rank(t, f"frame.talents[{n}]", hid)))
-    _default_talent_ranks(rows, frame.get("talents") or [])
     hc = HF.common(read)
     for c in hc.graph().components:
         if c.name.startswith("Skill Controller Ultimate"):
@@ -2357,6 +2423,16 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                     raise ContentError(f"hero {hid}: edits: {v!r}: no entity of its own by "
                                        "that id")
                 return own_ref[v[4:]]
+            if isinstance(v, str) and v.startswith(_OWN_CLIP):
+                n = v[len(_OWN_CLIP):]
+                if n not in own_clips:
+                    raise ContentError(f"hero {hid}: edits: {v!r}: no animations.{n}")
+                return own_clips[n][0]
+            if isinstance(v, str) and v.startswith(_OWN_MAT):
+                n = v[len(_OWN_MAT):]
+                if n not in own_mats:
+                    raise ContentError(f"hero {hid}: edits: {v!r}: no materials.{n}")
+                return own_mats[n]
             if isinstance(v, list):
                 return [own_values(x) for x in v]
             if isinstance(v, dict):
@@ -2376,10 +2452,12 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         edit_refs = {scope: main_ref, **{s: c.ref for s, c in copy_by_stem.items()},
                      **proj_by_stem}
         try:
-            res = AE.apply(edit_files, [own_values(dict(e)) for e in edits], main=scope,
+            steps = [own_values(e) for e in AE.expand_numbered_steps(edits)]
+            res = AE.apply(edit_files, steps, main=scope,
                            seed=f"{mod_id}:{hid}:edits", read=edit_read,
                            aliases={a.guid: a.stream for a in H.aliases(app)},
-                           refs=edit_refs)
+                           refs=edit_refs,
+                           clip_lengths=dict(own_clips.values()))
         except AE.AbilityEditError as e:
             raise ContentError(f"hero {hid}: edits: {e}") from e
         main = res.files[scope]
@@ -2491,6 +2569,38 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         entities[ref] = HF.skin_frame(alias, HF.guid(scope, ref), skin_values,
                                       seed=f"{mod_id}:{hid}:{ref}")
 
+    rig_skin = next((d for c, d in rig_rec.objects if c == HDF.SKIN), None)
+    skin_rows = [HDF.Skin(skin_ref, own_art(frame.get("skin_icon"),
+                                          rig_skin["icon"] if rig_skin else ("", ""),
+                                          "Skin_Default", "frame.skin_icon"))]
+    alternate_refs: list[str] = []
+    entity_paths = {H.entity_rel(ref).casefold() for ref in entities}
+    entity_paths.update(p.relative_to(out_dir).as_posix().casefold() for p in written)
+    for sid, source, entry, dlc in alternate_skins:
+        ref = f"{folder}\\{scope}_{sid}.entity.ot"
+        if H.entity_rel(ref).casefold() in entity_paths:
+            raise ContentError(f"hero {hid}: skin id {sid!r} collides with another entity")
+        raw = read(source.entity)
+        if raw is None:
+            raise SchemaNotMined(f"hero {hid}: {source.entity} is missing")
+        donor_mat = frame_materials(raw).get(source_slot)
+        if donor_mat is None:
+            raise ContentError(f"hero {hid}: {source.entity} has no material for {source_slot}")
+        values = [(name, group, guid, label, root, donor_mat)
+                  for name, group, guid, label, root, _mat in skin_values]
+        entities[ref] = HF.skin_frame(alias, HF.guid(scope, ref), values,
+                                      seed=f"{mod_id}:{hid}:{ref}")
+        alternate_refs.append(ref)
+        donor = rig_rec.objects[source.obj_id][1]
+        title, desc = donor["title"], donor["desc"]
+        if "name" in entry:
+            title = HDF.Text.of(bank, key(f"Skin_{sid}_Title", entry["name"]))
+        if "description" in entry:
+            desc = HDF.Text.of(bank, key(f"Skin_{sid}_Desc", entry["description"]))
+        icon = own_art(entry.get("icon"), donor["icon"], f"Skin_{sid}", f"frame.skins.{sid}.icon")
+        skin_rows.append(HDF.Skin(ref, icon, title, desc, skin_guid(mod_id, hid, sid),
+                                  dlc_source=dlc))
+
     # Its roster record, every value its own; the rig lends only UI art.
     # Every shipped hero's record has 22 talents (+ 6 ultimate rows = 28) and
     # 7 story pages; a shorter hero builds, but its book has gaps theirs lack.
@@ -2513,7 +2623,6 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             art_page["corner"] if art_page else ("", ""),
             _unlock_rank(m, f"memoirs[{n}]", hid,
                          _PAGE_RANKS[min(n, len(_PAGE_RANKS)) - 1])))
-    rig_skin = next((d for c, d in rig_rec.objects if c == HDF.SKIN), None)
     # Its UI art: each picture its own when the frame gives one (a PNG in the
     # mod), else the rig's.
     book_spec = frame.get("book")
@@ -2542,9 +2651,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         new_hero=(ui_art(frame.get("new_hero"), rr["new_hero"][1], "NewHero", "frame.new_hero")
                   if frame.get("new_hero") else ("", "")),
         codex=codex, talents=rows, pages=pages,
-        skins=[HDF.Skin(skin_ref, own_art(frame.get("skin_icon"),
-                                          rig_skin["icon"] if rig_skin else ("", ""),
-                                          "Skin_Default", "frame.skin_icon"))],
+        skins=skin_rows,
         lowres=lowres_ref)
     herodef = HDF.build(record, rig_herodef)
 
@@ -2569,7 +2676,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     # Its preload lists: its own files, and the closure of every shipped asset
     # its files name (the rig's mesh and clips, the shared hero base, UI art),
     # taken from the game's own caches.
-    own = {main_ref, fx_ref, skin_ref, lowres_ref, *own_projectiles} | \
+    own = {main_ref, fx_ref, skin_ref, lowres_ref, *alternate_refs, *own_projectiles} | \
         {c.ref for c in kit_copies if not c.shipped}
     # its own projectiles preload the shared hero projectile they are written
     # on (and what it preloads) and their trail and impact effects
@@ -2579,6 +2686,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                # the base a summon or pet copy is written on (Hero_Pet_Model)
                *(c.base for c in kit_copies if not c.shipped and c.base),
                *(extra_targets - own),
+               *own_mat_templates,
                *([_PF.MODEL, _PF.BASE] if own_projectiles else []),
                *(str(sp.get(k) or "") for sp in projectiles.values() for k in ("trail", "impact")
                  if sp.get(k)),
@@ -2596,7 +2704,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 targets.add(t)
     # its own effects are listed as art; the shipped materials they draw with
     # preload what the game's caches list for them
-    targets = (targets - own_fx_assets) | shipped_fx
+    targets = (targets - own_fx_assets - {r for r, _ in own_clips.values()}
+               - set(own_mats.values())) | shipped_fx
     # A mesh cooked on a shipped template keeps the template's texture name
     # inside it (the rig's albedo in the body, the dagger's in a projectile).
     # Every shipped cache that lists a mesh lists the textures it names (68 of
@@ -2611,7 +2720,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     lines |= {f"EntitySettings|{r}|oCEntitySettingsResource" for r in own}
     lines.add(_self_line(hid))
     put(RC.cache_path_for(_rel(hid)), RC.render(sorted(lines)))
-    for ref in (skin_ref, lowres_ref):
+    for ref in (skin_ref, lowres_ref, *alternate_refs):
         put(RC.cache_path_for(H.entity_rel(ref)), RC.render(sorted(lines - {_self_line(hid)})))
     _check_scratch(hid, entities, app, H.Alias(alias, scope, main_ref), lines)
     return written

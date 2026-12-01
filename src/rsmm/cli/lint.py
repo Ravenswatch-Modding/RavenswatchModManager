@@ -123,14 +123,18 @@ def lint_one(entry: Path) -> tuple[int, int]:
 
     errs = warns = 0
     m = t.get("mod", {})
-    if "id" not in m:
+    if not isinstance(m.get("id"), str) or not m["id"].strip():
         print(f"  {_T_WARN} {mod_s}: manifest missing 'id' "
               f"{_ST.dim('(using folder name)')}")
         warns += 1
-    if "version" not in m:
-        print(f"  {_T_WARN} {mod_s}: manifest missing 'version'")
+    elif m["id"] != entry.name:
+        print(f"  {_T_WARN} {mod_s}: manifest id {m['id']!r} differs from "
+              f"folder name {entry.name!r}")
         warns += 1
-    warns += _lint_store_metadata(mod_s, m)
+    for field in ("name", "version"):
+        if not isinstance(m.get(field), str) or not m[field].strip():
+            print(f"  {_T_WARN} {mod_s}: manifest missing {field!r}")
+            warns += 1
     warns += _report_unknown(mod_s, "[mod]", m, MS.MOD_FIELDS, warn=True)
     warns += _report_unknown(mod_s, "top level", t, MS.TOP_LEVEL, warn=True)
     from rsmm.engine.mod_requires import (
@@ -145,13 +149,18 @@ def lint_one(entry: Path) -> tuple[int, int]:
     except ValueError as e:
         print(f"  {_T_FAIL} {mod_s}: {e}")
         errs += 1
+    else:
+        if "min_loader" in m:
+            print(f"  {_T_WARN} {mod_s}: [mod] min_loader is deprecated. "
+                  f"Use [requires] loader = {reqs['loader']}.")
+            warns += 1
     if uses_bleed_duration(t.get("content")) and reqs.get("loader", 0) < BLEED_DURATION_MIN_LOADER:
         print(f"  {_T_FAIL} {mod_s}: stat 'bleed duration' needs the loader's bleed hook "
               f"(declare [requires] loader = {BLEED_DURATION_MIN_LOADER})")
         errs += 1
     scope = m.get("multiplayer_scope")
-    if scope is not None and scope not in {"cosmetic", "deterministic-shared",
-                                           "host-authoritative", "local-only"}:
+    if scope is not None and scope not in ("cosmetic", "deterministic-shared",
+                                           "host-authoritative", "local-only"):
         print(f"  {_T_FAIL} {mod_s}: unknown multiplayer_scope {_ST.accent(repr(scope))}")
         errs += 1
     flags = m.get("loader_flags")
@@ -184,17 +193,18 @@ def lint_one(entry: Path) -> tuple[int, int]:
     # so when the claim promises more than the mod delivers. A warning, not an
     # error: matching never reads the claim, so a wrong one cannot let a
     # gameplay mod into public matchmaking — it only misleads the reader.
-    from rsmm.engine.mod_scope import classify_mod_dir
-    verdict = classify_mod_dir(entry)
-    if scope in (None, "cosmetic", "local-only") and not verdict.client_only:
-        claim = f"declares {scope!r}" if scope else "declares no multiplayer_scope"
-        why = "; ".join(verdict.reasons[:3])
-        more = f" (+{len(verdict.reasons) - 3} more)" if len(verdict.reasons) > 3 else ""
-        print(f"  {_T_WARN} {mod_s}: {claim}, but it changes the game: {_ST.dim(why + more)}")
-        print(f"         {_ST.dim('online it counts as a gameplay mod either way; declare')} "
-              f"{_ST.accent('deterministic-shared')} {_ST.dim('or')} "
-              f"{_ST.accent('host-authoritative')}")
-        warns += 1
+    if scope in ("cosmetic", "local-only"):
+        from rsmm.engine.mod_scope import classify_mod_dir
+
+        verdict = classify_mod_dir(entry)
+        if not verdict.client_only:
+            why = "; ".join(verdict.reasons[:3])
+            more = f" (+{len(verdict.reasons) - 3} more)" if len(verdict.reasons) > 3 else ""
+            print(f"  {_T_WARN} {mod_s}: declares {scope!r}, but it changes the game: "
+                  f"{_ST.dim(why + more)}")
+            print("         Omit multiplayer_scope to use the derived scope, or declare "
+                  "host-authoritative if only the host needs the mod.")
+            warns += 1
 
     # config_schema.toml — the fields the desktop app and the overlay draw.
     # A schema that does not parse is invisible until a player opens the
@@ -415,44 +425,6 @@ def _vanilla_root() -> Path | None:
         return None
     root = Path(DATA_DIR) / "uncooked"
     return root if root.is_dir() else None
-
-
-#: Author names the scaffold writes, or that plainly nobody chose. A mod
-#: published under one has no attribution at all on its store card.
-_PLACEHOLDER_AUTHORS = frozenset({"you", "your name", "author", "me", "unknown", ""})
-
-#: Manifest fields the store and the desktop mod list actually render
-#: (`json_bridge.cmd_list`), with what each one is for.
-_STORE_FIELDS = (
-    ("description", "the store card has nothing to say about this mod"),
-    ("tags", "the mod cannot be found by browsing or filtering"),
-    ("license", "nobody can tell whether they may redistribute or fork it"),
-)
-
-
-def _lint_store_metadata(mod_s: str, m: dict) -> int:
-    """Warn about metadata a published mod needs. Returns the warning count.
-
-    None of this affects whether the mod *works*, which is why it is a warning
-    — but all of it is read straight into the store payload and the desktop
-    mod list, so a mod missing it installs fine and presents as an unlabelled
-    blank. Kept advisory so an unpublished local mod is not nagged into
-    failing CI.
-    """
-    warns = 0
-    for field, why in _STORE_FIELDS:
-        value = m.get(field)
-        if value in (None, "", [], {}):
-            print(f"  {_T_WARN} {mod_s}: no {_ST.accent(field)} "
-                  f"{_ST.dim('— ' + why)}")
-            warns += 1
-    author = str(m.get("author", "")).strip().lower()
-    if author in _PLACEHOLDER_AUTHORS:
-        print(f"  {_T_WARN} {mod_s}: placeholder author "
-              f"{_ST.accent(repr(m.get('author', '')))} "
-              f"{_ST.dim('— scaffold default, not a real attribution')}")
-        warns += 1
-    return warns
 
 
 def _lint_raw_overrides(modname: str, entry: Path, *,
@@ -700,6 +672,95 @@ def _vanilla_items_readable() -> bool:
     return bool(_vanilla_item_ids())
 
 
+def _numbered_set_target(step) -> list[str]:
+    # Only suggest a rewrite when the target and optional entity are the
+    # only fields besides a literal value. Other steps may have dependencies.
+    if (isinstance(step, dict) and set(step) <= {"set", "value", "entity"}
+            and isinstance(step.get("set"), str) and "{n}" not in step["set"]
+            and isinstance(step.get("value"), int | float)
+            and isinstance(step.get("entity", ""), str) and "{n}" not in step.get("entity", "")):
+        return re.split(r"([0-9]+)", step["set"])
+    return []
+
+
+def _lint_numbered_runs(mod_s: str, where: str, steps: list[dict]) -> int:
+    from rsmm.engine.ability_edit import MAX_NUMBERED_EDITS
+
+    warns = 0
+    start = 0
+    targets = [_numbered_set_target(step) for step in steps]
+    while start + 2 < len(steps):
+        a, b = targets[start:start + 2]
+        changed = [i for i, (left, right) in enumerate(zip(a, b, strict=False)) if left != right]
+        if len(a) != len(b) or len(changed) != 1 or changed[0] % 2 == 0:
+            start += 1
+            continue
+        slot = changed[0]
+        num = int(a[slot]) if len(a[slot]) <= 18 else -1
+        if num < 0 or a[slot] != str(num):
+            start += 1
+            continue
+        # Compare against exact targets, including every other number and any
+        # leading zeros, so the suggested expansion preserves the edits.
+        entity = steps[start].get("entity")
+        prefix, suffix = "".join(a[:slot]), "".join(a[slot + 1:])
+        end = start + 1
+        limit = min(len(steps), start + MAX_NUMBERED_EDITS)
+        while (end < limit and targets[end]
+               and steps[end].get("entity") == entity
+               and steps[end]["set"] == f"{prefix}{num + end - start}{suffix}"):
+            end += 1
+        if end - start < 3:
+            start += 1
+            continue
+        last = num + end - start - 1
+        print(f"  {_T_WARN} {mod_s}: {where}: edits {start + 1}–{end} can use "
+              f"each = [{num}, {last}] with {prefix + '{n}' + suffix!r}")
+        warns += 1
+        start = end
+    return warns
+
+
+def _lint_ability_edits(mod_s: str, where: str, kind: str, block: dict) -> tuple[int, int]:
+    if kind == "entity":
+        edit_lists = {"steps": block.get("steps")}
+    elif kind in ("hero", "ability"):
+        edit_lists = {"abilities": block.get("abilities")}
+        frame = block.get("frame") if kind == "hero" else None
+        if isinstance(frame, dict):
+            edit_lists["frame.edits"] = frame.get("edits")
+            entities = frame.get("entities")
+            if isinstance(entities, dict):
+                edit_lists.update({
+                    f"frame.entities.{name}.edits": entity.get("edits")
+                    for name, entity in entities.items() if isinstance(entity, dict)
+                })
+    else:
+        return 0, 0
+
+    from rsmm.engine.ability_edit import AbilityEditError, expand_numbered_steps
+
+    errs = warns = 0
+    for path, steps in edit_lists.items():
+        if not isinstance(steps, list):
+            continue
+        count = sum(isinstance(step, dict) and isinstance(step.get("clone"), list)
+                    for step in steps)
+        if count and kind != "ability":
+            migration = ('use clone = { "Source Part" = "New Part" } with the names '
+                         'from rename or the existing suffix')
+            print(f"  {_T_WARN} {mod_s}: {where}.{path}: list-form clone is deprecated "
+                  f"({count} found). {_ST.dim(migration)}")
+            warns += 1
+        try:
+            expand_numbered_steps(steps)
+        except AbilityEditError as e:
+            print(f"  {_T_FAIL} {mod_s}: {where}.{path}: {e}")
+            errs += 1
+        warns += _lint_numbered_runs(mod_s, f"{where}.{path}", steps)
+    return errs, warns
+
+
 def _lint_content(modname: str, blocks: list[dict],
                   *, experimental: bool = False,
                   mod_root: Path | None = None,
@@ -742,6 +803,9 @@ def _lint_content(modname: str, blocks: list[dict],
             continue
         errs += _report_unknown(mod_s, where, c, allowed)
         errs += _check_base(mod_s, where, str(kind), c.get("base"))
+        edit_errors, edit_warnings = _lint_ability_edits(mod_s, where, kind, c)
+        errs += edit_errors
+        warns += edit_warnings
         if kind == "status":
             from rsmm.sdk.kinds import statuses as SK
             for msg in SK.validate(c):
@@ -1103,7 +1167,8 @@ def sdk_surface_findings(text: str) -> list[tuple[str, int, str]]:
     """``(severity, line, message)`` for SDK surface a mod's Lua must not use:
     errors for the raw hook / pointer namespaces, a `require` of an SDK
     submodule and writing into the SDK table (monkey-patching it); a warning
-    for R.debug (the caller drops it for a debug/test mod)."""
+    for R.debug (suppressed for debug/test mods), and migration warnings for
+    direct engine calls in all mods."""
     try:
         toks = tokenize(text)
     except LuaSyntaxError:
@@ -1152,11 +1217,14 @@ def sdk_surface_findings(text: str) -> list[tuple[str, int, str]]:
                 path.append(toks[j + 1].text)
                 j += 2
             elif toks[j].text == "[":
+                field = "[]"
+                if j + 2 < n and toks[j + 1].kind == "str" and toks[j + 2].text == "]":
+                    field = toks[j + 1].text
                 depth, j = 1, j + 1
                 while j < n and depth:
                     depth += {"[": 1, "]": -1}.get(toks[j].text, 0)
                     j += 1
-                path.append("[]")
+                path.append(field)
             else:
                 break
         if not path:
@@ -1167,6 +1235,13 @@ def sdk_surface_findings(text: str) -> list[tuple[str, int, str]]:
         if j < n and toks[j].kind == "op" and toks[j].text == "=":
             out.append(("error", t.line, f"{t.text}.{'.'.join(path)} = ... writes into the "
                         "SDK table (monkey-patching R); keep your own table instead"))
+        if len(path) >= 2 and path[0] == "engine" and path[1] in {"call", "call_safe", "fn"}:
+            api = ".".join([t.text, *path])
+            if path[1] != "fn" and j + 1 < n and toks[j].text == "(" and toks[j + 1].kind == "str":
+                api += f"({toks[j + 1].text!r})"
+            out.append(("migration", t.line,
+                        f"direct engine access {api} is deprecated in mod Lua; "
+                        "use the public SDK or request the missing capability"))
         if path[0] == "debug":
             out.append(("warn", t.line, f"{t.text}.debug.{path[1] if len(path) > 1 else ''}"
                         " is a debugging tool (R.debug.with_u32 writes memory); tag the "
@@ -1215,7 +1290,7 @@ def _lint_lua_api(modname: str, entry: Path) -> tuple[int, int]:
             if sev == "error":
                 print(f"  {_T_ERR}  {_ST.bold(modname)}: {_ST.accent(f'{rel}:{ln}')}: {msg}")
                 errs += 1
-            elif not debug_ok:
+            elif sev == "migration" or not debug_ok:
                 print(f"  {_T_WARN} {_ST.bold(modname)}: {_ST.accent(f'{rel}:{ln}')}: "
                       f"{_ST.dim(msg)}")
                 warns += 1

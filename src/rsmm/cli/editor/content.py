@@ -1522,8 +1522,8 @@ def _new_manifest(mod_id: str, meta: dict | str | None = None) -> str:
         meta = mod_meta({"name": meta or ""}, mod_id)
     rows = [("id", mod_id), ("name", meta["name"]), ("version", meta["version"]),
             ("author", meta["author"]), ("summary", meta["summary"]),
-            ("description", meta["description"]), ("enabled", True),
-            ("sdk_version", ">=3.0,<4"), ("tags", meta["tags"]), ("license", meta["license"])]
+            ("description", meta["description"]),
+            ("tags", meta["tags"]), ("license", meta["license"])]
     rows += [(k, meta[k]) for k in ("homepage_url", "repo_url") if meta.get(k)]
     # An empty summary is left out rather than written as "".
     rows = [(k, v) for k, v in rows if not (k == "summary" and not v)]
@@ -1542,9 +1542,11 @@ def save(defs: list[tuple[str, str, dict]], mod_id: str, root: Path, *,
     first, so their new versions take their place. ``script`` is the Scripts
     tab's test grants, written into the editor's section of ``init.lua``.
 
-    Refuses an id the manifest already uses for that kind, and puts the old
-    text back if the result does not parse, so a manifest is never left
-    half-written."""
+    Refuses identities already used by inline or included blocks and validates
+    the proposed manifest before writing it or any accompanying files."""
+    from rsmm.sdk.content import block_id
+    from rsmm.sdk.manifest import load_manifest
+
     from . import modio
     if not _MOD_ID_RE.match(mod_id):
         raise EditorError("a mod id takes letters, digits, - and _ only")
@@ -1562,9 +1564,10 @@ def save(defs: list[tuple[str, str, dict]], mod_id: str, root: Path, *,
         old = manifest.read_text(encoding="utf-8")
         old = modio.remove_blocks(old, replace or set())
     try:
-        have = {(c.get("kind"), c.get("id"))
-                for c in tomllib.loads(old).get("content", []) if isinstance(c, dict)}
-    except tomllib.TOMLDecodeError as e:
+        have = {(c.get("kind"), block_id(c))
+                for c in load_manifest(manifest, text=old).get("content", [])
+                if isinstance(c, dict)}
+    except (OSError, ValueError) as e:
         raise EditorError(f"{manifest} does not parse: {e}") from e
     clash = [f for k, i, f in defs if (k, i) in have]
     if any(f.get("mode") == "replace" for f in clash):
@@ -1576,8 +1579,8 @@ def save(defs: list[tuple[str, str, dict]], mod_id: str, root: Path, *,
             f"{f['kind']} {f['id']!r}" for f in clash) + " — change the id")
     new = old.rstrip("\n") + "\n\n" + to_toml(defs) if defs else old
     try:
-        tomllib.loads(new)
-    except tomllib.TOMLDecodeError as e:          # pragma: no cover - _toml is strict
+        load_manifest(manifest, text=new)
+    except (OSError, ValueError) as e:
         raise EditorError(f"the result would not parse: {e}") from e
     for _k, _i, fields in defs:
         _write_files(target, fields)
@@ -1830,6 +1833,11 @@ def _save(req: Request) -> dict:
                           + "; ".join(f"{r['kind']} {r['id']}: {r['error']}" for r in bad))
     meta = req.body.get("meta")
     mod_id = str(req.body.get("mod") or "")
+    if abil is not None and abil[1] and not req.body.get("create"):
+        from . import abilities
+        if not _MOD_ID_RE.match(mod_id):
+            raise EditorError("a mod id takes letters, digits, - and _ only")
+        abilities.steps_target(req.ctx.mods_dir / mod_id / "manifest.toml", abil[0], abil[2])
     where = save(defs, mod_id, req.ctx.mods_dir,
                  create=bool(req.body.get("create")), name=str(req.body.get("name") or ""),
                  meta=meta if isinstance(meta, dict) else None,

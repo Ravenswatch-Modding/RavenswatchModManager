@@ -36,8 +36,9 @@ install=':(top)package.json :(top)pnpm-lock.yaml :(top)pnpm-workspace.yaml :(top
 
 case "${1:-}" in
   # www: apps/www + packages/* (api-client, schemas, ui, tsconfig) + the root
-  # vercel.json, which is www's project config.
-  www) inputs="$install :(top)apps/www :(top)packages :(top)vercel.json" ;;
+  # vercel.json, which is www's project config + data/changelog.json, which
+  # /changelog imports.
+  www) inputs="$install :(top)apps/www :(top)packages :(top)data/changelog.json :(top)vercel.json" ;;
   # docs: apps/docs + src/rsmm (packed into /editor/rsmm.bundle).
   docs) inputs="$install :(top)apps/docs :(top)src/rsmm" ;;
   # api: apps/api (its vercel.json included) + packages/* (db schema, shared

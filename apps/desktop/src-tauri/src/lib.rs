@@ -1,7 +1,9 @@
 mod cli_channel;
+mod discord_presence;
 pub mod graphics_mode;
 mod launcher_log;
 mod loader_log;
+mod mod_archive;
 mod overlay_state;
 mod profile_dir;
 mod rsmm_env;
@@ -76,6 +78,8 @@ pub fn run() {
             graphics_mode::set_gpu_acceleration_disabled,
             profile_dir::open_profile_dir,
             profile_dir::copy_profile_dir,
+            mod_archive::pick_mod_archive,
+            discord_presence::set_discord_presence,
         ]);
 
     // Plugins are best-effort. If one fails to initialize (e.g. an

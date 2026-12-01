@@ -8,6 +8,7 @@ import {
   buttonVariants,
 } from '@rsmm/ui';
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { RELEASES_URL, getLatestRelease } from '../../lib/releases';
 import { DownloadOptions } from './download-options';
 
@@ -107,6 +108,9 @@ export default async function DownloadPage() {
               >
                 All releases
               </a>
+              <Link className={buttonVariants({ variant: 'outline' })} href="/changelog">
+                Full changelog
+              </Link>
             </CardFooter>
           </Card>
         </section>

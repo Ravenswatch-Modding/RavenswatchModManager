@@ -382,9 +382,7 @@ def main(argv: list[str] | None = None) -> int:
 
     (target / "assets").mkdir(parents=True)
 
-    # Non-confirmed kinds must opt into [mod] experimental = true (the lint
-    # confidence gate rejects them otherwise) and ship disabled by default so
-    # a scaffolded experimental/guess mod doesn't auto-apply unverified bytes.
+    # Keep the opt-in explicit so a new scaffold cannot apply unverified bytes.
     conf = kind_confidence(kind) if kind else "confirmed"
     experimental = conf != "confirmed"
 
@@ -399,24 +397,16 @@ def main(argv: list[str] | None = None) -> int:
         f'id          = "{mod_id}"',
         f'name        = {_toml_str(opts["name"] or mod_id)}',
         'version     = "0.1.0"',
-        (f'author      = {_toml_str(author)}' if author else
-         'author      = "you"           # <- your name; `rsmm lint` flags this default'),
-        f'description = {_toml_str(opts["desc"] or "")}',
-        f"enabled     = {'false' if experimental else 'true'}",
-        'sdk_version = ">=3.0,<4"',
-        # Scaffold what the store card renders, rather than leaving an author
-        # to discover the fields exist only when their published mod shows up
-        # blank. Empty values are what `rsmm lint` warns on, so the prompt to
-        # fill them in is the scaffold itself — unless the flags filled them.
-        ("tags        = [" + ", ".join(_toml_str(t) for t in tags) + "]" if tags else
-         'tags        = []              # e.g. ["items", "balance"] — how players find it'),
-        (f'license     = {_toml_str(opts["license"])}' if opts["license"] else
-         'license     = ""              # e.g. "MIT" — omit and nobody may fork it'),
     ]
+    for key, value in (("author", author), ("description", opts["desc"]),
+                       ("license", opts["license"])):
+        if value:
+            manifest.append(f"{key:<11} = {_toml_str(value)}")
+    if tags:
+        manifest.append("tags        = [" + ", ".join(_toml_str(t) for t in tags) + "]")
     if experimental:
         manifest.append(
-            f"experimental = true            # kind {kind!r} is {conf!r}, "
-            "not verified in-game")
+            f"# experimental = true          # opt in to the {conf} {kind!r} kind")
     if kind == "talent":
         # Talent edits a vanilla hero entity in place — no base clone, no
         # name/description; it keys off `hero` + `value_patches`.
@@ -508,9 +498,8 @@ def main(argv: list[str] | None = None) -> int:
     for note in notes:
         print(f"  · {note}")
     if experimental:
-        print(f"  ! kind {kind!r} is {conf!r}: emitted bytes are NOT verified "
-              "in-game. Scaffolded with experimental = true and enabled = "
-              "false. Flip enabled once you've confirmed it loads.")
+        print(f"  ! kind {kind!r} is {conf!r}. Uncomment experimental = true "
+              "in manifest.toml when you're ready to test it.")
     if kind == "item" and resolved_base:
         print(f"Next: `rsmm items show {resolved_base}` to see every editable "
               f"field, then `rsmm lint {mod_id}` and `rsmm apply`.")
@@ -518,12 +507,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Next: edit init.lua + manifest.toml, then `rsmm lint {mod_id}` "
               "and `rsmm apply` (or leave `rsmm watch` running to re-apply on "
               "every save).")
-    missing = [field for field, have in
-               (("author", author), ("description", opts["desc"]),
-                ("tags", tags), ("license", opts["license"])) if not have]
-    if missing:
-        print(f"  · still to fill in for the store card: {', '.join(missing)} "
-              "(`rsmm lint` warns until manifest.toml has them)")
     return 0
 
 

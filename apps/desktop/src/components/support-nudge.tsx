@@ -38,8 +38,7 @@ export function noteModdedLaunch(): void {
 export function SupportNudge() {
   const t = useT();
   const [visible, setVisible] = useState(
-    () =>
-      (Number(read(LAUNCHES_KEY)) || 0) >= MIN_LAUNCHES && read(DISMISS_KEY) !== pkg.version,
+    () => (Number(read(LAUNCHES_KEY)) || 0) >= MIN_LAUNCHES && read(DISMISS_KEY) !== pkg.version,
   );
   if (!visible) return null;
 

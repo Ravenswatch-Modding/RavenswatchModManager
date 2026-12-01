@@ -98,6 +98,6 @@ Covered end to end in [Anatomy of an entity](/reverse-engineering/entity-anatomy
 
 - **oCEntity / oCEntitySettings** — the engine's entity object and its serialized settings tree. UI pages, enemies, items — all entities composed of component classes.
 - **Symbol map** — `data/symbols.json`: the canonical name → address map for engine functions/globals/events. See [Engine symbols](/reference/symbols/).
-- **Pattern resolver** — byte-signature database (`function_patterns.json`) that re-finds a function across game updates so mods can call it by name (`rsmm.call`).
+- **Pattern resolver** — RSMM component that uses byte signatures to locate engine symbols across game updates. Mods use the public Lua SDK.
 - **Loader DLL** — `winhttp.dll` proxy + MinHook + Lua VM injected into the game for Lua-scripted mods (Windows). Texture/asset mods work without it.
 - **Loader compatibility** — why the loader's in-memory hooks are stable and which targets it avoids. `Ravenswatch.exe` is never modified on disk; asset mods don't use the loader at all. See [Loader compatibility](/reverse-engineering/loader-compatibility/).

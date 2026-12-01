@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 // Bump whenever a section changes materially. Shown at the top so a returning
 // reader can tell at a glance whether anything moved since they last agreed.
-const LAST_UPDATED = '25 November 2026';
+const LAST_UPDATED = '1 December 2026';
 
 function Section({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
@@ -37,10 +37,11 @@ export default function PrivacyPage() {
         <CardContent className="space-y-6 text-sm text-muted-foreground">
           <p className="rounded-md border border-border/70 bg-background/50 p-3">
             <strong className="text-foreground">The short version.</strong> An account needs an
-            email address and a display name. Usage and crash reports from the desktop app are{' '}
-            <strong className="text-foreground">anonymous by default</strong> and you can turn them
-            off entirely. Nothing you do in the manager — which mods you install, your game files,
-            your save data — is uploaded. Change any of it in{' '}
+            email address and a display name. The desktop app sends usage and crash reports{' '}
+            <strong className="text-foreground">only if you agree</strong> when it first starts, and
+            they are anonymous unless you choose to link them to your account. Your game files and
+            save data are never uploaded. Change your choice in the app’s Settings → Privacy, or for
+            a signed-in account in{' '}
             <Link href="/account" className="underline underline-offset-2 hover:text-foreground">
               Account → Privacy &amp; data sharing
             </Link>
@@ -92,42 +93,50 @@ export default function PrivacyPage() {
               see section 3.
             </p>
             <p className="pt-2">
-              We do <strong className="text-foreground">not</strong> collect the list of mods you
-              have installed, your game directory contents, your save files, or any in-game
-              activity. The manager works on your machine and does not report what it finds there.
+              We do <strong className="text-foreground">not</strong> collect your game directory
+              contents, your save files, or any in-game activity. The one report that names mods is
+              the performance report in section 3, which is sent only if you allow usage stats.
             </p>
           </Section>
 
           <Section n={3} title="Usage and Crash Reports, and Your Choice">
             <p>
-              The desktop client can send two kinds of report. Each is controlled separately in{' '}
-              <Link href="/account" className="underline underline-offset-2 hover:text-foreground">
-                Account → Privacy &amp; data sharing
-              </Link>
-              , with three settings: <em>don’t send</em>, <em>send anonymously</em> (the default),
-              or <em>send linked to my account</em>.
+              The desktop app can send two kinds of report: usage stats and crash reports. When it
+              first starts, it asks whether you allow each one. Both boxes start unticked, and the
+              app sends nothing until you answer. You can change your answer at any time in the
+              app’s Settings → Privacy. If the reports change to include something new, the app asks
+              again. Versions 6.2.1 and older did not ask, so the server discards every report they
+              send.
             </p>
             <ul className="list-disc space-y-1 pl-5">
               <li>
-                <strong className="text-foreground">Usage reports</strong> — one record when the
-                manager applies mods: the RSMM version, your operating system family
-                (Windows/Linux), the detected game build, whether the operation succeeded, and how
-                long it took.
+                <strong className="text-foreground">Usage stats: install count</strong> — once a day
+                when the app is opened: a random install id generated and stored on your machine,
+                the RSMM version and your operating system family (Windows/Linux). It is never
+                stored with your account and is used only to count how many installs are active.
               </li>
               <li>
-                <strong className="text-foreground">Install count</strong> — once a day when the app
-                is opened: a random install id generated on your machine, the RSMM version and your
-                operating system family. It is never stored with your account and is used only to
-                count how many installs are active. Turn it off with <em>Count this install</em> in
-                the app’s Settings → Privacy, or by setting usage reports to <em>don’t send</em>.
+                <strong className="text-foreground">Usage stats: performance report</strong> — after
+                a modded game session: how long the session lasted and, for up to twelve mods, the
+                mod id, how long its scripts ran, its slowest call and how much memory it used. It
+                helps find mods that slow the game down.
               </li>
               <li>
                 <strong className="text-foreground">Crash reports</strong> — the error type, message
                 and stack trace when the app hits an unhandled error. A stack trace can incidentally
-                contain file paths from your machine, which is why this is a separate choice from
-                usage reporting.
+                contain file paths from your machine, which may include your user name. That is why
+                this is a separate choice from usage stats.
               </li>
             </ul>
+            <p className="pt-2">
+              If you have an account, you can also set each kind in{' '}
+              <Link href="/account" className="underline underline-offset-2 hover:text-foreground">
+                Account → Privacy &amp; data sharing
+              </Link>{' '}
+              to <em>don’t send</em>, <em>send anonymously</em> (the default), or{' '}
+              <em>send linked to my account</em>. This applies only to reports you have already
+              allowed in the app.
+            </p>
             <p className="pt-2">
               <strong className="text-foreground">What each setting means.</strong>{' '}
               <em>Don’t send</em> — the server discards the submission; no row is written.{' '}
@@ -142,9 +151,24 @@ export default function PrivacyPage() {
               by a client that is not signed in have no account to attach and are always anonymous.
             </p>
             <p className="pt-2">
-              The desktop app also has its own local switch for crash uploads. Either switch being
-              off is enough to stop the upload. Local log entries are written on your machine
-              regardless — they never leave it, and they are what a bug report needs.
+              Either the app’s switch or the account setting being off is enough to stop a report.
+              Local log entries are written on your machine regardless — they never leave it, and
+              they are what a bug report needs.
+            </p>
+            <p className="pt-2">
+              The desktop app keeps a playtime total for each of your profiles, counted while a game
+              it launched with mods is running. It is stored only on your computer. It is not
+              uploaded, is not linked to your account, and is left out of shared profile codes.
+              Deleting a profile deletes its playtime.
+            </p>
+            <p className="pt-2">
+              <strong className="text-foreground">Discord status</strong> — off unless you turn on{' '}
+              <em>Show on Discord</em> in Settings → Privacy. When it is on, the desktop app passes
+              your status to the Discord app running on your computer: whether you are playing
+              Ravenswatch modded or vanilla, for how long, and how many mods are enabled. Discord
+              then shows it on your profile to the people who can see your activity there, under
+              Discord’s own privacy policy. No mod or profile names are included, and none of this
+              is sent to RSMM. Turning the setting off clears the status.
             </p>
             <p className="pt-2">
               <strong className="text-foreground">Shared logs are different.</strong> When you press{' '}

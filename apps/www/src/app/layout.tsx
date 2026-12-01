@@ -222,6 +222,7 @@ const footerSections = [
     title: 'Project',
     links: [
       { href: '/about', label: 'About' },
+      { href: '/changelog', label: 'Changelog' },
       { href: '/contact', label: 'Contact' },
       { href: '/legal', label: 'Legal Notice' },
       { href: '/privacy', label: 'Privacy Policy' },

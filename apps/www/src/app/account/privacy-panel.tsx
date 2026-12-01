@@ -148,7 +148,7 @@ export function PrivacyPanel() {
             <LevelChoice
               name="telemetryLevel"
               title="Usage reports"
-              description="One ping when the manager applies mods: RSMM version, operating system, game build, whether it succeeded and how long it took. No file names, no mod list, no personal data."
+              description="A daily install count (random install id, RSMM version, operating system) and, after a modded game session, how long each mod’s scripts ran, with the mod ids. No file names and no personal data. The desktop app also asks before it sends any of this."
               value={p.telemetryLevel}
               disabled={busy}
               onChange={(telemetryLevel) => save.mutate({ telemetryLevel })}
@@ -157,7 +157,7 @@ export function PrivacyPanel() {
             <LevelChoice
               name="crashReportLevel"
               title="Crash reports"
-              description="Error type, message and stack trace when the desktop app hits an unhandled error. A stack trace can include file paths from your machine."
+              description="Error type, message and stack trace when the desktop app hits an unhandled error. A stack trace can include file paths from your machine. The desktop app also asks before it sends any of this."
               value={p.crashReportLevel}
               disabled={busy}
               onChange={(crashReportLevel) => save.mutate({ crashReportLevel })}

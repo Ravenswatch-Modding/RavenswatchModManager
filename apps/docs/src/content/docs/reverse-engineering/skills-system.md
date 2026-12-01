@@ -124,7 +124,7 @@ wall is architectural, not a missing datum.
 ## Shippable paths
 
 1. **Reskin / relabel an existing skill** — override its `Skill_*_Name`/`_Desc`
-   text values, restat with [talent values](/guides/modding/), rewire its effect
+   text values, restat with [talent values](/reference/mod-authoring/#magical-object--talent-values-value_patches), rewire its effect
    graph by swapping the 16-byte ref GUIDs. Hero-specific, upgradeable, and
    hero-page-visible because it *is* a real row. Live and proven.
 2. **Additive pickable card** via the magical-object pool — a custom level-up card

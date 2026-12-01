@@ -11,10 +11,17 @@ sample settings. Edit `library-preview.ts` to change the fixtures.
 Some sample mods use bundled hero art as thumbnails and private-game tags;
 the rest exercise the shared cover fallback.
 
-Search, filters, list/config views, toggles, load order,
+Search, filters, per-mod config dialogs, toggles, load order,
 uninstall, and profile management work against memory. Reload to restore the
 fixtures. The preview remains enabled while navigating in the same browser
 tab; **Exit preview** returns to ordinary browser mode.
+
+**Preview apply progress** plays a roughly 12-second sample apply through the real
+progress UI: preparation, building, file counts, and finalization, followed by a
+completion toast. Replay it from the preview strip, or run **Apply mods** in
+Settings → Diagnostics → Commands. These events are fictional and stay in memory.
+**Preview notifications** shows the shared information, error, and success toasts
+together so their appearance and stacking can be checked without waiting for apply.
 
 Saved profiles and settings use an isolated memory store. No sample action
 downloads or installs files. Browse still reads the public registry; arbitrary

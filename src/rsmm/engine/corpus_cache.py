@@ -95,8 +95,13 @@ def load_or_build(name: str, root: Path, build: Callable[[], Any]) -> Any:
     return value
 
 
+#: One fingerprint walk per root per process (~0.2 s over 100k files), shared
+#: by every sweep name, on the same assumption as `_memo`.
+_prints: dict[str, str] = {}
+
+
 def _load_or_build(name: str, root: Path, build: Callable[[], Any]) -> Any:
-    key = _fingerprint(root)
+    key = _prints.get(str(root)) or _prints.setdefault(str(root), _fingerprint(root))
     cache_dir = _cache_dir()
     path = cache_dir / f"{name}.json"
     try:

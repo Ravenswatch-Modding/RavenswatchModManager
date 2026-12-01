@@ -20,6 +20,9 @@ a table row in ``Common_Settings`` (icon, look, HUD flags; `rsmm apply` merges
 every mod's rows into the one stream, see ``engine.status_table``) and a value
 definition the loader registers at boot from ``statuses.json``.
 
+Use ``icon = "./art/frostbite.png"`` to cook a PNG from the mod folder.
+An icon path without ``./`` refers to a texture in the game's ``Ui`` archive.
+
 The emit stages two files under ``assets/_pending_statuses/``, neither installed
 as an asset: ``rows.json`` for the table merge and ``statuses.json``, which
 apply copies to ``mods/<id>/statuses.json`` for the loader. The block's ``id``
@@ -29,9 +32,11 @@ is its ``name``.
 from __future__ import annotations
 
 import json
+import struct
+import zlib
 from pathlib import Path
 
-from ...engine import named_id
+from ...engine import named_id, prop_cook
 from ...engine import status_table as ST
 from ..content import ContentDef, ContentError, written_this_run
 
@@ -134,6 +139,29 @@ def _load(path: Path) -> list:
     return got if isinstance(got, list) else []
 
 
+def _emit_icon(out_dir: Path, icon: str, sid: int, name: str) -> tuple[str, Path]:
+    mod_root = out_dir.parent.resolve()
+    source = mod_root / icon[2:].replace("\\", "/")
+    try:
+        resolved = source.resolve()
+        if not resolved.is_relative_to(mod_root) or resolved.is_relative_to(out_dir.resolve()):
+            raise ValueError("the PNG must be inside the mod folder and outside assets/")
+        if source.suffix.lower() != ".png":
+            raise ValueError("the icon source must be a .png file")
+        png = resolved.read_bytes()
+        if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError("the icon source is not a PNG")
+        texture = prop_cook.cook_texture(png)
+    except (OSError, ValueError, struct.error, zlib.error) as exc:
+        raise ContentError(f"status {name}: cannot cook icon {icon!r}: {exc}") from exc
+
+    ref = f"HUD\\RSMM_Status_{sid:08x}.png"
+    dest = out_dir / prop_cook.ui_cooked_path(ref)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(texture)
+    return ref, dest
+
+
 def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     f = defn.fields
     unknown = sorted(set(f) - _FIELDS)
@@ -148,6 +176,10 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     stage = out_dir / STAGING
     stage.mkdir(parents=True, exist_ok=True)
     out = []
+    icon = row["icon"]
+    if icon.startswith(("./", ".\\")):
+        row["icon"], dest = _emit_icon(out_dir, icon, row["id"], row["name"])
+        out.append(dest)
     for fname, entry in ((LOADER_FILE, loader), (ROWS_FILE, row)):
         path = stage / fname
         first = not written_this_run(path)

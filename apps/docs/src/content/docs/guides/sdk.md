@@ -5,8 +5,8 @@ description: Design spec for the v3 mod-authoring SDK.
 
 :::note
 **This is a design/rationale doc, not a how-to.** To *write a mod*, go to
-[MODDING.md](/guides/modding/) and its
-[Python SDK section](/guides/modding/#authoring-with-the-python-sdk). This file
+[Mod authoring reference](/reference/mod-authoring/) and its
+[Python SDK section](/reference/mod-authoring/#authoring-with-the-python-sdk). This file
 explains *why* the SDK is shaped the way it is.
 
 Status: design + scaffold landed (2026-05-19). Schema-mining + TLS-injection
@@ -25,14 +25,13 @@ bottom for what is still empirical.
    stable; ecosystem grows out of tree.
 4. **Crash-safe** — apply transaction is atomic; a boot canary detects a crashy
    mod and bisects on next launch; per-mod Lua errors never escape `pcall`.
-5. **Programmer freedom** — the high-level `R.*` calls, event bus and scheduler.
-   `R.engine.call` is the last resort: needing it usually means
-   [opening an issue](/guides/agent-instructions/#when-rsmm-is-missing-something),
-   and never pass it a pointer. `R.hook` and the memory primitives are for the SDK
-   itself; `rsmm lint` rejects both in a mod.
-6. **Survives game updates** — pattern-resolver already byte-pattern not VA;
-   manifests declare `target_game_build`; mods address fns by name; schemas
-   are versioned and auto-migrated.
+5. **Runtime behavior** — mods interact with the game through the public
+   high-level `R.*` calls, event bus, and scheduler. RSMM owns engine calls,
+   hooks, and memory access. Authors can
+   [request a missing SDK capability](/guides/agent-instructions/#when-rsmm-is-missing-something).
+6. **Survives game updates** — RSMM resolves engine symbols by pattern.
+   Manifests declare `target_game_build`, and schemas are versioned and
+   auto-migrated.
 7. **Localization, config, inter-mod APIs** — first-class. Wired through the
    SDK runtime, not bolted on per mod.
 8. **Distribution** — open spec (`repo.json`), SHA256 + optional Ed25519
@@ -112,9 +111,7 @@ name = "My Mod"
 version = "1.2.3"             # semver
 author = "Me"
 description = "..."
-enabled = true
 
-sdk_version = ">=3.0,<4"      # required SDK API
 target_game_build = "1.2.3"   # what game version it was built for
 load_order = 100              # tiebreak ordering
 priority   = 0

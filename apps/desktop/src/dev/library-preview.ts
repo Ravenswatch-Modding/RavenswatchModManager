@@ -2,6 +2,7 @@ import heroOne from '../assets/library-heroes/hero-1.png';
 import heroTwo from '../assets/library-heroes/hero-2.png';
 import heroThree from '../assets/library-heroes/hero-3.png';
 import heroFour from '../assets/library-heroes/hero-4.png';
+import type { ApplyPhase } from '../lib/apply-progress';
 import type { LocalMod, ModConfigField, ModConfigResponse, ModConfigValue } from '../lib/rsmm';
 /** Fictional fixtures for the development-only Library preview. */
 import { type Profile, useApp } from '../store';
@@ -259,9 +260,12 @@ export function copyPreviewProfile(sourceId: string, targetId: string): void {
 export function previewCommand(
   args: string[],
   profileId = useApp.getState().activeProfileId,
+  options: { onStderr?: (line: string) => void; signal?: AbortSignal } = {},
 ): unknown {
   const [command, target = '', value = '', payload = '{}'] = args;
   switch (command) {
+    case 'apply':
+      return previewApply(options);
     case 'list': {
       const mods = structuredClone(folders.get(profileId) ?? []);
       useApp.getState().syncLocalMods(mods, profileId);
@@ -331,4 +335,43 @@ export function previewCommand(
         'This action requires the desktop app and is not simulated in the Library preview.',
       );
   }
+}
+
+/** A deliberately slow, fictional apply for exercising the real progress UI. */
+async function previewApply({
+  onStderr,
+  signal,
+}: { onStderr?: (line: string) => void; signal?: AbortSignal }) {
+  const report = (phase: ApplyPhase, completed = 0, total: number | null = null) => {
+    signal?.throwIfAborted();
+    onStderr?.(JSON.stringify({ applyProgress: { phase, completed, total } }));
+  };
+  const wait = (ms: number) =>
+    new Promise<void>((resolve, reject) => {
+      signal?.throwIfAborted();
+      const abort = () => {
+        clearTimeout(timer);
+        reject(signal?.reason);
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', abort);
+        resolve();
+      }, ms);
+      signal?.addEventListener('abort', abort, { once: true });
+    });
+  report('preparing');
+  await wait(1500);
+  report('building');
+  await wait(2000);
+  for (let completed = 0; completed <= 24; completed += 8) {
+    report('restoring', completed, 24);
+    await wait(300);
+  }
+  for (let completed = 0; completed <= 100; completed += 5) {
+    report('installing', completed, 100);
+    await wait(250);
+  }
+  report('finalizing');
+  await wait(1800);
+  return { ok: true, code: 0, stdout: 'Preview complete. No game files changed.', stderr: '' };
 }

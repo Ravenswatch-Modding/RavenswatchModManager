@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { type Child, Command } from '@tauri-apps/plugin-shell';
 import { defaultGameDir, isEnabledIn, useApp } from '../store';
+import { beginApplyProgress, describeApplyOutcome, reportApplyOutcome } from './apply-progress';
 import { LIBRARY_PREVIEW } from './browser-preview';
 import { getLocale } from './i18n';
 import { getPlatform, joinPathEntries } from './platform';
@@ -152,7 +153,7 @@ export function writesGameState(args: string[]): boolean {
 async function rsmm<T = unknown>(args: string[], options: RsmmOptions = {}): Promise<T | null> {
   if (import.meta.env.DEV && LIBRARY_PREVIEW) {
     const { previewCommand } = await import('../dev/library-preview');
-    return previewCommand(args, options.profileId) as T;
+    return previewCommand(args, options.profileId, options) as T;
   }
   const fullArgs = ['json', ...args];
   let result: ExecResult;
@@ -1003,6 +1004,15 @@ export async function getModConfig(modId: string): Promise<ModConfigResponse> {
 }
 
 /**
+ * Options for the config panel's save. A value no cooked asset depends on goes
+ * to the installed copy the running game polls; a cooked-asset source keeps the
+ * library-only save, since `apply` bakes it in on the next launch.
+ */
+export function configSaveOptions(cooksAssets: boolean): { live?: boolean; merge?: boolean } {
+  return cooksAssets ? {} : { live: true, merge: true };
+}
+
+/**
  * Save a mod's config. `live` also writes the installed copy the running game
  * re-reads (the loader polls its mtime), so the change reaches a mod mid-run
  * through `R.config.on_change` — what an overlay control needs. `merge`
@@ -1479,9 +1489,41 @@ export const applyMods = async (opts: ApplyOptions = {}) => {
   if (forLaunch) args.push('--for-launch');
   const enabled = profileEnabledMods(rsmmOpts.profileId);
   if (enabled) args.push('--enabled-json', JSON.stringify(enabled));
-  const result = await rsmm<RunResult>(args, { timeoutMs: LONG_TIMEOUT_MS, ...rsmmOpts });
-  followMenuToggles(result, rsmmOpts.profileId);
-  return result;
+  const progress = beginApplyProgress();
+  try {
+    const result = await rsmm<RunResult>(args, {
+      timeoutMs: LONG_TIMEOUT_MS,
+      ...rsmmOpts,
+      onStderr: (line) => {
+        progress.onStderr(line);
+        rsmmOpts.onStderr?.(line);
+      },
+    });
+    // A dry run changed nothing, so it gets no "Mods applied" card.
+    if (result && !(dryRun && result.ok !== false)) {
+      reportApplyOutcome(
+        describeApplyOutcome(
+          result.ok !== false,
+          result.stdout ?? '',
+          result.stderr ?? '',
+          result.code,
+        ),
+      );
+    }
+    followMenuToggles(result, rsmmOpts.profileId);
+    return result;
+  } catch (e) {
+    // Both callers (Launch Modded, Settings → Apply mods) report their own
+    // headline; this keeps the CLI's actual error where the progress was.
+    reportApplyOutcome(
+      e instanceof RsmmExitError
+        ? describeApplyOutcome(false, e.stdout, e.stderr, e.code)
+        : { ok: false, summary: e instanceof Error ? e.message : String(e), details: '' },
+    );
+    throw e;
+  } finally {
+    progress.finish();
+  }
 };
 
 /** Make the active profile agree with the in-game Settings > Mods switches the
@@ -1602,6 +1644,7 @@ export async function runModded(): Promise<RunResult | null> {
 export interface InstallResult {
   ok: boolean;
   slug?: string;
+  name?: string;
   version?: string;
   sha256?: string;
   sizeBytes?: number;
@@ -1660,6 +1703,9 @@ export const disableHookWarning = (result: UninstallResult | null): string | nul
  */
 export const installModFromIndex = (slug: string, profileId?: string) =>
   rsmm<InstallResult>(['install-mod', slug], { timeoutMs: LONG_TIMEOUT_MS, profileId });
+
+export const installLocalMod = (path: string, profileId: string) =>
+  rsmm<InstallResult>(['install-local-mod', path], { timeoutMs: LONG_TIMEOUT_MS, profileId });
 
 export const installModVersion = (slug: string, version: string, profileId?: string) =>
   rsmm<InstallResult>(['install-mod-version', slug, version], {

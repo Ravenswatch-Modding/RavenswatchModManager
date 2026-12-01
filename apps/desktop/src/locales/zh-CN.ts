@@ -22,7 +22,23 @@
  */
 
 export const zhCN: Record<string, string> = {
+  'Preparing mods…': '正在准备模组…',
+  'Building mod assets…': '正在构建模组资源…',
+  'Restoring files…': '正在还原文件…',
+  'Preparing files…': '正在准备文件…',
+  'Finishing apply…': '正在完成应用…',
+  '{completed} of {total} files': '{completed} / {total} 个文件',
+
+  'Install from ZIP': '从 ZIP 安装',
+  'Install a local mod ZIP into this profile': '将本地模组 ZIP 安装到此方案',
+  'Open the desktop app to install a ZIP from your computer.':
+    '请打开桌面应用以安装电脑上的模组 ZIP。',
+  'Could not install the selected mod.': '无法安装所选模组。',
+  'Installed {name}.': '已安装模组 {name}。',
   '{active} / {total} active': '{active} / {total} 已启用',
+  'Not played yet': '尚未游玩',
+  '{m} min played': '已游玩 {m} 分钟',
+  '{h} h {m} min played': '已游玩 {h} 小时 {m} 分钟',
   'Actions for {name}': '{name} 的操作',
   Duplicate: '复制',
   Export: '导出',
@@ -130,7 +146,6 @@ export const zhCN: Record<string, string> = {
   'Show mods': '显示模组',
   'Sort by': '排序方式',
   'Top rated': '评分最高',
-  'Discard unsaved changes?': '放弃未保存的更改？',
   'Restart the game': '重启游戏',
   'Restore original files?': '还原原始文件？',
   'Run {command}?': '运行 {command}？',
@@ -218,9 +233,6 @@ export const zhCN: Record<string, string> = {
   Config: '配置',
   'Config is read at game load and baked into game assets on launch — changes need a full game restart, not just a new run.':
     '配置在游戏加载时读取，并在启动时写入游戏资源——修改需要完全重启游戏，仅开始新一局无效。',
-  'Config is read at game load — changes need a full game restart, not just a new run.':
-    '配置在游戏加载时读取——修改需要完全重启游戏，仅开始新一局无效。',
-  'Config view': '配置视图',
   'Configure this mod': '配置此模组',
   'Configure {name}': '配置 {name}',
   "Configure — open this mod's settings": '配置——打开此模组的设置',
@@ -415,7 +427,6 @@ export const zhCN: Record<string, string> = {
   License: '许可证',
   List: '列表视图',
   'List local mods': '列出本地模组',
-  'List view': '列表视图',
   'Load order': '加载顺序',
   'Loader DLL': '加载器 DLL',
   'Loader features': '加载器功能',
@@ -435,6 +446,7 @@ export const zhCN: Record<string, string> = {
   'Game loader{version} installed - restart Ravenswatch to pick it up.':
     '游戏加载器{version} 已安装 - 重启 Ravenswatch 后生效。',
   '{what} update failed: {reason}': '{what}更新失败：{reason}',
+  '{what} update failed': '{what}更新失败',
   'no answer from the CLI': 'CLI 没有响应',
   'unknown error': '未知错误',
   none: '无',
@@ -504,7 +516,6 @@ export const zhCN: Record<string, string> = {
   'No lines match the current filters.': '没有符合当前筛选条件的日志行。',
   'No loader log yet. It appears the first time you launch Modded with the script loader installed — asset and texture mods work without it and never write here.':
     '暂无加载器日志。首次在安装脚本加载器后启动模组版时才会生成——资源与贴图模组无需加载器，也不会写入这里。',
-  'No mod in this section declares config fields.': '此分类下没有模组声明配置项。',
   'No mod matches “{slug}”.': '没有匹配“{slug}”的模组。',
   'No mods found on disk yet. Browse the index to add your first.':
     '磁盘上还没有模组。到索引里逛逛，添加第一个吧。',
@@ -646,8 +657,13 @@ export const zhCN: Record<string, string> = {
   'Same file': '同一文件',
   'Your system serif everywhere, for long reading.': '全程使用系统衬线字体，适合长时间阅读。',
   Save: '保存',
-  'Save or reset before leaving.': '离开前请保存或重置。',
   'Saved — the running game will not see it.': '已保存——正在运行的游戏读不到它。',
+  'Saved — the running game’s mod receives the new values.':
+    '已保存——正在运行的游戏中的模组会收到新值。',
+  'Saved values reach the running game’s mod. The enable switch applies on the next launch.':
+    '保存的值会送达正在运行的游戏中的模组。启用开关在下次启动时生效。',
+  'A mod that reads a value only when it loads still needs a relaunch.':
+    '只在加载时读取某个值的模组仍需重新启动游戏。',
   'Saving…': '正在保存…',
   'Screenshot {n}': '截图 {n}',
   'Screenshot {n} of {total}': '第 {n} 张截图，共 {total} 张',
@@ -664,9 +680,17 @@ export const zhCN: Record<string, string> = {
   'Search {n} options…': '在 {n} 个选项中搜索…',
   'Sections ({n})': '区段（{n}）',
   'Send crash reports': '发送崩溃报告',
-  'Count this install': '统计此安装',
-  'Once a day, send a random install id, the RSMM version and OS so we know how many people use the manager. Never linked to your account; no mod list, no file paths.':
-    '每天发送一次随机安装 ID、RSMM 版本和操作系统，让我们了解有多少人在使用管理器。绝不与你的账户关联；不包含模组列表和文件路径。',
+  'Show on Discord': '在 Discord 上显示',
+  'Your Discord friends see that you are using RSMM, whether you are playing modded or vanilla, for how long, and how many mods are enabled. No mod or profile names. RSMM talks only to the Discord app on this computer; nothing is sent to RSMM.':
+    '你的 Discord 好友会看到你正在使用 RSMM、在玩模组版还是原版、玩了多久，以及启用了多少个模组。不会显示模组名或方案名。RSMM 只与这台电脑上的 Discord 应用通信，不会向 RSMM 发送任何内容。',
+  'Send usage stats': '发送使用统计',
+  'Once a day, send a random install id, the RSMM version and OS so we know how many people use the manager. After a modded game session, send how long each mod’s scripts ran, with the mod ids, so slow mods can be found. Never linked to your account and no file paths.':
+    '每天发送一次随机安装 ID、RSMM 版本和操作系统，让我们了解有多少人在使用管理器。每次带模组的游戏结束后，发送各模组脚本的运行时长及模组 ID，以便找出拖慢游戏的模组。绝不与你的账户关联，不包含文件路径。',
+  'Help improve RSMM?': '帮助改进 RSMM？',
+  'Nothing is sent unless you tick it. You can change this later in Settings → Privacy.':
+    '不勾选就不会发送任何内容。之后可以在“设置 → 隐私”中更改。',
+  'Read the privacy policy': '阅读隐私政策',
+  'Save my choice': '保存我的选择',
   'Set the game folder in Settings → Paths, then run the command again.':
     '请在“设置 → 路径”中设置游戏文件夹，然后重新运行该命令。',
   'Set your game install path under General, then reopen Settings to manage loader features.':
@@ -677,6 +701,9 @@ export const zhCN: Record<string, string> = {
   'Share this log': '分享此日志',
   'Show NSFW content': '显示成人内容',
   'Show details': '显示详情',
+  'Hide details': '隐藏详情',
+  'Apply failed': '应用失败',
+  'Mods applied': '模组已应用',
   'Show every mod currently installed in the local mods folder.':
     '列出本地模组文件夹中已安装的全部模组。',
   'Showing lines the loader flagged. Only failures it was taught to classify carry a tag, so an unflagged line means “not classified”, not “fine”.':
@@ -722,7 +749,6 @@ export const zhCN: Record<string, string> = {
     '加载器通道需要更新版本的启动器——请先更新启动器。',
   'The log is empty for this run — the loader attached but wrote nothing.':
     '这次运行的日志是空的——加载器已注入，但没有写入任何内容。',
-  'The mod reads its config when the game loads it.': '模组会在游戏加载它时读取配置。',
   'The new loader takes effect in a fresh session — a running game keeps the one it started with.':
     '新加载器要到下一次会话才生效——正在运行的游戏用的仍是启动时的那一个。',
   'The quick brown fox jumps over the lazy dog — 0123456789':
@@ -802,13 +828,12 @@ export const zhCN: Record<string, string> = {
   'Welcome back, modder.': '欢迎回来，模组玩家。',
   'What the script loader wrote inside the game, live.': '脚本加载器在游戏内写下的实时记录。',
   'What went wrong? (optional)': '出了什么问题？（选填）',
-  'When the app hits an unexpected error, send the error type, message, stack trace, RSMM version and OS to the RSMM API so it can be fixed. No mod list, no file paths, no account details. Turning this off keeps crashes in your local launcher log only.':
-    '当本程序遇到意外错误时，把错误类型、错误信息、堆栈、RSMM 版本和操作系统发送到 RSMM API，以便修复。不含模组列表、文件路径和账户信息。关掉之后，崩溃信息只会留在本地启动器日志里。',
+  'When the app hits an unexpected error, send the error type, message, stack trace, RSMM version and OS to the RSMM API so it can be fixed. A stack trace can contain file paths from your computer, which may include your user name. No mod list and no account details. With this off, crashes go to your local launcher log only.':
+    '当本程序遇到意外错误时，把错误类型、错误信息、堆栈、RSMM 版本和操作系统发送到 RSMM API，以便修复。堆栈中可能含有你电脑上的文件路径，其中可能包含你的用户名。不含模组列表和账户信息。关掉之后，崩溃信息只会留在本地启动器日志里。',
   'Which run to read': '要查看哪一次运行',
   'Working…': '处理中…',
   'Write the current profile into the game install without launching.':
     '把当前方案写入游戏安装目录，但不启动游戏。',
-  'You have unsaved config changes. Discard them?': '你有未保存的配置更改，要放弃吗？',
   'Your Ravenswatch install could not be found.': '找不到你的 Ravenswatch 安装目录。',
   'Your Windows account name, home folder, e-mail addresses, Steam IDs, player names and IP addresses are replaced with placeholders. Check the preview — this is pattern matching, not a guarantee.':
     '你的 Windows 账户名、主目录、电子邮箱、Steam ID、玩家名称和 IP 地址会被替换成占位符。请自行检查预览——这只是模式匹配，并不能保证万无一失。',
@@ -922,8 +947,6 @@ export const zhCN: Record<string, string> = {
     '有 {n} 项检查需要处理，否则模组无法正常应用。',
   '{n} collision among enabled mods in {profile}.': '{profile} 中已启用的模组之间有 {n} 处冲突。',
   '{n} collisions among enabled mods in {profile}.': '{profile} 中已启用的模组之间有 {n} 处冲突。',
-  '{n} config panel has unsaved changes.': '有 {n} 个配置面板存在未保存的更改。',
-  '{n} config panels have unsaved changes.': '有 {n} 个配置面板存在未保存的更改。',
   '{n} conflict between enabled mods.': '已启用的模组之间有 {n} 处冲突。',
   '{n} conflicts between enabled mods.': '已启用的模组之间有 {n} 处冲突。',
   '{n} error': '{n} 个错误',

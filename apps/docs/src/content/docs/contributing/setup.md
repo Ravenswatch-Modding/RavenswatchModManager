@@ -73,8 +73,18 @@ pnpm db:seed      # Optional sample data
 | Command | Platform | Use case |
 |---|---|---|
 | `pnpm --filter desktop dev` | All | Standard development |
+| `pnpm --filter desktop dev:no-updates` | Windows and Linux | Test the desktop app without the automatic launcher update check |
 | `pnpm --filter desktop dev:linux` | Linux | If WebKit DMA-BUF errors occur |
 | `pnpm --filter desktop dev:linux-soft` | Linux | Software GL fallback (last resort) |
+
+Run `pnpm --filter desktop dev:no-updates` from the repository root to keep a
+local build running while you test UI changes. This skips the startup check for
+launcher updates and the download it would trigger. Settings still offers a
+manual update check. The loader and CLI use their usual update channels.
+
+To build a local installer with the same mode, run
+`pnpm --filter desktop build --config src-tauri/tauri.no-updates.conf.json`.
+Use the standard build command for releases with automatic launcher updates.
 
 ### Production builds
 

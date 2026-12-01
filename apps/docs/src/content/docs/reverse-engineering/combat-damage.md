@@ -98,7 +98,7 @@ verified. Not yet implemented.
 The **read-only** half of that hook ships today as `R.damage`: it replays the
 original with the arguments it received and only reads the returned damage, so
 per-player damage attribution needs none of the fabrication above. See
-[Authoring mods](/guides/modding/#damage-attribution-rdamage).
+[Mod authoring reference](/reference/mod-authoring/#damage-attribution-rdamage).
 
 ## See also
 

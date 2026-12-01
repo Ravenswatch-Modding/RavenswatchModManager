@@ -5,6 +5,8 @@ import {
   disclosureAck,
   hasRunBefore,
   markChangelogSeen,
+  privacyChoice,
+  recordPrivacyChoice,
 } from './first-run';
 
 describe('first-run state', () => {
@@ -22,6 +24,12 @@ describe('first-run state', () => {
     expect(disclosureAck()).toBe('1');
     // A bumped revision must not read as already-acknowledged.
     expect(disclosureAck()).not.toBe('2');
+  });
+
+  it('records the answered privacy revision', () => {
+    expect(privacyChoice()).toBeNull();
+    recordPrivacyChoice('1');
+    expect(privacyChoice()).toBe('1');
   });
 
   it('round-trips the changelog mark', () => {

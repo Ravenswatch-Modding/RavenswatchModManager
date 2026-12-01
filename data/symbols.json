@@ -58,6 +58,23 @@
    "note": "Append a STRING property to an analytics bag.\n\nBAG LAYOUT, recovered from this function and its integer sibling — this is what the loader's firehose decode is built on:\n  bag   +0x00 u32 count, +0x04 u32 capacity, +0x08 u64 data (low 48 bits)\n  entry 0x20 bytes: [0] key length, [1] key pointer | tag,\n                    [2] value (LENGTH for a string, the integer otherwise),\n                    [3] value pointer | tag, or a bare tag for an integer\nThe TYPE is the top 16 bits of slot 3: 0x0405 means slot 3 holds a string pointer in its low 48 bits; anything else means the value is the integer already in slot 2. Growth is 1.5x from an initial 16 entries. [2026-10-16 b9c3642884a8: relocated to 0x1401fb770 — writes the 0x0405 string tag; BinDiff. Static evidence; not yet seen in game.]"
   },
   {
+   "name": "AnalyticsBag_SetFloat",
+   "kind": "function",
+   "category": "analytics",
+   "raw": "FUN_140204990",
+   "status": "unverified",
+   "signature": "void*(void* bag, void* keyDesc, float value, void* alloc)",
+   "note": "e04d Run 4 gameplay drcov: sets a float property into an analytics JSON/KV bag; called by Analytics_EmitActiveBoss for boss HP/elapsed telemetry.",
+   "locator": {
+    "called_by": [
+     "Analytics_EmitActiveBoss"
+    ],
+    "consts": [
+     "0x216000000000000"
+    ]
+   }
+  },
+  {
    "name": "Analytics_EmitActiveBoss",
    "kind": "function",
    "category": "analytics",
@@ -1299,6 +1316,44 @@
    }
   },
   {
+   "name": "EntityValueStore_RemoveModifierById",
+   "kind": "function",
+   "category": "entity",
+   "raw": "FUN_1407490c0",
+   "status": "unverified",
+   "signature": "void(void* store, uint32_t modifier_id, bool immediate)",
+   "note": "Removes a stat modifier by id: the inverse of EntityValueStore_ApplyModifierEvent. Acts only when the store's flag byte +0x64 has bit 3 set. With immediate it builds an op-5 request and erases at once through EntityValueStore_EraseModifierFromTable; without it, it defers the same op-5 request through FUN_140662fd0. Callers include RemoteDamageTarget_OnModifierRemoved and NamedEvent_HeroUnsubscribeAll. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "RemoteDamageTarget_OnModifierRemoved"
+    ],
+    "calls": [
+     "EntityValueStore_EraseModifierFromTable"
+    ]
+   }
+  },
+  {
+   "name": "EntityValueStore_EraseModifierFromTable",
+   "kind": "function",
+   "category": "entity",
+   "raw": "FUN_14074c650",
+   "status": "unverified",
+   "signature": "void(void* store, int32_t* modifier_id)",
+   "note": "Erases a modifier from the store's per-key modifier registry, the SwissTable at store+0x88 (mask at +0xa0) that EntityValueStore_ApplyModifierEvent inserts into. Hashes the id with the multiplier 0xde5fb9d2630458e9. Called by EntityValueStore_RemoveModifierById. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "EntityValueStore_RemoveModifierById"
+    ],
+    "consts": [
+     "0xde5fb9d2630458e9"
+    ],
+    "offsets": [
+     "0x88",
+     "0xa0"
+    ]
+   }
+  },
+  {
    "name": "EntityValueStore_GetModifierHolder",
    "kind": "function",
    "category": "entity",
@@ -1754,6 +1809,47 @@
    }
   },
   {
+   "name": "Entity_Teleport",
+   "kind": "function",
+   "category": "entity",
+   "raw": "FUN_1406e27f0",
+   "status": "unverified",
+   "signature": "void(void* entity, void* pos, void* rot)",
+   "note": "e04d Run 4 gameplay drcov: teleports an entity transform (logged as Entity::Teleport) via Entity_SetWorldPosition/Entity_SetRotation with physics sync.",
+   "locator": {
+    "strings": [
+     "Entity::Teleport"
+    ],
+    "offsets": [
+     "0x50",
+     "0x60",
+     "0x72"
+    ],
+    "lines_max": 25
+   }
+  },
+  {
+   "name": "Entity_GetOwnerPeerId",
+   "kind": "function",
+   "category": "netcode",
+   "raw": "FUN_140725fd0",
+   "status": "unverified",
+   "signature": "uint64_t*(uint64_t* out, void* entity)",
+   "note": "e04d Run 4 gameplay drcov: writes the owning network peer ID of an entity via Entity_GetNetComponent (offset +0xb8/+0x230); called by Hero_ModifyDreamShards.",
+   "locator": {
+    "called_by": [
+     "Hero_ModifyDreamShards"
+    ],
+    "calls": [
+     "Entity_GetNetComponent"
+    ],
+    "offsets": [
+     "0xb8",
+     "0x230"
+    ]
+   }
+  },
+  {
    "name": "Entry_Ctor",
    "kind": "function",
    "category": "engine",
@@ -2102,7 +2198,7 @@
      "void*"
     ]
    },
-   "note": "Acquires a talent: what taking a level-up card does. Returns at once if ctrl is already held. Otherwise writes ctrl into the first empty of the 10 held slots (hero+0xff0+slot*0x20; the slot's category is at +0xfe0, its UI object at +0xfe8), subscribes the hero to ctrl's tier-change channel (ctrl+0x108/+0x110; node kept at hero+0x1120+slot*8), refreshes the slot UI (FUN_14043cbe0) and the replicated HUD copy at *(hero+0x1db0) (+0x28 id from ctrl+0x62, +0x3c tier from **(ctrl+0x68)), stores the KV 'hero.skill.{slot}' = the talent's name (FUN_140711ff0(settings)), notifies the magical-object component with settings+0x88 (the talent's identity GUID), recounts categories (FUN_1403a9990 / FUN_1403a96c0 / FUN_1403a95d0), and decrements the pending-picks counter hero+0x1374 when non-zero.\n\nSet the tier FIRST (SkillController_SetTier): the HUD copies the tier at add time.\n\nhero is the object R.entity.hero() captures (the same one whose +0xff0 UPGRADE_SPECIFIC_SKILL reads). Inverse: HeroController_RemoveSkill. Found 2026-09-12 by scanning .text for displacements 0xfe0/0xff0 and resolving hits through .pdata.",
+   "note": "Acquires a talent: what taking a level-up card does. Returns at once if ctrl is already held. Otherwise writes ctrl into the first empty of the 10 held slots (hero+0x1020+slot*0x20; the slot's category is at +0x1010, its UI object at +0x1018), subscribes the hero to ctrl's tier-change channel (ctrl+0x108/+0x110; node kept at hero+0x1150+slot*8), refreshes the slot UI (FUN_1404446b0) and the replicated HUD copy at *(hero+0x1df0) (+0x28 id from ctrl+0x62, +0x3c tier from **(ctrl+0x68), +0x78 held count from HeroController_CountHeldSkills), stores the KV 'hero.skill.{slot}' = the talent's name (EntityComponentSettings_ResolveDisplayName(settings)), recounts with HeroController_RecountSkillCategories, HeroController_RecountSkillTiers and HeroController_RefreshSkillSlotStates, notifies the magical-object component with settings+0x88 (the talent's identity GUID), and decrements the pending-picks counter hero+0x13a4 when non-zero. Offsets as of e04db5c457dd (2026-11-26); before Update 6 the slots were at hero+0xff0, the node array at +0x1120, the HUD copy at +0x1db0 and the pick counter at +0x1374.\n\nSet the tier FIRST (SkillController_SetTier): the HUD copies the tier at add time.\n\nhero is the object R.entity.hero() captures (the same one whose held slots UPGRADE_SPECIFIC_SKILL reads). Inverse: HeroController_RemoveSkill. Found 2026-09-12 by scanning .text for displacements 0xfe0/0xff0 and resolving hits through .pdata.",
    "locator": {
     "offsets": [
      "0x28",
@@ -2172,6 +2268,187 @@
     ]
    },
    "note": "Inverse of HeroController_AddSkill. Finds ctrl in the held slots (returns if absent), clears the HUD copy when clear_hud, erases the 'hero.skill.{slot}' KV, unsubscribes the tier channel, nulls hero+0xff0+slot*0x20, clears the slot UI, recounts. With clear_hud it also notifies the magical-object component (settings+0x88)."
+  },
+  {
+   "name": "HeroController_CountHeldSkills",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1403a0420",
+   "status": "unverified",
+   "signature": "uint32_t(HeroController* hero)",
+   "note": "Counts the non-empty held skill slots: the controller pointers at hero+0x1020+slot*0x20, slots 0..9. HeroController_AddSkill stores the count in the HUD copy at *(hero+0x1df0)+0x78. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "HeroController_AddSkill"
+    ],
+    "offsets": [
+     "0x1020",
+     "0x1140"
+    ]
+   }
+  },
+  {
+   "name": "HeroController_RefreshSkillSlotStates",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1403b24a0",
+   "status": "unverified",
+   "signature": "void(HeroController* hero)",
+   "note": "Refreshes the two bool signals on each held slot's UI object (hero+0x1018+slot*0x20): +0x348 is set on the first empty slot, +0x368 on every slot whose index is below the hero's level. The level comes from *(hero+0x2f8)+0xa94, or from XpComponent_GetLevel on *(hero+0x2f8)+0xa98 when that is 0xffffffff. Called by HeroController_AddSkill and HeroController_RemoveSkill. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "HeroController_AddSkill",
+     "HeroController_RemoveSkill"
+    ],
+    "calls": [
+     "XpComponent_GetLevel"
+    ],
+    "offsets": [
+     "0x1018",
+     "0x1020",
+     "0x348",
+     "0x368"
+    ]
+   }
+  },
+  {
+   "name": "HeroController_RecountSkillTiers",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1403b2590",
+   "status": "unverified",
+   "signature": "void(HeroController* hero)",
+   "note": "Recounts held talents by tier. Zeroes four u32 counters at hero+0x11a0..0x11ac, then for each held slot reads the tier **(u32**)(ctrl+0x68), bumps counter[tier] when tier < 4, and copies the tier into the per-slot array at *(hero+0x1dc0)+0x18+slot*4. Called by HeroController_AddSkill and HeroController_RemoveSkill. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "HeroController_AddSkill",
+     "HeroController_RemoveSkill"
+    ],
+    "offsets": [
+     "0x11a0",
+     "0x1020",
+     "0x68",
+     "0x1dc0"
+    ]
+   }
+  },
+  {
+   "name": "HeroController_RecountSkillCategories",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1403b2860",
+   "status": "unverified",
+   "signature": "void(HeroController* hero)",
+   "note": "Recounts held talents by category. Zeroes the counters at hero+0x1230..0x1248, then for each held slot scans the category list of the talent's settings (*(ctrl+0x10)+0x408, count +0x410) and bumps the counter for every category it carries. Called by HeroController_AddSkill and HeroController_RemoveSkill. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "HeroController_AddSkill",
+     "HeroController_RemoveSkill"
+    ],
+    "offsets": [
+     "0x1230",
+     "0x1020",
+     "0x408",
+     "0x410"
+    ]
+   }
+  },
+  {
+   "name": "HeroController_RollSkillChoices",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1403b2b80",
+   "status": "unverified",
+   "signature": "void*(void* heroCtrl, void* outChoices, void* poolCtx)",
+   "note": "e04d Run 4 gameplay drcov: rolls candidate level-up/shop talent choices and assigns initial tiers via SkillController_SetTier.",
+   "locator": {
+    "calls": [
+     "SkillController_SetTier",
+     "EntityValue_Lookup",
+     "EntityValue_Get"
+    ],
+    "consts": [
+     "0x108ef2d9",
+     "0x1bfb2a14"
+    ]
+   }
+  },
+  {
+   "name": "HeroController_CheckRerollThreshold",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1403a42c0",
+   "status": "unverified",
+   "signature": "uint32_t(void* heroCtrl, uint32_t defaultVal, uint32_t rerollCount)",
+   "note": "e04d Run 4 gameplay drcov: evaluates the hero talent reroll allowance / threshold from EntityValue state before permitting a reroll.",
+   "locator": {
+    "calls": [
+     "EntityValue_Get",
+     "EntityValueUnion_Destruct"
+    ],
+    "consts": [
+     "0x1aa49d8d"
+    ]
+   }
+  },
+  {
+   "name": "HeroController_OnSkillRerollRequested",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1403b34f0",
+   "status": "unverified",
+   "signature": "void(void* heroCtrl, void* selectionMenu)",
+   "note": "e04d Run 4 gameplay drcov: handles talent reroll requests by checking HeroController_CheckRerollThreshold, invoking HeroController_RollSkillChoices, and refreshing SelectionMenuUiController_OpenChoiceList.",
+   "locator": {
+    "calls": [
+     "HeroController_RollSkillChoices",
+     "HeroController_CheckRerollThreshold"
+    ],
+    "lines_max": 85
+   }
+  },
+  {
+   "name": "HeroController_ApplyAbilityDamageModifiers",
+   "kind": "function",
+   "category": "combat",
+   "raw": "FUN_1403a2090",
+   "status": "unverified",
+   "signature": "void(void* heroCtrl, void* damageObj)",
+   "note": "e04d Run 4 gameplay drcov: applies global/hero ability damage, armor penetration, and status-scaling EntityValue modifiers to an outgoing Damage object.",
+   "locator": {
+    "calls": [
+     "EntityValue_Lookup",
+     "EntityValueUnion_Destruct"
+    ],
+    "consts": [
+     "0x16917ec8",
+     "0x174a0363",
+     "0x1ab5dc94"
+    ]
+   }
+  },
+  {
+   "name": "HeroController_ApplyArmorDamageReduction",
+   "kind": "function",
+   "category": "combat",
+   "raw": "FUN_1403a25f0",
+   "status": "unverified",
+   "signature": "void(void* heroCtrl, void* unused, void* hitData)",
+   "note": "e04d Run 4 gameplay drcov: applies armor mitigation scaling (`100 / (100 + armor)`) to incoming hero hit damage.",
+   "locator": {
+    "calls": [
+     "EntityValue_Lookup",
+     "EntityValueUnion_Destruct"
+    ],
+    "consts": [
+     "0x174a0363"
+    ],
+    "offsets": [
+     "0x318",
+     "0xbb"
+    ],
+    "lines_max": 50
+   }
   },
   {
    "name": "HeroDef_Deserialize",
@@ -3180,6 +3457,25 @@
    }
   },
   {
+   "name": "MagicalObject_ComputeScaledPrice",
+   "kind": "function",
+   "category": "items",
+   "raw": "FUN_1402ceed0",
+   "status": "unverified",
+   "signature": "int64_t(void* objectCpnt)",
+   "note": "e04d Run 4 gameplay drcov: computes the scaled Dream Shard cost for purchasing a magical object at the Sandman shop.",
+   "locator": {
+    "calls": [
+     "EntityValue_Lookup",
+     "SceneContextValue_Find"
+    ],
+    "consts": [
+     "0x1d60ae52",
+     "0xd53e08e5"
+    ]
+   }
+  },
+  {
    "name": "GameModifierLock_OnStateChange",
    "kind": "function",
    "category": "progression",
@@ -3345,6 +3641,36 @@
    "signature": "void(void* metaClass, void* member, uint32_t id, void* name, void* unused, void* userData)",
    "note": "oIMetaClass::AddMember. Sets member+0x28 = id (name hash, e.g. 0x1871e0aa), calls member vslot 2 = SetName, member+0xa0 = userData, vslot 4 = SetOwner(metaClass), then links the member into the class's ADAPTER (metaClass+0x88): push-front onto the intrusive list at adapter+0x28 (member+0x70 = next, -1 = end) AND append to the vector {ptr adapter+0x08, count +0x10, cap +0x14}. Meta hierarchy: oIMetaItem -> oIMetaMember -> oIMetaField -> oIMetaAttribute (name @+0x08, display name @+0x18, flags @+0x2c, type meta-class ptr @+0x48). ONLY 360 call sites in 143 functions exist in retail, i.e. reflection survives for ~143 engine runtime classes (VFX/particle/FMod/camera-shake/persistent-data/math/app-settings) and for NO asset definition class -- do not plan a schema generator on it. The serializer bridge (Object_SaveToFile) is the route that does cover defs.",
    "refs": []
+  },
+  {
+   "name": "MetaClass_Alloc",
+   "kind": "function",
+   "category": "engine-core",
+   "raw": "FUN_1401a1d40",
+   "status": "unverified",
+   "signature": "void*(uint8_t flags, void* arg)",
+   "note": "Allocates a class's metaclass: 0x90 bytes, constructed as oCKindMetaClass and given oCMetaClass::vftable, with the descriptor at +0x88 initialised from both arguments (FUN_14050c830). Class registrars call it before setting size, construct/copy/destroy callbacks and name, e.g. the oCCustomFlagFilter registrar at 0x140182160. About 1,900 callers. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "HasGameModifierStateMachine_Register",
+     "SkillController_Ctor"
+    ]
+   }
+  },
+  {
+   "name": "MetaClassRegistry_EnqueueInit",
+   "kind": "function",
+   "category": "engine-core",
+   "raw": "FUN_14050b970",
+   "status": "unverified",
+   "signature": "void(void* unused, void* metaClass, void* init_cb)",
+   "note": "Queues a metaclass and its init callback for the registry: appends metaClass to the list at DAT_14143ded0 and init_cb (null when it is _guard_check_icall) to the list at DAT_14143dee0. The init callback sets the class's display name and version and, for the 144 runtime/VFX/settings classes that keep named fields in retail, calls MetaClass_AddMember for each one (oC3dTrailParticleRendererSettings: m_fSegmentLengthMax, m_fPersistence, m_fSizeFactor, m_oTrailSettings). About 2,000 registrar callers. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "HasGameModifierStateMachine_Register",
+     "SkillController_Ctor"
+    ]
+   }
   },
   {
    "name": "MetaClass_FindMember",
@@ -3885,6 +4211,25 @@
    "note": "State-name table P2PSession_SetState logs through. 0x10 stride, {ptr,len}; the len field is |0x80000000 (the engine's inline-string-view tag), so mask it off. Entries 0..6 are the P2P SESSION states, 7..13 a second connection enum -- see P2PSession_SetState for both lists. Useful for decoding a state integer read out of ctx+0x70 without hardcoding the names. [2026-11-17 patch 2a88a3bd5647: 0x140eee910, single locator vote hand-checked: same string table (ConnectingToServer, ConnectingToHost, ConnectingToPeers, Pending ...).]"
   },
   {
+   "name": "P2PSession_UpsertPeerRecord",
+   "kind": "function",
+   "category": "netcode",
+   "raw": "FUN_1402a8310",
+   "status": "unverified",
+   "signature": "void(void* session, uint64_t peerId, void* peerInfo)",
+   "note": "e04d Run 4 gameplay drcov: inserts or updates a peer entry (peerId -> peer metadata/display record) on the P2P session table.",
+   "locator": {
+    "offsets": [
+     "0x2c0",
+     "0x28",
+     "0x30",
+     "0x38",
+     "0x40"
+    ],
+    "lines_max": 40
+   }
+  },
+  {
    "name": "Profiler_GetThreadScopeStack",
    "kind": "function",
    "category": "engine-core",
@@ -4313,6 +4658,219 @@
    ]
   },
   {
+   "name": "ResourceArchive_FindByName",
+   "kind": "function",
+   "category": "resource",
+   "raw": "FUN_14049d580",
+   "status": "ok",
+   "signature": "void*(void* archiveMgr, void* nameStr, uint8_t walkLeaf)",
+   "cabi": {
+    "ret": "void*",
+    "params": [
+     "void*",
+     "void*",
+     "uint8_t"
+    ]
+   },
+   "note": "Looks up a named oCArchive (e.g. \"Ui\" or \">DEFARCHIVE\") in g_ResourceArchiveMgr linked list (+0x08, name +0xa8); when walkLeaf != 0, walks +0xc0/+0xd0 sub-archive chain to leaf. Pass to Resource_LookupByPath(archive, &path) to pre-check whether a texture asset exists before loading.",
+   "locator": {
+    "strings": [
+     ">DEFARCHIVE"
+    ],
+    "offsets": [
+     "0x1a",
+     "0x18"
+    ],
+    "lines_max": 50
+   }
+  },
+  {
+   "name": "ResourceLibrary_GetDefault",
+   "kind": "function",
+   "category": "resource",
+   "raw": "FUN_1404a1f70",
+   "status": "ok",
+   "signature": "void*(void* library)",
+   "cabi": {
+    "ret": "void*",
+    "params": [
+     "void*"
+    ]
+   },
+   "note": "Lazily constructs and caches the >DEFRSC fallback resource (library+0xc0), calls vf+0xb0 (Texture_InitFallback for textures) and marks res+0x30 |= 2.",
+   "locator": {
+    "calls": [
+     "Resource_LookupByPath",
+     "String_Assign"
+    ],
+    "offsets": [
+     "0x70",
+     "0x98",
+     "0xa0",
+     "0xb0"
+    ]
+   }
+  },
+  {
+   "name": "ResourceLibrary_LoadFromArchive",
+   "kind": "function",
+   "category": "resource",
+   "raw": "FUN_1404a0c80",
+   "status": "ok",
+   "signature": "void(void* library, void* archive, void* refBlock, uint64_t flags, void* outPtr, void* callback)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*",
+     "void*",
+     "void*",
+     "uint64_t",
+     "void*",
+     "void*"
+    ]
+   },
+   "note": "Resolves refBlock+0x10 path inside archive via Resource_LookupByPath, loads disk data via Resource_LoadFromFile when found, and falls back cleanly (vf+0x40, vf+0xb0 = Texture_InitFallback, vf+0x48) when missing rather than failing or crashing.",
+   "locator": {
+    "calls": [
+     "Resource_LookupByPath"
+    ],
+    "offsets": [
+     "0x70",
+     "0xb8",
+     "0xd8",
+     "0xe0"
+    ],
+    "lines_min": 140
+   }
+  },
+  {
+   "name": "ResourceLibrary_Request",
+   "kind": "function",
+   "category": "resource",
+   "raw": "FUN_1404a0630",
+   "status": "ok",
+   "signature": "void(void* library, void* refBlock, uint64_t flags, void* outPtr, void* callback)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*",
+     "void*",
+     "uint64_t",
+     "void*",
+     "void*"
+    ]
+   },
+   "note": "oILibrary::vftable[3] resource load entry (StatusSettingsGo_Init passes flags=0x1, UiWindow_AddPicture passes flags=0xa000000001). Checks ResourceLibrary_FindLoaded cache, looks up archive via ResourceArchive_FindByName, and falls back to ResourceLibrary_GetDefault (>DEFRSC) or ResourceLibrary_LoadFromArchive.",
+   "locator": {
+    "calls": [
+     "ResourceArchive_FindByName",
+     "ResourceLibrary_LoadFromArchive",
+     "ResourceLibrary_GetDefault"
+    ]
+   }
+  },
+  {
+   "name": "ResourceLibrary_FindLoaded",
+   "kind": "function",
+   "category": "resource",
+   "raw": "FUN_14049fdf0",
+   "status": "ok",
+   "signature": "void*(void* library, void* refBlock, uint64_t flags)",
+   "cabi": {
+    "ret": "void*",
+    "params": [
+     "void*",
+     "void*",
+     "uint64_t"
+    ]
+   },
+   "note": "Normalizes '/' to '\\\\' in refBlock+0x10 and probes library loaded-resource hash table (library+0xe0, mutex +0x118) for an existing cached oIResource*.",
+   "locator": {
+    "called_by": [
+     "ResourceLibrary_Request"
+    ],
+    "consts": [
+     "0x2f",
+     "0x5c"
+    ]
+   }
+  },
+  {
+   "name": "Resource_LoadFromFile",
+   "kind": "function",
+   "category": "resource",
+   "raw": "FUN_1404a2a40",
+   "status": "ok",
+   "signature": "uint8_t(void* resource, uint8_t useCookedPath)",
+   "cabi": {
+    "ret": "uint8_t",
+    "params": [
+     "void*",
+     "uint8_t"
+    ]
+   },
+   "note": "Opens the .gen resource file (\"_Cooking\" fallback or cooked archive stream), checks validity and runs vf+0xa0/vf+0xd0 deserialize + vf+0x48 post-load; returns 0 cleanly on missing/unreadable files (triggering Texture_InitFallback in caller).",
+   "locator": {
+    "calls": [
+     "LevelLoad_ProgressTick"
+    ],
+    "strings": [
+     "_Cooking"
+    ]
+   }
+  },
+  {
+   "name": "Texture_InitFallback",
+   "kind": "function",
+   "category": "resource",
+   "raw": "FUN_14064d330",
+   "status": "ok",
+   "signature": "void(void* texture)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*"
+    ]
+   },
+   "note": "oCTexture::vftable[22] (+0xb0): initializes a 16x16 built-in fallback pixel buffer (+0xc0=16, +0xc4=16, +0xc8/+0xcc=16.0f, +0xd0/+0xd4=0.0625f, static pixel data 0x14146b140, +0xec=0) when a requested UI texture file cannot be found or loaded.",
+   "locator": {
+    "vftable": {
+     "class": "oCTexture",
+     "slot": 22
+    }
+   }
+  },
+  {
+   "name": "g_TextureLibrary",
+   "kind": "data",
+   "category": "resource",
+   "va": "0x14146d300",
+   "status": "va",
+   "signature": null,
+   "refs": [],
+   "note": "oCTLibrary<oCTexture> singleton passed to ResourceLibrary_Request (and UiWindow_AddPicture)."
+  },
+  {
+   "name": "g_ResourceArchiveMgr",
+   "kind": "data",
+   "category": "resource",
+   "va": "0x141476c40",
+   "status": "va",
+   "signature": null,
+   "refs": [],
+   "note": "oCResourceArchiveManager singleton passed to ResourceArchive_FindByName."
+  },
+  {
+   "name": "oCTexture_Class",
+   "kind": "data",
+   "category": "resource",
+   "va": "0x1414773f0",
+   "status": "va",
+   "signature": null,
+   "refs": [],
+   "note": "oCTexture class descriptor (oCDtStatusIconStep+0x30, provider 0x53b64d -> g_TextureLibrary)."
+  },
+  {
    "name": "RewardDef_Deserialize",
    "kind": "function",
    "category": "rewards",
@@ -4467,6 +5025,25 @@
     "src/loader/lib/rsmm.lua",
     "src/loader/lua/rsmm/damage.lua"
    ]
+  },
+  {
+   "name": "EntityCpntNetwork_ResolveEntityByNetId",
+   "kind": "function",
+   "category": "netcode",
+   "raw": "FUN_140726090",
+   "status": "unverified",
+   "signature": "void*(uint64_t* netId, void* replMgr)",
+   "note": "e04d Run 4 gameplay drcov: resolves a live Entity* from its packed uint64 network ID in the replication manager.",
+   "locator": {
+    "offsets": [
+     "0xb8",
+     "0x48",
+     "0x24",
+     "0x23",
+     "0x10"
+    ],
+    "lines_max": 35
+   }
   },
   {
    "name": "SceneContextValue_Find",
@@ -5310,6 +5887,69 @@
    }
   },
   {
+   "name": "XpComponent_GetLevel",
+   "kind": "function",
+   "category": "hero",
+   "raw": "FUN_1402dd800",
+   "status": "unverified",
+   "signature": "uint32_t(void* xp)",
+   "note": "Current level of an XP component. Follows the delegation pointer xp+0x110 to the root component, then returns **(u32**)(root+0x108), the same level/XP pair XpComponent_SetLevel writes (level at +0, XP at +4). HeroController_RefreshSkillSlotStates calls it for the hero's level when the cached value at *(hero+0x2f8)+0xa94 is unset. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "called_by": [
+     "HeroController_RefreshSkillSlotStates"
+    ],
+    "offsets": [
+     "0x108",
+     "0x110"
+    ]
+   }
+  },
+  {
+   "name": "XpComponent_GetXp",
+   "kind": "function",
+   "category": "hero",
+   "raw": "FUN_1402dd830",
+   "status": "unverified",
+   "signature": "uint32_t(void* xp)",
+   "note": "Current XP of an XP component, counted within the current level. Follows xp+0x110 to the root and returns *(u32*)(*(root+0x108)+4), the field XpComponent_SetXp writes. Its one caller is FUN_1402de420, which turns level and XP into a fractional level for the stat report. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26)."
+  },
+  {
+   "name": "XpComponent_GetXpForCurrentLevel",
+   "kind": "function",
+   "category": "hero",
+   "raw": "FUN_1402dd8d0",
+   "status": "unverified",
+   "signature": "uint32_t(void* xp)",
+   "note": "XP needed to finish the current level. Follows xp+0x110 to the root, then indexes the root settings' XP curve *(settings+0x1d8)[level-1] (count at settings+0x1e0, used while the byte at settings+0x1d0 is set and level <= count). Past the curve it returns the last entry, and 0xffffffff when the curve is empty. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "offsets": [
+     "0x1d0",
+     "0x1d8",
+     "0x1e0"
+    ]
+   }
+  },
+  {
+   "name": "XpComponent_AddLevels",
+   "kind": "function",
+   "category": "hero",
+   "raw": "FUN_1402ddd70",
+   "status": "unverified",
+   "signature": "void(void* xp, void* request)",
+   "note": "Adds *(i32*)(request+0x50) levels to an XP component. Returns at once when XpComponent_IsMaxLevel is true; otherwise clamps the sum to XpComponent_GetMaxLevel and passes it to XpComponent_SetLevel, so the level-up event and HUD update follow from that call. Read from the e04db5c457dd decompile (bulk-symbols run, 2026-11-26).",
+   "locator": {
+    "calls": [
+     "XpComponent_IsMaxLevel",
+     "XpComponent_GetMaxLevel",
+     "XpComponent_SetLevel"
+    ],
+    "offsets": [
+     "0x50",
+     "0x108"
+    ]
+   }
+  },
+  {
    "name": "XpComponent_TypeTester",
    "kind": "data",
    "category": "hero",
@@ -5405,6 +6045,65 @@
    ]
   },
   {
+   "name": "MagicalObjectsDrop_ClearAndReroll",
+   "kind": "function",
+   "category": "items",
+   "raw": "FUN_1402d3900",
+   "status": "unverified",
+   "signature": "void(void* dropCpnt)",
+   "note": "e04d Run 4 gameplay drcov: clears previously rolled magical object drop choices (+0x230..+0x25c) and triggers MagicalObjectsDrop_RollChoices.",
+   "locator": {
+    "offsets": [
+     "0x230",
+     "0x238",
+     "0x23c",
+     "0x240",
+     "0x250",
+     "0x25c"
+    ],
+    "lines_max": 45
+   }
+  },
+  {
+   "name": "MagicalObjectsDrop_RollChoices",
+   "kind": "function",
+   "category": "items",
+   "raw": "FUN_1402d3f50",
+   "status": "unverified",
+   "signature": "void(void* dropCpnt)",
+   "note": "e04d Run 4 gameplay drcov: rolls weighted magical object drop options for chests/shrines/Sandman drops using MagicalObjectsDrop_GetDominantRarityTier.",
+   "locator": {
+    "called_by": [
+     "MagicalObjectsDrop_ClearAndReroll"
+    ],
+    "calls": [
+     "Vector_Grow",
+     "Vector_InsertRange"
+    ]
+   }
+  },
+  {
+   "name": "MagicalObjectsDrop_GetDominantRarityTier",
+   "kind": "function",
+   "category": "items",
+   "raw": "FUN_1402d4850",
+   "status": "unverified",
+   "signature": "uint32_t(void* dropCpnt)",
+   "note": "e04d Run 4 gameplay drcov: determines the highest/dominant rarity tier present on a magical object drop pool (+0x128..+0x168).",
+   "locator": {
+    "called_by": [
+     "MagicalObjectsDrop_RollChoices"
+    ],
+    "offsets": [
+     "0x128",
+     "0x138",
+     "0x148",
+     "0x158",
+     "0x168"
+    ]
+   }
+  },
+  {
    "name": "g_RosterManager",
    "kind": "data",
    "category": "skins",
@@ -5467,6 +6166,27 @@
    "refs": [
     "docs/_re/kinds/stats.md"
    ]
+  },
+  {
+   "name": "EntityComponentSettings_ResolveDisplayName",
+   "kind": "function",
+   "category": "entity",
+   "raw": "FUN_140710ef0",
+   "status": "unverified",
+   "signature": "void*(void* settings)",
+   "note": "e04d Run 2-4 drcov: resolves the display/internal name pointer on a component settings object (checks settings+0xe8 fallback); called by HeroController_AddSkill, RemoteDamageTarget_OnModifierRemoved, and AbilityController_ConsumeChargeAndStartCooldown.",
+   "locator": {
+    "called_by": [
+     "HeroController_AddSkill",
+     "RemoteDamageTarget_OnModifierRemoved"
+    ],
+    "offsets": [
+     "0xd0",
+     "0xd8",
+     "0xe0",
+     "0xe8"
+    ]
+   }
   },
   {
    "name": "oCGameNamedEventChooseMelody_vftable",
@@ -5625,6 +6345,29 @@
    ]
   },
   {
+   "name": "SkillController_ComputeUpgradeCost",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1402e9800",
+   "status": "unverified",
+   "signature": "int64_t(void* skillCtrl)",
+   "note": "e04d Run 4 gameplay drcov: computes the Dream Shard cost for upgrading a talent tier at the Sandman shop; called by SandmanMenuUi_OnBuySkillUpgrade.",
+   "locator": {
+    "called_by": [
+     "SandmanMenuUi_OnBuySkillUpgrade"
+    ],
+    "calls": [
+     "EntityValue_Lookup",
+     "SceneContextValue_Find"
+    ],
+    "consts": [
+     "0x1d60ae52",
+     "0x173900b2",
+     "0x187310ec"
+    ]
+   }
+  },
+  {
    "name": "MelodyDefinition_Ctor",
    "kind": "function",
    "category": "melodies",
@@ -5647,6 +6390,62 @@
    "refs": [
     "docs/_re"
    ]
+  },
+  {
+   "name": "AbilityController_OnActivate",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1402c6af0",
+   "status": "unverified",
+   "signature": "void(void* ctrl)",
+   "note": "e04d Run 2-4 drcov: activates an AbilityController, resolves net channel bindings via Netcode_Channel_LookupById, and sets observable state.",
+   "locator": {
+    "calls": [
+     "FloatObservable_Set",
+     "GameScene_FindContextByTester",
+     "Netcode_Channel_LookupById"
+    ],
+    "consts": [
+     "0x17d370a7"
+    ]
+   }
+  },
+  {
+   "name": "AbilityController_OnDeactivate",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1402c72f0",
+   "status": "unverified",
+   "signature": "void(void* ctrl)",
+   "note": "e04d Run 2-4 drcov: deactivates an AbilityController, triggers AbilityController_ConsumeChargeAndStartCooldown, and unsubscribes its net channel.",
+   "locator": {
+    "calls": [
+     "AbilityController_ConsumeChargeAndStartCooldown",
+     "Netcode_Channel_Unsubscribe"
+    ],
+    "consts": [
+     "0x1b8c9e19"
+    ]
+   }
+  },
+  {
+   "name": "AbilityController_ConsumeChargeAndStartCooldown",
+   "kind": "function",
+   "category": "skill",
+   "raw": "FUN_1402c7f70",
+   "status": "unverified",
+   "signature": "void(void* ctrl)",
+   "note": "e04d Run 2-4 drcov: consumes ability charges and starts cooldown timers on deactivation, firing entity ability-cast event triggers.",
+   "locator": {
+    "calls": [
+     "EntityEventTrigger_Fire",
+     "EntityComponentSettings_ResolveDisplayName"
+    ],
+    "consts": [
+     "0x1ab5dc94",
+     "0x1ab5dcf4"
+    ]
+   }
   },
   {
    "name": "NamedEvent_GainDreamShards_Ctor",
@@ -5803,6 +6602,81 @@
    "note": "The hero character controller's CLEAR_STAGGER handler (hero dispatcher channel map; see events-bus.md). Body: this+0x33c (f32, the accumulated stagger) = 0, then 0x1403c9ab0(this) returns the stagger threshold and, when it is > 0, pushes +0x33c / threshold to the gauge at this+0x8b0 via 0x1402f0890 (tail call). A .pdata function start. Its sibling RESET_STAGGER_RESILIENCE 0x1403cc1c0 is a two-instruction leaf (this+0x344 = 0; ret) with NO .pdata entry, so it is not hookable and is not mapped. Hooked read-only by R.status (rsmm/status.lua) to capture the controller and log +0x33c before and after a clear."
   },
   {
+   "name": "CharacterController_PopulateDamageFromStats",
+   "kind": "function",
+   "category": "combat",
+   "raw": "FUN_1403be4a0",
+   "status": "unverified",
+   "signature": "void(void* charCtrl, void* damageObj)",
+   "note": "e04d Run 4 gameplay drcov: populates base attack power, crit chance, and crit damage multipliers on a Damage object from character EntityValue stats.",
+   "locator": {
+    "calls": [
+     "EntityValue_Get",
+     "EntityValue_Lookup"
+    ],
+    "consts": [
+     "0x15c82d13",
+     "0x16907b72",
+     "0x18827f5c"
+    ]
+   }
+  },
+  {
+   "name": "EntityCpntDamage_GetSlotDamageMultiplierBonus",
+   "kind": "function",
+   "category": "combat",
+   "raw": "FUN_1403ceaa0",
+   "status": "unverified",
+   "signature": "float(void* damageCpnt, void* valueStore)",
+   "note": "e04d Run 4 gameplay drcov: reads per-ability-slot bonus damage multiplier percentages from EntityValue.",
+   "locator": {
+    "calls": [
+     "EntityValue_Get",
+     "EntityValueUnion_Destruct"
+    ],
+    "consts": [
+     "0x15a5cf40",
+     "0x183a609a"
+    ]
+   }
+  },
+  {
+   "name": "EntityCpntDamage_GetSlotCritChanceBonus",
+   "kind": "function",
+   "category": "combat",
+   "raw": "FUN_1403ceea0",
+   "status": "unverified",
+   "signature": "float(void* damageCpnt, void* valueStore)",
+   "note": "e04d Run 4 gameplay drcov: reads per-ability-slot bonus critical hit chance percentages from EntityValue.",
+   "locator": {
+    "calls": [
+     "EntityValue_Get",
+     "EntityValueUnion_Destruct"
+    ],
+    "consts": [
+     "0x15c7d484",
+     "0x183a60b6"
+    ]
+   }
+  },
+  {
+   "name": "EntityCpntHittable_ProcessIncomingHit",
+   "kind": "function",
+   "category": "combat",
+   "raw": "FUN_140823500",
+   "status": "unverified",
+   "signature": "void(void* hittable, void* hitData, void* source)",
+   "note": "e04d Run 4 gameplay drcov: central inbound hit receiver on EntityCpntHittable that routes hit validation and network hit replication via NamedEvent_Dispatch / NamedEvent_NetSendToPeer.",
+   "locator": {
+    "calls": [
+     "Entity_GetNetComponent",
+     "Entity_GetNetId",
+     "NamedEvent_Dispatch",
+     "NamedEvent_NetSendToPeer"
+    ]
+   }
+  },
+  {
    "name": "DefRegistry_Begin",
    "kind": "data",
    "category": "registry",
@@ -5925,6 +6799,49 @@
     "lines_max": 360
    },
    "note": "Starts a PUBLIC matchmaking search (Stormancer GameFinder) for the local party. Method of oCStormancerSceneContext (this = the scene context, the object at ui+0xa0). Builds the 'Analytics - Matchmaking start - difficulty: {} player count {}' log line through FUN_140950800, then queues the GameFinder find request. Two callers, both on the online book menu: FUN_14026c900 is the UI event handler - event 0x1c4d81e6 = the matchmaking button (calls this), event 0x194d13d1 = Join-With-Code (carries the code string and goes to FUN_1409134f0, never here); FUN_140263d10 is the per-frame menu tick that (re)starts the search while `FUN_14091d130(ctx) && !FUN_140915a00(ctx) && FUN_140915cb0(ctx)` holds - so a refused call is retried every frame until the player cancels. The text bank names the two menu pages Book_Page_Public_Search (with Matchmaking_Options_Player_Number) and Book_Page_Join_With_Code: matchmaking is the public path, party codes are not. Hooked by hook_online_gate.cpp to keep gameplay mods out of public matchmaking. Static RE on b9c3642884a8 2026-11-11; NOT yet proven in game."
+  },
+  {
+   "name": "PauseInfoCpnt_UpdatePeerPauseDisplay",
+   "kind": "function",
+   "category": "session",
+   "raw": "FUN_1402d7510",
+   "status": "unverified",
+   "signature": "void(void* cpnt, uint64_t peerId)",
+   "note": "e04d Run 4 gameplay drcov: resolves peer display name via StatReport_FindPeerEntry and fires EntityEventTrigger_Fire to update co-op pause/ally banner state.",
+   "locator": {
+    "calls": [
+     "GameScene_FindContextByTester",
+     "EntityEventTrigger_Fire"
+    ],
+    "offsets": [
+     "0x2f0",
+     "0x378",
+     "0x130",
+     "0x150",
+     "0x168"
+    ],
+    "lines_max": 100
+   }
+  },
+  {
+   "name": "StatReport_FindPeerEntry",
+   "kind": "function",
+   "category": "session",
+   "raw": "FUN_1402ebb70",
+   "status": "unverified",
+   "signature": "void*(void* peerMap, uint64_t* peerId)",
+   "note": "e04d Run 4 gameplay drcov: flat-hash-map lookup of a co-op peer entry (carrying peer ID and display name) by peerId; called by PauseInfoCpnt_UpdatePeerPauseDisplay.",
+   "locator": {
+    "called_by": [
+     "PauseInfoCpnt_UpdatePeerPauseDisplay"
+    ],
+    "consts": [
+     "0x7f7f7f7f7f7f7f7f"
+    ],
+    "offsets": [
+     "0x110"
+    ]
+   }
   },
   {
    "name": "InGameMenuGs_OnEnter",
@@ -6926,6 +7843,633 @@
    "refs": [
     "docs/_re/IN_GAME_UI.md"
    ]
+  },
+  {
+   "name": "SelectionMenuUiController_OpenChoiceList",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_14034b650",
+   "status": "unverified",
+   "signature": "void(void* menuCtrl, void* viewerTypeDesc, int32_t choiceCount)",
+   "note": "e04d Run 4 gameplay drcov: opens/repopulates the selection choice menu UI list (talents/magical objects) with N slot viewers.",
+   "locator": {
+    "called_by": [
+     "HeroController_OnSkillRerollRequested"
+    ],
+    "calls": [
+     "EntityComponent_Activate",
+     "EntityComponent_RunActivate",
+     "Entity_GetComponentByTester"
+    ]
+   }
+  },
+  {
+   "name": "SandmanMenuUi_OnBuyMagicalObject",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_14036bac0",
+   "status": "unverified",
+   "signature": "void(void* menuCtrl, void* slotViewer)",
+   "note": "e04d Run 4 gameplay drcov: Sandman shop purchase handler for a magical object slot (computes MagicalObject_ComputeScaledPrice, deducts shards via Hero_ModifyDreamShards, grants object).",
+   "locator": {
+    "calls": [
+     "Hero_ModifyDreamShards",
+     "MagicalObject_ComputeScaledPrice"
+    ],
+    "strings": [
+     "Sandman",
+     "Purchase"
+    ],
+    "consts": [
+     "0x1b5e6883"
+    ]
+   }
+  },
+  {
+   "name": "SandmanMenuUi_OnBuySkillUpgrade",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_14036c350",
+   "status": "unverified",
+   "signature": "void(void* menuCtrl, void* slotViewer)",
+   "note": "e04d Run 4 gameplay drcov: Sandman shop purchase handler for upgrading a talent tier (computes SkillController_ComputeUpgradeCost, deducts shards via Hero_ModifyDreamShards, calls SkillController_SetTier).",
+   "locator": {
+    "calls": [
+     "Hero_ModifyDreamShards",
+     "SkillController_SetTier"
+    ],
+    "strings": [
+     "Sandman",
+     "Purchase"
+    ]
+   }
+  },
+  {
+   "name": "StatusUiViewer_Bind",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_140442cf0",
+   "status": "ok",
+   "signature": "void(void* self)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*"
+    ]
+   },
+   "note": "oe::dt::StatusUiViewerEntityCpnt::vf28: binds the k-th visible (+0x19==0) active status matching target entity value store (+0x68) to viewer (+0x98 id, +0x90 oCDtStatus* row), subscribes modifier holder (store+0x88) calling StatusUiViewer_RefreshIcon, and fires initial icon texture signal +0xa8 via Status_FindIconStep.",
+   "locator": {
+    "vftable": {
+     "class": "oe::dt::StatusUiViewerEntityCpnt",
+     "slot": 28
+    }
+   }
+  },
+  {
+   "name": "StatusUiViewer_RefreshIcon",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_140443750",
+   "status": "ok",
+   "signature": "void(void* self, void* holder)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*",
+     "void*"
+    ]
+   },
+   "note": "Recomputes bound status value using HUD computer kind *(row+0x1c) (seeded with def default +0x48), calls Status_FindIconStep(row, val), and emits step+0x30 (oCTResourceRef<oCTexture>) through viewer icon signal +0xa8.",
+   "locator": {
+    "called_by": [
+     "StatusUiViewer_Bind"
+    ],
+    "consts": [
+     "0xde5fb9d2630458e9"
+    ],
+    "offsets": [
+     "0x98",
+     "0x90",
+     "0x1c"
+    ]
+   }
+  },
+  {
+   "name": "Status_FindIconStep",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_14024f760",
+   "status": "ok",
+   "signature": "void*(void* statusRow, float value)",
+   "cabi": {
+    "ret": "void*",
+    "params": [
+     "void*",
+     "float"
+    ]
+   },
+   "note": "Walks oCDtStatusIconStep array (row+0x08 ptr, u32 count @row+0x10, 0x48 B stride) and returns &step+0x10 (oCTResourceRef<oCTexture>) for the last step whose float threshold (step+0x08) <= value.",
+   "locator": {
+    "called_by": [
+     "StatusUiViewer_RefreshIcon"
+    ],
+    "consts": [
+     "0x48"
+    ],
+    "offsets": [
+     "0x10"
+    ],
+    "lines_max": 25
+   }
+  },
+  {
+   "name": "UiWindow_AddPicture",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_140553130",
+   "status": "ok",
+   "signature": "void*(void* parentWindow, void* resRef)",
+   "cabi": {
+    "ret": "void*",
+    "params": [
+     "void*",
+     "void*"
+    ]
+   },
+   "note": "Requests texture via ResourceLibrary_Request(g_TextureLibrary, resRef, 0xa000000001, &out, 0), allocates 0x360-byte oCUIPicture child attached via UiWindow_AddChild, swaps +0x320 texture ptr, and calls UiWindow_SetSize to tex+0xc0 x tex+0xc4 when *(int*)(tex+0x38)==1.",
+   "locator": {
+    "calls": [
+     "ResourceLibrary_Request",
+     "UiWindow_AddChild",
+     "UiWindow_SetSize"
+    ],
+    "consts": [
+     "0xa000000001"
+    ]
+   }
+  },
+  {
+   "name": "UiWindow_SetPosition",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_1405503f0",
+   "status": "ok",
+   "signature": "void(void* window, int x, int y)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*",
+     "int",
+     "int"
+    ]
+   },
+   "note": "Writes integer local (x, y) directly to oCUIWindow +0x2c8/+0x2cc (current pos) and +0x2b8/+0x2bc (base pos); registered in oCUIWindow::Register as Sc_SetPosition."
+  },
+  {
+   "name": "UiWindow_FindChildById",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_140550e10",
+   "status": "ok",
+   "signature": "void*(void* rootWindow, void* idPtr)",
+   "cabi": {
+    "ret": "void*",
+    "params": [
+     "void*",
+     "void*"
+    ]
+   },
+   "note": "Depth-first search of rootWindow+0x2a8 child list matching hashed uint32_t window name ID at child+0x278.",
+   "locator": {
+    "offsets": [
+     "0x2a8",
+     "0x278"
+    ],
+    "callers_min": 5,
+    "lines_max": 35
+   }
+  },
+  {
+   "name": "UiWindow_FindChildByIdAndType",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_140550d80",
+   "status": "ok",
+   "signature": "void*(void* rootWindow, void* idPtr, void* classDesc)",
+   "cabi": {
+    "ret": "void*",
+    "params": [
+     "void*",
+     "void*",
+     "void*"
+    ]
+   },
+   "note": "Depth-first search of rootWindow+0x2a8 child list matching both RTTI IsKindOf(classDesc) (vt+0x58) and hashed ID (child+0x278 == *idPtr). Used by oCEntityCpntPictureUi::vf30 and oCEntityCpntGameUi::vf7.",
+   "locator": {
+    "offsets": [
+     "0x2a8",
+     "0x58",
+     "0x4f"
+    ],
+    "callers_min": 5,
+    "lines_max": 35
+   }
+  },
+  {
+   "name": "UiWindow_Render",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_1405506f0",
+   "status": "ok",
+   "signature": "void(void* window, void* renderCtx)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*",
+     "void*"
+    ]
+   },
+   "note": "oCUIWindow::vftable[28]: invokes transform callback +0x1b0 (+0x1a0 ctx) if present, multiplies window+0x2f8 3x2 affine transform matrix onto the 2D stack, invokes vf+0xf0 (UiPicture_Draw on pictures), and recurses visible children +0x2a8.",
+   "locator": {
+    "vftable": {
+     "class": "oCUIWindow",
+     "slot": 28
+    }
+   }
+  },
+  {
+   "name": "UiPicture_Draw",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_140558270",
+   "status": "ok",
+   "signature": "void(void* picture, void* renderCtx, void* rect, void* uvRect)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*",
+     "void*",
+     "void*",
+     "void*"
+    ]
+   },
+   "note": "oCUIPicture::vftable[30] helper: skips draw unless tex = *(oCTexture**)(picture+0x320) is non-null with *(uint32_t*)(tex+0x38)==1 and *(uint32_t*)(tex+0x3c)==1 (uploaded). Also holds tint RGBA (+0x310..+0x31c) and UV rect (+0x350/+0x358).",
+   "locator": {
+    "consts": [
+     "800"
+    ],
+    "offsets": [
+     "0x350",
+     "0x358",
+     "0x38",
+     "0x3c",
+     "0x48",
+     "0x50"
+    ],
+    "lines_max": 200
+   }
+  },
+  {
+   "name": "UiPictureCpnt_SetTexture",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_1407dd690",
+   "status": "ok",
+   "signature": "void(void* pictureCpnt, void* texPtrSlot)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*",
+     "void*"
+    ]
+   },
+   "note": "Sets resolved oCTexture* on oCEntityCpntPictureUi (oCUIPicture+0x320 w/ atomic refcount swap, animated picture +0x180, or image button +0x188).",
+   "locator": {
+    "consts": [
+     "800"
+    ],
+    "offsets": [
+     "0x178",
+     "0x180",
+     "0x188",
+     "0xc0",
+     "0xc4"
+    ],
+    "lines_max": 75
+   }
+  },
+  {
+   "name": "UiWindowCpnt_SetAlphaAndVisible",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_1407dff10",
+   "status": "ok",
+   "signature": "void(void* windowCpnt, float alpha)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*",
+     "float"
+    ]
+   },
+   "note": "Calls GameUi_SetVisible(win, alpha > 0, 0) on *(cpnt+0x138) and writes target/current opacity floats win+0x240 and win+0x2dc.",
+   "locator": {
+    "calls": [
+     "GameUi_SetVisible"
+    ],
+    "offsets": [
+     "0x138",
+     "0x240",
+     "0x234",
+     "0x2dc"
+    ],
+    "lines_max": 30
+   }
+  },
+  {
+   "name": "UiWindowCpnt_ApplySize",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_1407dff80",
+   "status": "ok",
+   "signature": "void(void* windowCpnt)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*"
+    ]
+   },
+   "note": "Evaluates WindowUi relative width/height percentages (+0x110..+0x128) against parent/screen size and calls UiWindow_SetSize.",
+   "locator": {
+    "calls": [
+     "UiWindow_SetSize"
+    ],
+    "offsets": [
+     "0x138",
+     "0x290",
+     "0x298",
+     "0x629",
+     "0x118",
+     "0x110"
+    ],
+    "lines_max": 45
+   }
+  },
+  {
+   "name": "UiWindowCpnt_ComputeTransformMatrix",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_1407e00b0",
+   "status": "ok",
+   "signature": "void(void* windowCpnt, void* outMat3x2)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*",
+     "void*"
+    ]
+   },
+   "note": "Callback installed at oCUIWindow+0x1b0 by oCEntityCpntWindowUi; writes 3x2 affine transform matrix (m00,m01,m10,m11,tx,ty -> window+0x2f8) from pivot (+0xf8/+0xfc), scale (+0x100/+0x104), rotation (+0x108), and offset% (+0x108/+0x10c / param_1[0x42..0x43]).",
+   "locator": {
+    "calls": [
+     "GameScene_FindContextByTester"
+    ],
+    "offsets": [
+     "0x2a1",
+     "0x2a2",
+     "0x338",
+     "0x2d0",
+     "0x2d4"
+    ],
+    "consts": [
+     "0x84222325",
+     "0x1b3"
+    ]
+   }
+  },
+  {
+   "name": "GameUi_Project3dToWindow",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_14047ecb0",
+   "status": "ok",
+   "signature": "void(void* gameUiMgr, void* window, void* worldPos3, void* cameraData, void* screenOffset2)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*",
+     "void*",
+     "void*",
+     "void*",
+     "void*"
+    ]
+   },
+   "note": "Projects a 3D world anchor (x, y, z) + screen offset (ox, oy) into viewport pixel coordinates centered on (win+0x2d0, win+0x2d4) and writes win+0x2c8/+0x2cc (and +0x2b8/+0x2bc).",
+   "locator": {
+    "offsets": [
+     "0x310",
+     "0x2d0",
+     "0x2d4",
+     "0x290",
+     "0x2c8",
+     "0x2b8"
+    ],
+    "consts": [
+     "3e-06"
+    ]
+   }
+  },
+  {
+   "name": "GameUiCpnt_UpdatePosition",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_1407d7600",
+   "status": "ok",
+   "signature": "void(void* gameUiCpnt)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*"
+    ]
+   },
+   "note": "oCEntityCpntGameUi single-instance overhead update (called in vf28 on show): queries 3D bone/node locator at +0x68, reads screen offsets +0xa0/+0x90 and right-align flip +0xb0, calls GameUi_Project3dToWindow, and refreshes layout (vt+0xc8). Used by both Life_Bar_NPC_Common and Character_Common's Debuff Marked Game UI.",
+   "locator": {
+    "calls": [
+     "GameScene_FindContextByTester",
+     "GameUi_Project3dToWindow"
+    ],
+    "offsets": [
+     "0x68",
+     "0x88",
+     "0x90",
+     "0xa0",
+     "0xb0",
+     "0x2f8"
+    ],
+    "lines_max": 100
+   }
+  },
+  {
+   "name": "GameUiCpnt_UpdateAll",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_1407d73c0",
+   "status": "ok",
+   "signature": "void(void* ctx, void* list)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*",
+     "void*"
+    ]
+   },
+   "note": "Per-frame scheduled task updater looping active oCEntityCpntGameUi overhead HUD components (life bars, Debuff Marked Game UI) to re-project world positions every frame.",
+   "locator": {
+    "calls": [
+     "GameScene_FindContextByTester",
+     "GameUi_Project3dToWindow"
+    ],
+    "offsets": [
+     "0x2f8",
+     "0x1a0",
+     "0x80",
+     "0x110"
+    ],
+    "lines_min": 101
+   }
+  },
+  {
+   "name": "GameUiCpnt_SetParentWindow",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_1407d70f0",
+   "status": "ok",
+   "signature": "void(void* gameUiCpnt, void* parentWindow)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*",
+     "void*"
+    ]
+   },
+   "note": "Reparents a GameUi root window (cpnt+0x88) onto a GameUiSceneContext layer or target oCUIWindow via UiWindow_RemoveChild / UiWindow_AddChild, subscribing resize listener if needed. Pass parentWindow = NULL to detach cleanly.",
+   "locator": {
+    "calls": [
+     "UiWindow_RemoveChild",
+     "UiWindow_AddChild",
+     "Vector_Grow"
+    ],
+    "offsets": [
+     "0x88",
+     "0x188",
+     "0x194"
+    ]
+   }
+  },
+  {
+   "name": "UiLayouter_ApplyPositions",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_1407e3f50",
+   "status": "ok",
+   "signature": "void(void* layouterCpnt, uint32_t cols, uint32_t rows)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*",
+     "uint32_t",
+     "uint32_t"
+    ]
+   },
+   "note": "Positions and sizes each child window in layouter+0x118 across modes 0-4 (align H/V, justify, stretch-to-fit) writing child +0x2c8/+0x2cc (+0x2b8/+0x2bc) and calling UiWindow_SetSize.",
+   "locator": {
+    "calls": [
+     "UiWindow_SetSize"
+    ],
+    "offsets": [
+     "0xd0",
+     "0xe0",
+     "0x340",
+     "0x33c",
+     "0x118",
+     "0x120"
+    ]
+   }
+  },
+  {
+   "name": "UiLayouter_RebuildLayout",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_1407e3b40",
+   "status": "ok",
+   "signature": "void(void* layouterCpnt)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*"
+    ]
+   },
+   "note": "Recomputes grid column/row counts from count (+0x138/+0x140) and max-per-line (+0x148/+0x150), calls UiLayouter_ApplyPositions, and optionally resizes container window +0xd0 (+0x345/+0x346).",
+   "locator": {
+    "calls": [
+     "UiLayouter_ApplyPositions",
+     "UiWindow_SetSize"
+    ],
+    "offsets": [
+     "0x170",
+     "0x338",
+     "0x345",
+     "0x346"
+    ]
+   }
+  },
+  {
+   "name": "UiLayouter_SpawnAndLayout",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_1407e3630",
+   "status": "ok",
+   "signature": "void(void* layouterCpnt)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*"
+    ]
+   },
+   "note": "oe::UiLayouterEntityCpnt spawner driver (Life_Bar_NPC_Common Status Ui Layouter -> Status UI Spawner -> Enemies_Status_Ui / Status_Ui): spawns N child status widgets, writes 0..N-1 into spawner value +0x88 (Status Index), activates via EntityComponent_RunActivate, then calls UiLayouter_RebuildLayout.",
+   "locator": {
+    "calls": [
+     "UiLayouter_RebuildLayout",
+     "EntityComponent_RunActivate",
+     "Netcode_Channel_Unsubscribe",
+     "Vector_Grow"
+    ],
+    "offsets": [
+     "0x138",
+     "0x140"
+    ]
+   }
+  },
+  {
+   "name": "UiLayouter_ClearSpawned",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_1407e39a0",
+   "status": "ok",
+   "signature": "void(void* layouterCpnt)",
+   "cabi": {
+    "ret": "void",
+    "params": [
+     "void*"
+    ]
+   },
+   "note": "Detaches (GameUiCpnt_SetParentWindow(child, 0)), destroys, and frees all spawned UiLayouterEntityCpnt child entities (+0x108) and windows (+0x118) on deactivate or recount.",
+   "locator": {
+    "calls": [
+     "GameUiCpnt_SetParentWindow",
+     "UiWindow_Destroy"
+    ]
+   }
   },
   {
    "name": "Input_Poll",

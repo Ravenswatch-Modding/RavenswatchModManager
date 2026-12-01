@@ -150,6 +150,7 @@ def test_cabi_sig_codes():
     assert sig({"ret": "void", "params": ["void*", "uint64_t", "uint32_t"]}) == "vplu"
     assert sig({"ret": "void*", "params": []}) == "p"
     assert sig({"ret": "float", "params": ["double"]}) == "fd"
+    assert sig({"ret": "bool", "params": ["void*", "int", "bool"]}) == "bpii"
 
 
 def test_engine_gen_lua_sigs_valid():

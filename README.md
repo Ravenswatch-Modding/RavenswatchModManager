@@ -134,7 +134,7 @@ appears on the site.
 <table>
 <tr>
 <td><b><a href="https://docs.rsmm.me/getting-started/first-mod/">Your first mod</a></b><br>A step-by-step walkthrough</td>
-<td><b><a href="https://docs.rsmm.me/guides/modding/">Modding guide</a></b><br>Every manifest field</td>
+<td><b><a href="https://docs.rsmm.me/guides/modding/">Modding guide</a></b><br>Design with cooked data and Lua, then test in-game</td>
 <td><b><a href="https://docs.rsmm.me/guides/sdk/">Lua SDK</a></b><br>Scripting gameplay</td>
 <td><b><a href="examples">Example mods</a></b><br>Working mods to copy</td>
 </tr>

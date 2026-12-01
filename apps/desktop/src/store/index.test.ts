@@ -3,6 +3,7 @@ import type { LocalMod } from '../lib/rsmm';
 import {
   type Profile,
   detectConflicts,
+  hydrateImportedSettings,
   hydrateSettings,
   isEnabledIn,
   outdatedCount,
@@ -245,6 +246,20 @@ describe('share codes (export/import round-trip)', () => {
     expect(imported.loadOrder).toEqual(['mod-a', 'mod-b']);
     expect(imported.disabled).toBeInstanceOf(Set);
     expect(imported.disabled.has('mod-b')).toBe(true);
+  });
+
+  it('keeps playtime out of a share code and starts an import at zero', () => {
+    const s = useApp.getState();
+    const srcId = s.createProfile('Played');
+    s.addPlaytime(srcId, 90 * 60_000);
+    s.addPlaytime(srcId, Number.NaN);
+    s.addPlaytime(srcId, -5);
+    expect(profileById(srcId).playtimeMs).toBe(90 * 60_000);
+
+    const code = useApp.getState().exportProfile(srcId);
+    expect(atob(code)).not.toContain('playtime');
+    const importedId = useApp.getState().importProfile(code) as string;
+    expect(profileById(importedId).playtimeMs ?? 0).toBe(0);
   });
 
   it('rejects garbage / wrong-kind codes without throwing', () => {
@@ -762,11 +777,20 @@ describe('hydrateSettings (persisted store → live settings)', () => {
     expect(merged.gameDir).toBe('/games/Ravenswatch');
   });
 
-  it('keeps crash reporting on unless it was explicitly turned off', () => {
-    const { crashReports, ...withoutFlag } = defaults;
-    expect(hydrateSettings(defaults, withoutFlag).crashReports).toBe(true);
+  it('starts with reporting off and turns it on only for an explicit true', () => {
+    expect(defaults.crashReports).toBe(false);
+    expect(defaults.usageReports).toBe(false);
+    const { crashReports, usageReports, ...withoutFlags } = defaults;
+    expect(hydrateSettings(defaults, withoutFlags).crashReports).toBe(false);
+    expect(hydrateSettings(defaults, withoutFlags).usageReports).toBe(false);
     expect(hydrateSettings(defaults, { crashReports: false }).crashReports).toBe(false);
     expect(hydrateSettings(defaults, { crashReports: true }).crashReports).toBe(true);
+  });
+
+  it('never takes the reporting choice from an imported backup', () => {
+    const imported = hydrateImportedSettings(defaults, { crashReports: true, usageReports: true });
+    expect(imported.crashReports).toBe(false);
+    expect(imported.usageReports).toBe(false);
   });
 
   it('sanitizes values that would otherwise reach the stylesheet', () => {

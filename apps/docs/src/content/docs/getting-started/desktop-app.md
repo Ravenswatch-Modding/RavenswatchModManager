@@ -47,6 +47,19 @@ action.
 
 That's it. The game starts with your mods.
 
+### Install a ZIP from your computer
+
+1. Open **Library** and select the profile that should receive the mod.
+2. Press **Install from ZIP** beside the sort menu and choose a local `.zip` file.
+3. The mod appears in that profile, switched on. Press **Launch Modded** when
+   you are ready to play.
+
+The ZIP must contain `manifest.toml`, either at its root or inside a single
+folder named after the mod's ID. Install from ZIP installs the ZIP locally; it does
+not publish it to the registry. Cancelling the file picker changes nothing.
+If that mod is already installed in the profile, the app keeps its files and
+settings and asks you to uninstall it before importing another copy.
+
 ### What Launch Modded actually does
 
 1. It writes your switched-on mods into the game's files, keeping a copy of every
@@ -69,8 +82,8 @@ Every mod in the **Library** has a switch. Turn a mod off and it won't be used
 the next time you press **Launch Modded**. The mod stays on your computer, so you
 can turn it back on later.
 
-- **Change how the list looks** with the three buttons at the top of the
-  Library: cards, a compact list, or a view of every mod's settings at once.
+- **Sort the list** by load order, name, author, version, or category with the
+  menu at the top of the Library.
 - **Remove a mod for good** with its trash-can button. This deletes it from your
   computer.
 - **Some mods need other mods** to work. If one is missing, the mod shows a red
@@ -79,7 +92,7 @@ can turn it back on later.
 ## Change a mod's settings
 
 Some mods have options, like how strong an effect is or which items to ban.
-Those mods have a **settings** button on their card (an icon of sliders).
+Those mods have an always-visible **settings** button in their row (an icon of sliders).
 
 1. Open the mod's settings and change what you like.
 2. Press **Save**.
@@ -191,17 +204,31 @@ window, and press it again to hide it.
 | **General** | Where the game is installed (**Game install**), where your mods are kept (**Mods folder**), mod sources and app updates. |
 | **Appearance** | Language, font, text size, spacing and animations. |
 | **Game** | Online server, loader features, and **Disable GPU acceleration** if the app draws badly or crashes your graphics driver. |
-| **Diagnostics** | The app's own log and crash reports. |
+| **Diagnostics** | The app's own log, crash and usage reports, and **Show on Discord**. |
 | **About** | The app's version, release notes and credits. |
 
 ### Language
 
-**Settings → Appearance → Language** switches the app between English and
-简体中文 (Simplified Chinese). It changes right away, no restart needed. On first
-start the app picks Chinese if your computer is set to Chinese, otherwise English.
+**Settings → Appearance → Language** sets the app's language: English, Deutsch,
+Français, Español, Português (Brasil), Русский, 日本語, 한국어 or 简体中文. It
+changes right away, no restart needed. On first start the app picks the language
+your computer is set to, or English if it isn't one of these. The German, French,
+Spanish, Portuguese, Russian, Japanese and Korean text was machine-translated, so
+some wording may read oddly. Corrections from native speakers are welcome.
 
 Some text always stays in its original language: messages from the `rsmm`
 command-line tool, text that mods write themselves, and the game's own text.
+
+### Discord status
+
+**Settings → Diagnostics → Privacy → Show on Discord** lets your Discord friends
+see what you are doing in RSMM: *Managing mods*, *Playing modded* or *Playing
+vanilla*, for how long, and how many mods are enabled. It never shows mod or
+profile names. It is off until you turn it on.
+
+It works only while the Discord desktop app is running on the same computer. RSMM
+talks to that app directly and sends nothing to RSMM's servers. Turning the
+setting off clears your status straight away.
 
 ## Where your files are
 

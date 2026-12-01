@@ -177,12 +177,12 @@ Scaffold a new mod directory:
 ./rsmm new MyMod --desc "Faster dodges" --tags balance,heroes --license MIT
 ```
 
-The author comes from `--author`, else your `git config user.name`. Fill in
-`--desc`, `--tags` and `--license` too and the new mod passes `rsmm lint` with no
-warnings; leave them out and the scaffold says what is still missing.
+The author comes from `--author` or your Git user name. Use `--desc`, `--tags`
+and `--license` to supply optional metadata for the first publish.
 
 `--kind` takes `item`, `talent`, `enemy`, `boss`, `map` or `hero`. Kinds that
-aren't confirmed are scaffolded with `experimental = true` and `enabled = false`.
+aren't confirmed have a commented-out `experimental = true` setting. Uncomment
+it when you're ready to test that content.
 
 For `--kind item` the block is read out of the base you clone rather than
 templated — its icon, rarity and every patchable value field with its true
@@ -215,6 +215,12 @@ Package a mod for distribution. Verifies no vanilla (unmodified game) bytes are 
 ./rsmm pack MyMod --allow-vanilla  # Skip vanilla-byte check (personal backups only)
 ```
 
+Pack keeps local `[mod].enabled` out of the archive and stamps the checkout's
+SDK range. It classifies the mod as `cosmetic` or `deterministic-shared` based
+on what the mod does. Declare `multiplayer_scope = "host-authoritative"` when
+only the host needs the mod. Set the minimum loader version with `loader` in
+the top-level `[requires]` table.
+
 A mod that changes the game the party plays is packed with the store's
 **Private games only** label (the `private-only` tag in `[mod].tags` of the
 packed manifest; your own file is not touched). The engine decides this from
@@ -233,6 +239,11 @@ scan runs on the server and the version goes live by itself once it comes back
 clean, so you can close the terminal; add `--wait` to stay and see the verdict.
 A version can only be downloaded once its scan is clean; that gate is on the
 server and a token cannot skip it.
+
+The first publish seeds the store's summary, description, license, tags,
+repository link and homepage from the manifest. Edit those fields on the
+listing. Later uploads preserve those edits and may add the protected
+**Private games only** label.
 
 ```sh
 ./rsmm publish login        # paste a token from rsmm.me/account (input hidden)
@@ -358,7 +369,7 @@ bytes verbatim as section payload, giving a byte-level edit path today.
 
 ### `rsmm editor`
 
-One local page with four editors, each on its own tab. Each one reads your own
+One local page with the item, talent, hero and ability editors, each on its own tab. Each one reads your own
 install when the page asks for something, and each saves an ordinary mod that
 `rsmm apply` installs. Nothing from the game is bundled with the editor. The
 same editors also run in the browser with no install:
@@ -369,27 +380,27 @@ same editors also run in the browser with no install:
 | **Items** | a copy of a shipped magical item with its own id, name, text, rarity, icon, values and the stat each effect gives (`kind = "item"`) |
 | **Talents** | changed talent values (`kind = "talent"`, one block per entity file) and renamed talent cards (`kind = "skill"`) |
 | **Abilities** | `[[content.abilities]]` steps for a custom hero: every number an ability uses, plus a graph for re-pointing links and copying parts |
-| **Map** | a chapter's map-generation recipe (`kind = "tilegen"`) on a 3D view of its terrain |
 
 ```sh
 ./rsmm editor                      # serve on 127.0.0.1:8765 and open a browser
-./rsmm editor --tab map            # open on another tab: items, talents, abilities, map
+./rsmm editor --tab abilities      # open on another tab: items, talents, scripts, hero, abilities, save
 ./rsmm editor --port 9000          # pick the port (falls back to a free one)
 ./rsmm editor --no-browser         # just print the URL
 ./rsmm editor --game-dir "D:\SteamLibrary\steamapps\common\Ravenswatch"   # when it isn't found
 ./rsmm restore --all && ./rsmm apply   # install what you saved
 ```
 
-`item-editor`, `talent-editor`, `ability-editor` and `map-editor` still work:
-each opens this editor on its tab.
+`item-editor`, `talent-editor` and `ability-editor` still work: each opens
+this editor on its tab. Maps are edited in the native map editor
+(`apps/map-editor`, built with `cargo run --release` there), which runs this
+CLI as `rsmm editor --stdio` for its data.
 
 The tab bar names the install the editor reads. When none is found, every tab
 says so and shows the `--game-dir` command to start it with; the folder can be
 Ravenswatch itself or `DarkTalesResources` inside it (`RSMM_GAME_DIR` works
 too). A dot on a tab means it holds changes that are in no mod yet. Item,
 talent, test-grant and ability changes are kept in your browser until you save
-them; Map changes are not, so closing the page with unsaved Map changes asks
-first.
+them.
 
 **Items and Talents.** *Check* builds the blocks with the real kind builders,
 so it reports exactly what `rsmm apply` would refuse. *Add to mod* appends them
@@ -400,16 +411,6 @@ new ones.
 
 **Abilities.** The page never writes a mod: press *Copy manifest code* and paste
 the steps under your custom hero's `[[content]]` block (`kind = "hero"`).
-
-**Map.** The page shows every tile slot of a chapter on a 3D (or top-down) view of
-its painted terrain: height, design paths, blocked ground and water. Each slot
-is coloured by whether the selected tile can land there in the selected
-scenario. You can change how many of each tile kind the generator places,
-their minimum spacing, which footprints each kind fits, the per-flag quotas,
-and which kinds each slot may hold. Saving writes `mods/<id>/manifest.toml` with
-one `tilegen` declaration, which reopens in the editor. The `tilegen` kind is
-⚠️ experimental: the recipe round-trips byte-identically, but an edited recipe
-has not yet been shown to change what generates.
 
 The server answers only loopback hosts, and every write needs a token that
 exists only in the pages it served.
@@ -434,8 +435,8 @@ sets.
 There is no dedicated command for these. A mod declares them as `[[patch]]`
 blocks in its manifest (or with `m.stat(...)` from the SDK), and `rsmm apply`
 merges every enabled mod's patches — see
-[Numeric balance](/guides/modding/#numeric-balance--modifier--camp-difficulty)
-and [Texture swap](/guides/modding/#texture-swap-donor-reference). Find the
+[Numeric balance](/reference/mod-authoring/#numeric-balance--modifier--camp-difficulty)
+and [Texture swap](/reference/mod-authoring/#texture-swap-donor-reference). Find the
 names with `rsmm assets search`:
 
 ```sh

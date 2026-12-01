@@ -443,6 +443,34 @@ inline GameOptionsManager_RequestLoad_fn GameOptionsManager_RequestLoad() {
     return reinterpret_cast<GameOptionsManager_RequestLoad_fn>(rsmm::fn_resolve(Sym::GameOptionsManager_RequestLoad_Pattern));
 }
 
+// GameUiCpnt_SetParentWindow  (GameUiCpnt_SetParentWindow)
+//   void(void* gameUiCpnt, void* parentWindow)
+using GameUiCpnt_SetParentWindow_fn = void(*)(void*, void*);
+inline GameUiCpnt_SetParentWindow_fn GameUiCpnt_SetParentWindow() {
+    return reinterpret_cast<GameUiCpnt_SetParentWindow_fn>(rsmm::fn_resolve(Sym::GameUiCpnt_SetParentWindow_Pattern));
+}
+
+// GameUiCpnt_UpdateAll  (GameUiCpnt_UpdateAll)
+//   void(void* ctx, void* list)
+using GameUiCpnt_UpdateAll_fn = void(*)(void*, void*);
+inline GameUiCpnt_UpdateAll_fn GameUiCpnt_UpdateAll() {
+    return reinterpret_cast<GameUiCpnt_UpdateAll_fn>(rsmm::fn_resolve(Sym::GameUiCpnt_UpdateAll_Pattern));
+}
+
+// GameUiCpnt_UpdatePosition  (GameUiCpnt_UpdatePosition)
+//   void(void* gameUiCpnt)
+using GameUiCpnt_UpdatePosition_fn = void(*)(void*);
+inline GameUiCpnt_UpdatePosition_fn GameUiCpnt_UpdatePosition() {
+    return reinterpret_cast<GameUiCpnt_UpdatePosition_fn>(rsmm::fn_resolve(Sym::GameUiCpnt_UpdatePosition_Pattern));
+}
+
+// GameUi_Project3dToWindow  (GameUi_Project3dToWindow)
+//   void(void* gameUiMgr, void* window, void* worldPos3, void* cameraData, void* screenOffset2)
+using GameUi_Project3dToWindow_fn = void(*)(void*, void*, void*, void*, void*);
+inline GameUi_Project3dToWindow_fn GameUi_Project3dToWindow() {
+    return reinterpret_cast<GameUi_Project3dToWindow_fn>(rsmm::fn_resolve(Sym::GameUi_Project3dToWindow_Pattern));
+}
+
 // GameUi_SetVisible  (GameUi_SetVisible)
 //   void(void* window, u8 show, u8 instant)
 using GameUi_SetVisible_fn = void(*)(void*, bool, bool);
@@ -973,11 +1001,53 @@ inline RemoteDamageTarget_OnModifierRemoved_fn RemoteDamageTarget_OnModifierRemo
     return reinterpret_cast<RemoteDamageTarget_OnModifierRemoved_fn>(rsmm::fn_resolve(Sym::RemoteDamageTarget_OnModifierRemoved_Pattern));
 }
 
+// ResourceArchive_FindByName  (ResourceArchive_FindByName)
+//   void*(void* archiveMgr, void* nameStr, uint8_t walkLeaf)
+using ResourceArchive_FindByName_fn = void*(*)(void*, void*, uint8_t);
+inline ResourceArchive_FindByName_fn ResourceArchive_FindByName() {
+    return reinterpret_cast<ResourceArchive_FindByName_fn>(rsmm::fn_resolve(Sym::ResourceArchive_FindByName_Pattern));
+}
+
+// ResourceLibrary_FindLoaded  (ResourceLibrary_FindLoaded)
+//   void*(void* library, void* refBlock, uint64_t flags)
+using ResourceLibrary_FindLoaded_fn = void*(*)(void*, void*, uint64_t);
+inline ResourceLibrary_FindLoaded_fn ResourceLibrary_FindLoaded() {
+    return reinterpret_cast<ResourceLibrary_FindLoaded_fn>(rsmm::fn_resolve(Sym::ResourceLibrary_FindLoaded_Pattern));
+}
+
+// ResourceLibrary_GetDefault  (ResourceLibrary_GetDefault)
+//   void*(void* library)
+using ResourceLibrary_GetDefault_fn = void*(*)(void*);
+inline ResourceLibrary_GetDefault_fn ResourceLibrary_GetDefault() {
+    return reinterpret_cast<ResourceLibrary_GetDefault_fn>(rsmm::fn_resolve(Sym::ResourceLibrary_GetDefault_Pattern));
+}
+
+// ResourceLibrary_LoadFromArchive  (ResourceLibrary_LoadFromArchive)
+//   void(void* library, void* archive, void* refBlock, uint64_t flags, void* outPtr, void* callback)
+using ResourceLibrary_LoadFromArchive_fn = void(*)(void*, void*, void*, uint64_t, void*, void*);
+inline ResourceLibrary_LoadFromArchive_fn ResourceLibrary_LoadFromArchive() {
+    return reinterpret_cast<ResourceLibrary_LoadFromArchive_fn>(rsmm::fn_resolve(Sym::ResourceLibrary_LoadFromArchive_Pattern));
+}
+
+// ResourceLibrary_Request  (ResourceLibrary_Request)
+//   void(void* library, void* refBlock, uint64_t flags, void* outPtr, void* callback)
+using ResourceLibrary_Request_fn = void(*)(void*, void*, uint64_t, void*, void*);
+inline ResourceLibrary_Request_fn ResourceLibrary_Request() {
+    return reinterpret_cast<ResourceLibrary_Request_fn>(rsmm::fn_resolve(Sym::ResourceLibrary_Request_Pattern));
+}
+
 // ResourceRef_Resolve  (ResourceRef_Resolve)
 //   void(void* refBlock, void* classDesc, void** outResolved, void* policy)
 using ResourceRef_Resolve_fn = void(*)(void*, void*, void*, void*);
 inline ResourceRef_Resolve_fn ResourceRef_Resolve() {
     return reinterpret_cast<ResourceRef_Resolve_fn>(rsmm::fn_resolve(Sym::ResourceRef_Resolve_Pattern));
+}
+
+// Resource_LoadFromFile  (Resource_LoadFromFile)
+//   uint8_t(void* resource, uint8_t useCookedPath)
+using Resource_LoadFromFile_fn = uint8_t(*)(void*, uint8_t);
+inline Resource_LoadFromFile_fn Resource_LoadFromFile() {
+    return reinterpret_cast<Resource_LoadFromFile_fn>(rsmm::fn_resolve(Sym::Resource_LoadFromFile_Pattern));
 }
 
 // Resource_LookupByPath  (Resource_LookupByPath)
@@ -1062,11 +1132,32 @@ inline StatusSettingsGo_Init_fn StatusSettingsGo_Init() {
     return reinterpret_cast<StatusSettingsGo_Init_fn>(rsmm::fn_resolve(Sym::StatusSettingsGo_Init_Pattern));
 }
 
+// StatusUiViewer_Bind  (StatusUiViewer_Bind)
+//   void(void* self)
+using StatusUiViewer_Bind_fn = void(*)(void*);
+inline StatusUiViewer_Bind_fn StatusUiViewer_Bind() {
+    return reinterpret_cast<StatusUiViewer_Bind_fn>(rsmm::fn_resolve(Sym::StatusUiViewer_Bind_Pattern));
+}
+
+// StatusUiViewer_RefreshIcon  (StatusUiViewer_RefreshIcon)
+//   void(void* self, void* holder)
+using StatusUiViewer_RefreshIcon_fn = void(*)(void*, void*);
+inline StatusUiViewer_RefreshIcon_fn StatusUiViewer_RefreshIcon() {
+    return reinterpret_cast<StatusUiViewer_RefreshIcon_fn>(rsmm::fn_resolve(Sym::StatusUiViewer_RefreshIcon_Pattern));
+}
+
 // StatusValueDefs_Register  (StatusValueDefs_Register)
 //   void(void)
 using StatusValueDefs_Register_fn = void(*)(void);
 inline StatusValueDefs_Register_fn StatusValueDefs_Register() {
     return reinterpret_cast<StatusValueDefs_Register_fn>(rsmm::fn_resolve(Sym::StatusValueDefs_Register_Pattern));
+}
+
+// Status_FindIconStep  (Status_FindIconStep)
+//   void*(void* statusRow, float value)
+using Status_FindIconStep_fn = void*(*)(void*, float);
+inline Status_FindIconStep_fn Status_FindIconStep() {
+    return reinterpret_cast<Status_FindIconStep_fn>(rsmm::fn_resolve(Sym::Status_FindIconStep_Pattern));
 }
 
 // StringVector_AssignFromArray  (StringVector_AssignFromArray)
@@ -1081,6 +1172,13 @@ inline StringVector_AssignFromArray_fn StringVector_AssignFromArray() {
 using String_Assign_fn = void(*)(void*, const void*);
 inline String_Assign_fn String_Assign() {
     return reinterpret_cast<String_Assign_fn>(rsmm::fn_resolve(Sym::String_Assign_Pattern));
+}
+
+// Texture_InitFallback  (Texture_InitFallback)
+//   void(void* texture)
+using Texture_InitFallback_fn = void(*)(void*);
+inline Texture_InitFallback_fn Texture_InitFallback() {
+    return reinterpret_cast<Texture_InitFallback_fn>(rsmm::fn_resolve(Sym::Texture_InitFallback_Pattern));
 }
 
 // TileKindPool_ReportEmpty  (TileKindPool_ReportEmpty)
@@ -1139,6 +1237,48 @@ inline UiLabel_New_fn UiLabel_New() {
     return reinterpret_cast<UiLabel_New_fn>(rsmm::fn_resolve(Sym::UiLabel_New_Pattern));
 }
 
+// UiLayouter_ApplyPositions  (UiLayouter_ApplyPositions)
+//   void(void* layouterCpnt, uint32_t cols, uint32_t rows)
+using UiLayouter_ApplyPositions_fn = void(*)(void*, uint32_t, uint32_t);
+inline UiLayouter_ApplyPositions_fn UiLayouter_ApplyPositions() {
+    return reinterpret_cast<UiLayouter_ApplyPositions_fn>(rsmm::fn_resolve(Sym::UiLayouter_ApplyPositions_Pattern));
+}
+
+// UiLayouter_ClearSpawned  (UiLayouter_ClearSpawned)
+//   void(void* layouterCpnt)
+using UiLayouter_ClearSpawned_fn = void(*)(void*);
+inline UiLayouter_ClearSpawned_fn UiLayouter_ClearSpawned() {
+    return reinterpret_cast<UiLayouter_ClearSpawned_fn>(rsmm::fn_resolve(Sym::UiLayouter_ClearSpawned_Pattern));
+}
+
+// UiLayouter_RebuildLayout  (UiLayouter_RebuildLayout)
+//   void(void* layouterCpnt)
+using UiLayouter_RebuildLayout_fn = void(*)(void*);
+inline UiLayouter_RebuildLayout_fn UiLayouter_RebuildLayout() {
+    return reinterpret_cast<UiLayouter_RebuildLayout_fn>(rsmm::fn_resolve(Sym::UiLayouter_RebuildLayout_Pattern));
+}
+
+// UiLayouter_SpawnAndLayout  (UiLayouter_SpawnAndLayout)
+//   void(void* layouterCpnt)
+using UiLayouter_SpawnAndLayout_fn = void(*)(void*);
+inline UiLayouter_SpawnAndLayout_fn UiLayouter_SpawnAndLayout() {
+    return reinterpret_cast<UiLayouter_SpawnAndLayout_fn>(rsmm::fn_resolve(Sym::UiLayouter_SpawnAndLayout_Pattern));
+}
+
+// UiPictureCpnt_SetTexture  (UiPictureCpnt_SetTexture)
+//   void(void* pictureCpnt, void* texPtrSlot)
+using UiPictureCpnt_SetTexture_fn = void(*)(void*, void*);
+inline UiPictureCpnt_SetTexture_fn UiPictureCpnt_SetTexture() {
+    return reinterpret_cast<UiPictureCpnt_SetTexture_fn>(rsmm::fn_resolve(Sym::UiPictureCpnt_SetTexture_Pattern));
+}
+
+// UiPicture_Draw  (UiPicture_Draw)
+//   void(void* picture, void* renderCtx, void* rect, void* uvRect)
+using UiPicture_Draw_fn = void(*)(void*, void*, void*, void*);
+inline UiPicture_Draw_fn UiPicture_Draw() {
+    return reinterpret_cast<UiPicture_Draw_fn>(rsmm::fn_resolve(Sym::UiPicture_Draw_Pattern));
+}
+
 // UiScrollPanel_EnsureVisible  (UiScrollPanel_EnsureVisible)
 //   void(void* panel, int top, int bottom)
 using UiScrollPanel_EnsureVisible_fn = void(*)(void*, int, int);
@@ -1174,6 +1314,27 @@ inline UiScrollPanel_UpdateBar_fn UiScrollPanel_UpdateBar() {
     return reinterpret_cast<UiScrollPanel_UpdateBar_fn>(rsmm::fn_resolve(Sym::UiScrollPanel_UpdateBar_Pattern));
 }
 
+// UiWindowCpnt_ApplySize  (UiWindowCpnt_ApplySize)
+//   void(void* windowCpnt)
+using UiWindowCpnt_ApplySize_fn = void(*)(void*);
+inline UiWindowCpnt_ApplySize_fn UiWindowCpnt_ApplySize() {
+    return reinterpret_cast<UiWindowCpnt_ApplySize_fn>(rsmm::fn_resolve(Sym::UiWindowCpnt_ApplySize_Pattern));
+}
+
+// UiWindowCpnt_ComputeTransformMatrix  (UiWindowCpnt_ComputeTransformMatrix)
+//   void(void* windowCpnt, void* outMat3x2)
+using UiWindowCpnt_ComputeTransformMatrix_fn = void(*)(void*, void*);
+inline UiWindowCpnt_ComputeTransformMatrix_fn UiWindowCpnt_ComputeTransformMatrix() {
+    return reinterpret_cast<UiWindowCpnt_ComputeTransformMatrix_fn>(rsmm::fn_resolve(Sym::UiWindowCpnt_ComputeTransformMatrix_Pattern));
+}
+
+// UiWindowCpnt_SetAlphaAndVisible  (UiWindowCpnt_SetAlphaAndVisible)
+//   void(void* windowCpnt, float alpha)
+using UiWindowCpnt_SetAlphaAndVisible_fn = void(*)(void*, float);
+inline UiWindowCpnt_SetAlphaAndVisible_fn UiWindowCpnt_SetAlphaAndVisible() {
+    return reinterpret_cast<UiWindowCpnt_SetAlphaAndVisible_fn>(rsmm::fn_resolve(Sym::UiWindowCpnt_SetAlphaAndVisible_Pattern));
+}
+
 // UiWindow_AddChild  (UiWindow_AddChild)
 //   void(void* parent, void* child)
 using UiWindow_AddChild_fn = void(*)(void*, void*);
@@ -1181,11 +1342,32 @@ inline UiWindow_AddChild_fn UiWindow_AddChild() {
     return reinterpret_cast<UiWindow_AddChild_fn>(rsmm::fn_resolve(Sym::UiWindow_AddChild_Pattern));
 }
 
+// UiWindow_AddPicture  (UiWindow_AddPicture)
+//   void*(void* parentWindow, void* resRef)
+using UiWindow_AddPicture_fn = void*(*)(void*, void*);
+inline UiWindow_AddPicture_fn UiWindow_AddPicture() {
+    return reinterpret_cast<UiWindow_AddPicture_fn>(rsmm::fn_resolve(Sym::UiWindow_AddPicture_Pattern));
+}
+
 // UiWindow_Destroy  (UiWindow_Destroy)
 //   void(void* w)
 using UiWindow_Destroy_fn = void(*)(void*);
 inline UiWindow_Destroy_fn UiWindow_Destroy() {
     return reinterpret_cast<UiWindow_Destroy_fn>(rsmm::fn_resolve(Sym::UiWindow_Destroy_Pattern));
+}
+
+// UiWindow_FindChildById  (UiWindow_FindChildById)
+//   void*(void* rootWindow, void* idPtr)
+using UiWindow_FindChildById_fn = void*(*)(void*, void*);
+inline UiWindow_FindChildById_fn UiWindow_FindChildById() {
+    return reinterpret_cast<UiWindow_FindChildById_fn>(rsmm::fn_resolve(Sym::UiWindow_FindChildById_Pattern));
+}
+
+// UiWindow_FindChildByIdAndType  (UiWindow_FindChildByIdAndType)
+//   void*(void* rootWindow, void* idPtr, void* classDesc)
+using UiWindow_FindChildByIdAndType_fn = void*(*)(void*, void*, void*);
+inline UiWindow_FindChildByIdAndType_fn UiWindow_FindChildByIdAndType() {
+    return reinterpret_cast<UiWindow_FindChildByIdAndType_fn>(rsmm::fn_resolve(Sym::UiWindow_FindChildByIdAndType_Pattern));
 }
 
 // UiWindow_FitParentWidth  (UiWindow_FitParentWidth)
@@ -1209,11 +1391,25 @@ inline UiWindow_RemoveChild_fn UiWindow_RemoveChild() {
     return reinterpret_cast<UiWindow_RemoveChild_fn>(rsmm::fn_resolve(Sym::UiWindow_RemoveChild_Pattern));
 }
 
+// UiWindow_Render  (UiWindow_Render)
+//   void(void* window, void* renderCtx)
+using UiWindow_Render_fn = void(*)(void*, void*);
+inline UiWindow_Render_fn UiWindow_Render() {
+    return reinterpret_cast<UiWindow_Render_fn>(rsmm::fn_resolve(Sym::UiWindow_Render_Pattern));
+}
+
 // UiWindow_SetFont  (UiWindow_SetFont)
 //   void(void* w, const void* font_ref)
 using UiWindow_SetFont_fn = void(*)(void*, const void*);
 inline UiWindow_SetFont_fn UiWindow_SetFont() {
     return reinterpret_cast<UiWindow_SetFont_fn>(rsmm::fn_resolve(Sym::UiWindow_SetFont_Pattern));
+}
+
+// UiWindow_SetPosition  (UiWindow_SetPosition)
+//   void(void* window, int x, int y)
+using UiWindow_SetPosition_fn = void(*)(void*, int, int);
+inline UiWindow_SetPosition_fn UiWindow_SetPosition() {
+    return reinterpret_cast<UiWindow_SetPosition_fn>(rsmm::fn_resolve(Sym::UiWindow_SetPosition_Pattern));
 }
 
 // UiWindow_SetSize  (UiWindow_SetSize)

@@ -1,6 +1,35 @@
 {
-  "generated": "2026-11-27",
+  "generated": "2026-12-01",
   "entries": [
+    {
+      "version": "6.2.1",
+      "date": "2026-12-01",
+      "summary": "Install local mod ZIPs, see progress as mods apply, and check Loader and CLI updates from the desktop.",
+      "highlights": [
+        "Install a ZIP from your computer and manage installed mods from the Library.",
+        "See live progress in notifications while mods apply, and check for Loader and CLI updates beside their versions.",
+        "Create custom status icons from mod PNGs, split manifests across files, and define custom hero skins with DLC ownership rules."
+      ],
+      "loader_version": 68
+    },
+    {
+      "version": "",
+      "date": "2026-12-01",
+      "summary": "Cook mod PNGs for custom status icons and support split mod manifests, local ZIP installs, and custom hero skins.",
+      "highlights": [
+        "Cook mod PNGs for custom status icons and support split mod manifests, local ZIP installs, and custom hero skins."
+      ],
+      "cli_version": 51
+    },
+    {
+      "version": "",
+      "date": "2026-12-01",
+      "summary": "Correct native boolean return signatures and add Lua SDK symbols for UI textures.",
+      "highlights": [
+        "Correct native boolean return signatures and add Lua SDK symbols for UI textures."
+      ],
+      "loader_version": 68
+    },
     {
       "version": "",
       "date": "2026-11-27",
@@ -482,35 +511,6 @@
         "Hero ability steps: link can now make a plain number read another part"
       ],
       "cli_version": 23
-    },
-    {
-      "version": "",
-      "date": "2026-11-01",
-      "summary": "Custom heroes get their own life bar (rage, combo, timers); new override and replace_subobject ability steps, add_subobject copies from other entities",
-      "highlights": [
-        "Custom heroes now get their own life bar, so a Scarlet clone shows its rage gauge and combo points",
-        "New ability steps: override (replace an inherited part) and replace_subobject; add_subobject can copy from another hero"
-      ],
-      "cli_version": 22
-    },
-    {
-      "version": "",
-      "date": "2026-10-30",
-      "summary": "update-loader now refreshes the pattern DB with a new SDK (fixes 'symbols unavailable' for R.modifier.max_selected); clearer resolve-gate message for a stale local pattern DB",
-      "highlights": [
-        "Custom Mode modifier cap mods work right after a loader update — no manual update-data needed",
-        "Clearer message when a source checkout's pattern DB is out of date"
-      ],
-      "cli_version": 21
-    },
-    {
-      "version": "",
-      "date": "2026-10-30",
-      "summary": "Custom Mode: R.modifier.max_selected(n) raises the 5-modifier cap (book page + run start); UiLayouterEntityCpntSettings schema for entity mods (#72)",
-      "highlights": [
-        "Custom Mode: R.modifier.max_selected(n) raises the 5-modifier cap (book page + run start); UiLayouterEntityCpntSettings schema for entity mods (#72)"
-      ],
-      "loader_version": 50
     }
   ]
 }

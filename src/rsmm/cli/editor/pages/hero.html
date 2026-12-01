@@ -292,7 +292,7 @@ const SPEC = {
   talent: { title: txt("the card's title"), description: { t: "area", hint: "{0} = the number, &…~ scales with rarity, #WORD@ highlights" },
     icon: UI, starter: { t: "bool", hint: "in the pick at the start of a run" },
     show_counter: { t: "bool", hint: "the number badge quest and stack talents show" },
-    unlock_rank: { t: "int", init: 2, hint: "hero rank 0..9 it opens at in the book; 0 = always open. Leave the field out for the base game's pattern" },
+    unlock_rank: { t: "int", init: 2, hint: "hero rank 0..9 it opens at in the book; 0 = always open. Leave the field out to open from the start" },
     add_stats: { t: "stats" },
     actions: { t: "list", of: "action", title: (a) => a.on ? "on " + a.on : "action" } },
   ultimate: { title: txt(), description: { t: "area" }, icon: UI, add_stats: { t: "stats" },

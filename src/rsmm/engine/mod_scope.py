@@ -342,7 +342,9 @@ def manifest_reasons(manifest: dict) -> list[str]:
 
 def _load_manifest(mod_dir: Path) -> tuple[dict, list[str]]:
     try:
-        return tomllib.loads((mod_dir / "manifest.toml").read_text(encoding="utf-8")), []
+        from rsmm.sdk.manifest import load_manifest
+
+        return load_manifest(mod_dir / "manifest.toml"), []
     except FileNotFoundError:
         return {}, []
     except (OSError, ValueError) as e:

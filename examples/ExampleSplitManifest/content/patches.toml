@@ -1,0 +1,4 @@
+[[patch]]
+kind = "stat"
+name = "Bleed_Duration_Value"
+value = 6.0

@@ -9,8 +9,8 @@
  * Registered by the MAIN window (overlays come and go); it broadcasts the event
  * the overlay listens for, so there is one code path to undo the pin.
  */
-import { isRegistered, register, unregister } from '@tauri-apps/plugin-global-shortcut';
 import { emit } from '@tauri-apps/api/event';
+import { isRegistered, register, unregister } from '@tauri-apps/plugin-global-shortcut';
 import { OVERLAY_INTERACTIVE_EVENT } from '../components/overlay-hud';
 
 export const UNPIN_SHORTCUT = 'CommandOrControl+Alt+O';

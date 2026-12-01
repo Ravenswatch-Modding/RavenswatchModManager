@@ -885,6 +885,7 @@ R.hero.handle
 R.hero.is
 R.hero.name
 R.hero.on
+R.hero.on_random_pick
 R.hero.on_roster
 R.hero.play_as
 R.hero.ready

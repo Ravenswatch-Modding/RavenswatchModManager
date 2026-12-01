@@ -1,0 +1,37 @@
+/* Shared Oxblood surface for update prompts and notifications. The left half
+   holds the system oxblood, then fades to pitch; grain replaces the old grid. */
+.notification-surface {
+  isolation: isolate;
+  background-image: linear-gradient(
+    100deg,
+    hsl(var(--oxblood)) 0%,
+    hsl(var(--oxblood)) 48%,
+    hsl(var(--pitch)) 100%
+  );
+}
+
+/* Specular edges stay fixed on hover. No solid frame or interactive lift. */
+.notification-surface.grimoire-card,
+.notification-surface.grimoire-card:hover {
+  border: 0;
+  box-shadow:
+    inset 1px 1px 1px hsl(var(--parchment) / 0.18),
+    inset 2px 2px 4px hsl(var(--crimson-text) / 0.08),
+    inset -1px -1px 1px hsl(0 0% 0% / 0.18),
+    inset -2px -2px 4px hsl(0 0% 0% / 0.08),
+    0 20px 44px -10px hsl(0 0% 0% / 0.5),
+    0 4px 12px hsl(0 0% 0% / 0.25);
+}
+
+.notification-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: url("../assets/update-grain.png");
+  background-size: 128px 128px;
+  mix-blend-mode: soft-light;
+  opacity: 0.18;
+}

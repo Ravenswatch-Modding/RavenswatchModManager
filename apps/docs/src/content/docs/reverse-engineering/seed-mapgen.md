@@ -39,7 +39,7 @@ mechanism ([Modding guide](/guides/modding/)).
 3. Set the companion bool (id `0x1949b099`) true and the u32 (id
    `0x1949b098`) to the seed you want.
 4. Ship those two as `kind = "ot"` patches rather than a copy of the file —
-   see [Editing a plaintext .ot](/guides/modding/#editing-a-plaintext-ot-kind--ot).
+   see [Editing a plaintext .ot](/reference/mod-authoring/#editing-a-plaintext-ot-kind--ot).
    A whole-file override still works (`mods/<id>/assets/_root/DarkTalesResources/ApplicationSettings.ot`)
    but redistributes a game file and reverts whatever the next game patch
    changes elsewhere in it.

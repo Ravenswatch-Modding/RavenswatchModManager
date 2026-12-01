@@ -27,9 +27,9 @@
 --
 -- WHERE THE CONTROLLERS ARE. Every skill controller registers itself, when it
 -- activates, in a per-category `{data, u32 count}` vector on the hero controller
--- at `hero + 0xf98 + category * 0x10` (FUN_1402ed820). The hero controller is
+-- at `hero + 0xfc8 + category * 0x10` (FUN_1402ed820). The hero controller is
 -- the object R.entity.hero() captures — `NamedEvent_HeroSubscribeAll` starts
--- `mov r14, rcx` and that same object's `+0xff0` holds the held-skill slots the
+-- `mov r14, rcx` and that same object's `+0x1020` holds the held-skill slots the
 -- tier setter updates. Category 1 is the normal talent pool.
 --
 -- ⚠ WHAT IS NOT PROVEN. The layout above is read statically; the NAME is not.
@@ -39,8 +39,8 @@
 -- nil on a build, that scan is what needs a new offset — nothing is guessed, a
 -- grant by name simply refuses.
 --
--- HELD SLOTS. `hero + 0xff0 + slot * 0x20` holds the controller of slot 0..9
--- (the slot's category pool is at +0xfe0, its UI object at +0xfe8). A hero with
+-- HELD SLOTS. `hero + 0x1020 + slot * 0x20` holds the controller of slot 0..9
+-- (the slot's category pool is at +0x1010, its UI object at +0x1018). A hero with
 -- ten talents already has no room, and a grant is refused rather than attempted.
 return function(env)
     local R, I = env.R, env.I

@@ -25,9 +25,19 @@ describe('locale detection', () => {
     }
   });
 
+  it('matches a regional variant to the language it ships', () => {
+    expect(detectLocale(['de-AT'])).toBe('de');
+    expect(detectLocale(['fr-CA'])).toBe('fr');
+    expect(detectLocale(['es-MX'])).toBe('es');
+    expect(detectLocale(['pt-PT'])).toBe('pt-BR');
+    expect(detectLocale(['ru-RU'])).toBe('ru');
+    expect(detectLocale(['ja-JP'])).toBe('ja');
+    expect(detectLocale(['ko-KR'])).toBe('ko');
+  });
+
   it('reads the list in order and ignores what it does not have', () => {
-    expect(detectLocale(['fr-FR', 'zh-CN'])).toBe('zh-CN');
-    expect(detectLocale(['fr-FR'])).toBe(DEFAULT_LOCALE);
+    expect(detectLocale(['nl-NL', 'zh-CN'])).toBe('zh-CN');
+    expect(detectLocale(['nl-NL'])).toBe(DEFAULT_LOCALE);
     expect(detectLocale([])).toBe(DEFAULT_LOCALE);
   });
 
@@ -43,9 +53,7 @@ describe('locale detection', () => {
 
 describe('translate', () => {
   it('falls back to the English source when there is no entry', () => {
-    expect(translate('zh-CN', 'not a message in any catalog')).toBe(
-      'not a message in any catalog',
-    );
+    expect(translate('zh-CN', 'not a message in any catalog')).toBe('not a message in any catalog');
   });
 
   it('returns a real translation for a known message', () => {

@@ -2,11 +2,24 @@
 
 **Read [Agent quick start](apps/docs/src/content/docs/guides/agent-quick-start.md) first, every time** (also at https://docs.rsmm.me/guides/agent-quick-start/), unless it sent you here. It says which of the project's files your task needs. The rest of this file is for developing RSMM and reviewing its pull requests. If you are building a mod, it isn't for you.
 
+## Writing contributions
+
+Read and apply the shared [Writing style](apps/docs/src/content/docs/contributing/writing-style.md)
+guide when writing contribution content, including mod descriptions, in-game text,
+issues, PR titles and descriptions, documentation, and release notes. Review the
+finished text against its checklist before sharing it. The guide also lives in
+the published docs and the mod-authoring feed for agents working outside a clone.
+
+## Build generic surfaces
+
+When a change starts from one mod's need, build the capability any mod could use. Keep that mod's names and cases out of RSMM, and let the mod adapt to the new surface. [When RSMM is missing something](apps/docs/src/content/docs/guides/agent-instructions.md#when-rsmm-is-missing-something) gives the mod author's side.
+
 ## Pull requests that impact UX
 
 Every PR that impacts user experience, including a draft PR, **MUST include before and after screenshots at the top of its description**, before the summary, rationale, or testing notes. This applies to visual changes, user-facing copy, interactions, and user flows.
 
 - Capture the **Before** state from the PR's base branch and the **After** state from the proposed changes. Use comparable data, UI states, and viewport sizes so reviewers can see the effect of the change.
+- Commit the screenshots on the PR's own branch under `docs/pr-previews/<name>/`, with a short `README.md` naming the base and after commits, the viewport, and what each image shows (see `docs/pr-previews/library-profiles/`). Do not create a separate branch to host them.
 - Embed the actual screenshots in the PR description with clear **Before** and **After** labels. The images must render on GitHub; local file paths, placeholders, and text-only descriptions do not satisfy this requirement.
 - For interaction or flow changes, show the affected states or steps. A recording may supplement the screenshots but does not replace them.
 - Capture and upload the screenshots before opening the PR, including when opening it as a draft. If capture is blocked, report the blocker instead of opening a UX PR without the required images.

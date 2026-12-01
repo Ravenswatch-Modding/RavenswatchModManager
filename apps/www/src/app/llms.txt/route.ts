@@ -74,7 +74,8 @@ The rest of the rules: ${DOCS}/guides/agent-instructions/
 - [Complete docs corpus](${DOCS}/llms-full.txt): the above plus reverse-engineering notes on the game engine. Large; only needed for work on RSMM itself.
 - [Instructions for AI agents building mods](${DOCS}/guides/agent-instructions/): the rules, the reading order and how \`R.*\` fits together. Where another page disagrees, follow this one.
 - [Build a mod with an AI assistant](${DOCS}/guides/ai-assistant/): for the person: the prompt to paste, and how to check what the assistant made.
-- [Mod authoring guide](${DOCS}/guides/modding/): scaffold → build → test → ship.
+- [Mod authoring guide](${DOCS}/guides/modding/): cooked data, Lua decisions, and in-game proof.
+- [Mod authoring reference](${DOCS}/reference/mod-authoring/): manifest fields, cooked recipes, and Lua examples.
 - [Content kinds](${DOCS}/concepts/content-kinds/): what can be modded, and how confident each kind is.
 - [CLI reference](${DOCS}/reference/cli/): every command.
 - [Architecture overview](${DOCS}/architecture/overview/): how mods reach the game, and the threat model.

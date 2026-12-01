@@ -6,8 +6,8 @@
  * Settings button) and used to say nothing until they were done, so a tester could
  * not tell "still fetching" from "never checked". Every real update now goes
  * through {@link trackLoaderUpdate} / {@link trackCliUpdate}, which publish a
- * phase here for the banner to render. Read-only checks (`--check`) are not
- * tracked: they run on screen mounts and would flash the banner.
+ * phase here for the version footer and download banner. Read-only checks
+ * (`--check`) are not tracked.
  */
 import { t as tr } from './i18n';
 import {
@@ -139,7 +139,7 @@ export function resetChannelPhases(): void {
   launchHold = null;
 }
 
-/** The one-line banner text for a phase, or null when there is nothing to say. */
+/** The one-line description for a phase, or null when there is nothing to say. */
 export function describePhase(name: ChannelName, phase: ChannelPhase): string | null {
   const what = name === 'cli' ? tr('CLI') : tr('Game loader');
   switch (phase.kind) {

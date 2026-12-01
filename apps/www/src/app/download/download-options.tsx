@@ -1,6 +1,6 @@
 'use client';
 
-import { buttonVariants } from '@rsmm/ui';
+import { buttonVariants, cn } from '@rsmm/ui';
 import { ArrowDownToLine, ArrowUpRight, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { type DownloadPlatform, detectDownloadPlatform } from '../../lib/download-platform';
@@ -23,7 +23,10 @@ const linuxPackages = [
   },
 ];
 
-export function DownloadOptions({ release }: { release: LatestRelease }) {
+export function DownloadOptions({
+  release,
+  placement = 'page',
+}: { release: LatestRelease; placement?: 'page' | 'hero' }) {
   const [os, setOs] = useState<DownloadPlatform>('unknown');
   const [linuxOpen, setLinuxOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -64,10 +67,10 @@ export function DownloadOptions({ release }: { release: LatestRelease }) {
   const primaryPlatform = os === 'Linux' ? 'Linux' : 'Windows';
   const otherPlatform = primaryPlatform === 'Windows' ? 'Linux' : 'Windows';
   const windowsHref = release.windows ?? LATEST_RELEASE_URL;
-  const primaryClassName = buttonVariants({
-    size: 'lg',
-    className: 'h-16 w-full justify-between gap-6 px-6 text-lg sm:h-20 sm:px-8 sm:text-xl',
-  });
+  const primaryClassName = cn(
+    buttonVariants({ size: 'lg' }),
+    'h-16 w-full justify-between gap-4 px-5 text-lg sm:h-20 sm:gap-6 sm:px-8 sm:text-xl',
+  );
   const iconClassName =
     'inline-flex h-11 w-11 items-center justify-center rounded-md text-parchment/75 transition-colors hover:bg-parchment/5 hover:text-parchment focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
   const primaryContent = (
@@ -78,7 +81,10 @@ export function DownloadOptions({ release }: { release: LatestRelease }) {
   );
 
   return (
-    <section aria-label="Download options" className="mx-auto mt-10 max-w-sm">
+    <section
+      aria-label="Download options"
+      className={placement === 'hero' ? 'home-intro-download' : 'mx-auto mt-10 max-w-sm'}
+    >
       {primaryPlatform === 'Linux' ? (
         <button
           type="button"
@@ -121,15 +127,17 @@ export function DownloadOptions({ release }: { release: LatestRelease }) {
         )}
       </div>
 
-      <a
-        className="mx-auto mt-5 flex w-fit items-center gap-1.5 rounded-sm text-sm text-parchment/75 underline-offset-4 hover:text-parchment hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        href={installGuideUrl}
-        target="_blank"
-        rel="noreferrer"
-      >
-        Installation guide
-        <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-      </a>
+      {placement === 'page' ? (
+        <a
+          className="mx-auto mt-5 flex w-fit items-center gap-1.5 rounded-sm text-sm text-parchment/75 underline-offset-4 hover:text-parchment hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          href={installGuideUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Installation guide
+          <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </a>
+      ) : null}
 
       <dialog
         ref={dialog}

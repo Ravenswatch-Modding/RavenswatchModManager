@@ -998,11 +998,11 @@ global — every run fights the new boss there.
 
 ---
 
-## `skin` — new skins for a shipped hero
+## `skin` — add skins to a hero
 
 **What the player sees.** One or more new skins at the end of a hero's skin
-list, in the hero book and on the hero-select page: always unlocked, with
-their own name, description and (optionally) icon. The hero keeps every skin
+list, in the hero book and on the hero-select page, with
+their own name, description and optional icon. The hero keeps every skin
 the game ships.
 
 ```toml
@@ -1019,7 +1019,7 @@ id   = "scarlet_skins"
 hero = "Scarlet"
 skins = [
   { name = "Crimson", description = "Red as the hood.", tint = "#c41e1e" },
-  { name = "Frost", from = "Raven", tint = "#7ad0ff", icon = "art/frost_icon.png" },
+  { name = "Frost", from = "Huntress", tint = "#7ad0ff", icon = "art/frost_icon.png" },
   { name = "Painted", albedo = "art/painted_ALB.png" },
 ]
 ```
@@ -1030,6 +1030,35 @@ wears (a hero with a second form, like Scarlet's wolf, is recoloured too),
 keeping shading and line art; `albedo` / `mra` / `normal` are your own maps
 for the body material. `icon` is a PNG for the book; without it the source
 skin's icon is shown.
+
+To reuse a shipped rig's skins on a frame hero, set `hero` to the id of
+the frame hero in the same mod. For example, a frame hero called
+`BloodWolf` that uses Scarlet's shipped wolf mesh and Default wolf
+material can add these looks:
+
+```toml
+[[content]]
+kind = "skin"
+id = "blood_wolf_skins"
+hero = "BloodWolf"
+skins = [
+  { from = "Carnage" },
+  { from = "Huntress" },
+  { from = "Cinder" },
+  { from = "FullMoon" },
+]
+```
+
+You can also put that `skins` list directly under `[content.frame]`. The
+hero keeps its own Default skin. Each alternate uses the donor's material
+for the matching body form and inherits its title, description, and icon.
+You can override those with `name`, `description`, and `icon`. Set `id` to
+keep the same saved skin identity if you later change its donor.
+
+Variants from DLC skins retain the game's ownership requirement for the
+original pack. Known non-DLC progression and event skins appear as unlocked
+variants. RSMM rejects unsupported unlock conditions. Shipped skins keep
+their original unlock rules.
 
 **Prove it.** Open the hero book on that hero: the new skins follow the
 shipped ones. Pick one on the hero-select page and start a run wearing it.
@@ -1121,7 +1150,7 @@ albedo = "art/nyx_mercenary.png"
 # How her abilities are wired: copy, set and rewire parts, by the names
 # `rsmm entity-graph Piper` shows. Applied in order.
 [[content.abilities]]
-clone = "Ability Secondary"          # a group, or a list of parts
+clone = "Ability Secondary"          # a group
 as    = "Echo"                       # new group; each part gets " Echo"
 
 [[content.abilities]]
@@ -1137,6 +1166,30 @@ value  = 4.0                         # the n-th number inside a part's settings
 link  = "Primary Ability Shoot Timer.on_end"
 to    = "State Secondary Ability Echo"
 ```
+
+To copy parts under exact names, use `clone = { "Source Part" = "New Part" }`.
+The map can include multiple parts and works with `from` for copies from
+another entity. `rsmm lint` warns on the deprecated list syntax, with removal
+planned for late December 2026. To migrate, map each source to its existing
+`rename` value or to the source name plus its suffix (by default `" Copy"`,
+or a space followed by `as` when set). Keep `from` and `entity` if the step
+uses them.
+
+Use `each = [first, last]` to write a numbered run of edits. Both endpoints
+are included, and RSMM applies the expanded steps in ascending order. Replace a
+number in a name or other string with `{n}`, including in clone map names.
+
+```toml
+[[content.abilities]]
+each = [1, 3]
+set = "Bleed {n} Multiplier.value"
+values = [1.0, 1.1, 1.2]
+```
+
+Use `value` to give every step the same value, or `values` on a `set` step to
+give one value per index. A range can expand to at most 10,000 edits.
+`rsmm lint` suggests `each` when it finds three or more consecutive numeric
+`set` edits that differ only by a number in the target and their values.
 
 - **`name` / `description`** are added to the base's text bank as
   `Hero_<id>_Name` / `Hero_<id>_Desc` in every language (English text for all
@@ -1215,11 +1268,18 @@ to    = "State Secondary Ability Echo"
   `rsmm entity-graph Piper --group "Ability Secondary"` lists one ability's
   parts and links, and `--show "<part>"` shows a part's fields by name. Each
   step is one of:
-  - `clone = "<group>"` + `as = "<new group>"` (or `clone = ["part", ...]`):
-    copy the parts under new names (`suffix`, default `" " + as`). Links among
-    the copies point at the copies; everything they own is copied too.
-    `from = "Juliet"` copies from another hero.
-  - `set = "Part.field"` + `value`: a number, a bool, or `[x, y, z]`.
+  - `clone = "<group>"` + `as = "<new group>"` copies a group under new part
+    names (`suffix`, default `" " + as`). Use a clone map to name individual
+    parts. Links among the copies point at the copies, and everything they own
+    is copied too.
+    `from = "Juliet"` copies from another hero. A part that is an override of
+    an inherited part is refused unless `as_new = true`: the copy then drops
+    the override and becomes a new part, and the clone map must give it a new
+    name.
+  - `set = "Part.field"` + `value`: a number, a bool, or `[x, y, z]`. A
+    resource slot (a mesh's material) takes an asset path, or `"mat:<name>"`
+    for one of the hero's own materials (`frame.materials`). A blank slot
+    that reads its resource from another part is refused: set that part.
     `"Part.field[n]"` sets the n-th number (or `[x, y, z]`) inside an object
     field, as `--show` prints them; with a text `value` it replaces the n-th
     string instead, e.g. `set = "My Spawner.template[1]"` with
@@ -1234,7 +1294,8 @@ to    = "State Secondary Ability Echo"
     turned that way all went the way the hero faced. The game turns a spawn
     the way Piper fans her notes: the spawner reads a 3D node, whose Y angle
     (radians) comes from a value. Copy a spawner together with its node
-    (`clone = ["Attack Shoot Projectile Spawner 02", "Attack Shoot 3d Node 02"]`)
+    (map `"Attack Shoot Projectile Spawner 02"` and `"Attack Shoot 3d Node 02"`
+    to names ending in `" Copy"`)
     and point the node's angle at a value of your own
     (`link = "Attack Shoot 3d Node 02 Copy.obj_4[5]"`).
   - `add_link = "Part.list"` + `to`, and `remove_link = "Part.list[i]"`.
@@ -1504,6 +1565,25 @@ travel_until = 0.35     # seconds; default 55% of the clip
   hit (finishers 600–900), and 800–4000 per ultimate hit, with ultimates on a
   60–90 second cooldown.
 
+A `template` that starts with `Characters\\` names a clip of another rig (an
+enemy, a summon). The clip is cooked on that rig's bones, written next to the
+template, and is not fitted to the hero's body, so only that rig plays it:
+`"anim:<name>"` names it in `frame.edits` (an `animatic_clip` step takes the
+clip's own length), and a slot or button of the hero refuses it. Names in
+`frame.animations` and `frame.materials` are letters, digits and `_`.
+
+`[content.frame.materials.<name>]` writes a material of the hero's own: a copy
+of a shipped `template` material with your `albedo`, `mra` and/or `normal`
+maps. The template's other maps stay. `"mat:<name>"` names it in
+`frame.edits`, so a summon's mesh can wear it without touching the shipped
+enemy:
+
+```toml
+[content.frame.materials.BigWolf]
+template = "Characters\\Enemies\\Wolves\\Textures\\M_WolfAlpha.mat.ot"
+albedo   = "art/big_wolf.png"
+```
+
 Every file of a hero written from scratch is checked while it is built: each
 link must reach a part the hero inherits (through Hero_Common's alias) or one
 of its own, and every resource it names must be preloaded. A mistake stops
@@ -1534,14 +1614,13 @@ the pick at the start of a run (a hero with none shows "available in an
 upcoming update" on every starting card). `show_counter = true` puts the number
 badge quest and stack talents use on the card.
 
-A hero written from scratch unlocks its book the way the base game's heroes do.
-Starters are always open; of the other talents, the last twelve open at hero
-ranks 2, 2, 3, 3, 4, 4, 5, 5, 7, 7, 8 and 8, in list order, and at least six
-always stay open (a smaller hero locks fewer, lowest ranks first). The ultimate
-rows lock as every hero's do, and the story pages (`memoirs`) open at ranks 2, 4,
-6, 8, 9, 9 and 9. Set `unlock_rank = <n>` (0 to 9; `0` = always open) on a
-talent or a memoir to choose its rank yourself; a starter cannot be locked. A
-hero cloned from a base keeps the base's locks and takes no `unlock_rank`.
+For a hero written from scratch, talents are available at the starting hero
+rank by default. Set `unlock_rank` on a level-up talent to require a hero
+rank from 1 to 9. Use `0` to make it available from the start. Starter
+talents are always open. Ultimate rows follow the same unlock ranks as the
+base game, and story pages (`memoirs`) default to ranks 2, 4, 6, 8, 9, 9
+and 9. You can also set `unlock_rank` on a memoir. A hero cloned from a
+base keeps the base hero's locks.
 
 A hit's `fx` sets the burst's look
 (any shipped `.vfx.ot`; the default is the shared explosion, a fire burst).
@@ -1679,8 +1758,8 @@ A value `"own:<Id>"` names one of its own entities:
 ```toml
 [content.frame]
 edits = [
-  { clone = ["Blood Bomb Explode Listener", "Skill Power Special Bomb Spawner"], from = "Carmilla" },
-  { set = "Skill Power Special Bomb Spawner.template[1]", value = "own:Bomb" },
+  { clone = { "Blood Bomb Explode Listener" = "Bomb Listener", "Skill Power Special Bomb Spawner" = "Bomb Spawner" }, from = "Carmilla" },
+  { set = "Bomb Spawner.template[1]", value = "own:Bomb" },
 ]
 ```
 
@@ -1714,8 +1793,11 @@ reapply    = "refresh"
 
 `name` is the block's identity; the status id is the engine's hash of
 `"<mod id>:<name>"`, so two mods can both declare "Frostbite". `look` is
-`buff` or `debuff`; `hidden = true` keeps the status off the HUD; `icon` names a
-texture the game ships (`icon` empty shows none). `value` is `float`, `int` or
+`buff` or `debuff`; `hidden = true` keeps the status off the HUD. `icon` accepts
+a texture path in the game's `Ui` archive. To use your own PNG, ship it in the
+mod outside `assets/` and set `icon = "./art/frostbite.png"`. RSMM cooks and
+registers it on apply, and the game positions it in the normal status row.
+Leave `icon` empty to show no icon. `value` is `float`, `int` or
 `bool`; `combine` (`add`, `sub`, `mult`, `max`, `min`, `reduce`, `oldest`) says
 how several stacks fold into one value; `hud_combine` (same names, default
 `combine`) is the kind the HUD uses to work out the icon value; `reapply` (`keep`, `extend`, `refresh`,
@@ -1744,7 +1826,7 @@ needs the loader installed.
 
 - [Content kinds & confidence](/reference/sdk-api/kinds/) — the generated rating
   table, and the only place a rating is written down for readers.
-- [Authoring mods](/guides/modding/) — the full manifest surface, patches,
+- [Mod authoring reference](/reference/mod-authoring/) — the full manifest surface, patches,
   merges, load order.
 - [Conventions & best practices](/reference/conventions/) — naming, pre-flight
   checklist, surviving game updates.
