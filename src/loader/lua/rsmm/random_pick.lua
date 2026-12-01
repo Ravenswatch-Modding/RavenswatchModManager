@@ -21,7 +21,7 @@ return function(env)
                 and (I.read_u32(grid + 0x1f8) or 0) >= count + 1
                 and (I.read_u32(grid + 0x1e8) or 0) >= count + 1
                 and entry(portraits, 0) == random) then
-            return {}, {}
+            return nil
         end
         local names, by_name = {}, {}
         for slot = 1, count do
@@ -60,6 +60,10 @@ return function(env)
                 return 0
             end
             local names, offered = candidates(grid, clicked)
+            if not names then
+                original(grid, clicked)
+                return 0
+            end
             local success, choice = pcall(choose, names)
             if not success then
                 R.log("[rsmm.hero] Random chooser failed: " .. tostring(choice))
@@ -68,7 +72,7 @@ return function(env)
                 -- before handing a portrait pointer back to the original.
                 if I.read_u64(grid + 0x198) == clicked then
                     local _, current = candidates(grid, clicked)
-                    if current[choice] == offered[choice] then original(grid, current[choice]) end
+                    if current and current[choice] == offered[choice] then original(grid, current[choice]) end
                 end
             end
             return 0

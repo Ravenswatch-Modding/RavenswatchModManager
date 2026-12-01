@@ -11624,6 +11624,9 @@ do
         return result
     end
     check(click(mini) == mini and candidates == nil, "ordinary pick passes through")
+    I.write_u32(grid + 0x1f8, 1)
+    check(click(random) == random and candidates == nil, "invalid layout passes through without calling chooser")
+    I.write_u32(grid + 0x1f8, 2)
     check(click(random) == nil, "declined pick keeps current hero")
     firing = function() return "Red" end
     check(click(random) == mini and #candidates == 1 and candidates[1] == "Red", "eligible name selects stock portrait")
@@ -11632,6 +11635,10 @@ do
     I.write_u8(comp + 0x64, 0)
     firing = function() I.write_u8(comp + 0x64, 8); return "Red" end
     check(click(random) == nil, "became unavailable during callback")
+    I.write_u8(comp + 0x64, 0)
+    firing = function() I.write_u32(grid + 0x1f8, 1); return "Red" end
+    check(click(random) == nil, "invalidated layout cannot commit after callback")
+    I.write_u32(grid + 0x1f8, 2)
     firing = function() error("bad chooser") end
     check(click(random) == nil, "chooser error keeps current hero")
     R.hook = function() return nil, "already-hooked" end
