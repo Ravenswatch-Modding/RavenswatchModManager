@@ -3016,6 +3016,64 @@
    }
   },
   {
+   "name": "LevelGs_StateSpawnUiOut",
+   "kind": "function",
+   "category": "engine",
+   "raw": "FUN_140287f20",
+   "status": "ok",
+   "signature": "void(void* levelGs, int32_t phase, float* dt)",
+   "note": "2026-12-01 static RE of the e04d corpus for R.ui P2 (issue #158), remapped from b9c3 FUN_140287ea0 (+0x80); evidence RSMM/evidence/2026-11-14-r-ui-re/NOTES.md Q3. Proven in game 2026-12-02: quit to menu from the pause menu entered phase 0 once, on the main thread, as the pause menu closed. oe::dt::LevelGs state function, the first state of quit to menu. Phase 0 (enter) sets is_in_loading_screen=1 and is_in_main_menu=0 (scene-context keys 0x181d17ff / 0x181d17fe) and fades in the transition window at GameUiSceneContext+0x3a8. Phase 2 is the per-tick timer. It is reached only through the state-name string thunk, not a vftable slot.",
+   "locator": {
+    "consts": [
+     "0x181d17fe",
+     "0x181d17ff"
+    ],
+    "offsets": [
+     "0x3a8",
+     "0x308",
+     "0x210",
+     "0x2a8"
+    ],
+    "lines_max": 120
+   }
+  },
+  {
+   "name": "LevelGs_StateDespawnUiOut",
+   "kind": "function",
+   "category": "engine",
+   "raw": "FUN_140288220",
+   "status": "ok",
+   "signature": "void(void* levelGs, int32_t phase, float* dt)",
+   "note": "2026-12-01 static RE of the e04d corpus for R.ui P2 (issue #158), remapped from b9c3 FUN_1402881a0 (+0x80); evidence RSMM/evidence/2026-11-14-r-ui-re/NOTES.md Q3. Proven in game 2026-12-02: phase 2 read LevelGs+0x30 == 1 about 23 s after LevelGs_StateSpawnUiOut phase 0, after the score page opened. oe::dt::LevelGs state function that follows LevelGs_StateSpawnUiOut. Phase 0 (enter) logs \"{} unload time : {}s\" and flips is_in_loading_screen / is_in_main_menu back. Phase 2 runs each tick and, on timer expiry, releases LevelGs+0x1b0, clears +0x210 and sets LevelGs+0x30 = 1 (LevelGs done).",
+   "locator": {
+    "consts": [
+     "0x181d17fe",
+     "0x181d17ff"
+    ],
+    "offsets": [
+     "0x3a8",
+     "0x308",
+     "0x1b0",
+     "0x210"
+    ]
+   }
+  },
+  {
+   "name": "LevelGs_Leave",
+   "kind": "function",
+   "category": "engine",
+   "raw": "FUN_1402859f0",
+   "status": "ok",
+   "signature": "void(void* levelGs, void* arg)",
+   "note": "2026-12-01 static RE of the e04d corpus for R.ui P2 (issue #158), remapped from b9c3 FUN_140285970 (+0x80); evidence RSMM/evidence/2026-11-14-r-ui-re/NOTES.md Q3. Hooked in game 2026-12-02 without fault. That run closed through LevelGs_StateDespawnUiOut, so the leave path did not fire. oe::dt::LevelGs vftable slot 5 (vftable 0x140f20930). Releases LevelGs+0x1b0 and clears +0x210 when set. The second parameter is passed on to FUN_1401ffff0 and is otherwise unused here.",
+   "locator": {
+    "vftable": {
+     "class": "oe::dt::LevelGs",
+     "slot": 5
+    }
+   }
+  },
+  {
    "name": "LevelLoad_ProgressTick",
    "kind": "function",
    "category": "resource",

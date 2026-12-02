@@ -1921,13 +1921,13 @@ camera-control does exactly this.
 ### What the UI is showing (`R.ui`)
 
 ```lua
-R.ui.is_open("menu")     --> true | false | nil, reason   (kinds: menu, book, modal, loading, page, root)
+R.ui.is_open("menu")     --> true | false | nil, reason   (kinds: menu, book, modal, loading, page, root, cinematic)
 R.ui.book()              --> which book is shown: "main", "settings", "score", "credits", or nil
 R.ui.page()              --> the book page shown: "PlayPage", "OptionsPage", "CreditsPage", ... or nil
 R.ui.any()               --> is a menu, the book or a modal open?
 R.ui.count("menu")       --> how many menus are open (nested ones count)
-R.ui.open()              --> { {kind, class, ptr}, ... }, oldest first
-R.on("ui:open",  function(e) R.log(e.kind .. " " .. e.class) end)
+R.ui.open()              --> { {kind, class, ptr, flow}, ... }, oldest first
+R.on("ui:open",  function(e) R.log(e.kind .. " " .. e.class) end)   -- SelectionMenu opens also carry e.flow
 R.on("ui:close", function(e) ... end)   -- book events also carry e.which
 ```
 
@@ -1936,10 +1936,11 @@ sub-panel closing does not report the pause menu as closed. The kinds:
 
 | kind | controllers |
 |---|---|
-| `menu` | pause menu, hero selection, Sandman's shop, inventory, magic mirror, social options |
+| `menu` | pause menu, talent and chest picks (SelectionMenu), Sandman's shop, the map (InventoryMenu), magic mirror, social options |
 | `book` | the 3D book is shown (main menu, Settings from pause, score, credits) |
 | `modal` | modal dialogs (including the EULA, multiplayer and MyNacon ones) |
-| `loading` | the loading screen |
+| `loading` | the loading screen, and the level exit to the main menu (class `QuitLoading`) |
+| `cinematic` | an in-run cinematic, such as a boss intro |
 | `root` | MainMenu and BookMenu, the session-long controllers. They are active from boot to shutdown, so this is not a visibility signal |
 | `page` | a page of the book: play, hero selection, hero page and story, Merlin's abilities, the compendium and its heroes / items / memories / tutorial tabs, challenges, social, options, the end-of-run recap, stats and score |
 
@@ -1954,6 +1955,15 @@ the game has finished showing or hiding the controller.
 and `R.ui.book()` says which one. A book `ui:open` / `ui:close` carries
 `e.which` (`"main"`, `"settings"`, `"score"` or `"credits"`); going from one book
 to another is a close and an open.
+
+The talent pick and the chest pick open the same class, `SelectionMenu`. Its
+`ui:open` carries `e.flow`: `"talent"` for a level-up talent pick, `"chest"` for
+a chest's pick, and `"unknown"` for any other caller. `R.ui.open()` entries
+carry the same field.
+
+`QuitLoading` opens as the level starts to exit to the main menu and closes
+when that exit finishes, after the score page has opened. `R.ui.any()` leaves
+out `cinematic` and `loading`; ask for them by name.
 
 `R.ui.page()` follows the book's current page and its open child pages, so tab
 switches are seen, and Credits reads `"CreditsPage"` even though it shares a

@@ -38,7 +38,13 @@ namespace rsmm {
 // the mode (BookMenu_GetMode) and its changes come from a detour on
 // BookMenu_SetModeState, which emits ui:open / ui:close kind "book" with a
 // `which` ("main", "settings", "score", "credits").
-enum class UiKind : int { Menu = 0, Book = 1, Modal = 2, Loading = 3, Page = 4, Root = 5, Count = 6 };
+// Loading also covers QuitLoading, the quit-to-menu fade: no UI controller
+// activates then, so it is derived from the LevelGs state machine (detours on
+// LevelGs_StateSpawnUiOut / StateDespawnUiOut / Leave) and held apart from the
+// tracked controllers.
+// Cinematic = the in-game cutscene controller (CinematicUiController).
+enum class UiKind : int { Menu = 0, Book = 1, Modal = 2, Loading = 3, Page = 4, Root = 5,
+                          Cinematic = 6, Count = 7 };
 
 // Install the runner detours (idempotent). False + why when not armed.
 bool ui_state_arm(std::string* why = nullptr);
@@ -60,6 +66,7 @@ struct UiOpen {
     std::uintptr_t ptr;
     UiKind kind;
     const char* label;   // "EscapeGameMenu", "Modal", ... (static storage)
+    const char* flow;    // SelectionMenu only: "talent", "chest" or "unknown"; else nullptr
 };
 // Every open controller, oldest first.
 std::vector<UiOpen> ui_state_open();
@@ -78,7 +85,7 @@ const char* ui_book_mode_name(int mode);
 // read is guarded; safe from any thread.
 const char* ui_state_page();
 
-// "menu" / "book" / "modal" / "loading" / "page" / "root"; nullptr when out of range.
+// "menu" / "book" / "modal" / "loading" / "page" / "root" / "cinematic"; nullptr when out of range.
 const char* ui_kind_name(UiKind kind);
 // Inverse of ui_kind_name; false for an unknown name.
 bool ui_kind_from_name(const char* name, UiKind* out);
