@@ -61,12 +61,14 @@ from rsmm.engine.compendium_layout import PAGE_DECODED, sync_compendium_columns
 # Moved to the engine (2026-09-26); re-exported for existing callers and tests.
 from rsmm.engine.content_merge import (
     _merge_app_settings,
+    _merge_game_mode,
     _merge_map_pool,
     _merge_rsc_cache,
     _merge_text_bank,
     _text_merge_dir,
     check_tile_cache_gates,
     is_app_settings,
+    is_game_mode,
     is_map_def,
     is_rsc_cache,
     is_text_bank,
@@ -1506,6 +1508,7 @@ def plan_apply(mods: list[Mod],
             (is_map_def,    _merge_map_pool,   "tile pool"),
             (is_rsc_cache,  _merge_rsc_cache,  "resource cache"),
             (is_app_settings, _merge_app_settings, "alias table"),
+            (is_game_mode,  _merge_game_mode,  "game mode"),
         )
         merger = next(((fn, label) for pred, fn, label in mergers if pred(decoded)),
                       None)

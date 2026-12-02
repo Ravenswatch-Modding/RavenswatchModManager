@@ -37,6 +37,8 @@ const AUTOSAVE_EVERY: Duration = Duration::from_secs(45);
 #[derive(Default)]
 pub struct Options {
     pub chapter: Option<String>,
+    /// `--mod <id>`: open this saved editor mod (mods/<id>) instead of a chapter.
+    pub open_mod: Option<String>,
     /// Save the 3D view here once everything has loaded, then quit.
     pub snapshot: Option<std::path::PathBuf>,
     /// Start on File > New empty chapter (at 0 m) instead of the shipped chapter.
@@ -1403,6 +1405,43 @@ impl MapEditor {
             self.status += &format!("; {} no longer match the chapter", skipped.len());
             self.failed_assets.extend(skipped);
         }
+        self.show_pins(ctx);
+    }
+
+    /// Stand the opened map's pinned tiles (`place`) on their spots, in the run
+    /// preview: a pin lands on that spot in every run, so this is no guess.
+    /// `new<N>` is the N-th added spot, as the map kind reads it.
+    fn show_pins(&mut self, ctx: &egui::Context) {
+        let Some(place) = self.keep_map.as_ref().and_then(|m| m["place"].as_object()).cloned() else { return };
+        self.layout.clear();
+        for (slot, tile) in &place {
+            let Some((biome, name)) = tile.as_str().and_then(|t| t.split_once('/')) else { continue };
+            let id = match slot.strip_prefix("new") {
+                Some(n) => n.parse::<usize>().ok().and_then(|n| self.edits.spot_adds.get(n)).map(|s| s.id),
+                None => slot.parse::<i64>().ok(),
+            };
+            let Some(id) = id else { continue };
+            let path = format!("Tiles\\{biome}\\{name}.tiledef.ot");
+            self.ensure_tile_template(ctx, &path);
+            self.layout.insert(id, path);
+        }
+        if !self.layout.is_empty() {
+            self.show_tiles = true;
+            self.dirty = true;
+            self.status += &format!("; {} pinned tiles shown", self.layout.len());
+        }
+    }
+
+    /// File > Open of a saved editor mod (also `--mod <id>` at start).
+    fn open_mod(&mut self, ctx: &egui::Context, id: String) {
+        self.autosave_map();
+        self.open_seq += 1;
+        let n = self.open_seq;
+        self.status = format!("Opening {id}…");
+        self.spawn(ctx, move |be| {
+            let r = be.get_json(&format!("/map/api/mod?id={}", q(&id)));
+            Ok(Event::Opened(id, n, r))
+        });
     }
 
     fn handle_events(&mut self, ctx: &egui::Context) {
@@ -1415,7 +1454,9 @@ impl MapEditor {
                         let want = self.opts.chapter.clone().unwrap_or_else(|| "DarkHills".into());
                         let first = list.iter().find(|c| c.key == want).or(list.first()).map(|c| c.key.clone());
                         self.chapters = list;
-                        if let (None, Some(k)) = (&self.chapter, first) {
+                        if let Some(id) = self.opts.open_mod.take() {
+                            self.open_mod(ctx, id);
+                        } else if let (None, Some(k)) = (&self.chapter, first) {
                             if self.opts.empty {
                                 self.start_empty(ctx, k, 0.0);
                             } else {
@@ -5069,6 +5110,8 @@ let lights_now = self.lights_near(self.camera.target);
             let settled = |loaded: bool, failed: &str| loaded || self.status.starts_with(failed);
             let ready = settled(self.terrain.is_some(), "Terrain:")
                 && settled(self.scenery.is_some(), "Scenery:")
+                && self.opened_doc.is_none()
+                && !self.templates.values().any(Option::is_none)
                 && self.pending_assets == 0
                 && !self.look_pending;
             self.settled_frames = if ready { self.settled_frames + 1 } else { 0 };
@@ -5832,14 +5875,7 @@ let lights_now = self.lights_near(self.camera.target);
             self.start_new_tile(&ctx, t, None);
         }
         if let Some(id) = open_mod {
-            self.autosave_map();
-            self.open_seq += 1;
-            let n = self.open_seq;
-            self.status = format!("Opening {id}…");
-            self.spawn(&ctx, move |be| {
-                let r = be.get_json(&format!("/map/api/mod?id={}", q(&id)));
-                Ok(Event::Opened(id, n, r))
-            });
+            self.open_mod(&ctx, id);
         }
         if let Some(c) = pick.get() {
             self.run(&ctx, c);

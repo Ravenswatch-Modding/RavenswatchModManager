@@ -111,6 +111,17 @@ def _save(req: Request) -> dict:
 #: GET routes whose answer depends only on game data (see diskcache).
 CACHED = frozenset({"/api/t3/objects", "/api/t3/entity", "/api/t3/props"})
 
+#: What each route is for, as `GET /routes` lists it.
+HELP = {
+    ("GET", "/api/t3/objects"): "?tile=<pool path>: a tile's objects, for the POI editor",
+    ("GET", "/api/t3/entity"): "?ref=<entity>: one entity's parts",
+    ("GET", "/api/t3/props"): "props a tile can place",
+    ("GET", "/api/t3/mods"): "tile mods saved under mods/",
+    ("GET", "/api/t3/mod"): "?id=<mod>: a saved tile mod",
+    ("POST", "/api/t3/check"): "a tile save body: what saving it would change",
+    ("POST", "/api/t3/save"): "write a tile mod (a poi declaration)",
+}
+
 ROUTES = {
     ("GET", "/api/t3/objects"): _wrap(lambda req: TE.objects_json(req.arg("tile"))),
     ("GET", "/api/t3/entity"): _wrap(lambda req: TE.entity_json(req.arg("ref"))),

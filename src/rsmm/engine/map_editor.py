@@ -929,6 +929,8 @@ def manifest_toml(mod_id: str, name: str, chapter: Chapter, edits: dict,
         if as_map.get("place"):
             inner = ", ".join(f"{_q(k)} = {_q(v)}" for k, v in as_map["place"].items())
             lines.append(f"place   = {{ {inner} }}")
+        if as_map.get("place_links", "all") != "all":
+            lines.append(f"place_links = {_q(as_map['place_links'])}")
         if as_map.get("blank") is not None:
             lines.append(f"blank   = {{ height = {_val(float(as_map['blank']))} }}")
         if as_map.get("minimap"):
@@ -963,6 +965,8 @@ def manifest_toml(mod_id: str, name: str, chapter: Chapter, edits: dict,
         "id": as_map["id"], "play": bool(as_map.get("play")),
         "pool": {k: list((as_map.get("pool") or {}).get(k) or []) for k in ("add", "remove")},
         "place": dict(as_map.get("place") or {}), "terrain": list(as_map.get("terrain") or []),
+        **({"place_links": as_map["place_links"]}
+           if as_map.get("place_links", "all") != "all" else {}),
         **({"blank": float(as_map["blank"])} if as_map.get("blank") is not None else {}),
         **({"objects": list(as_map["objects"])} if as_map.get("objects") else {}),
         **({"scenery": dict(as_map["scenery"])} if as_map.get("scenery") else {}),
@@ -1061,6 +1065,8 @@ def _read_first(data: dict) -> dict | None:
                             "pool": {k: [_pool_path(n, biome) for n in pool.get(k) or []]
                                      for k in ("add", "remove")},
                             "place": dict(c.get("place") or {}),
+                            **({"place_links": c["place_links"]}
+                               if c.get("place_links", "all") != "all" else {}),
                             "terrain": list(c.get("terrain") or []),
                             **_blank_of(c),
                             **({"objects": list(c["objects"])} if c.get("objects") else {}),

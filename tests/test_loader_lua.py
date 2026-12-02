@@ -78,7 +78,10 @@ def _sdk_lua_files() -> list[Path]:
     # `rsmm lint` now catches that shape without luac (`cli/_lua_scope.py`), but
     # only for TOP-LEVEL locals; this luac pass is the exhaustive one.
     # mods/ is untracked, so it is simply absent on a fresh clone and in CI.
-    files += sorted((REPO / "mods").glob("*/*.lua"))
+    # Only folders with a manifest are mods: the mods repo's own tests/ (its
+    # mock harness uses io/arg/package on purpose) is not SDK-side code.
+    files += sorted(f for f in (REPO / "mods").glob("*/*.lua")
+                    if (f.parent / "manifest.toml").is_file())
     return files
 
 

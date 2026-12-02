@@ -751,9 +751,10 @@ chapters = [2, 0, 1, 3]
 **Prove it.** Start a new run and read the chapter you land in.
 
 **Trap.** This rewrites the game's one run order in place — there is no
-second mode to pick from a menu, so the `id` is only a label, and two mods
-that both set `chapters` (or a `map` mod with `chapter = N`) collide on the
-same file. A FIXED order is data-safe; per-run randomisation is not (it needs
+second mode to pick from a menu, so the `id` is only a label. `rsmm apply`
+merges the file record by record, so a `map` mod's `chapter = N` survives
+next to it; two mods that both set `chapters` still collide, and the later
+one wins. A FIXED order is data-safe; per-run randomisation is not (it needs
 engine RNG and multiplayer determinism). Proven in game: skipping chapters
 and running them out of order. Each chapter may appear once; a repeat is
 refused, because the game skips it.
@@ -795,8 +796,10 @@ fill  = { "40x40" = [], "64x64" = [] }
 **Prove it.** `R.maps.chapters()` lists each chapter's map: the one you
 repointed says `resref` and resolves to a mapdef that is not the vanilla one.
 
-**Trap.** `chapter` overrides `All_Chapters` as a whole file, so it conflicts
-with a `game_mode` edit in another mod (last writer wins). `tribe` has shown
+**Trap.** `chapter` rewrites one record of `All_Chapters`. `rsmm apply`
+merges the file record by record, so maps on different chapters and a
+`game_mode` reorder all survive; two mods on the same chapter: the later one
+wins. `tribe` has shown
 no visible effect. A removal that leaves a counted recipe kind (Start,
 Map_Boss, Teleporter, …) with no pool tile is refused. Baba Yaga is not
 tile-generated, so it takes neither `pool` nor `tilegen`. To change what a

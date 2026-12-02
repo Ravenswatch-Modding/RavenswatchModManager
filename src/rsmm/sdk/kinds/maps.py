@@ -35,6 +35,13 @@ Fields:
                                   ``tilegen.add_slots``. The tile lands on
                                   exactly that slot in every run (see
                                   `_place_tiles`).
+    ``place_links`` (str, optional) which of a placed tile's own constraints
+                                  its copy keeps: ``"all"`` (default),
+                                  ``"underground"`` (only the off-map rooms an
+                                  entrance pulls in) or ``"none"``. A pinned
+                                  Start still asks for a Story tile and a pig
+                                  house for 15 material tiles, and those land on
+                                  the map; a showcase of pins wants only the pins.
     ``terrain``  (array, optional) brush strokes painted onto the clone's own
                                   terrain: ``[{ op = "raise", x, z, radius,
                                   amount, falloff, layer }]`` — see
@@ -96,8 +103,9 @@ Emits the clone ``Definitions/Maps/<id>.mapdef.ot...gen`` and its own
 ``<id>.mapdef.UsedRscCache.ot`` (a mapdef whose name has no cache preloads none
 of its tiles, so nothing is placed). With ``chapter``, also overrides
 ``All_Chapters`` in place (the proven route for game-mode edits) and adds the
-clone to its cache. That override is a whole-file replacement, so it conflicts
-with a ``game_mode`` edit in another mod: last writer wins.
+clone to its cache. ``rsmm apply`` merges every mod's All_Chapters record by
+record (`content_merge.merge_game_mode`), so maps on different chapters and a
+``game_mode`` reorder all survive; two mods on the SAME chapter: the later wins.
 
 PROVEN IN GAME 2026-09-19: chapter 0 took the resref branch and resolved to the
 clone (a fifth oCDtMapDefinition, not the vanilla pointer), and the run started
@@ -304,6 +312,21 @@ def _place_tiles(map_id: str, recipe: TG.TileGen, place, before: set[int],
     # Placed kinds come after every shipped one, so the shipped kinds still
     # place in their own order and the pinned slots are simply theirs.
     return out
+
+
+#: ``place_links`` value -> which constraint blocks a placed copy keeps.
+PLACE_LINKS = ("all", "underground", "none")
+
+
+def _place_links(map_id: str, value):
+    """A filter over a tile's constraint blocks (hex) for ``place_links``."""
+    if value not in PLACE_LINKS:
+        raise ContentError(f"map {map_id}: place_links is one of {', '.join(PLACE_LINKS)}")
+    if value == "all":
+        return lambda hx: True
+    if value == "none":
+        return lambda hx: False
+    return lambda hx: TC.parse_constraint(bytes.fromhex(hx)).flag == 1
 
 
 def _copy_cache(src_cache: bytes, p: _Placed) -> set[str]:
@@ -1179,11 +1202,13 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         clone = MP.set_pool(clone, new_pool)
     if placed:
         clone = MP.add_to_pool(clone, [p.pool_path for p in placed])
+        links = _place_links(defn.id, defn.fields.get("place_links", "all"))
         for p in placed:
             # The copy keeps the original's bytes but for one more flag, so its
             # cache is the original's plus its own line.
             td = TC.read(corpus.read(p.src_rel))
             td.kinds = [*td.kinds, p.flag]
+            td.children = [c for c in td.children if links(c)]
             dest = out_dir / Path(*p.rel.split("/"))
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(TC.write(td))

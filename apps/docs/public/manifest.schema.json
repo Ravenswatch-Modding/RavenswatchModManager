@@ -525,6 +525,7 @@
                 "minimap": {},
                 "objects": {},
                 "place": {},
+                "place_links": {},
                 "pool": {},
                 "scenery": {},
                 "schema_version": {},

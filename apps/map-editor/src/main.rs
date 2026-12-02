@@ -35,6 +35,7 @@ fn main() -> eframe::Result<()> {
         match a.as_str() {
             "--rsmm" => rsmm = args.next(),
             "--chapter" => opts.chapter = args.next(),
+            "--mod" => opts.open_mod = args.next(),
             "--snapshot" => opts.snapshot = args.next().map(Into::into),
             "--self-check" => opts.self_check = true,
             "--empty" => opts.empty = true,
@@ -64,7 +65,7 @@ fn main() -> eframe::Result<()> {
                 }
             }
             "-h" | "--help" => {
-                println!("rsmm-map-editor [--rsmm <path to rsmm>] [--chapter <key>] [--snapshot <out.png>]\n\nRuns `rsmm editor --stdio` for game data.");
+                println!("rsmm-map-editor [--rsmm <path to rsmm>] [--chapter <key> | --mod <id>] [--snapshot <out.png>] [--view x,z,dist] [--ui-snapshot <out.png>]\n\nRuns `rsmm editor --stdio` for game data.");
                 return Ok(());
             }
             _ => {}
