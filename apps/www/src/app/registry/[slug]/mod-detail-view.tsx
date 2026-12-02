@@ -254,10 +254,25 @@ export function ModDetailView({
       sidebar={
         <>
           <div className="mod-download-card">
-            <h2>Get this mod</h2>
             <ModActions slug={slug} version={latest} managerDownloads={managerDownloads} />
-            <div className="mod-facts">
+            <details className="mod-facts">
+              <summary>
+                Details
+                <ChevronDown className="mod-disclosure-chevron" size={18} aria-hidden />
+              </summary>
               <dl>
+                {latest || mod.latestVersion ? (
+                  <div>
+                    <dt>Version</dt>
+                    <dd>{latest?.version ?? mod.latestVersion}</dd>
+                  </div>
+                ) : null}
+                {latest ? (
+                  <div>
+                    <dt>Size</dt>
+                    <dd>{formatFileSize(latest.sizeBytes)}</dd>
+                  </div>
+                ) : null}
                 <div>
                   <dt>Updated</dt>
                   <dd>
@@ -271,7 +286,7 @@ export function ModDetailView({
                   </div>
                 ) : null}
               </dl>
-            </div>
+            </details>
           </div>
           <div className="mod-author-row">
             <span className="mod-author-avatar" aria-hidden>

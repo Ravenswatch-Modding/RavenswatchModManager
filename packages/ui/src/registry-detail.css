@@ -327,7 +327,6 @@ body:has(.mod-detail) > .site-header {
 .mod-report button {
   min-height: 44px;
 }
-.mod-download,
 .mod-open-app {
   display: flex;
   align-items: center;
@@ -341,45 +340,29 @@ body:has(.mod-detail) > .site-header {
   line-height: 1.25;
   font-weight: 700;
   transition: background-color 140ms ease-out;
-}
-.mod-download {
-  display: grid;
-  grid-template-columns: auto minmax(0, max-content);
-  padding-block: 6px;
   background: hsl(var(--crimson));
   color: hsl(var(--parchment));
 }
-.mod-download-copy {
-  display: grid;
-  min-width: 0;
-  text-align: left;
-}
-.mod-download-label {
-  font-size: 1rem;
-}
-.mod-download:hover {
+.mod-open-app:hover {
   background: hsl(var(--oxblood));
 }
-.mod-download-meta {
+.mod-download-manual {
   display: flex;
-  justify-content: flex-start;
-  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
-  font-size: 0.75rem;
-  font-weight: 400;
-  color: inherit;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-.mod-open-app {
+  width: 100%;
   min-height: 44px;
-  margin-top: 16px;
-  padding-block: 10px;
+  margin-bottom: 8px;
+  padding: 8px 20px;
+  font-size: 15px;
+  line-height: 1.25;
   font-weight: 500;
-  border: 1px solid hsl(var(--char));
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.mod-open-app:hover {
-  background: var(--mod-panel);
+.mod-download-manual:hover {
+  color: hsl(var(--gilt));
 }
 .mod-open-app[aria-disabled="true"] {
   cursor: progress;
@@ -501,6 +484,29 @@ body:has(.mod-detail) > .site-header {
   padding-top: 20px;
   border-top: 1px solid var(--mod-rule);
   min-width: 0;
+}
+details.mod-facts {
+  padding-top: 8px;
+}
+details.mod-facts > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+details.mod-facts > summary::-webkit-details-marker {
+  display: none;
+}
+details.mod-facts[open] .mod-disclosure-chevron {
+  transform: rotate(180deg);
+}
+details.mod-facts > dl {
+  margin-top: 8px;
 }
 .mod-facts dl {
   display: grid;

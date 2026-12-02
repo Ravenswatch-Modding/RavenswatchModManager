@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { type MouseEvent, useEffect, useId, useRef, useState } from 'react';
 import { getApiUrl } from '../../../lib/api-url';
 import { watchAppLaunch } from '../../../lib/app-launch';
-import { formatFileSize } from '../../../lib/mod-presentation';
 import type { InstallerDownloads } from '../../../lib/releases';
 
 function isPlainClick(event: MouseEvent<HTMLAnchorElement>) {
@@ -72,16 +71,9 @@ export function ModActions({
     <div className="mod-install">
       {version && downloadUrl ? (
         <>
-          <a className="mod-download" href={downloadUrl}>
-            <ArrowDownToLine size={20} aria-hidden />
-            <span className="mod-download-copy">
-              <span className="mod-download-label">Download mod</span>
-              <span className="mod-download-meta">
-                <span>Version {version.version}</span>
-                <span aria-hidden>·</span>
-                <span>{formatFileSize(version.sizeBytes)}</span>
-              </span>
-            </span>
+          <a className="mod-download-manual" href={downloadUrl}>
+            <ArrowDownToLine size={16} aria-hidden />
+            Download manually
           </a>
           <a className="mod-open-app" href={appUrl} onClick={openManager} aria-disabled={opening}>
             {opening ? (

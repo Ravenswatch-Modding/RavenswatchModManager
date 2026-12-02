@@ -343,7 +343,6 @@ export function ModDetail({ slug }: { slug: string }) {
         sidebar={
           <>
             <div className="mod-download-card">
-              <h2>{installedHere ? t('Installed mod') : t('Get this mod')}</h2>
               {installedHere && liveBySlug ? (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center gap-2">
@@ -393,7 +392,11 @@ export function ModDetail({ slug }: { slug: string }) {
                 </div>
               ) : null}
               {localVersion || apiLatest || sizeBytes != null || license || apiMod?.updatedAt ? (
-                <div className="mod-facts">
+                <details className="mod-facts">
+                  <summary>
+                    {t('Details')}
+                    <ChevronDown className="mod-disclosure-chevron" size={18} aria-hidden />
+                  </summary>
                   <dl>
                     {localVersion ? (
                       <Row
@@ -427,7 +430,7 @@ export function ModDetail({ slug }: { slug: string }) {
                     ) : null}
                     {license ? <Row k={t('License')} v={license} /> : null}
                   </dl>
-                </div>
+                </details>
               ) : null}
             </div>
             <div className="mod-author-row">

@@ -28,6 +28,7 @@ import { authClient } from './lib/auth-client';
 import { LIBRARY_PREVIEW } from './lib/browser-preview';
 import { firstSightOfDeepLink, reportDesktopAuthFailure } from './lib/desktop-auth';
 import { setLocale, t } from './lib/i18n';
+import { modSlugFromDeepLink } from './lib/mod-deep-link';
 import { onGameStateChanged } from './lib/session-cache';
 import { pingInstall, reportLoaderPerf, wireGlobalErrorHandlers } from './lib/telemetry';
 import { routeTree } from './routeTree.gen';
@@ -124,12 +125,8 @@ if (isTauri() && !IS_OVERLAY_WINDOW) {
   // The overlay un-pin hotkey lives on the main window: overlays come and go,
   // and a click-through one cannot receive the click that would undo it.
   void import('./lib/overlay-hotkey').then((m) => m.registerUnpinShortcut());
-  // Cold start: the app may have been launched by the deep link.
-  getCurrentDeepLink()
-    .then(handleAuthDeepLink)
-    .catch(() => {});
-  // Warm: the single-instance plugin forwards the URL to the running window.
-  onOpenUrl(handleAuthDeepLink);
+  // Deep links are registered after the router exists, further down: a mod
+  // link has to navigate, and there is nothing to navigate with yet here.
   // Tauri's webview does not open target="_blank" anchors in the system browser.
   // Intercept every external <a> click and route it through the opener plugin.
   document.addEventListener('click', (e) => {
@@ -220,6 +217,31 @@ declare module '@tanstack/react-router' {
   interface Register {
     router: typeof router;
   }
+}
+
+// Handle the website's "Open in mod manager" link: rsmm://mods/<slug>.
+// The scheme was already registered and the link already opened the app, but
+// nothing routed it, so the mod page never appeared. Returns true when the
+// link was a mod link, so the caller does not also try it as a sign-in link.
+async function handleModDeepLink(urls: string[] | null): Promise<boolean> {
+  const slug = urls?.map(modSlugFromDeepLink).find((s): s is string => s !== null);
+  if (!slug) return false;
+  await router.navigate({ to: '/mod/$slug', params: { slug } });
+  return true;
+}
+
+async function handleDeepLinks(urls: string[] | null) {
+  if (await handleModDeepLink(urls)) return;
+  await handleAuthDeepLink(urls);
+}
+
+if (isTauri() && !IS_OVERLAY_WINDOW) {
+  // Cold start: the app may have been launched by the deep link.
+  getCurrentDeepLink()
+    .then(handleDeepLinks)
+    .catch(() => {});
+  // Warm: the single-instance plugin forwards the URL to the running window.
+  onOpenUrl(handleDeepLinks);
 }
 
 const root = document.getElementById('root');
