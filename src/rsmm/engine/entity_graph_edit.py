@@ -65,6 +65,36 @@ from .entity_components import _remap_class_tags, class_closure, extend_class_ta
 _B, _E = cooked.MARK_BEGIN, cooked.MARK_END
 _NS = uuid.UUID("5f0c6a2e-4a55-4f0e-9d0a-6c1b1f5e7a11")
 
+#: An empty text payload: no literal, then the localized half (3, type "",
+#: bank "", row -1, key "") — what a label with no text holds, and what every
+#: text slot that reads a node carries.
+_TEXT_EMPTY = (b"\x00\x00\x00\x00" + b"\x03\x00\x00\x00" + bytes(8)
+               + b"\xff\xff\xff\xff" + bytes(4))
+
+
+def _text_payload_size(p: bytes | bytearray, at: int) -> int | None:
+    """Bytes of the text payload at ``at`` (literal, 3, type, bank, row, key;
+    Hero_Beowulf's trait description is ``'' 3 'Text' '<bank>' 2 '<key>'``),
+    or None unless the union's END follows it."""
+    i = at
+
+    def lstr() -> bool:
+        nonlocal i
+        if i + 4 > len(p):
+            return False
+        i += 4 + struct.unpack_from("<I", p, i)[0]
+        return i <= len(p)
+
+    if not lstr() or i + 4 > len(p) or struct.unpack_from("<I", p, i)[0] != 3:
+        return None
+    i += 4
+    if not (lstr() and lstr()) or i + 4 > len(p):
+        return None
+    i += 4
+    if not lstr() or p[i:i + 4] != _E:
+        return None
+    return i - at
+
 
 class EntityEditError(ValueError):
     pass
@@ -948,6 +978,17 @@ class EntityFile:
     #: one working item countdown (Curse_Lose_Life_Gain_Damage) read.
     TIMER_TIME_LEFT = 0x16831980
     TIMER_ELAPSED = 0x1683197E
+    #: Reads of a text node into a text slot (union type 5), one per class
+    #: over every shipped entity file (surveyed 2026-12-02: 414 String Format
+    #: reads, 161 value / selector reads). A trait or ability description that
+    #: shows live numbers reads a String Format this way (Hero_Piper).
+    TEXT_ACCESSOR = {
+        "oCEntityCpntStringFormatValueSettings": 0x13800D8D,
+        "oCEntityCpntValueSettings": 0x0FD2C969,
+        "oCEntityCpntValueSelectorSettings": 0x0FD2C969,
+        "oCEntityCpntValueSwitchSelectorSettings": 0x0FD2C969,
+        "oCEntityCpntGetValueSettings": 0x16ABF2F0,
+    }
 
     def _value_pickers(self, c: EG.Component) -> list[EG.Token]:
         return [t for t in EG.tokens(c)
@@ -955,8 +996,9 @@ class EntityFile:
 
     def source_value(self, comp: str, n: int, target: str, *, accessor: int | None = None) -> None:
         """Make the n-th number slot of ``comp`` read component ``target`` (a node
-        of this file read as the slot's decimal, int, bool or vec3), literal or
-        sourced before; its inline value goes.
+        of this file read as the slot's decimal, int, bool, vec3 or text),
+        literal or sourced before; its inline value goes (a text slot's
+        localized key becomes the blank payload sourced text slots hold).
         ``accessor`` names which output to read, for a target with several (a
         Timer: ``TIMER_ELAPSED`` / ``TIMER_TIME_LEFT``)."""
         c = self.component(comp)
@@ -972,15 +1014,25 @@ class EntityFile:
             raise EntityEditError(f"{comp!r}: number slot {n} has no value")
         kind = struct.unpack_from("<I", p, u + 8)[0]
         table = {0: self.F32_ACCESSOR, 1: self.INT_ACCESSOR, 2: self.BOOL_ACCESSOR,
-                 3: self.VEC3_ACCESSOR}.get(kind)
+                 3: self.VEC3_ACCESSOR, 5: self.TEXT_ACCESSOR}.get(kind)
         if table is None:
-            raise EntityEditError(f"{comp!r}: number slot {n} is not a decimal, int, bool, or vec3")
+            raise EntityEditError(f"{comp!r}: number slot {n} is not a decimal, int, bool, "
+                                  "vec3 or text")
         acc = accessor if accessor is not None else table.get(t.cls)
         if acc is None:
-            want = {3: "a vec3", 2: "a bool", 1: "an int"}.get(kind, "a number")
+            want = {5: "text", 3: "a vec3", 2: "a bool", 1: "an int"}.get(kind, "a number")
             raise EntityEditError(f"{target!r} is a {t.cls}; no known way to read it into {want}")
+        if kind == 5:
+            size = _text_payload_size(p, u + 16)
+            if size is None:
+                raise EntityEditError(f"{comp!r}: text slot {n} has a layout this edit can't read")
         p[at:u] = b"\x01\x00" + self._picker(target) + struct.pack("<I", acc)
         u = p.find(union, at)
+        if kind == 5:
+            # A sourced text slot holds no text of its own: the blank payload
+            # every shipped read carries (Hero_Piper's trait description).
+            p[u + 16:u + 16 + size] = _TEXT_EMPTY
+            return
         if kind == 1:
             struct.pack_into("<i", p, u + 16, 0)
         elif kind == 2:

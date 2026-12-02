@@ -114,6 +114,10 @@ One step per table::
                  accessor = 0x16abf2f0,   (``<entity>|<part>`` for another
                  type = "text" }, ... ]   file's) through ``accessor``; type
                                           "text" or "number"
+    label_format = "Trait Ability Controller.value_18"   the same String
+                                          Format, read by any text slot: a
+                                          trait or ability description that
+                                          shows live numbers (Hero_Piper's)
 
     add_subobject = "Wolf Basic Attack Combo.bytes_4"   append a copy of entry
     donor_index = 1                       ``donor_index`` of that id list (a
@@ -161,7 +165,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from . import entity_check as CK
-from .entity_graph_edit import EntityEditError, EntityFile, id_list_bounds
+from .entity_graph_edit import _TEXT_EMPTY, EntityEditError, EntityFile, id_list_bounds
 
 MAX_NUMBERED_EDITS = 10_000
 
@@ -282,6 +286,7 @@ def _label_format(ef: EntityFile, step: dict, read, seed: str) -> None:
     import struct
 
     from . import cooked
+    from . import entity_fields as EF
     from . import entity_graph as EG
     from . import entity_parts as P
     from .entity_graph_edit import kind_label
@@ -290,8 +295,17 @@ def _label_format(ef: EntityFile, step: dict, read, seed: str) -> None:
     text, inputs = step.get("text"), step.get("inputs")
     if not isinstance(text, str) or not isinstance(inputs, list) or not inputs:
         raise AbilityEditError("label_format needs text = '<template>' and inputs = [ ... ]")
-    if ef.component(label).cls != "oCEntityCpntLabelUiSettings":
-        raise AbilityEditError(f"label_format: {label!r} is not a label")
+    # "Part.value_N": any text slot reads the format (a trait description)
+    part, _, fld = label.rpartition(".")
+    slot = None
+    if part and fld.startswith("value_"):
+        values = [x.name for x in EF.fields(ef.component(part)) if x.kind == "value"]
+        if fld not in values:
+            raise AbilityEditError(f"label_format: {part!r} has no value field {fld!r}")
+        slot = values.index(fld)
+    elif ef.component(label).cls != "oCEntityCpntLabelUiSettings":
+        raise AbilityEditError(f"label_format: {label!r} is not a label or a 'Part.value_N' "
+                               "text slot")
 
     def link_to(node: str) -> P.Link:
         ref, bar, name = node.partition("|")
@@ -327,9 +341,15 @@ def _label_format(ef: EntityFile, step: dict, read, seed: str) -> None:
         entries += P._B + struct.pack("<II", w.ci(entry_cls), kind) + P.num_bytes(num, w.ci) \
             + struct.pack("<I", 0) + P._E
     template = P.Num(5, P._lstr(text) + _TEXT_EMPTY[4:])
-    name = f"{label} Format"
+    name = f"{part} {fld} Format" if slot is not None else f"{label} Format"
     fmt = w.add("oCEntityCpntStringFormatValueSettings", name, flags=0x101,
                 body=P.num_bytes(template, w.ci) + struct.pack("<I", len(inputs)) + entries)
+    if slot is not None:
+        try:
+            ef.source_value(part, slot, name, accessor=_LABEL_READS_FORMAT)
+        except EntityEditError as e:
+            raise AbilityEditError(f"label_format: {e}") from e
+        return
     point(ef, label, "value_21", fmt.guid, fmt.path)
     # the accessor after the picker: how a label reads a String Format
     c, f, at = ef._field(label, "value_21")
@@ -342,12 +362,6 @@ def _label_format(ef: EntityFile, step: dict, read, seed: str) -> None:
         raise AbilityEditError(f"label_format: {label!r} value_21 has no accessor after its link")
     p = ef.objects[c.index - 1]
     struct.pack_into("<I", p, at + f.offset + acc.offset, _LABEL_READS_FORMAT)
-
-
-#: An empty text payload: no literal, then the localized half (3, type "",
-#: bank "", row -1, key "") — what a label with no text holds.
-_TEXT_EMPTY = (b"\x00\x00\x00\x00" + b"\x03\x00\x00\x00" + bytes(8)
-               + b"\xff\xff\xff\xff" + bytes(4))
 
 
 @dataclass
