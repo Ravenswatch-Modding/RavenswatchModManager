@@ -1151,12 +1151,15 @@ do
     -- 8e. A hook belongs to the one Lua state that installed it; a second
     -- mod's R.xp.arm() gets "already-hooked" and its own capture list stays
     -- empty (2026-09-26: Gretel's grant found nothing while Nyx's state had
-    -- the component). The capture is published in Lua-publisher slot 20.
-    shared[20] = 0                                   -- a fresh session
+    -- the component). Constructions go to Lua-publisher slots 21..23, newest
+    -- first; slot 20 holds the live pick.
+    for s = 20, 23 do shared[s] = 0 end              -- a fresh session
     hooks[ctor_va].cb(GL_LIVE)
-    check(shared[20] == GL_LIVE, "the first construction is published for every mod")
-    check(hooks[ctor_va].cb(GL_TMPL) == nil and shared[20] == GL_LIVE,
-          "a later construction does not overwrite a published one")
+    check(shared[21] == GL_LIVE and shared[20] == 0,
+          "a construction is published for every mod, not as the live pick")
+    check(hooks[ctor_va].cb(GL_TMPL) == nil and shared[21] == GL_TMPL
+          and shared[22] == GL_LIVE,
+          "a later construction is published too, ahead of the earlier one (#471)")
     local gain_va = I.resolve("Hero_GainExperience")
     local GL_GAIN, GL_GAIN_PROG, GL_GAIN_CFG = 0x21800000, 0x22800000, 0x23800000
     hooks[gain_va].cb(GL_GAIN, 10)
@@ -1172,6 +1175,67 @@ do
     I.write_u32(GL_GAIN_PROG + 0, 9)
     check(R.xp.level() == 9, "a mod reads the component another mod's hook captured")
 
+    -- 8f. #471, replaying the 2026-12-01 loader logs. run:end retires every
+    -- capture; it also retires R.entity's hero, so put that back after.
+    local function new_run()
+        local saved = { shared[0], shared[1], shared[3] }
+        fire("run:end", { source = "derived" })
+        shared[0], shared[1], shared[3] = saved[1], saved[2], saved[3]
+    end
+    local function build(p, prog, level, xp)
+        I.write_u64(p, XP_VFTABLE_VA)
+        I.write_u64(p + XP_PROGRESS_OFF, prog)
+        I.write_u32(prog + 0, level)
+        I.write_u32(prog + 4, xp)
+    end
+    local real_gain, gains = engine["Hero_GainExperience"], 0
+    engine["Hero_GainExperience"] = function(...) gains = gains + 1; return real_gain(...) end
+
+    new_run()
+    local cleared = true
+    for s = 20, 23 do if shared[s] ~= 0 then cleared = false end end
+    check(cleared, "run:end clears the published level components")
+    check(R.xp.level() == nil, "...and this state's own captures")
+
+    -- Run 51ea: a curveless template is built first, the run's real
+    -- component two seconds later.
+    local TMPL, TMPL_PROG = 0x25800000, 0x26800000
+    local REAL, REAL_PROG, REAL_MAX = 0x27800000, 0x28800000, 0x29800000
+    hooks[ctor_va].cb(TMPL)
+    build(TMPL, TMPL_PROG, 1, 0)
+    -- In game the engine's max-level gate passed this template.
+    local real_gate = engine["XpComponent_IsMaxLevel"]
+    engine["XpComponent_IsMaxLevel"] = function(comp)
+        if comp == TMPL then return 0 end
+        return real_gate(comp)
+    end
+    check(R.xp.grant(200) == false, "grant refuses a component with no level curve")
+    check(R.xp.set_xp(5) == false, "...and so does set_xp")
+    check(gains == 0 and I.read_u32(TMPL_PROG + 4) == 0,
+          "...without calling the engine or crediting the template")
+    engine["XpComponent_IsMaxLevel"] = real_gate
+    hooks[ctor_va].cb(REAL)
+    build(REAL, REAL_PROG, 1, 12)
+    I.write_u64(REAL + 0x70, REAL_MAX)
+    I.write_u32(REAL_MAX + 8, 20)
+    check(R.xp.grant(600) == true and gains == 1, "grant lands once the real component exists")
+    check(I.read_u32(REAL_PROG + 4) == 612 and I.read_u32(TMPL_PROG + 4) == 0,
+          "...on the real component, not the template")
+
+    -- Run e78e: another mod's state owns the hook, the live slot still holds
+    -- a pointer from the last run, and no kill has fed XP yet. This state
+    -- sees the new run's construction only through the ring.
+    new_run()
+    local NEXT, NEXT_PROG, NEXT_MAX = 0x2a800000, 0x2b800000, 0x2c800000
+    build(NEXT, NEXT_PROG, 1, 0)
+    I.write_u64(NEXT + 0x70, NEXT_MAX)
+    I.write_u32(NEXT_MAX + 8, 20)
+    shared[20] = 0x2d800000                          -- freed: no vftable
+    shared[21] = NEXT                                -- another state's capture
+    check(R.xp.grant(100) == true and I.read_u32(NEXT_PROG + 4) == 100,
+          "grant finds a construction another mod's hook captured")
+
+    engine["Hero_GainExperience"] = real_gain
     shared[0] = HERO                                    -- restore for later sections
 end
 

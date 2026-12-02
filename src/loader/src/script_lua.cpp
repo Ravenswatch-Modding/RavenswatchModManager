@@ -2406,9 +2406,10 @@ constexpr int kSharedRingFirst = 8;
 constexpr int kSharedRingLast = 15;   // 16..19 are native publishers, also read-only
 // 20..23 are LUA publishers: a handle one mod's capture hook finds, published
 // for every other mod's state. 0..7 were full; the rule above (grow, never
-// borrow a ring slot) is why this is a range of its own. First user: the XP
-// level component (progression.lua GROUP_LEVEL_SLOT) — a second mod calling
-// R.xp.arm() gets "already-hooked" and, without this, never saw a capture.
+// borrow a ring slot) is why this is a range of its own. The XP level
+// component uses all four (progression.lua GROUP_LEVEL_SLOT and its ring): a
+// second mod calling R.xp.arm() gets "already-hooked" and, without them,
+// never saw a capture. A new Lua publisher needs kSharedCount raised.
 constexpr int kSharedLuaFirst = 20;
 
 int lua_shared_set(lua_State* L) {
