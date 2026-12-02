@@ -7,16 +7,16 @@
  * button opened the app (or did nothing visible) without showing the mod.
  */
 export function modSlugFromDeepLink(raw: string): string | null {
-  let url: URL;
   try {
-    url = new URL(raw);
+    const url = new URL(raw);
+    if (url.protocol !== 'rsmm:') return null;
+    // rsmm://mods/<slug> parses with host "mods" and pathname "/<slug>".
+    if (url.host !== 'mods') return null;
+    const slug = decodeURIComponent(url.pathname.replace(/^\/+/, '')).trim();
+    if (!slug || slug.includes('/')) return null;
+    return slug;
   } catch {
+    // URL accepts malformed percent escapes; decoding them can still throw.
     return null;
   }
-  if (url.protocol !== 'rsmm:') return null;
-  // rsmm://mods/<slug> parses with host "mods" and pathname "/<slug>".
-  if (url.host !== 'mods') return null;
-  const slug = decodeURIComponent(url.pathname.replace(/^\/+/, '')).trim();
-  if (!slug || slug.includes('/')) return null;
-  return slug;
 }
