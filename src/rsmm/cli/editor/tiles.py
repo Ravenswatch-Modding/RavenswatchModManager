@@ -82,8 +82,9 @@ def _atomic(path: Path, text: str) -> None:
 def _save(req: Request) -> dict:
     body = req.body
     tile = str(body.get("tile", ""))
-    # nothing added, removed or moved: the tile's poi comes back out
-    empty = not any(body.get(k) for k in ("places", "clear", "remove", "move"))
+    # nothing added, removed or moved: the tile's poi comes back out. A blank
+    # tile is an edit even with nothing placed yet: it sinks the whole base.
+    empty = not any(body.get(k) for k in ("places", "clear", "remove", "move", "blank"))
     mod_id = str(body.get("mod_id", "")).strip().lower()
     if not ME.valid_mod_id(mod_id):
         raise Fail(400, "mod id: use 2-64 lower-case letters, digits, '-' or '_'")

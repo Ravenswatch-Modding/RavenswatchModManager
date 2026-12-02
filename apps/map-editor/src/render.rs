@@ -217,8 +217,10 @@ pub struct Renderer {
     line_buf: Option<wgpu::Buffer>,
     line_cap: u64,
     target: Option<Target>,
-    /// Project thumbnails: each its own target, kept while the editor runs.
-    thumbs: Vec<Target>,
+    /// Project thumbnails: each drawn picture (the resolve texture egui
+    /// shows), kept while the editor runs. The MSAA colour and depth it was
+    /// drawn through are dropped once it is drawn: 9x the memory otherwise.
+    thumbs: Vec<(wgpu::Texture, wgpu::TextureView)>,
     /// The Project preview window's target, redrawn in place.
     preview: Option<Target>,
     /// The split view's own target (View > Split view).
@@ -1045,7 +1047,7 @@ impl Renderer {
         let main = self.target.take();
         let id = self.render(rs, size, f);
         if let Some(t) = self.target.take() {
-            self.thumbs.push(t);
+            self.thumbs.push((t.resolve, t.resolve_view));
         }
         self.target = main;
         id

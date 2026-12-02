@@ -162,6 +162,24 @@ const PREFAB: &str = "prefab:";
 /// reward, terrain shapes and reward pedestal.
 const TILE_CLEAR_KEEP: [&str; 4] = ["Enemy_Spawner", "Enemy_Camp_Reward", "LD_Terrain_Shapes", "LD_Reward_Pedestal"];
 
+/// The props list a `/map/api/scenery/props` or `/map/api/t3/props` reply
+/// carries; `scenery` overrides each prop's own flag when set.
+fn parse_props(v: &Value, scenery: Option<bool>) -> Vec<Prop> {
+    v["props"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            Some(Prop {
+                entity: p["entity"].as_str()?.to_owned(),
+                name: p["name"].as_str().unwrap_or_default().to_owned(),
+                group: p["group"].as_str().unwrap_or_default().to_owned(),
+                scenery: scenery.unwrap_or_else(|| p["scenery"].as_bool().unwrap_or(false)),
+            })
+        })
+        .collect()
+}
+
 /// A document tab: the map, or one tile.
 struct Tab {
     title: String,
@@ -706,7 +724,9 @@ pub struct MapEditor {
     as_map: bool,
     map_id: String,
     map_play: bool,
-    pending: Option<(Pending, Receiver<Response>)>,
+    /// The check or save in flight, and the tab that sent it (its tile; None
+    /// for the map): the reply belongs to that tab even if another is shown.
+    pending: Option<(Pending, Receiver<Response>, Option<String>)>,
     result: Option<Result<Vec<String>, String>>,
     saved_next: Option<String>,
 
@@ -1060,6 +1080,79 @@ impl MapEditor {
 
     /// A save / check that could not run: the Save panel shows it with Copy,
     /// the Console keeps it.
+    /// A check or save answered; runs on the tab that sent it (`on_tab`).
+    fn on_reply(&mut self, ctx: &egui::Context, saving: bool, r: Response) {
+        let body = r.json().unwrap_or(Value::Null);
+        if r.ok() {
+            let changes: Vec<String> = body["changes"]
+                .as_array()
+                .or(body["files"].as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|c| c.as_str().map(str::to_owned))
+                .collect();
+            if saving {
+                // The backend names it under `mods/`; show where that is on disk.
+                let rel = body["path"].as_str().unwrap_or("the mod");
+                let at = match (self.backend.hello["mods_dir"].as_str(), rel.strip_prefix("mods/")) {
+                    (Some(dir), Some(r)) => std::path::Path::new(dir).join(r).display().to_string(),
+                    _ => rel.to_owned(),
+                };
+                self.status = format!("Saved {at}");
+                self.saved_next = body["next"].as_str().map(str::to_owned);
+                let id = self.mod_id.clone();
+                self.remember_recent(&id);
+                // The chapter's autosave is the MAP's recovery copy: a tile
+                // save, or a map with edits since, keeps it.
+                if self.tile.is_none() && !self.unsaved {
+                    if let Some(ch) = &self.chapter {
+                        session::clear_autosave(ch);
+                    }
+                }
+                self.refresh_state(ctx);
+                if std::mem::take(&mut self.play_after_save) {
+                    self.start_play(ctx);
+                }
+            } else {
+                self.status = format!("Check passed: {} change(s) build cleanly", changes.len());
+            }
+            self.log(format!("{} OK: {} change(s)", if saving { "Save" } else { "Check" }, changes.len()));
+            for c in &changes {
+                self.log(format!("  {c}"));
+            }
+            self.result = Some(Ok(changes));
+        } else {
+            if saving {
+                self.unsaved |= self.save_dirty;
+                self.play_after_save = false;
+            }
+            let e = r.error_text();
+            self.log(format!("[error] {} failed (HTTP {}): {e}", if saving { "Save" } else { "Check" }, r.status));
+            self.result = Some(Err(e));
+            self.status = if saving { "Save refused — see the Save panel (Copy error)".into() } else { "Check failed — see the Save panel".into() };
+        }
+        if self.opts.self_check || self.opts.tile_check {
+            println!("self-check body: {}", self.save_body(false).map(|b| b["scenery"].to_string()).unwrap_or_default());
+            // With --ui-snapshot the window stays up to be captured, Save panel included.
+            let exit = self.opts.ui_snapshot.is_none();
+            match &self.result {
+                Some(Ok(c)) => {
+                    println!("self-check OK: {c:?}");
+                    if exit {
+                        std::process::exit(0);
+                    }
+                }
+                Some(Err(e)) => {
+                    println!("self-check FAILED: {e}");
+                    if exit {
+                        std::process::exit(1);
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+
     fn save_fail(&mut self, msg: String) {
         self.log(format!("[error] {msg}"));
         self.play_after_save = false;
@@ -1174,21 +1267,7 @@ impl MapEditor {
             Ok(Event::Scenery(k, s))
         });
         self.spawn(ctx, move |be| {
-            let p = be.get_json(&format!("/map/api/scenery/props?chapter={}", q(&key))).map(|v| {
-                v["props"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|p| {
-                        Some(Prop {
-                            entity: p["entity"].as_str()?.to_owned(),
-                            name: p["name"].as_str().unwrap_or_default().to_owned(),
-                            group: p["group"].as_str().unwrap_or_default().to_owned(),
-                            scenery: p["scenery"].as_bool().unwrap_or(false),
-                        })
-                    })
-                    .collect()
-            });
+            let p = be.get_json(&format!("/map/api/scenery/props?chapter={}", q(&key))).map(|v| parse_props(&v, None));
             Ok(Event::Props(key, p))
         });
     }
@@ -1342,19 +1421,22 @@ impl MapEditor {
                     }
                 }
                 Event::Error(e) => self.status = format!("Error: {e}"),
-                Event::Terrain(k, r) if Some(&k) == self.chapter.as_ref() => match r {
-                    Ok(t) => {
-                        self.frame_map(&t);
-                        if let Some(r) = &mut self.renderer {
-                            r.set_terrain(&t);
+                // The map's own load: onto the map tab even while a tile is shown.
+                Event::Terrain(k, r) if Some(&k) == self.chapter.as_ref() => {
+                    self.on_tab(None, |me| match r {
+                        Ok(t) => {
+                            me.frame_map(&t);
+                            if let Some(r) = &mut me.renderer {
+                                r.set_terrain(&t);
+                            }
+                            me.terrain_base = Some(t.clone());
+                            me.terrain = Some(t);
+                            me.replay_terrain();
+                            me.minimap_tex = me.terrain.as_ref().map(|t| minimap_texture(ctx, t));
                         }
-                        self.terrain_base = Some(t.clone());
-                        self.terrain = Some(t);
-                        self.replay_terrain();
-                        self.minimap_tex = self.terrain.as_ref().map(|t| minimap_texture(ctx, t));
-                    }
-                    Err(e) => self.status = format!("Terrain: {e:#}"),
-                },
+                        Err(e) => me.status = format!("Terrain: {e:#}"),
+                    });
+                }
                 Event::Env(k, r) if Some(&k) == self.chapter.as_ref() => match r {
                     Ok(e) => {
                         self.env_shipped = e.clone();
@@ -1366,56 +1448,65 @@ impl MapEditor {
                     }
                     Err(e) => self.failed_assets.push(format!("environment: {e:#}")),
                 },
-                Event::Look(k, r) if Some(&k) == self.chapter.as_ref() => match r {
-                    Ok(look) => {
-                        self.weights_now = look.weights.clone();
-                        self.color_now = look.color.clone();
-                        self.look_base = Some(look.clone());
-                        if self.blank().is_some() || !self.edits.strokes.is_empty() {
-                            self.replay_terrain(); // the paint follows the edits, not the shipped grids
-                        }
-                        for t in look.textures() {
-                            if self.requested.insert(format!("{t}|false")) {
-                                self.loader.request(Job::Texture(t, false));
-                                self.pending_assets += 1;
+                // The map's own load: onto the map tab even while a tile is shown.
+                Event::Look(k, r) if Some(&k) == self.chapter.as_ref() => {
+                    self.on_tab(None, |me| match r {
+                        Ok(look) => {
+                            me.weights_now = look.weights.clone();
+                            me.color_now = look.color.clone();
+                            me.look_base = Some(look.clone());
+                            if me.blank().is_some() || !me.edits.strokes.is_empty() {
+                                me.replay_terrain(); // the paint follows the edits, not the shipped grids
                             }
+                            for t in look.textures() {
+                                if me.requested.insert(format!("{t}|false")) {
+                                    me.loader.request(Job::Texture(t, false));
+                                    me.pending_assets += 1;
+                                }
+                            }
+                            me.refresh_look();
                         }
-                        self.refresh_look();
-                    }
-                    Err(e) => {
-                        self.look_pending = false;
-                        self.failed_assets.push(format!("terrain material: {e:#}"));
-                    }
-                },
-                Event::Scenery(k, r) if Some(&k) == self.chapter.as_ref() => match r {
-                    Ok(s) => {
-                        self.status = format!("{} objects, {} meshes", s.obj_xf.len(), s.parts.len());
-                        let keys: Vec<PartKey> = s.parts.iter().map(|p| p.key.clone()).collect();
-                        for k in &keys {
-                            self.request_part_assets(k);
+                        Err(e) => {
+                            me.look_pending = false;
+                            me.failed_assets.push(format!("terrain material: {e:#}"));
                         }
-                        let mut s = s;
-                        if let Some(r) = &self.recipe {
-                            s.spots = r.spots.clone();
+                    });
+                }
+                // The map's own load: onto the map tab even while a tile is shown.
+                Event::Scenery(k, r) if Some(&k) == self.chapter.as_ref() => {
+                    self.on_tab(None, |me| match r {
+                        Ok(s) => {
+                            me.status = format!("{} objects, {} meshes", s.obj_xf.len(), s.parts.len());
+                            let keys: Vec<PartKey> = s.parts.iter().map(|p| p.key.clone()).collect();
+                            for k in &keys {
+                                me.request_part_assets(k);
+                            }
+                            let mut s = s;
+                            if let Some(r) = &me.recipe {
+                                s.spots = r.spots.clone();
+                            }
+                            me.tree = outliner::build(&s);
+                            me.scenery = Some(s);
+                            me.dirty = true;
+                            me.apply_opened(ctx);
                         }
-                        self.tree = outliner::build(&s);
-                        self.scenery = Some(s);
-                        self.dirty = true;
-                        self.apply_opened(ctx);
-                    }
-                    Err(e) => self.status = format!("Scenery: {e:#}"),
-                },
-                Event::Recipe(k, r) if Some(&k) == self.chapter.as_ref() => match r {
-                    Ok(r) => {
-                        if let Some(s) = &mut self.scenery {
-                            s.spots = r.spots.clone();
+                        Err(e) => me.status = format!("Scenery: {e:#}"),
+                    });
+                }
+                // The map's own load: onto the map tab even while a tile is shown.
+                Event::Recipe(k, r) if Some(&k) == self.chapter.as_ref() => {
+                    self.on_tab(None, |me| match r {
+                        Ok(r) => {
+                            if let Some(s) = &mut me.scenery {
+                                s.spots = r.spots.clone();
+                            }
+                            me.recipe = Some(r);
+                            me.dirty = true;
+                            me.apply_opened(ctx);
                         }
-                        self.recipe = Some(r);
-                        self.dirty = true;
-                        self.apply_opened(ctx);
-                    }
-                    Err(e) => self.failed_assets.push(format!("recipe: {e:#}")),
-                },
+                        Err(e) => me.failed_assets.push(format!("recipe: {e:#}")),
+                    });
+                }
                 Event::Pool(k, r) if Some(&k) == self.chapter.as_ref() => match r {
                     Ok(p) => self.pool = p,
                     Err(e) => self.failed_assets.push(format!("tile pool: {e:#}")),
@@ -1449,22 +1540,41 @@ impl MapEditor {
                         }
                     }
                     Err(e) => {
-                        self.status = format!("Tile: {e:#}");
-                        self.tile = None;
+                        // Close THAT tile's tab (shown or parked): it has nothing to edit.
+                        self.status = format!("Tile {}: {e:#}", tile_name(&tile));
+                        self.failed_assets.push(format!("tile {tile}: {e:#}"));
+                        if let Some(i) = self.tabs.iter().position(|t| t.tile.as_deref() == Some(&tile)) {
+                            self.close_tab(i);
+                        }
                     }
                 },
-                Event::TileProps(r) => {
-                    if let Ok(p) = r {
+                Event::TileProps(r) => match r {
+                    Ok(p) => {
                         self.tile_props = p;
+                        // Every tile tab opened before it came, shown or parked.
                         if self.tile.is_some() {
                             self.props = self.tile_props.clone();
                         }
+                        for st in self.tabs.iter_mut().filter_map(|t| t.parked.as_mut()).filter(|st| st.tile.is_some() && st.props.is_empty()) {
+                            st.props = self.tile_props.clone();
+                        }
                     }
-                }
-                Event::Props(k, r) if Some(&k) == self.chapter.as_ref() => match r {
-                    Ok(p) => self.props = p,
-                    Err(e) => self.failed_assets.push(format!("props: {e:#}")),
+                    Err(e) => {
+                        // Nothing is cached, so the next tile opened asks again.
+                        self.failed_assets.push(format!("tile props: {e:#} (close and reopen the tile to retry)"));
+                        if self.opts.tile_check {
+                            println!("tile-check FAILED: tile props: {e:#}");
+                            std::process::exit(1);
+                        }
+                    }
                 },
+                // The map's own load: onto the map tab even while a tile is shown.
+                Event::Props(k, r) if Some(&k) == self.chapter.as_ref() => {
+                    self.on_tab(None, |me| match r {
+                        Ok(p) => me.props = p,
+                        Err(e) => me.failed_assets.push(format!("props: {e:#}")),
+                    });
+                }
                 Event::Imported(paths) => self.import_files(ctx, paths),
                 Event::Played(r) => {
                     self.playing = false;
@@ -1537,10 +1647,11 @@ impl MapEditor {
                 Event::Opened(id, n, r) if n == self.open_seq => match r {
                     Ok(doc) => {
                         let ch = doc["chapter"].as_str().unwrap_or_default().to_owned();
+                        // A map mod applies to the map session, never a tile tab:
+                        // switch first, or the id lands on the tile tab being parked.
+                        self.switch_tab(0);
                         self.mod_id = id.clone();
                         self.remember_recent(&id);
-                        // A map mod applies to the map session, never a tile tab.
-                        self.switch_tab(0);
                         if self.chapter.as_deref() != Some(&ch) || self.scenery.is_none() {
                             self.open_chapter(ctx, ch);
                             self.mod_id = id;
@@ -1594,87 +1705,25 @@ impl MapEditor {
         }
         // A check or save finishing.
         // Poll once: try_recv takes the reply, so a second poll would lose it.
-        let polled = self.pending.as_ref().map(|(kind, rx)| (*kind == Pending::Save, rx.try_recv()));
-        if let Some((saving, Err(std::sync::mpsc::TryRecvError::Disconnected))) = polled {
-            {
-                // The backend died mid-request: say so instead of "Saving…" forever.
-                self.pending = None;
+        let polled = self.pending.as_ref().map(|(kind, rx, from)| (*kind == Pending::Save, rx.try_recv(), from.clone()));
+        if let Some((saving, Err(std::sync::mpsc::TryRecvError::Disconnected), from)) = polled {
+            // The backend died mid-request: say so instead of "Saving…" forever.
+            self.pending = None;
+            let msg = format!("{} failed: the rsmm backend stopped answering (its last lines are in the Console)", if saving { "Save" } else { "Check" });
+            let m = msg.clone();
+            let applied = self.on_tab(from.as_deref(), |me| {
                 if saving {
-                    self.unsaved |= self.save_dirty;
+                    me.unsaved |= me.save_dirty;
                 }
-                self.save_fail(format!("{} failed: the rsmm backend stopped answering (its last lines are in the Console)", if saving { "Save" } else { "Check" }));
+                me.save_fail(m);
+            });
+            if applied.is_none() {
+                self.save_fail(msg);
             }
-        }
-        if let Some((saving, Ok(r))) = polled {
-            {
-                self.pending = None;
-                let body = r.json().unwrap_or(Value::Null);
-                if r.ok() {
-                    let changes: Vec<String> = body["changes"]
-                        .as_array()
-                        .or(body["files"].as_array())
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|c| c.as_str().map(str::to_owned))
-                        .collect();
-                    if saving {
-                        // The backend names it under `mods/`; show where that is on disk.
-                        let rel = body["path"].as_str().unwrap_or("the mod");
-                        let at = match (self.backend.hello["mods_dir"].as_str(), rel.strip_prefix("mods/")) {
-                            (Some(dir), Some(r)) => std::path::Path::new(dir).join(r).display().to_string(),
-                            _ => rel.to_owned(),
-                        };
-                        self.status = format!("Saved {at}");
-                        self.saved_next = body["next"].as_str().map(str::to_owned);
-                        let id = self.mod_id.clone();
-                        self.remember_recent(&id);
-                        if !self.unsaved {
-                            if let Some(ch) = &self.chapter {
-                                session::clear_autosave(ch);
-                            }
-                        }
-                        self.refresh_state(ctx);
-                        if std::mem::take(&mut self.play_after_save) {
-                            self.start_play(ctx);
-                        }
-                    } else {
-                        self.status = format!("Check passed: {} change(s) build cleanly", changes.len());
-                    }
-                    self.log(format!("{} OK: {} change(s)", if saving { "Save" } else { "Check" }, changes.len()));
-                    for c in &changes {
-                        self.log(format!("  {c}"));
-                    }
-                    self.result = Some(Ok(changes));
-                } else {
-                    if saving {
-                        self.unsaved |= self.save_dirty;
-                        self.play_after_save = false;
-                    }
-                    let e = r.error_text();
-                    self.log(format!("[error] {} failed (HTTP {}): {e}", if saving { "Save" } else { "Check" }, r.status));
-                    self.result = Some(Err(e));
-                    self.status = if saving { "Save refused — see the Save panel (Copy error)".into() } else { "Check failed — see the Save panel".into() };
-                }
-                if self.opts.self_check || self.opts.tile_check {
-                    println!("self-check body: {}", self.save_body(false).map(|b| b["scenery"].to_string()).unwrap_or_default());
-                    // With --ui-snapshot the window stays up to be captured, Save panel included.
-                    let exit = self.opts.ui_snapshot.is_none();
-                    match &self.result {
-                        Some(Ok(c)) => {
-                            println!("self-check OK: {c:?}");
-                            if exit {
-                                std::process::exit(0);
-                            }
-                        }
-                        Some(Err(e)) => {
-                            println!("self-check FAILED: {e}");
-                            if exit {
-                                std::process::exit(1);
-                            }
-                        }
-                        None => {}
-                    }
-                }
+        } else if let Some((saving, Ok(r), from)) = polled {
+            self.pending = None;
+            if self.on_tab(from.as_deref(), |me| me.on_reply(ctx, saving, r)).is_none() {
+                self.log(format!("{} answered after its tab was closed", if saving { "A save" } else { "A check" }));
             }
         }
         if self.opts.self_check && !self.self_check_sent && self.pending.is_none() && !self.clean_pending {
@@ -2075,12 +2124,17 @@ impl MapEditor {
             return;
         }
         let (Some(ch), Some(s)) = (&self.chapter, &self.scenery) else { return };
+        // The same split Save makes: a map clone's adds are `map.objects`.
+        let as_map = self.needs_map();
         let a = Autosave {
             chapter: ch.clone(),
             mod_id: self.mod_id.clone(),
             mod_name: self.mod_name.clone(),
             saved_at: session::now(),
-            scenery: self.edits.scenery_doc(s, true),
+            scenery: self.edits.scenery_doc(s, !as_map),
+            objects: if as_map { self.edits.objects_doc() } else { Value::Null },
+            surfaces: self.surfaces.iter().map(|(k, (rel, f))| (k.clone(), rel.clone(), f.display().to_string())).collect(),
+            export_minimap: self.export_minimap,
             keep_edits: self.keep_edits.clone(),
             keep_map: self.keep_map.clone(),
             hidden: self.hidden.iter().map(|s| Self::sel_key(*s)).collect(),
@@ -2128,6 +2182,22 @@ impl MapEditor {
         edits.load_recipe(&a.recipe, s, &kinds);
         edits.strokes = serde_json::from_value(a.strokes.clone()).unwrap_or_default();
         edits.blocked = a.blocked.iter().copied().collect();
+        if a.objects.is_array() {
+            edits.load_objects(&a.objects);
+        }
+        self.export_minimap = a.export_minimap;
+        self.surfaces.clear();
+        for (slot, rel, file) in &a.surfaces {
+            let file = std::path::PathBuf::from(file);
+            match std::fs::read(&file) {
+                Ok(b) => {
+                    self.stage_now(rel.clone(), b);
+                    self.surfaces.insert(slot.clone(), (rel.clone(), file));
+                }
+                Err(e) => self.failed_assets.push(format!("{rel}: {e}")),
+            }
+        }
+        self.refresh_look();
         let ents: Vec<String> = edits.adds.iter().map(|x| x.entity.clone()).collect();
         self.edits = edits;
         self.keep_edits = a.keep_edits;
@@ -3033,8 +3103,13 @@ impl MapEditor {
         if let Some(st) = self.tabs[i].parked.take() {
             self.unpark(st);
         }
+        self.show_ground();
+    }
+
+    /// Upload the shown tab's ground: the map's terrain, material and water,
+    /// or a tile's plain ground.
+    fn show_ground(&mut self) {
         if self.tile.is_none() {
-            // Back on the map: its terrain, material and water.
             self.replay_terrain();
             if let Some(r) = &mut self.renderer {
                 r.set_look_enabled(true);
@@ -3043,6 +3118,26 @@ impl MapEditor {
             self.stage_ground();
         }
         self.dirty = true;
+    }
+
+    /// Run `f` on the state of the tab editing `tile` (None: the map), swapped
+    /// in for the call if it is parked, so a reply lands on the tab that asked
+    /// for it and not on whichever is shown. None when that tab is gone.
+    fn on_tab<R>(&mut self, tile: Option<&str>, f: impl FnOnce(&mut Self) -> R) -> Option<R> {
+        let i = self.tabs.iter().position(|t| t.tile.as_deref() == tile)?;
+        if i == self.active_tab {
+            return Some(f(self));
+        }
+        let st = self.tabs[i].parked.take()?;
+        let shown = self.park();
+        self.unpark(st);
+        let r = f(self);
+        let back = self.park();
+        self.tabs[i].parked = Some(back);
+        self.unpark(shown);
+        // `f` may have drawn the other tab's ground: put the shown one back.
+        self.show_ground();
+        Some(r)
     }
 
     /// A tile stands alone on plain ground sized to it.
@@ -3098,21 +3193,8 @@ impl MapEditor {
         });
         if self.tile_props.is_empty() {
             self.spawn(ctx, move |be| {
-                let r = be.get_json("/map/api/t3/props").map(|v| {
-                    v["props"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|p| {
-                            Some(Prop {
-                                entity: p["entity"].as_str()?.to_owned(),
-                                name: p["name"].as_str().unwrap_or_default().to_owned(),
-                                group: p["group"].as_str().unwrap_or_default().to_owned(),
-                                scenery: true,
-                            })
-                        })
-                        .collect()
-                });
+                // A tile's every object is its own scenery.
+                let r = be.get_json("/map/api/t3/props").map(|v| parse_props(&v, Some(true)));
                 Ok(Event::TileProps(r))
             });
         }
@@ -3280,18 +3362,25 @@ impl MapEditor {
             let (e, p0, r0, s0) = &ts.objects[i];
             let mut m = json!({"entity": e, "at": r3(*p0), "pos": r3(xf.pos - ts.origin)});
             // A turned or resized object carries its new rotation / scale too.
-            if xf.rot.dot(*r0).abs() < 0.9999 {
+            // A turn carries the scale as well: the backend fills a quat with
+            // no scale in as 1.0 (`tile_editor._xf`), shrinking a 1.5x object.
+            let turned = xf.rot.dot(*r0).abs() < 0.9999;
+            if turned {
                 let q = xf.rot.normalize();
                 m["quat"] = json!([q.x, q.y, q.z, q.w]);
             }
-            if (xf.scale - *s0).length() > 1e-3 {
+            if turned || (xf.scale - *s0).length() > 1e-3 {
                 m["scale"] = r3(xf.scale);
             }
             moves.push(m);
         }
         let removes: Vec<Value> = self.edits.removed.iter().map(|&i| json!({"entity": ts.objects[i].0, "at": r3(ts.objects[i].1)})).collect();
-        // Everything but what `clear` keeps is gone: an empty tile, saved as `clear`.
-        let cleared = ts.objects.len() > 1 && (0..ts.objects.len()).all(|i| self.edits.removed.contains(&i) || TILE_CLEAR_KEEP.iter().any(|k| ts.objects[i].0.contains(k)));
+        // Everything but what `clear` keeps is gone: an empty tile, saved as
+        // `clear`. Not when a kept kind is removed too: `clear` would keep it.
+        let keep = |i: usize| TILE_CLEAR_KEEP.iter().any(|k| ts.objects[i].0.contains(k));
+        let cleared = ts.objects.len() > 1
+            && (0..ts.objects.len()).all(|i| self.edits.removed.contains(&i) || keep(i))
+            && !self.edits.removed.iter().any(|&i| keep(i));
         let own = !moves.is_empty() || !removes.is_empty();
         let mut b = json!({"tile": ts.tile, "places": places, "own": own});
         if let Some((kinds, h)) = &ts.blank {
@@ -3746,8 +3835,11 @@ impl MapEditor {
                 let inv = m.basis.inverse();
                 let mut dl = inv * d;
                 if let Some(v) = typed {
+                    // The first axis the lock allows: under a plane lock a fixed
+                    // X was zeroed by the mask (Shift+X then 5 moved nothing).
                     let axis = match m.lock {
                         Lock::Axis(a) => a,
+                        Lock::Plane(0) => 1,
                         _ => 0,
                     };
                     dl = Vec3::ZERO;
@@ -8947,7 +9039,7 @@ let lights_now = self.lights_near(self.camera.target);
         ));
         match self.backend.send("POST", target, Some(&b)) {
             Ok(rx) => {
-                self.pending = Some((kind, rx));
+                self.pending = Some((kind, rx, self.tile.as_ref().map(|t| t.tile.clone())));
                 if saving {
                     // Edits made while the save runs set `unsaved` again; see the response.
                     self.save_dirty = std::mem::replace(&mut self.unsaved, false);
