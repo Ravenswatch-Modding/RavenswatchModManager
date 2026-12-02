@@ -701,6 +701,9 @@ pub struct MapEditor {
     palette_query: String,
     show_shortcuts: bool,
     show_save_as: bool,
+    /// What Save As edits in place (mod id, name, as-map, map id, play),
+    /// as it was when the window opened: put back if it closes unsaved.
+    save_as_was: Option<(String, String, bool, String, bool)>,
     /// Play in game: launch once the save in flight (or the Save As) succeeds.
     play_after_save: bool,
     /// Play in game: rsmm is applying / launching.
@@ -920,6 +923,7 @@ impl MapEditor {
             palette_query: String::new(),
             show_shortcuts: false,
             show_save_as: false,
+            save_as_was: None,
             play_after_save: false,
             playing: false,
             update_avail: None,
@@ -1761,9 +1765,9 @@ impl MapEditor {
         if self.opts.tile_check && self.pending.is_none() && !self.self_check_sent {
             self.run_tile_check(ctx);
         }
-        // Autosave (crash recovery) while there is unsaved work.
-        if self.unsaved && self.last_autosave.elapsed() > AUTOSAVE_EVERY {
-            self.autosave();
+        // Autosave (crash recovery) while the map has unsaved work, shown or parked.
+        if self.map_unsaved() && self.last_autosave.elapsed() > AUTOSAVE_EVERY {
+            self.autosave_map();
         }
     }
 
@@ -2167,6 +2171,33 @@ impl MapEditor {
         match session::save_autosave(&a) {
             Ok(()) => self.status = "Autosaved".into(),
             Err(e) => self.status = format!("Autosave failed: {e}"),
+        }
+    }
+
+    /// Does the map tab, shown or parked, hold unsaved work?
+    fn map_unsaved(&self) -> bool {
+        match self.tabs.first().and_then(|t| t.parked.as_ref()) {
+            Some(st) if self.active_tab != 0 => st.unsaved,
+            _ => self.unsaved,
+        }
+    }
+
+    /// Unsaved work in any tab.
+    fn any_unsaved(&self) -> bool {
+        self.unsaved || self.tabs.iter().filter_map(|t| t.parked.as_ref()).any(|st| st.unsaved)
+    }
+
+    /// Autosave the map's unsaved work even while a tile tab is shown
+    /// (`autosave` alone skips a tile tab, and closing the window or opening
+    /// another mod would otherwise lose the parked map's edits).
+    fn autosave_map(&mut self) {
+        if !self.map_unsaved() {
+            return;
+        }
+        if self.tile.is_none() {
+            self.autosave();
+        } else {
+            self.on_tab(None, |me| me.autosave());
         }
     }
 
@@ -3411,6 +3442,7 @@ impl MapEditor {
         match cmd {
             Cmd::New => {
                 self.show_save_as = false;
+                self.save_as_was = None;
                 self.status = "File > New map: pick the chapter to start from".into();
             }
             Cmd::Rename => match self.active.or_else(|| self.sel.iter().next().copied()) {
@@ -5716,8 +5748,8 @@ let lights_now = self.lights_near(self.camera.target);
             } else if self.update_ready {
                 let r = ui.add(egui::Button::new(egui::RichText::new("Restart").color(egui::Color32::BLACK)).fill(self.accent32())).on_hover_text("Close and start the new build");
                 if r.clicked() {
-                    if self.unsaved {
-                        self.status = "Save the map first, then restart".into();
+                    if self.any_unsaved() {
+                        self.status = "Save your work first (every tab), then restart".into();
                     } else {
                         match crate::update::relaunch() {
                             Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
@@ -5781,15 +5813,11 @@ let lights_now = self.lights_near(self.camera.target);
             }
         });
         if let Some((k, h)) = open_blank {
-            if self.unsaved {
-                self.autosave();
-            }
+            self.autosave_map();
             self.start_empty(&ctx, k, h);
         }
         if let Some(k) = open_chapter {
-            if self.unsaved {
-                self.autosave();
-            }
+            self.autosave_map();
             self.mod_id.clear();
             self.mod_name.clear();
             self.keep_edits = json!({});
@@ -5804,9 +5832,7 @@ let lights_now = self.lights_near(self.camera.target);
             self.start_new_tile(&ctx, t, None);
         }
         if let Some(id) = open_mod {
-            if self.unsaved {
-                self.autosave();
-            }
+            self.autosave_map();
             self.open_seq += 1;
             let n = self.open_seq;
             self.status = format!("Opening {id}…");
@@ -6485,6 +6511,8 @@ let lights_now = self.lights_near(self.camera.target);
         let (mut glbs, mut pngs): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("glb")));
         pngs.retain(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")));
         let mut done = Vec::new();
+        // A model imported in THIS drop: a texture named otherwise belongs to it.
+        let mut batch_model: Option<String> = None;
         for file in glbs.drain(..) {
             match read_glb(&file) {
                 Ok((bytes, lo, hi)) => {
@@ -6497,6 +6525,7 @@ let lights_now = self.lights_near(self.camera.target);
                     self.models.retain(|m| m.mesh.rel != rel);
                     self.templates.remove(&format!("{}{rel}", crate::models::PREFIX));
                     self.models.push(Model { mesh: Art { rel: rel.clone(), file: file.clone() }, texture: None, solid: true, lo, hi });
+                    batch_model = Some(rel.clone());
                     self.stage(ctx, rel, bytes);
                     done.push(name);
                 }
@@ -6505,8 +6534,11 @@ let lights_now = self.lights_near(self.camera.target);
         }
         for file in pngs {
             let stem = clean_stem(&file);
-            let Some(i) = self.models.iter().position(|m| m.name() == stem).or(self.models.len().checked_sub(1)) else {
-                self.status = format!("{}: import a model first, then its texture", file.display());
+            // Its model by name, else the model dropped with it. Never just
+            // the last model in the list: that silently re-textured another.
+            let by_batch = || batch_model.as_ref().and_then(|r| self.models.iter().position(|m| &m.mesh.rel == r));
+            let Some(i) = self.models.iter().position(|m| m.name() == stem).or_else(by_batch) else {
+                self.status = format!("{}: no model named {stem}: drop the texture with its model, or name it after one", file.display());
                 continue;
             };
             // Beside its model, in the same folder.
@@ -6615,6 +6647,15 @@ let lights_now = self.lights_near(self.camera.target);
                 return None;
             }
         }
+        // The doc's offsets are measured from the NEW selection's centre; the
+        // other placements stand around their members' OLD centre. Shift by
+        // how far this placement's centre moved, or adding / removing a member
+        // moves every other placement's objects.
+        let src: Vec<Vec3> = self.edits.adds.iter().filter(|a| a.prefab.as_ref() == Some(&link)).map(|a| a.pos).collect();
+        let shift = match (self.pivot(), src.is_empty()) {
+            (Some(p), false) => p - src.iter().copied().sum::<Vec3>() / src.len() as f32,
+            _ => Vec3::ZERO,
+        };
         // Everything selected now belongs to this placement.
         let sel_adds: Vec<u64> = self.sel.iter().filter_map(|s| if let Sel::Add(u) = s { Some(*u) } else { None }).collect();
         self.history.push(&self.edits);
@@ -6630,7 +6671,7 @@ let lights_now = self.lights_near(self.camera.target);
         }
         for (inst, members) in &others {
             let adds: Vec<&Add> = members.iter().filter_map(|u| self.edits.add(*u)).collect();
-            let at = adds.iter().map(|a| a.pos).sum::<Vec3>() / adds.len() as f32;
+            let at = adds.iter().map(|a| a.pos).sum::<Vec3>() / adds.len() as f32 + shift;
             let level = adds[0].level.clone();
             let (items, _) = self.prefab_items(&link.name, &doc, &level);
             let grounds: Vec<Option<f32>> = items.iter().map(|(_, _, x, _)| self.ground_y(at.x + x.pos.x, at.z + x.pos.z)).collect();
@@ -8156,7 +8197,12 @@ let lights_now = self.lights_near(self.camera.target);
                 return;
             }
         };
-        let rel = format!("art/terrain/{}.png", crate::models::clean_stem(&file));
+        let stem = crate::models::clean_stem(&file);
+        let mut rel = format!("art/terrain/{stem}.png");
+        // Another slot's different picture of the same name: keep both.
+        if self.surfaces.iter().any(|(k, (r, f))| k != slot && r == &rel && f != &file) {
+            rel = format!("art/terrain/{stem}_{slot}.png");
+        }
         self.dropped_art.retain(|r| r != &rel);
         self.stage(ctx, rel.clone(), bytes);
         self.surfaces.insert(slot.to_owned(), (rel.clone(), file));
@@ -8239,6 +8285,21 @@ let lights_now = self.lights_near(self.camera.target);
             .filter(|m| under(&P::folder_of_art(&m.mesh.rel)))
             .map(|m| (m.entity(), format!("{to}{}", &P::folder_of_art(&m.mesh.rel)[from.len()..])))
             .collect();
+        // Check every model before moving any: a failure half-way left the
+        // folder split between its old and new names.
+        let file = |rel: &str| rel.rsplit('/').next().unwrap_or(rel).to_owned();
+        let leaving: std::collections::HashSet<&str> =
+            self.models.iter().filter(|m| under(&P::folder_of_art(&m.mesh.rel))).map(|m| m.mesh.rel.as_str()).collect();
+        for m in self.models.iter().filter(|m| under(&P::folder_of_art(&m.mesh.rel))) {
+            if let Some(w) = std::iter::once(&m.mesh).chain(&m.texture).find(|a| !self.staged.contains_key(&a.rel)) {
+                return Err(format!("still importing {}: try again in a moment", w.rel));
+            }
+            let d = format!("{to}{}", &P::folder_of_art(&m.mesh.rel)[from.len()..]);
+            let new = P::rel_in(&d, &file(&m.mesh.rel));
+            if self.models.iter().any(|o| o.mesh.rel == new && !leaving.contains(o.mesh.rel.as_str())) {
+                return Err(format!("{d} already has a {}", file(&m.mesh.rel)));
+            }
+        }
         for (e, d) in moving {
             self.move_model(&e, &d)?;
         }
@@ -8973,6 +9034,17 @@ let lights_now = self.lights_near(self.camera.target);
     }
 
     fn submit(&mut self, kind: Pending) {
+        // One request at a time: a second would drop the first's reply, and
+        // `save_dirty` would be taken from an `unsaved` the first cleared.
+        if self.pending.is_some() {
+            self.status = "A save or check is still running: wait for its answer".into();
+            return;
+        }
+        // The id the backend saves under (it lower-cases it): Play, the
+        // title and the recent list must name that folder, not "MyMap".
+        if kind == Pending::Save {
+            self.mod_id = self.mod_id.trim().to_lowercase();
+        }
         // An imported model still on its way to the backend cannot be saved yet.
         let waiting: Vec<&str> = self
             .models
@@ -8981,6 +9053,14 @@ let lights_now = self.lights_near(self.camera.target);
             .flat_map(|m| std::iter::once(&m.mesh).chain(&m.texture))
             .filter(|a| !self.staged.contains_key(&a.rel))
             .map(|a| a.rel.as_str())
+            // and a layer's own picture: map.surfaces names it whether or not
+            // its upload has landed, and the mod would ship without the file
+            .chain(
+                self.surfaces
+                    .values()
+                    .map(|(rel, _)| rel.as_str())
+                    .filter(|rel| self.tile.is_none() && !self.staged.contains_key(*rel)),
+            )
             .collect();
         if !waiting.is_empty() {
             self.save_fail(format!("Still importing {}: try again in a moment", waiting.join(", ")));
@@ -9108,6 +9188,9 @@ let lights_now = self.lights_near(self.camera.target);
     fn ui_save_as(&mut self, ctx: &egui::Context) {
         let mut open = self.show_save_as;
         let mut go = false;
+        if self.save_as_was.is_none() {
+            self.save_as_was = Some((self.mod_id.clone(), self.mod_name.clone(), self.as_map, self.map_id.clone(), self.map_play));
+        }
         egui::Window::new("Save As").open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             egui::Grid::new("saveas").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
                 ui.label("Mod id");
@@ -9140,10 +9223,27 @@ let lights_now = self.lights_near(self.camera.target);
                 }
                 ui.label(egui::RichText::new("2–64 lower-case letters, digits, - or _").small().weak());
             });
+            // The CLI's own Mods folder: not the desktop app's setting or
+            // active profile, which it cannot see.
+            if let Some(dir) = self.backend.hello["mods_dir"].as_str() {
+                ui.label(egui::RichText::new(format!("Saves into {dir}")).small().weak()).on_hover_text(
+                    "Start the editor with RSMM_MODS_DIR set to save into another folder, such as a desktop app profile",
+                );
+            }
         });
         if go {
             open = false;
+            self.save_as_was = None;
             self.submit(Pending::Save);
+        } else if !open {
+            // Closed without saving: the next Save goes where it went before.
+            if let Some((id, name, as_map, map_id, play)) = self.save_as_was.take() {
+                self.mod_id = id;
+                self.mod_name = name;
+                self.as_map = as_map;
+                self.map_id = map_id;
+                self.map_play = play;
+            }
         }
         // Closed without saving: a Play waiting on it is off.
         if !open && self.pending.is_none() {
@@ -9475,9 +9575,7 @@ impl eframe::App for MapEditor {
     }
 
     fn on_exit(&mut self) {
-        if self.unsaved {
-            self.autosave();
-        }
+        self.autosave_map();
     }
 }
 

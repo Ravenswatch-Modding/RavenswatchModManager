@@ -892,6 +892,14 @@ def _paint(map_id: str, tg: bytes, root: bytes, recipe: TG.TileGen, strokes,
     tags += [(r, (_EMPTIED.search(_stem(r)) or _GAMEPLAY.search(_stem(r))
                   or _OBJECT_LEVEL.search(_stem(r))
                   or re.search(r"_[^_]+$", _stem(r))).group(0).lstrip("_")) for r in extra]
+    # Two levels whose stems end alike (two `_Collisions`) would swap to one
+    # file and one would overwrite the other: number the repeats, the first
+    # keeps its name.
+    seen: dict[str, int] = {}
+    for i, (old_ref, tag) in enumerate(tags):
+        seen[tag] = seen.get(tag, 0) + 1
+        if seen[tag] > 1:
+            tags[i] = (old_ref, f"{tag}_{seen[tag]}")
     for old_ref, tag in tags:
         swaps[old_ref] = f"{folder}\\Map_{map_id}_{tag}.level.ot"
         if corpus.exists(PC.level_cooked_path(swaps[old_ref])):

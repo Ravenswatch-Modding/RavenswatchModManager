@@ -268,20 +268,35 @@ def asset_bytes(rel: str) -> bytes | None:
     """
     if p := _uncooked(rel):
         return p.read_bytes()
+    if rel.endswith(".glb"):
+        from .cooked_schemas import geometry as GEO
+
+        g = _cooked_geometry(rel)
+        return GEO._build_glb_preview(g) if g is not None else None
     key = _cooked_key(rel)
     data = _shipped_key(key) if key else None
     if not data:
         return None
     try:
-        if rel.endswith(".glb"):
-            from . import cooked
-            from .cooked_schemas import geometry as GEO
-
-            cf = cooked.parse(data)
-            g = GEO.parse_payload(b"".join(s.payload for s in cf.sections),
-                                  [len(s.payload) for s in cf.sections])
-            return GEO._build_glb_preview(g)
         return _texture_png(data)
+    except Exception:  # noqa: BLE001 — an undecodable asset only means less is drawn
+        return None
+
+
+def _cooked_geometry(rel: str):
+    """The install's cooked mesh for glb path `rel`, parsed; None if absent
+    or undecodable."""
+    key = _cooked_key(rel)
+    data = _shipped_key(key) if key else None
+    if not data:
+        return None
+    try:
+        from . import cooked
+        from .cooked_schemas import geometry as GEO
+
+        cf = cooked.parse(data)
+        return GEO.parse_payload(b"".join(s.payload for s in cf.sections),
+                                 [len(s.payload) for s in cf.sections])
     except Exception:  # noqa: BLE001 — an undecodable asset only means less is drawn
         return None
 
@@ -321,6 +336,12 @@ def submesh_count(rel: str) -> int:
     """How many ``submesh_<i>`` nodes the glb at `rel` has (the uncooker
     writes one per material slot; 0 when it cannot be read)."""
     import json
+    if not _uncooked(rel):
+        # From the install: count the parsed sub-meshes (the preview makes one
+        # node per non-empty one) instead of building and packing a whole glb
+        # for one number, for every multi-material mesh of a chapter.
+        g = _cooked_geometry(rel)
+        return 0 if g is None else sum(1 for sm in g.submeshes if sm.positions)
     data = asset_bytes(rel)
     if not data or data[:4] != b"glTF":
         return 0
@@ -580,14 +601,20 @@ def entity_parts(ref: str, depth: int = 0) -> tuple[tuple[Part, Matrix], ...]:
     data = _bytes("EntitySettings", ref)
     if not data:
         return ()
-    fx = tuple(p for path in _idle_effects(ref) for p in vfx_parts(path))
+    # Drawn from its own meshes, its children are not visited, so their
+    # effects (a torch's flame) come along here. Drawn FROM its children (or
+    # a level, or one variant of a selector), each child's entity_parts
+    # brings its own: adding them here as well drew every effect twice, and
+    # every variant's effects under a selector.
+    own_mesh = any(r == "3D" and p.lower().endswith(".fbx") for r, p in resource_refs(data))
+    fx = tuple(p for path in _idle_effects(ref, deep=own_mesh) for p in vfx_parts(path))
     return _entity_meshes(ref, data, depth) + fx[:MAX_VFX_SPRITES]
 
 
 @functools.lru_cache(maxsize=8192)
-def _idle_effects(ref: str, depth: int = 0) -> tuple[str, ...]:
-    """The idle effects an entity plays, its child entities' included (a
-    torch's flame lives in a child): each path once, in order."""
+def _idle_effects(ref: str, depth: int = 0, deep: bool = True) -> tuple[str, ...]:
+    """The idle effects an entity plays, its child entities' included when
+    ``deep`` (a torch's flame lives in a child): each path once, in order."""
     data = _bytes("EntitySettings", ref) if depth <= MAX_DEPTH else None
     if not data:
         return ()
@@ -595,7 +622,7 @@ def _idle_effects(ref: str, depth: int = 0) -> tuple[str, ...]:
     for r, path in resource_refs(data):
         if r == "FX" and path.lower().endswith(".vfx.ot") and idle_effect(path):
             out.append(path)
-        elif r == "EntitySettings" and path.lower() != ref.lower():
+        elif deep and r == "EntitySettings" and path.lower() != ref.lower():
             out.extend(_idle_effects(path, depth + 1))
     return tuple(dict.fromkeys(out))
 

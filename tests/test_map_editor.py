@@ -716,3 +716,45 @@ def test_a_terrain_layer_takes_the_mods_own_texture(editor, tmp_path):
     assert "minimap: art/minimap.png" in json.loads(out)["changes"]
     bad = {**body, "map": {**body["map"], "surfaces": {"R": "../x.png"}}}
     assert call("/api/save", bad, token=srv.token)[0] == 400
+
+
+def test_map_requests_with_bad_objects_or_scenery_adds_get_a_400(editor):
+    """Refused with a reason, not a 500 from the manifest writer."""
+    call, _port, srv = editor
+    ent = "DarkHills\\SceneryObjects_DarkHills\\Wall_Ruins_Block_Small_A.entity.ot"
+
+    def check(map_extra):
+        body = {"chapter": "DarkHills", "mod_id": "x-y", "edits": {},
+                "map": {"id": "M", "pool": {}, **map_extra}}
+        return call("/api/check", body, token=srv.token)
+    code, out = check({"objects": [{"entity": ent, "pos": [0, 0, 0], "a b": 1}]})
+    assert code == 400 and "unknown key" in str(out)
+    code, out = check({"objects": [{"entity": ent, "pos": [0, 0, 0], "texture": None}]})
+    assert code == 400 and "null" in str(out)
+    code, out = check({"scenery": {"Levels/x.level.ot": {"adds": [{"entity": ent}]}}})
+    assert code == 400 and "map.objects" in str(out)
+
+
+def test_toml_keys_from_a_request_are_quoted():
+    import tomllib
+
+    text = ME.manifest_toml("built", "", _DH, {}, {
+        "id": "Built", "play": True, "pool": {"add": [], "remove": []}, "place": {},
+        "terrain": [{"op": "raise", "x\n[mod]\nid": 1}]})
+    assert tomllib.loads(text)["mod"]["id"] == "built"
+
+
+def test_a_staged_file_changed_after_import_is_refused(editor):
+    import base64
+
+    from rsmm.cli.editor import maps
+    call, _port, srv = editor
+    code, out = call("/api/upload", {"name": "a.png", "data": base64.b64encode(
+        b"\x89PNG one").decode()}, token=srv.token)
+    sid = json.loads(out)["id"]
+    assert maps._staging().stat().st_mode & 0o077 == 0, "private to this user"
+    (maps._staging() / sid).write_bytes(b"\x89PNG two")
+    body = {"chapter": "DarkHills", "mod_id": "x-y", "edits": {},
+            "map": {"id": "M", "pool": {}}, "art": {"art/a.png": sid}}
+    code, out = call("/api/check", body, token=srv.token)
+    assert code == 400 and "changed since it was imported" in str(out)

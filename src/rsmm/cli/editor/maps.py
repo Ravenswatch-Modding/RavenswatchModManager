@@ -13,7 +13,9 @@ only exist on a clone. The page is ``pages/map.html``.
 
 from __future__ import annotations
 
+import atexit
 import base64
+import functools
 import hashlib
 import re
 import secrets
@@ -172,8 +174,17 @@ def _mod(req: Request) -> dict:
 # the mod's own art (models and textures the editor imported)
 # --------------------------------------------------------------------------
 
-#: Where an imported file waits until a save copies it into ``mods/<id>/art``.
-STAGING = Path(tempfile.gettempdir()) / "rsmm-map-editor-staging"
+@functools.cache
+def _staging() -> Path:
+    """Where an imported file waits until a save copies it into
+    ``mods/<id>/art``: a folder of this process's own (``mkdtemp`` makes it
+    0700), never a fixed name in the shared temp dir another local user could
+    create first and swap files in. Removed when the backend exits."""
+    d = Path(tempfile.mkdtemp(prefix="rsmm-map-editor-"))
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 #: A staged file's id: content hash + extension.
 _STAGED_ID = re.compile(r"^[0-9a-f]{32}\.(glb|png)$")
 #: Where a model or texture lives in a mod: ``art/[<folder>/...]<name>.glb|png``
@@ -197,8 +208,7 @@ def _upload(req: Request) -> dict:
     if not data.startswith(_MAGIC[ext]):
         raise Fail(400, f"that is not a .{ext} file")
     sid = f"{hashlib.sha256(data).hexdigest()[:32]}.{ext}"
-    STAGING.mkdir(parents=True, exist_ok=True)
-    (STAGING / sid).write_bytes(data)
+    (_staging() / sid).write_bytes(data)
     return {"id": sid}
 
 
@@ -211,9 +221,13 @@ def _as_art(body: dict) -> dict[str, Path]:
     for rel, sid in art.items():
         if not isinstance(rel, str) or not ART_PATH.match(rel):
             raise Fail(400, f"art: {rel!r} is not art/[folder/]<name>.glb or .png")
-        if not isinstance(sid, str) or not _STAGED_ID.match(sid) or not (STAGING / sid).is_file():
+        staged = _staging() / sid if isinstance(sid, str) and _STAGED_ID.match(sid) else None
+        if staged is None or not staged.is_file():
             raise Fail(400, f"art: {rel} was not imported in this session; import it again")
-        out[rel] = STAGING / sid
+        # The id is the content's hash: the file is still what was imported.
+        if hashlib.sha256(staged.read_bytes()).hexdigest()[:32] != sid.split(".")[0]:
+            raise Fail(400, f"art: {rel} changed since it was imported; import it again")
+        out[rel] = staged
     return out
 
 
@@ -263,6 +277,11 @@ def _as_map(body: dict) -> dict | None:
     objects = m.get("objects") or []
     if not isinstance(objects, list) or not all(isinstance(o, dict) for o in objects):
         raise Fail(400, "map.objects: expected a list of objects")
+    from rsmm.sdk.kinds.maps import _OBJECT_KEYS
+    for n, o in enumerate(objects):
+        if set(o) - _OBJECT_KEYS:
+            raise Fail(400, f"map.objects[{n}]: unknown key(s) {sorted(set(o) - _OBJECT_KEYS)}")
+        _no_null(o, f"map.objects[{n}]")
     surfaces = m.get("surfaces") or {}
     if not isinstance(surfaces, dict) or not all(
             k in ("base", "R", "G", "B", "A") and isinstance(v, str) and ART_PATH.match(v)
@@ -280,6 +299,12 @@ def _as_map(body: dict) -> dict | None:
     blank = m.get("blank")
     if blank is not None and (isinstance(blank, bool) or not isinstance(blank, (int, float))):
         raise Fail(400, "map.blank: expected the flat ground's height in metres")
+    _no_null(terrain, "map.terrain")
+    sc = _as_scenery({"scenery": m.get("scenery")}) if m.get("scenery") else {}
+    # The manifest writes a clone's scenery as moves / removes only: an add
+    # there would be lost (and failed the read-back check as a 500).
+    if any("adds" in e for e in sc.values()):
+        raise Fail(400, "map.scenery: a map's added objects go in map.objects, not scenery adds")
     return {"id": str(m.get("id", "")).strip(), "play": bool(m.get("play")),
             "pool": {k: list(pool.get(k) or []) for k in ("add", "remove")},
             "place": place, "terrain": terrain,
@@ -288,7 +313,20 @@ def _as_map(body: dict) -> dict | None:
             **({"surfaces": dict(surfaces)} if surfaces else {}),
             **({"tiling": {k: float(v) for k, v in tiling.items()}} if tiling else {}),
             **({"minimap": minimap} if minimap else {}),
-            **({"scenery": _as_scenery({"scenery": m.get("scenery")})} if m.get("scenery") else {})}
+            **({"scenery": sc} if sc else {})}
+
+
+def _no_null(v, what: str) -> None:
+    """Refuse a null anywhere in ``v``: TOML has none, so the manifest
+    writer would fail on it as an internal error."""
+    if v is None:
+        raise Fail(400, f"{what}: null is not a value")
+    if isinstance(v, dict):
+        for k, x in v.items():
+            _no_null(x, f"{what}.{k}")
+    elif isinstance(v, list):
+        for i, x in enumerate(v):
+            _no_null(x, f"{what}[{i}]")
 
 
 def _as_scenery(body: dict) -> dict:
@@ -298,6 +336,7 @@ def _as_scenery(body: dict) -> dict:
     if not isinstance(sc, dict) or not all(
             isinstance(k, str) and isinstance(v, dict) for k, v in sc.items()):
         raise Fail(400, "scenery: expected {level: {moves, removes, adds}}")
+    _no_null(sc, "scenery")
     return {lv: {k: e[k] for k in ("moves", "removes", "adds") if e.get(k)}
             for lv, e in sc.items() if any(e.get(k) for k in ("moves", "removes", "adds"))}
 

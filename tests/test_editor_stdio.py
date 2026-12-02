@@ -81,3 +81,18 @@ def test_prints_do_not_corrupt_frames(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(app, "handle", noisy)
     got = _run(tmp_path, {"id": 1, "method": "GET", "target": "/map/api/nope"})
     assert got[1][0]["status"] == 404
+
+
+def test_a_cancel_for_a_finished_or_unknown_request_is_not_kept(tmp_path):
+    """Only requests in flight can be cancelled: a late cancel would otherwise
+    stay in the set for the rest of the session."""
+    import io
+
+    from rsmm.cli.editor import stdio
+    pipe = stdio.Pipe(io.BytesIO(), mods=tmp_path)
+    req = {"id": 3, "method": "GET", "target": "/map/api/nope"}
+    parsed = pipe.handle_line(json.dumps(req).encode())
+    pipe.run_one(*parsed)
+    for rid in (3, 12345):
+        pipe.handle_line(json.dumps({"cancel": rid}).encode())
+    assert not pipe._cancelled and not pipe._active

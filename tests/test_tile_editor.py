@@ -221,3 +221,14 @@ def test_a_blank_tile_saved_before_anything_is_placed_is_written(tmp_path):
     assert (tmp_path / "blank-tile" / "pois" / TE.poi_id(TILE)).is_dir()
     st, _h, out = b.request("GET", "/map/api/t3/mod?id=blank-tile")
     assert json.loads(out)["tiles"][TILE]["blank"]["kinds"] == ["Crystal"]
+
+
+def test_a_move_that_only_turns_keeps_the_objects_own_scale():
+    """No ``scale`` on a move means "keep it": not 1.0, which shrank a shipped
+    1.3x object that was only rotated. A new place still defaults to 1.0."""
+    h = 0.5 ** 0.5
+    edit = TE.clean_edit({"own": True, "move": [{"entity": PROP, "at": [0, 0, 0], "pos": [1, 0, 1],
+                                    "quat": [0, h, 0, h]}]})
+    assert "quat" in edit["move"][0] and "scale" not in edit["move"][0]
+    placed = TE.clean_places([{"entity": PROP, "pos": [0, 0, 0], "quat": [0, h, 0, h]}])
+    assert placed[0]["scale"] == 1.0

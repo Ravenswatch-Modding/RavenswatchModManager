@@ -757,6 +757,13 @@ def _q(s: str) -> str:
     return json.dumps(str(s), ensure_ascii=False)
 
 
+def _key(k) -> str:
+    """A TOML key: bare when it may be, quoted otherwise, so a key from a
+    request can never end the line or add a table of its own."""
+    k = str(k)
+    return k if re.fullmatch(r"[A-Za-z0-9_-]+", k) else _q(k)
+
+
 def _val(v) -> str:
     if isinstance(v, bool):
         return "true" if v else "false"
@@ -808,7 +815,7 @@ def _edit_lines(table: str, edits: dict) -> list[str]:
         scalars = {k: v for k, v in ke.items() if k != "footprints"}
         if scalars:
             lines += ["", f"[{table}.kinds.{_q(kname)}]"]
-            lines += [f"{k} = {_val(v)}" for k, v in scalars.items()]
+            lines += [f"{_key(k)} = {_val(v)}" for k, v in scalars.items()]
         if ke.get("footprints"):
             lines += ["", f"[{table}.kinds.{_q(kname)}.footprints]"]
             lines += [f"{_q(g)} = {_val(on)}" for g, on in ke["footprints"].items()]
@@ -915,7 +922,7 @@ def manifest_toml(mod_id: str, name: str, chapter: Chapter, edits: dict,
         if as_map.get("play"):
             lines.append(f"chapter = {index}")
         pool = as_map.get("pool") or {}
-        parts = [f"{k} = [{', '.join(_q(_pool_name(p)) for p in pool[k])}]"
+        parts = [f"{_key(k)} = [{', '.join(_q(_pool_name(p)) for p in pool[k])}]"
                  for k in ("add", "remove") if pool.get(k)]
         if parts:
             lines.append(f"pool    = {{ {', '.join(parts)} }}")
@@ -927,24 +934,24 @@ def manifest_toml(mod_id: str, name: str, chapter: Chapter, edits: dict,
         if as_map.get("minimap"):
             lines.append(f"minimap = {_q(as_map['minimap'])}")
         if as_map.get("surfaces"):
-            inner = ", ".join(f"{k} = {_q(v)}" for k, v in sorted(as_map["surfaces"].items()))
+            inner = ", ".join(f"{_key(k)} = {_q(v)}" for k, v in sorted(as_map["surfaces"].items()))
             lines.append(f"surfaces = {{ {inner} }}")
         if as_map.get("tiling"):
-            inner = ", ".join(f"{k} = {_val(float(v))}"
+            inner = ", ".join(f"{_key(k)} = {_val(float(v))}"
                               for k, v in sorted(as_map["tiling"].items()))
             lines.append(f"tiling  = {{ {inner} }}")
         for st in as_map.get("terrain") or []:
             lines += ["", "[[content.terrain]]"]
-            lines += [f"{k} = {_q(v) if isinstance(v, str) else _val(v)}" for k, v in st.items()]
+            lines += [f"{_key(k)} = {_toml_value(v)}" for k, v in st.items()]
         for ob in as_map.get("objects") or []:
             lines += ["", "[[content.objects]]"]
-            lines += [f"{k} = {_toml_value(v)}" for k, v in ob.items()]
+            lines += [f"{_key(k)} = {_toml_value(v)}" for k, v in ob.items()]
         # The base's own objects, moved / sunk on the clone's copy of their level.
         for level, e in sorted((as_map.get("scenery") or {}).items()):
             for section in ("moves", "removes"):
                 for oid, spec in sorted((e.get(section) or {}).items(), key=lambda kv: int(kv[0])):
                     lines += ["", f'[content.scenery.{_q(level)}.{section}."{int(oid)}"]']
-                    lines += [f"{k} = {_toml_value(v)}" for k, v in spec.items()]
+                    lines += [f"{_key(k)} = {_toml_value(v)}" for k, v in spec.items()]
         lines += _edit_lines("content.tilegen", edits)
     for level, e in sorted(scenery.items()):
         lines += _scenery_lines(chapter, level, e)
@@ -986,7 +993,7 @@ def _toml_value(v) -> str:
     if isinstance(v, list):
         return "[" + ", ".join(_toml_value(x) for x in v) + "]"
     if isinstance(v, dict):
-        return "{ " + ", ".join(f"{k} = {_toml_value(x)}" for k, x in v.items()) + " }"
+        return "{ " + ", ".join(f"{_key(k)} = {_toml_value(x)}" for k, x in v.items()) + " }"
     return _val(v)
 
 
@@ -998,10 +1005,10 @@ def _scenery_lines(chapter: Chapter, level: str, e: dict) -> list[str]:
     for section in ("moves", "removes"):
         for oid, spec in sorted((e.get(section) or {}).items(), key=lambda kv: int(kv[0])):
             out += ["", f'[content.{section}."{int(oid)}"]']
-            out += [f"{k} = {_q(v) if isinstance(v, str) else _val(v)}" for k, v in spec.items()]
+            out += [f"{_key(k)} = {_toml_value(v)}" for k, v in spec.items()]
     for a in e.get("adds") or []:
         out += ["", "[[content.adds]]"]
-        out += [f"{k} = {_q(v) if isinstance(v, str) else _val(v)}" for k, v in a.items()]
+        out += [f"{_key(k)} = {_toml_value(v)}" for k, v in a.items()]
     return out
 
 

@@ -155,9 +155,12 @@ def _num(v, what: str, lo: float, hi: float) -> float:
     return float(v)
 
 
-def _xf(p: dict, what: str) -> dict:
+def _xf(p: dict, what: str, *, default_scale: bool = True) -> dict:
     """``yaw`` or ``quat = [x, y, z, w]``, and ``scale`` (one number or
-    ``[x, y, z]``), as the poi kind's ``places`` / ``move`` read them."""
+    ``[x, y, z]``), as the poi kind's ``places`` / ``move`` read them.
+    ``default_scale``: a rotation without a scale gets 1.0 (a new place).
+    Off for a move, where a missing scale means "keep the object's own":
+    filling in 1.0 there shrank a turned 1.3x object to 1.0."""
     out = {}
     if "quat" in p:
         q = p["quat"]
@@ -175,7 +178,7 @@ def _xf(p: dict, what: str) -> dict:
         if len(sc) != 3:
             raise TileEditError(f"{what}: scale is one number or three")
         out["scale"] = [round(_num(v, f"{what} scale", *_SCALE_RANGE), 4) for v in sc]
-    elif "scale" in p or "yaw" in out or "quat" in out:
+    elif "scale" in p or (default_scale and ("yaw" in out or "quat" in out)):
         out["scale"] = round(_num(sc, f"{what} scale", *_SCALE_RANGE), 4)
     return out
 
@@ -261,7 +264,8 @@ def clean_edit(edit) -> dict:
                     "pos": _xyz(m.get("pos") if isinstance(m, dict) else None,
                                 f"moved object {i + 1} pos"),
                     # A turned or resized object also carries its rotation / scale.
-                    **_xf({k: m[k] for k in ("quat", "scale") if k in m}, f"moved object {i + 1}")}
+                    **_xf({k: m[k] for k in ("quat", "scale") if k in m}, f"moved object {i + 1}",
+                          default_scale=False)}
                    for i, m in enumerate(edit.get("move") or [])]
     if len(out["remove"]) + len(out["move"]) > 512:
         raise TileEditError("at most 512 removed or moved objects per tile")
