@@ -100,3 +100,32 @@ def test_playtest_reads_generations_and_counts_each_pin():
     assert out["missing"] == ["Dark_Hills/3x3_Crystal_01"]
     assert out["extra"] == ["Tiles\\Dark_Hills\\40x40_Story_01.tiledef.ot"]
     assert not out["ok"]
+
+
+@needs_corpus
+def test_place_links_drop_a_pinned_tiles_surface_asks(tmp_path):
+    from rsmm.cli.editor import map_report
+    from rsmm.engine import map_editor as ME
+    from rsmm.engine import tile_cook as TC
+    from rsmm.sdk.content import ContentDef
+    from rsmm.sdk.kinds import maps as map_kind
+    tg = ME.load(ME.find_chapter("DarkHills"))
+    edits = {"kinds": {k: {"count": 0} for k in tg.kind_names},
+             "fill": {g: [] for g in tg.size_names},
+             "remove_slots": {str(i): list(s.pos) for i, s in tg.slots.items() if s.kinds},
+             "add_slots": [{"group": "40x40", "pos": [0.0, 0.0, 0.0]}]}
+    house = "Dark_Hills/40x40_Straw_House"          # asks 2 StrawReserve + 15 materials
+    as_map = {"id": "Links_Check", "play": False, "pool": {"add": [], "remove": []},
+              "place": {"new0": house}, "terrain": [], "blank": 0.0,
+              "place_links": "underground"}
+    text = ME.manifest_toml("mm", "", ME.find_chapter("DarkHills"), edits, as_map)
+    assert 'place_links = "underground"' in text
+    (tmp_path / "mm").mkdir()
+    (tmp_path / "mm" / "manifest.toml").write_text(text)
+    assert not any("asks for" in w for w in map_report.report(tmp_path, "mm")["warnings"])
+    block = map_report._block(text)
+    out = tmp_path / "out"
+    fields = {k: v for k, v in block.items() if k not in ("kind", "id")}
+    map_kind.emit("mm", ContentDef("map", block["id"], fields), out)
+    copy = next(out.rglob("*Links_Check_P1_*.tiledef.ot.DtTileDefinition.gen"))
+    assert TC.read(copy.read_bytes()).children == []

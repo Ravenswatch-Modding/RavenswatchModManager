@@ -115,7 +115,8 @@ def _other_chapter_mods(mods_dir: Path, mod_id: str, chapter: int | None) -> lis
     return out
 
 
-def recipe_report(tg: TG.TileGen, place: dict[str, str]) -> tuple[list[dict], list[str]]:
+def recipe_report(tg: TG.TileGen, place: dict[str, str],
+                  links: str = "all") -> tuple[list[dict], list[str]]:
     """``(slots, warnings)`` for a built recipe and the mod's ``place`` table."""
     warnings: list[str] = []
     names = tg.kind_names
@@ -164,13 +165,17 @@ def recipe_report(tg: TG.TileGen, place: dict[str, str]) -> tuple[list[dict], li
 
     whole = len(tg.spawner.whole_map.slots)
     free = sum(open_slots.values())
+    rooms = 0
     for t in dict.fromkeys(tiles):
         td = _tile(t)
         if td is None:
             continue
         for c in _constraints(td):
+            if links == "none" or (links == "underground" and c.flag != 1):
+                continue   # the placed copy drops this block (maps.place_links)
             want = "+".join(c.required) or "any"
             if c.flag == 1:
+                rooms += c.count
                 warnings.append(f"{t} asks for {c.count} underground {want} tile(s) in an "
                                 f"off-map slot ({whole} exist), on top of the pins")
             elif free:
@@ -179,6 +184,9 @@ def recipe_report(tg: TG.TileGen, place: dict[str, str]) -> tuple[list[dict], li
             else:
                 warnings.append(f"{t} asks for {c.count} {want} tile(s) on the map; no "
                                 f"unpinned slot is left, so none can land")
+    if rooms > whole:
+        warnings.append(f"the pins ask for {rooms} underground rooms but the map has "
+                        f"{whole} off-map slots; {rooms - whole} entrance(s) lead nowhere")
     return slots, warnings
 
 
@@ -198,7 +206,8 @@ def report(mods_dir: Path, mod_id: str) -> dict:
             raw = f.read_bytes()
             stem = f.name.split(".", 1)[0]
             if stem.endswith("_TileGeneration"):
-                slots, warnings = recipe_report(TG.read(raw), place)
+                slots, warnings = recipe_report(TG.read(raw), place,
+                                                 block.get("place_links", "all"))
             elif stem.endswith("_Terrain"):
                 ground = _ground(raw)
             else:

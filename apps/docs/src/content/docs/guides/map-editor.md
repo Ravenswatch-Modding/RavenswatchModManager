@@ -174,6 +174,13 @@ an AI agent can do the same work without clicking.
   what else was. `--launch` starts the game, `--json` prints JSON, and it
   exits 0 only when every pinned tile was placed exactly once. Turn the probe
   off after with `rsmm disable rsmm-playtest-probe`.
+- **Pins and the tiles they pull in:** a pinned tile keeps its own links. A
+  pinned Start still asks for a Story tile, and a pig house asks for 15
+  material tiles, and the generator piles them onto the map. Set
+  `place_links = "underground"` on the map to keep only the off-map rooms an
+  entrance needs, or `"none"` to drop every link. Never pin an underground
+  room itself: its entrance brings it in off-map. `/map/api/report` warns when
+  the entrances ask for more rooms than the map has off-map slots.
 
 Several map mods can be enabled together: `rsmm apply` merges the chapter list,
 so each chapter plays its own map. Two mods on the same chapter: the later one
