@@ -412,7 +412,11 @@ same editors also run in the browser with no install:
 `item-editor`, `talent-editor` and `ability-editor` still work: each opens
 this editor on its tab. Maps are edited in the native map editor
 (`apps/map-editor`, built with `cargo run --release` there), which runs this
-CLI as `rsmm editor --stdio` for its data.
+CLI as `rsmm editor --stdio` for its data. `rsmm editor --call METHOD ROUTE [BODY]` answers one of those requests and
+exits, for scripts and agents (`--call GET /routes` lists them all), and
+`rsmm playtest <mod>` checks in game that a map's pinned tiles each place
+once: see
+[Driving it from a script or an agent](/guides/map-editor/#driving-it-from-a-script-or-an-agent).
 
 The tab bar names the install the editor reads. When none is found, every tab
 says so and shows the `--game-dir` command to start it with; the folder can be

@@ -520,6 +520,10 @@ class TileGen:
     # A shipped placeable slot, kept from `read` so `add_slot` still has its
     # class indices after every placeable slot was removed (a blank chapter).
     slot_template: Slot | None = field(default=None, repr=False, compare=False)
+    # Highest id ever handed out, so a removed slot's id is never reused: a
+    # new slot must not look like a shipped one (`maps._place_tiles` tells
+    # added slots apart from shipped ones by id).
+    top_id: int = field(default=0, repr=False, compare=False)
 
     @property
     def kind_names(self) -> list[str]:
@@ -584,7 +588,7 @@ def read(level_bytes: bytes) -> TileGen:
         raise TileGenError("not a tile-generation level: no spawner settings")
     tmpl = next((s for s in slots.values() if s.kinds), None)
     tg = TileGen(spawner=spawner, kinds=kinds, sizes=sizes, slots=slots,
-                 slot_template=tmpl)
+                 slot_template=tmpl, top_id=max([*kinds, *sizes, *slots]))
     validate(tg)
     return tg
 
@@ -745,8 +749,9 @@ def _rebuild(cf, sec: bytes, inner: bytes, g, names: list[str], tg: TileGen) -> 
 # --------------------------------------------------------------------------
 
 def _new_id(tg: TileGen) -> int:
-    """A provisional id past every existing one; `write` renumbers."""
-    return max([*tg.kinds, *tg.sizes, *tg.slots]) + 1
+    """A provisional id past every one that existed; `write` renumbers."""
+    tg.top_id = max([*tg.kinds, *tg.sizes, *tg.slots, tg.top_id]) + 1
+    return tg.top_id
 
 
 def add_slot(tg: TileGen, group: str, pos: tuple[float, float, float],

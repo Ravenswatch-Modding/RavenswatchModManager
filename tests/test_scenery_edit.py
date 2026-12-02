@@ -137,7 +137,9 @@ def test_kind_emit_and_manifest_round_trip(chapter, shipped, tmp_path):
     text = ME.manifest_toml("my-scenery", "", chapter, {}, None, {LEVEL: edits})
     data = tomllib.loads(text)
     assert data["mod"]["experimental"] is True
-    assert data["mod"]["multiplayer_scope"] == "deterministic-shared"
+    # Scenery is loaded by every player: no host-authoritative claim, so the
+    # scope is left for `rsmm pack` to derive (deterministic-shared).
+    assert "multiplayer_scope" not in data["mod"]
     assert [c["kind"] for c in data["content"]] == ["scenery"]  # no empty tilegen block
     assert ME.read_manifest(text)["scenery"] == {LEVEL: edits}
 

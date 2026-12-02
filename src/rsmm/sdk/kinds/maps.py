@@ -96,8 +96,9 @@ Emits the clone ``Definitions/Maps/<id>.mapdef.ot...gen`` and its own
 ``<id>.mapdef.UsedRscCache.ot`` (a mapdef whose name has no cache preloads none
 of its tiles, so nothing is placed). With ``chapter``, also overrides
 ``All_Chapters`` in place (the proven route for game-mode edits) and adds the
-clone to its cache. That override is a whole-file replacement, so it conflicts
-with a ``game_mode`` edit in another mod: last writer wins.
+clone to its cache. ``rsmm apply`` merges every mod's All_Chapters record by
+record (`content_merge.merge_game_mode`), so maps on different chapters and a
+``game_mode`` reorder all survive; two mods on the SAME chapter: the later wins.
 
 PROVEN IN GAME 2026-09-19: chapter 0 took the resref branch and resolved to the
 clone (a fifth oCDtMapDefinition, not the vanilla pointer), and the run started

@@ -181,9 +181,13 @@ def test_a_slot_can_be_added_after_every_placeable_slot_is_removed():
     new slot's class indices must still come from somewhere (was StopIteration)."""
     raw = _levels()[0].read_bytes()
     tg = TG.read(raw)
+    before = set(tg.slots)
     for sid in [i for i, s in tg.slots.items() if s.kinds]:
         TG.remove_slot(tg, sid)
-    TG.add_slot(tg, "40x40", (1.0, 0.0, 2.0), {"Start": True})
+    new = TG.add_slot(tg, "40x40", (1.0, 0.0, 2.0), {"Start": True})
+    # A removed slot's id is never reused: `maps._place_tiles` finds added
+    # slots by `set(slots) - before` (a reused id made `place` miss "new0").
+    assert new not in before
     back = TG.read(TG.write(raw, tg))
     assert [s.pos for s in back.slots.values() if s.kinds] == [(1.0, 0.0, 2.0)]
 

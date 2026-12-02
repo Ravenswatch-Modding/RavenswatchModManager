@@ -127,3 +127,54 @@ take any rotation and per-axis scale. **Empty this tile** starts a tile from
 scratch: everything but its enemies, camp reward, terrain shapes and reward
 pedestal is removed, and it keeps the size, kind and ground of the tile you
 opened.
+
+## Driving it from a script or an agent
+
+Everything the window does goes through `rsmm editor` routes, so a script or
+an AI agent can do the same work without clicking.
+
+- **Find out what it can do:** `rsmm editor --call GET /routes` lists every
+  route with what it is for.
+- **Ask or save:** `rsmm editor --call METHOD ROUTE [BODY]` answers one request
+  and exits, with the window's own routes and checks. `BODY` is JSON, `@file`
+  or `-` for stdin. The exit code is 0 when the request worked.
+
+  ```sh
+  ./rsmm editor --call GET /map/api/state                      # chapters and saved editor mods
+  ./rsmm editor --call GET /map/api/catalog                    # every tile: biome, size, flags
+  ./rsmm editor --call GET "/map/api/recipe?chapter=DarkHills" # a chapter's slots, kinds, fill
+  ./rsmm editor --call GET "/map/api/mod?id=my-map"            # what a saved mod holds
+  ./rsmm editor --call POST /map/api/check @save.json          # what a save would change
+  ./rsmm editor --call POST /map/api/save @save.json           # write mods/<mod_id>/manifest.toml
+  ```
+
+  A save body is `{chapter, mod_id, name, edits, map}`: `edits` is the recipe
+  (`kinds`, `fill`, `remove_slots`, `add_slots`, ...), `map` is
+  `{id, play, blank, place, objects, terrain, ...}` as the `map` kind takes it.
+  The save is refused if the map does not cook, so nothing broken is written.
+- **Change a saved mod a little:** `POST /map/api/edit` takes
+  `{id, ops, check}`. Each op is `{op: "set" | "add" | "remove", path, value}`,
+  and `path` walks the document `/map/api/mod` returns
+  (`map/objects/3/pos`, `edits/kinds/Camp/count`, `map/place/new4`). With
+  `check: true` it only reports what would change.
+- **Check what it builds into:** `GET /map/api/report?id=<mod>` builds the mod
+  the way `rsmm apply` does and reads it back: the objects still standing on
+  the map, the ground's height range, every slot and the tile pinned to it,
+  and warnings about what generation could still add (a kind with a count, a
+  fill, a tile pinned twice, a tile that asks for more tiles, another mod on
+  the same chapter).
+- **Look at the result:** `rsmm-map-editor --mod <id> --snapshot out.png` opens
+  a saved mod, draws its pinned tiles on their slots, writes the 3D view to a
+  PNG and quits. `--view x,z,distance` aims the camera. `--ui-snapshot out.png`
+  captures the whole window, panels included, and `--ui-click x,y`
+  (repeatable) clicks before it.
+- **Check it in the game:** `rsmm playtest <mod>` installs the mod with a small
+  probe that logs every tile map generation places, then waits for you to
+  reach the chapter and reports which pinned tiles were placed, how often, and
+  what else was. `--launch` starts the game, `--json` prints JSON, and it
+  exits 0 only when every pinned tile was placed exactly once. Turn the probe
+  off after with `rsmm disable rsmm-playtest-probe`.
+
+Several map mods can be enabled together: `rsmm apply` merges the chapter list,
+so each chapter plays its own map. Two mods on the same chapter: the later one
+wins.
