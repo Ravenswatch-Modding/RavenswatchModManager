@@ -2026,11 +2026,11 @@ int lua_ui_state_arm(lua_State* L) {
 
 // rsmm._internal.ui_state_count(kind) -> open count, or nil + why ("not armed",
 //   or "unknown book mode" when the book's visibility cannot be read)
-//   kind: "menu" | "book" | "modal" | "loading" | "page" | "root"
+//   kind: "menu" | "book" | "modal" | "loading" | "page" | "root" | "cinematic"
 int lua_ui_state_count(lua_State* L) {
     UiKind kind;
     if (!ui_kind_from_name(luaL_checkstring(L, 1), &kind))
-        return luaL_argerror(L, 1, "kind is menu, book, modal, loading, page or root");
+        return luaL_argerror(L, 1, "kind is menu, book, modal, loading, page, root or cinematic");
     const int n = ui_state_count(kind);
     if (n >= 0) {
         lua_pushinteger(L, n);
@@ -2041,7 +2041,7 @@ int lua_ui_state_count(lua_State* L) {
     return 2;
 }
 
-// rsmm._internal.ui_state_open() -> { {kind, class, ptr}, ... } oldest first
+// rsmm._internal.ui_state_open() -> { {kind, class, ptr[, flow]}, ... } oldest first
 int lua_ui_state_open(lua_State* L) {
     const auto open = ui_state_open();
     lua_createtable(L, static_cast<int>(open.size()), 0);
@@ -2053,6 +2053,10 @@ int lua_ui_state_open(lua_State* L) {
         lua_setfield(L, -2, "class");
         lua_pushinteger(L, static_cast<lua_Integer>(open[i].ptr));
         lua_setfield(L, -2, "ptr");
+        if (open[i].flow) {
+            lua_pushstring(L, open[i].flow);
+            lua_setfield(L, -2, "flow");
+        }
         lua_rawseti(L, -2, static_cast<int>(i) + 1);
     }
     return 1;

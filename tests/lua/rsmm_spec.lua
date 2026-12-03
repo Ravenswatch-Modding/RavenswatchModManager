@@ -12281,7 +12281,7 @@ end
 do
     check(type(R.ui) == "table", "R.ui is loaded")
     local arm_calls, armed = 0, false
-    local counts = { menu = 0, book = 0, modal = 0, loading = 0, page = 0, root = 0 }
+    local counts = { menu = 0, book = 0, modal = 0, loading = 0, page = 0, root = 0, cinematic = 0 }
     local book_name, book_why, page_label = nil, nil, nil
     I.ui_state_arm = function()
         arm_calls = arm_calls + 1
@@ -12354,6 +12354,25 @@ do
     check(R.ui.is_open("root") == true and R.ui.count("root") == 2, "root is a valid kind")
     counts.root = 0
     check(R.ui.open()[1].class == "EscapeGameMenu", "open() lists the controllers")
+    check(R.ui.is_open("cinematic") == false and R.ui.count("cinematic") == 0, "cinematic is a valid kind")
+    counts.cinematic = 1
+    check(R.ui.is_open("cinematic") == true and R.ui.count("cinematic") == 1, "an open cinematic counts")
+    check(R.ui.any() == false, "a cinematic alone is not in any()'s default kinds")
+    counts.cinematic = 0
+    local open_prev = I.ui_state_open
+    I.ui_state_open = function()
+        return { { kind = "menu", class = "SelectionMenu", ptr = 0x40, flow = "talent" } }
+    end
+    check(R.ui.open()[1].flow == "talent", "open() passes a SelectionMenu flow through")
+    I.ui_state_open = function()
+        return { { kind = "loading", class = "QuitLoading", ptr = 0x50 } }
+    end
+    check(R.ui.open()[1].class == "QuitLoading" and R.ui.open()[1].kind == "loading",
+          "open() lists QuitLoading as kind loading")
+    counts.loading = 1
+    check(R.ui.is_open("loading") == true, "an open QuitLoading counts under loading")
+    counts.loading = 0
+    I.ui_state_open = open_prev
     -- page(): the native's answer, not a scan of open()
     check(R.ui.page() == nil, "no book / page: page() is nil")
     I.ui_state_open = function()
@@ -12380,6 +12399,9 @@ do
     got = nil
     fire("ui:open", { kind = "book", class = "BookMenu", ptr = 0x10, which = "settings" })
     check(got and got.kind == "book" and got.which == "settings", "a book ui:open carries which")
+    got = nil
+    fire("ui:open", { kind = "menu", class = "SelectionMenu", ptr = 0x40, flow = "chest" })
+    check(got and got.flow == "chest", "a SelectionMenu ui:open carries flow")
     R.off(id)
     I.ui_state_arm, I.ui_state_count, I.ui_state_open = nil, nil, nil
     I.ui_state_book, I.ui_state_page = nil, nil

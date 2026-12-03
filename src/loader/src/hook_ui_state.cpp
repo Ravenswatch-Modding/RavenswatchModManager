@@ -3,6 +3,7 @@
 // (EntityComponent_RunActivate / EntityComponent_RunDeactivate).
 
 #include "hook_ui_state.h"
+#include "ui_event_order.h"
 
 #include <windows.h>
 
@@ -46,6 +47,7 @@ UiClass g_classes[] = {
     {"oCDtEntityCpntMainMenuUiController",           "MainMenu",          UiKind::Root, 0},
     {"oCDtEntityCpntSelectionMenuUiController",      "SelectionMenu",     UiKind::Menu, 0},
     {"oCDtEntityCpntSandmanMenuUiController",        "SandmanMenu",       UiKind::Menu, 0},
+    // The map screen opens InventoryMenu (probe run, 2026-12-01).
     {"oe::dt::InventoryMenuUiControllerEntityCpnt",  "InventoryMenu",     UiKind::Menu, 0},
     {"oe::dt::MagicMirrorMenuUiControllerEntityCpnt", "MagicMirrorMenu",  UiKind::Menu, 0},
     {"oe::dt::SocialOptionsMenuUiControllerEntityCpnt", "SocialOptionsMenu", UiKind::Menu, 0},
@@ -75,6 +77,7 @@ UiClass g_classes[] = {
     {"oe::dt::EntityCpntRecapBookPage",              "RecapPage",         UiKind::Page, 0},
     {"oe::dt::EntityCpntPlayerResultStatBookPage",   "ResultStatsPage",   UiKind::Page, 0},
     {"oe::dt::EntityCpntBookScoreUiController",      "ScorePage",         UiKind::Page, 0},
+    {"oCDtEntityCpntCinematicUiController",          "Cinematic",         UiKind::Cinematic, 0},
 };
 constexpr std::size_t kClassCount = sizeof(g_classes) / sizeof(g_classes[0]);
 
@@ -90,6 +93,16 @@ Run_t g_real_deactivate = nullptr;
 
 using SetModeState_t = void (*)(void*, void*, void*, void*);
 SetModeState_t g_real_set_mode = nullptr;
+
+using SkillSelState_t = void (*)(void*, std::int32_t);
+SkillSelState_t g_real_skill_sel = nullptr;
+
+// LevelGs state-machine detours (quit-to-menu loading); all arguments pass through.
+using LevelGsState_t = void (*)(void*, std::int32_t, float*);
+using LevelGsLeave_t = void (*)(void*, void*);
+LevelGsState_t g_real_spawn_ui_out = nullptr;
+LevelGsState_t g_real_despawn_ui_out = nullptr;
+LevelGsLeave_t g_real_leave = nullptr;
 
 // BookMenu's mode state machine sits at BM+0x68; the page fields are b9c3
 // offsets (static RE 2026-11-14): current page BM+0x1e0, and a page's open
@@ -190,6 +203,7 @@ std::uintptr_t find_vftable(std::uintptr_t base, const Section& rdata, const Sec
 struct Tracked {
     std::uintptr_t ptr;
     const UiClass* cls;
+    const char* flow = nullptr;    // SelectionMenu only
 };
 
 struct Pending {
@@ -197,6 +211,8 @@ struct Pending {
     std::uintptr_t ptr;
     const UiClass* cls;
     const char* which = nullptr;   // book events only: "main", "settings", ...
+    const char* flow = nullptr;    // SelectionMenu opens only
+    DWORD tid = 0;                 // queuing thread; 0 = any thread may flush
 };
 
 std::mutex g_mu;                  // guards g_open, g_pending
@@ -206,11 +222,42 @@ std::vector<Pending> g_pending;   // events waiting for the outermost runner
 // component, because a UI controller is often activated inside a non-UI
 // component's activation (a state's listeners), whose runner does not match.
 std::atomic<bool> g_dirty{false};
+// Bumped under g_mu when an event is queued or drained. A thread whose last
+// flush saw this generation has nothing new to drain, so it skips the lock.
+std::atomic<std::uint64_t> g_gen{1};
+thread_local std::uint64_t t_seen_gen = 0;
+
+// Caller holds g_mu.
+inline void mark_dirty_locked() {
+    g_dirty.store(true, std::memory_order_release);
+    g_gen.fetch_add(1, std::memory_order_acq_rel);
+}
 
 // The BookMenu class entry (kind Root), set at arm time; null until then.
 const UiClass* g_book_cls = nullptr;
+// The quit-to-menu loading class: not in g_classes, so the runners never match
+// it (a LevelGs has no UI vftable or +0x64 active bit).
+UiClass g_quit_cls = {"oe::dt::LevelGs", "QuitLoading", UiKind::Loading, 0};
+// The LevelGs whose quit-to-menu fade is open, or 0. Held outside g_open:
+// prune_locked would drop it as "not active". Guarded by g_mu.
+std::uintptr_t g_quit_ptr = 0;
+std::uintptr_t g_quit_vft = 0;   // g_quit_ptr's vftable when it opened
+constexpr std::size_t kLevelGsDoneOff = 0x30;   // set to 1 when DespawnUiOut's timer expires
+
+// The SelectionMenu class entry; null until armed.
+const UiClass* g_selection_cls = nullptr;
+// Vftable of oCDtEntityCpntMagicalObjectsDrop (not a UI class); 0 = not found.
+std::uintptr_t g_drop_vft = 0;
 
 thread_local int t_depth = 0;     // runner nesting on this thread
+// Which flow is activating on this thread: "talent", "chest" or null.
+thread_local const char* t_flow = nullptr;
+
+struct FlowScope {
+    const char* prev;
+    explicit FlowScope(const char* flow) : prev(t_flow) { t_flow = flow; }
+    ~FlowScope() { t_flow = prev; }
+};
 
 inline const UiClass* match(void* cpnt) {
     // The runner's first act is to read through `cpnt`, so the component
@@ -238,27 +285,47 @@ void record(void* cpnt, const UiClass* cls) {
     const auto ptr = reinterpret_cast<std::uintptr_t>(cpnt);
     // The original has returned; the component may have been freed meanwhile.
     const bool active = is_active_checked(ptr, cls);
-    std::lock_guard<std::mutex> lk(g_mu);
+    std::unique_lock<std::mutex> lk(g_mu);
     std::size_t i = 0;
     while (i < g_open.size() && g_open[i].ptr != ptr) ++i;
     const bool was = i < g_open.size();
+    const DWORD tid = GetCurrentThreadId();
     if (active && !was) {
-        g_open.push_back({ptr, cls});
-        g_pending.push_back({true, ptr, cls});
-        g_dirty.store(true, std::memory_order_release);
+        const char* flow = nullptr;
+        if (cls == g_selection_cls) flow = t_flow ? t_flow : "unknown";
+        g_open.push_back({ptr, cls, flow});
+        g_pending.push_back({true, ptr, cls, nullptr, flow, tid});
+        mark_dirty_locked();
+        if (flow) {
+            // Rare event: log it outside the lock.
+            lk.unlock();
+            char buf[160];
+            std::snprintf(buf, sizeof(buf),
+                          "[ui-state] SelectionMenu open flow=%s ptr=0x%llx tid=%lu",
+                          flow, static_cast<unsigned long long>(ptr),
+                          static_cast<unsigned long>(tid));
+            Loader::get().log(buf);
+        }
     } else if (!active && was) {
         g_open.erase(g_open.begin() + static_cast<std::ptrdiff_t>(i));
-        g_pending.push_back({false, ptr, cls});
-        g_dirty.store(true, std::memory_order_release);
+        g_pending.push_back({false, ptr, cls, nullptr, nullptr, tid});
+        mark_dirty_locked();
     }
 }
 
 std::string payload(const Pending& e) {
-    char buf[256];
+    char buf[288];
     if (e.which) {   // a book event: the controller is BookMenu, the kind is "book"
         std::snprintf(buf, sizeof(buf),
                       "{\"kind\":\"book\",\"class\":\"%s\",\"ptr\":%llu,\"which\":\"%s\"}",
                       e.cls->label, static_cast<unsigned long long>(e.ptr), e.which);
+        return buf;
+    }
+    if (e.flow) {
+        std::snprintf(buf, sizeof(buf),
+                      "{\"kind\":\"%s\",\"class\":\"%s\",\"ptr\":%llu,\"flow\":\"%s\"}",
+                      ui_kind_name(e.cls->kind), e.cls->label,
+                      static_cast<unsigned long long>(e.ptr), e.flow);
         return buf;
     }
     std::snprintf(buf, sizeof(buf),
@@ -270,13 +337,37 @@ std::string payload(const Pending& e) {
 
 // Emit what the runners queued, once the outermost runner on this thread has
 // returned: a mod handler never runs inside the engine's activation.
+// Only this thread's events (and tid 0 = any thread) are drained: another
+// thread's runner may be mid-activation. Events for one controller keep their
+// queued order: an event waits while an earlier one for the same ptr is held
+// for another thread, so a close never reaches mods before its open.
 void flush() {
+    const DWORD tid = GetCurrentThreadId();
     std::vector<Pending> out;
+    std::size_t left = 0;
+    DWORD other = 0;
     {
         std::lock_guard<std::mutex> lk(g_mu);
-        g_dirty.store(false, std::memory_order_relaxed);
-        if (g_pending.empty()) return;
-        out.swap(g_pending);
+        left = rsmm::drain_in_order(g_pending, tid, out, other);
+        g_dirty.store(!g_pending.empty(), std::memory_order_release);
+        // Draining can unblock another thread's events: make it look again.
+        if (!out.empty()) g_gen.fetch_add(1, std::memory_order_acq_rel);
+        t_seen_gen = g_gen.load(std::memory_order_acquire);
+    }
+    // One line per distinct stranded state: runners fire many times a frame.
+    thread_local std::size_t t_last_left = 0;
+    thread_local DWORD t_last_other = 0;
+    if (left == 0) {
+        t_last_left = 0;
+        t_last_other = 0;
+    } else if (left != t_last_left || other != t_last_other) {
+        t_last_left = left;
+        t_last_other = other;
+        char buf[120];
+        std::snprintf(buf, sizeof(buf),
+                      "[ui-state] flush on tid=%lu left %zu event(s) for tid=%lu",
+                      static_cast<unsigned long>(tid), left, static_cast<unsigned long>(other));
+        Loader::get().log(buf);
     }
     for (const auto& e : out) {
         const char* name = e.open ? "ui:open" : "ui:close";
@@ -284,13 +375,32 @@ void flush() {
     }
 }
 
+// After the outermost runner on this thread returns: flush if something was
+// queued since this thread last looked.
+inline void maybe_flush() {
+    if (t_depth == 0 && g_dirty.load(std::memory_order_acquire) &&
+        g_gen.load(std::memory_order_acquire) != t_seen_gen)
+        flush();
+}
+
 void hook_activate(void* cpnt) {
     const UiClass* cls = cpnt ? match(cpnt) : nullptr;
     ++t_depth;
-    g_real_activate(cpnt);
+    if (g_drop_vft && cpnt && *reinterpret_cast<const std::uintptr_t*>(cpnt) == g_drop_vft) {
+        FlowScope chest("chest");
+        g_real_activate(cpnt);
+    } else {
+        g_real_activate(cpnt);
+    }
     --t_depth;
     if (cls) record(cpnt, cls);
-    if (t_depth == 0 && g_dirty.load(std::memory_order_acquire)) flush();
+    maybe_flush();
+}
+
+// The talent pick activates its SelectionMenu inside this call (any phase).
+void hook_skill_sel(void* hero_ctrl, std::int32_t phase) {
+    FlowScope talent("talent");
+    g_real_skill_sel(hero_ctrl, phase);
 }
 
 void hook_deactivate(void* cpnt) {
@@ -299,7 +409,7 @@ void hook_deactivate(void* cpnt) {
     g_real_deactivate(cpnt);
     --t_depth;
     if (cls) record(cpnt, cls);
-    if (t_depth == 0 && g_dirty.load(std::memory_order_acquire)) flush();
+    maybe_flush();
 }
 
 // ---- the book's mode ---------------------------------------------------------
@@ -344,31 +454,121 @@ void hook_set_mode(void* sm, void* st, void* a, void* b) {
     if (ours) {
         const int after = bm_mode(bm);
         if (before != after) {
+            const DWORD tid = GetCurrentThreadId();
             std::lock_guard<std::mutex> lk(g_mu);
             if (const char* w = ui_book_mode_name(before)) {
-                g_pending.push_back({false, bm, g_book_cls, w});
-                g_dirty.store(true, std::memory_order_release);
+                g_pending.push_back({false, bm, g_book_cls, w, nullptr, tid});
+                mark_dirty_locked();
             }
             if (const char* w = ui_book_mode_name(after)) {
-                g_pending.push_back({true, bm, g_book_cls, w});
-                g_dirty.store(true, std::memory_order_release);
+                g_pending.push_back({true, bm, g_book_cls, w, nullptr, tid});
+                mark_dirty_locked();
             }
         }
     }
-    if (t_depth == 0 && g_dirty.load(std::memory_order_acquire)) flush();
+    maybe_flush();
+}
+
+// ---- quit-to-menu loading ---------------------------------------------------
+
+// Idempotent: queue the open unless `lg` is already open / the close if `lg`
+// is open. A different LevelGs still open is stale (it went away without a
+// DespawnUiOut expiry or a Leave): its close is queued before the new open.
+void quit_open(std::uintptr_t lg, const char* why) {
+    std::uintptr_t stale = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_mu);
+        if (g_quit_ptr == lg) return;
+        stale = g_quit_ptr;
+        if (stale != 0)
+            g_pending.push_back({false, stale, &g_quit_cls, nullptr, nullptr, GetCurrentThreadId()});
+        g_quit_ptr = lg;
+        g_quit_vft = 0;
+        mem_load(lg, &g_quit_vft);
+        g_pending.push_back({true, lg, &g_quit_cls, nullptr, nullptr, GetCurrentThreadId()});
+        mark_dirty_locked();
+    }
+    char buf[120];
+    if (stale != 0) {
+        std::snprintf(buf, sizeof(buf), "[ui-state] QuitLoading replaced stale 0x%llx",
+                      static_cast<unsigned long long>(stale));
+        Loader::get().log(buf);
+    }
+    std::snprintf(buf, sizeof(buf), "[ui-state] QuitLoading open (%s) tid=%lu", why,
+                  static_cast<unsigned long>(GetCurrentThreadId()));
+    Loader::get().log(buf);
+}
+
+void quit_close(std::uintptr_t lg, const char* why) {
+    {
+        std::lock_guard<std::mutex> lk(g_mu);
+        if (g_quit_ptr == 0 || g_quit_ptr != lg) return;
+        g_quit_ptr = 0;
+        g_pending.push_back({false, lg, &g_quit_cls, nullptr, nullptr, GetCurrentThreadId()});
+        mark_dirty_locked();
+    }
+    char buf[120];
+    std::snprintf(buf, sizeof(buf), "[ui-state] QuitLoading close (%s) tid=%lu", why,
+                  static_cast<unsigned long>(GetCurrentThreadId()));
+    Loader::get().log(buf);
+}
+
+void hook_spawn_ui_out(void* lg, std::int32_t phase, float* dt) {
+    ++t_depth;
+    g_real_spawn_ui_out(lg, phase, dt);
+    --t_depth;
+    if (phase == 0 && lg) quit_open(reinterpret_cast<std::uintptr_t>(lg), "SpawnUiOut phase 0");
+    maybe_flush();
+}
+
+void hook_despawn_ui_out(void* lg, std::int32_t phase, float* dt) {
+    ++t_depth;
+    g_real_despawn_ui_out(lg, phase, dt);
+    --t_depth;
+    if (phase == 2 && lg) {
+        const auto p = reinterpret_cast<std::uintptr_t>(lg);
+        std::uint8_t done = 0;
+        bool mine;
+        {
+            std::lock_guard<std::mutex> lk(g_mu);
+            mine = (g_quit_ptr == p);
+        }
+        if (mine && mem_load(p + kLevelGsDoneOff, &done) && done == 1)
+            quit_close(p, "DespawnUiOut expiry");
+    }
+    maybe_flush();
+}
+
+// Fallback close; the pointer is only compared, never read.
+void hook_level_leave(void* lg, void* arg) {
+    ++t_depth;
+    g_real_leave(lg, arg);
+    --t_depth;
+    if (lg) quit_close(reinterpret_cast<std::uintptr_t>(lg), "LevelGs leave");
+    maybe_flush();
 }
 
 // Drop tracked controllers that are gone or no longer active (destroyed
-// without a deactivate, or a missed transition). Each one queues its ui:close,
-// emitted by the next outermost runner: prune runs inside Lua calls that hold
-// the script lock, so it must not flush here.
+// without a deactivate, or a missed transition). Each one queues its ui:close
+// (tid 0: any thread may flush it), emitted by the next outermost runner: prune
+// runs inside Lua calls that hold the script lock, so it must not flush here.
 void prune_locked() {
+    // The quit LevelGs is gone (unreadable or another vftable): its close was
+    // missed, so close it here rather than leave loading open all run.
+    if (g_quit_ptr != 0) {
+        std::uintptr_t vft = 0;
+        if (!mem_load(g_quit_ptr, &vft) || vft != g_quit_vft) {
+            g_pending.push_back({false, g_quit_ptr, &g_quit_cls, nullptr, nullptr, 0});
+            mark_dirty_locked();
+            g_quit_ptr = 0;
+        }
+    }
     for (std::size_t i = 0; i < g_open.size();) {
         const Tracked t = g_open[i];
         if (is_active_checked(t.ptr, t.cls)) { ++i; continue; }
         g_open.erase(g_open.begin() + static_cast<std::ptrdiff_t>(i));
-        g_pending.push_back({false, t.ptr, t.cls});
-        g_dirty.store(true, std::memory_order_release);
+        g_pending.push_back({false, t.ptr, t.cls, nullptr, nullptr, 0});
+        mark_dirty_locked();
     }
 }
 
@@ -382,6 +582,7 @@ const char* ui_kind_name(UiKind kind) {
         case UiKind::Loading: return "loading";
         case UiKind::Page: return "page";
         case UiKind::Root: return "root";
+        case UiKind::Cinematic: return "cinematic";
         default: return nullptr;
     }
 }
@@ -461,8 +662,13 @@ bool ui_state_arm(std::string* why) {
         hook_remove(act_va);
         return fail("could not hook EntityComponent_RunDeactivate", true);
     }
-    for (auto& c : g_classes)
+    g_drop_vft = find_vftable(base, rdata, data, "oCDtEntityCpntMagicalObjectsDrop");
+    if (!g_drop_vft)
+        Loader::get().log_warn("[ui-state] MagicalObjectsDrop RTTI not found: chest flow unavailable");
+    for (auto& c : g_classes) {
         if (c.vft && std::strcmp(c.label, "BookMenu") == 0) g_book_cls = &c;
+        if (c.vft && std::strcmp(c.label, "SelectionMenu") == 0) g_selection_cls = &c;
+    }
     if (!g_book_cls) {
         Loader::get().log_warn("[ui-state] BookMenu class not found: book events unavailable");
     } else if (!hook_install("ui-state", "BookMenu_SetModeState",
@@ -471,6 +677,38 @@ bool ui_state_arm(std::string* why) {
                              reinterpret_cast<void**>(&g_real_set_mode))) {
         Loader::get().log_warn("[ui-state] could not hook BookMenu_SetModeState: "
                                "book ui:open/ui:close unavailable");
+    }
+    if (!hook_install("ui-state", "HeroController_SkillSelectionMenuState",
+                      Sym::HeroController_SkillSelectionMenuState_Pattern,
+                      reinterpret_cast<void*>(&hook_skill_sel),
+                      reinterpret_cast<void**>(&g_real_skill_sel))) {
+        Loader::get().log_warn("[ui-state] could not hook HeroController_SkillSelectionMenuState: "
+                               "talent SelectionMenu flow reads \"unknown\"");
+    }
+    {
+        std::uintptr_t spawn_va = 0, despawn_va = 0;
+        if (!hook_install("ui-state", "LevelGs_StateSpawnUiOut",
+                          Sym::LevelGs_StateSpawnUiOut_Pattern,
+                          reinterpret_cast<void*>(&hook_spawn_ui_out),
+                          reinterpret_cast<void**>(&g_real_spawn_ui_out), &spawn_va)) {
+            Loader::get().log_warn("[ui-state] could not hook LevelGs_StateSpawnUiOut: "
+                                   "quit-to-menu loading unavailable");
+        } else if (!hook_install("ui-state", "LevelGs_StateDespawnUiOut",
+                                 Sym::LevelGs_StateDespawnUiOut_Pattern,
+                                 reinterpret_cast<void*>(&hook_despawn_ui_out),
+                                 reinterpret_cast<void**>(&g_real_despawn_ui_out), &despawn_va)) {
+            hook_remove(spawn_va);
+            Loader::get().log_warn("[ui-state] could not hook LevelGs_StateDespawnUiOut: "
+                                   "quit-to-menu loading unavailable");
+        } else if (!hook_install("ui-state", "LevelGs_Leave",
+                                 Sym::LevelGs_Leave_Pattern,
+                                 reinterpret_cast<void*>(&hook_level_leave),
+                                 reinterpret_cast<void**>(&g_real_leave))) {
+            hook_remove(spawn_va);
+            hook_remove(despawn_va);
+            Loader::get().log_warn("[ui-state] could not hook LevelGs_Leave: "
+                                   "quit-to-menu loading unavailable");
+        }
     }
     g_armed.store(true, std::memory_order_release);
     Loader::get().log("[ui-state] armed: " + std::to_string(g_vft_count) + " UI classes (" +
@@ -535,6 +773,7 @@ int ui_state_count(UiKind kind) {
     int n = 0;
     for (const auto& t : g_open)
         if (t.cls->kind == kind) ++n;
+    if (kind == UiKind::Loading && g_quit_ptr != 0) ++n;
     return n;
 }
 
@@ -543,7 +782,8 @@ std::vector<UiOpen> ui_state_open() {
     if (!ui_state_armed()) return out;
     std::lock_guard<std::mutex> lk(g_mu);
     prune_locked();
-    for (const auto& t : g_open) out.push_back({t.ptr, t.cls->kind, t.cls->label});
+    for (const auto& t : g_open) out.push_back({t.ptr, t.cls->kind, t.cls->label, t.flow});
+    if (g_quit_ptr != 0) out.push_back({g_quit_ptr, g_quit_cls.kind, g_quit_cls.label, nullptr});
     return out;
 }
 

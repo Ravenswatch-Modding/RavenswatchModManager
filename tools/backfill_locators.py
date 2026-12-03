@@ -193,6 +193,21 @@ LOCATORS: dict[str, dict] = {
     "Netcode_EntityReplSetup": {
         "vftable": {"class": "oCEntityCpntNetwork", "slot": 28},
     },
+    "LevelGs_Leave": {
+        "vftable": {"class": "oe::dt::LevelGs", "slot": 5},
+    },
+    # The two quit-to-menu states are reached only through a state-name string
+    # thunk, so they are told apart by the scene-context key constants and the
+    # LevelGs offsets each one touches.
+    "LevelGs_StateSpawnUiOut": {
+        "consts": ["0x181d17fe", "0x181d17ff"],
+        "offsets": ["0x3a8", "0x308", "0x210", "0x2a8"],
+        "lines_max": 120,
+    },
+    "LevelGs_StateDespawnUiOut": {
+        "consts": ["0x181d17fe", "0x181d17ff"],
+        "offsets": ["0x3a8", "0x308", "0x1b0", "0x210"],
+    },
     # --- skins ------------------------------------------------------------
     "Entry_Ctor": {
         "strings": ["oCAdditionalContent::vftable"],

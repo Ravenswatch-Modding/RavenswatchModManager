@@ -18,14 +18,16 @@
 --
 -- KINDS:
 --   menu     pause (EscapeGameMenu), SelectionMenu, SandmanMenu,
---            InventoryMenu, MagicMirrorMenu, SocialOptionsMenu
+--            InventoryMenu (the map), MagicMirrorMenu, SocialOptionsMenu
+--   cinematic  CinematicUiController, shown during in-game cutscenes
 --   root     MainMenu and BookMenu, the session-long controllers: active from
 --            boot to shutdown, so NOT a visibility signal.
 --   book     the 3D book is shown: BookMenu's mode is main-menu book, Settings
 --            from pause, score or credits (not closed). Read from the mode, not
 --            from the controller. R.ui.book() names which.
 --   modal    Modal, EULAModal, MultiplayerModal, MyNaconModal
---   loading  LoadingScreen
+--   loading  LoadingScreen, and QuitLoading: the quit-to-menu fade, read from the
+--            level's state machine
 --   page     a page of the book: PlayPage, HeroSelectPage, HeroPage,
 --            HeroStoryPage, MerlinAbilitiesPage, CompendiumPage,
 --            HeroesCompendiumPage, ItemsCompendiumPage, MemoriesCompendiumPage,
@@ -33,7 +35,10 @@
 --            CustomizeChallengePage, SocialPage, OptionsPage, RecapPage,
 --            ResultStatsPage, ScorePage. R.ui.page() names the one shown.
 --
--- EVENTS: `ui:open` / `ui:close` with { kind, class, ptr }. They fire after the
+-- EVENTS: `ui:open` / `ui:close` with { kind, class, ptr }. A SelectionMenu open
+-- also carries `flow`: "talent" (the talent pick), "chest" (a chest's pick) or
+-- "unknown". Both flows open the same class, so `flow` is the only way to tell
+-- them apart. They fire after the
 -- engine has finished the show or hide, never in the middle of it. Book events
 -- (kind "book", class "BookMenu") also carry `which`: "main", "settings",
 -- "score" or "credits". They come from a detour on the book's mode setter, so a
@@ -59,7 +64,7 @@ local M = {}
 local R, I
 
 local KINDS = { menu = true, book = true, modal = true, loading = true, page = true,
-                 root = true }
+                 root = true, cinematic = true }
 
 local _armed, _why = false, nil
 
@@ -73,12 +78,12 @@ function M.arm()
     return _armed, why
 end
 
---- Is a `kind` ("menu", "book", "modal", "loading", "page", "root") open now?
+--- Is a `kind` ("menu", "book", "modal", "loading", "page", "root", "cinematic") open now?
 --- true/false, or nil + why when R.ui cannot tell (not armed; for "book", an
 --- unknown book mode). "book" is true while any book is shown; "root" counts
 --- the session-long controllers.
 function M.is_open(kind)
-    assert(KINDS[kind], "R.ui.is_open: kind is menu, book, modal, loading, page or root")
+    assert(KINDS[kind], "R.ui.is_open: kind is menu, book, modal, loading, page, root or cinematic")
     local ok, why = M.arm()
     if not ok then return nil, why end
     local n, nwhy = I.ui_state_count(kind)
@@ -89,13 +94,13 @@ end
 --- How many controllers of `kind` are open (nested menus count once each; book
 --- is 1 or 0), or nil + why when not armed or the book mode is unknown.
 function M.count(kind)
-    assert(KINDS[kind], "R.ui.count: kind is menu, book, modal, loading, page or root")
+    assert(KINDS[kind], "R.ui.count: kind is menu, book, modal, loading, page, root or cinematic")
     local ok, why = M.arm()
     if not ok then return nil, why end
     return I.ui_state_count(kind)
 end
 
---- Every open controller, oldest first: { {kind, class, ptr}, ... }; nil + why
+--- Every open controller, oldest first: { {kind, class, ptr[, flow]}, ... }; nil + why
 --- when not armed.
 function M.open()
     local ok, why = M.arm()

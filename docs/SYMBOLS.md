@@ -9,7 +9,7 @@ corpus (survives game updates); **va** = base-relative absolute (data globals);
 Functions tagged `callable` have a typed C++ accessor in `engine::` and a Lua
 resolver entry. See [CLAUDE.md] for the workflow.
 
-Total: **509** symbols across 29 categories.
+Total: **512** symbols across 29 categories.
 
 ## analytics
 
@@ -79,6 +79,9 @@ Total: **509** symbols across 29 categories.
 | `DtGame_Init` | `0x1401cadc0` | ✅ ok | ✔ | void(void* game, void* arg) |
 | `Entry_Ctor` | `0x14020f760` | ✅ ok | ✔ | void(void* base, uint32_t count) |
 | `Format_String` | `0x140202f00` | ✅ ok |  | printf-style format/string builder (e.g. 'Is Hero liked by {}', 'Chance to give {} MO')… |
+| `LevelGs_Leave` | `0x1402859f0` | ✅ ok |  | void(void* levelGs, void* arg) |
+| `LevelGs_StateDespawnUiOut` | `0x140288220` | ✅ ok |  | void(void* levelGs, int32_t phase, float* dt) |
+| `LevelGs_StateSpawnUiOut` | `0x140287f20` | ✅ ok |  | void(void* levelGs, int32_t phase, float* dt) |
 | `LevelLoad_Orchestrator` | `0x140289030` | ✅ ok |  | i64(void* levelGs) |
 | `ModifierSettings_CreateDesc` | `0x1406dd600` | ✅ ok | ✔ | void*(void* mgr, uint32_t id, void* name, void* category, void* defaultValue, void* str2) |
 | `ModifierSettings_RegisterDesc` | `0x1406dd830` | ✅ ok | ✔ | uint8_t(void* mgr, void* desc) |
