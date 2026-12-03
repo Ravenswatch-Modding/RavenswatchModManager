@@ -44,7 +44,7 @@ export function ModStats({ slug }: { slug: string }) {
         <p className="text-sm text-muted-foreground">Stats unavailable.</p>
       ) : (
         data && (
-          <div className="mod-stats-card rounded-lg border bg-card p-4 sm:p-6">
+          <div className="mod-stats-content">
             <div className="mod-stats-overview">
               <dl className="mod-stats-totals">
                 <div>
@@ -156,25 +156,6 @@ export function ModStats({ slug }: { slug: string }) {
                 </div>
               )}
             </div>
-            {data.series.length > 0 ? (
-              <details className="mt-4 border-t pt-3 text-sm">
-                <summary className="cursor-pointer text-muted-foreground">
-                  Daily downloads · last {data.days} days
-                </summary>
-                <dl className="mod-stats-daily mt-3 text-muted-foreground">
-                  {data.series.map((row) => (
-                    <div key={row.day} className="flex items-baseline justify-between gap-4 py-1">
-                      <dt>{row.day}</dt>
-                      <dd className="text-right tabular-nums">{row.count.toLocaleString()}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </details>
-            ) : (
-              <p className="mt-4 text-sm text-muted-foreground">
-                No downloads in the last {data.days} days yet.
-              </p>
-            )}
           </div>
         )
       )}
