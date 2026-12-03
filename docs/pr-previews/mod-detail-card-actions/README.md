@@ -1,10 +1,14 @@
 # Mod detail card actions
 
 Before: PR #480's base, `main` at `123d7e71d6fe701893023c3294a6ddb46825f2fb`.
-After: UI commit `eae604a081a333b38f610534b643f159d8bd78d9`.
+After: installed-card, header-switch, and uninstall-dialog UI at
+`57596cddb5d5aa1e9b7f05358bf12ce24125993e`. The website, uninstalled desktop,
+owner-header, and report captures remain from
+`eae604a081a333b38f610534b643f159d8bd78d9`; those states are unchanged.
 
-Before captures were taken on December 2, 2026, in separate Chromium sessions.
-After captures were taken on December 3 in external Google Chrome, the system's
+Website and uninstalled desktop before captures were taken on December 2, 2026,
+in separate Chromium sessions. Installed desktop before captures and all after
+captures were taken on December 3 in external Google Chrome, the system's
 default browser. Desktop and website captures use 1440 × 1000 viewports. Mobile
 website captures use 390 × 844. Comparison captures are signed out and in
 English. Desktop uses the Library browser preview, expanded sidebar, Grimoire,
@@ -26,12 +30,21 @@ or native install action was run.
 | Mobile website | ![Before](website-mobile-before.png) | ![After](website-mobile-after.png) |
 | Desktop, not installed | ![Before](desktop-before.png) | ![After](desktop-after.png) |
 | Desktop, installed | ![Before](desktop-installed-before.png) | ![After](desktop-installed-after.png) |
+| Installed header | ![Before](desktop-installed-header-before.png) | ![After](desktop-installed-header-after.png) |
+| Uninstall confirmation | ![Before](desktop-uninstall-before.png) | ![After](desktop-uninstall-after.png) |
 
 The after cards show metadata at all times, with Created by first. The website
 places Download manually below its primary action. Both platforms share the
 primary action treatment and a text-only Report control on the right of the
 section bar. The installed fixture is local-only, so it has no registry report
 control.
+
+For installed mods, a secondary Installed button occupies the Install button's
+slot and opens the uninstall confirmation. The larger enable switch sits at the
+right of the heading, above the images, with an accessible label and no visible
+status text. The uninstall confirmation uses the update popup's surface and
+standard copy sizes. Cancel receives initial focus. The filter modal and other
+confirmation dialogs keep their existing appearance.
 
 Additional after states:
 
@@ -46,7 +59,8 @@ Additional after states:
 - Website: `/registry/carmilla-rework`, scrolled 600 px at the wide viewport.
 - Mobile website: scroll until the action card begins 150 px below the viewport top.
 - Desktop: `/mod/carmilla-rework?preview=library`, main pane scrolled 600 px.
-- Installed desktop: `/mod/expanded-talents?preview=library`, main pane scrolled 150 px.
+- Installed desktop: `/mod/expanded-talents?preview=library`, main pane scrolled 80 px.
+- Installed header and uninstall confirmation: the same installed mod at scroll position 0.
 - Website owner header: the same wide website viewport, scrolled to the top.
 - Desktop report: the same uninstalled desktop position, with Report open.
 
@@ -67,8 +81,11 @@ packaged Windows/Linux build. Those still need a native smoke test.
   exposed by a full-history checkout.
 - Schemas: 120 tests pass. API client: 29 tests pass.
 - Website, desktop, and shared UI type checks pass.
-- Biome checks on all 27 changed TypeScript, TSX, and CSS files and
+- Biome checks on all 36 changed TypeScript, TSX, CSS, and MJS files and
   `git diff --check` pass.
+- Desktop dialog browser suite: 13 tests pass, including uninstall copy and
+  styling, initial Cancel focus, generic confirmation appearance, and the
+  unchanged filter surface.
 - Browser checks cover full-width descriptions, aligned card and heading tops,
   the account avatar, the narrow layout, matching primary button styles, and
   the owner edit control.
