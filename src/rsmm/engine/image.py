@@ -149,19 +149,18 @@ def decode_dds_to_rgba(img: DdsImage) -> tuple[int, int, bytes]:
 
 
 def _decode_uncompressed(img: DdsImage) -> tuple[int, int, bytes]:
-    """RGBA8 / BGRA8 base mip → RGBA8. Only 32bpp paths handled."""
+    """RGBA8 base mip → RGBA8. Only 32bpp paths handled."""
     w, h = img.width, img.height
     need = w * h * 4
     px = img.pixels[:need]
     if len(px) < need:
         raise ValueError(f"uncompressed DDS short: have {len(px)}, need {need}")
     if img.fmt.name == "RGBA8":
-        # dds.read maps both true RGBA8 and BGRA-masked 32bpp here. The
-        # shipped corpus stores BGRA, so swap R/B to get display-correct RGBA.
-        out = bytearray(px)
-        for i in range(0, need, 4):
-            out[i], out[i + 2] = out[i + 2], out[i]
-        return w, h, bytes(out)
+        # R, G, B, A as stored: the game's own RGBA8 textures are in that
+        # order (a shipped minimap decodes to the colours shown in game), and
+        # so is png_to_dds, proven in game. dds.read already turned a
+        # BGRA-masked file into RGBA.
+        return w, h, bytes(px)
     raise NotImplementedError(f"no RGBA decoder for uncompressed format {img.fmt.name!r}")
 
 

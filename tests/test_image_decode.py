@@ -80,10 +80,21 @@ def test_bc4_grayscale() -> None:
     assert rgba[0:4] == bytes([128, 128, 128, 255])
 
 
-def test_rgba8_stored_bgra_is_swapped() -> None:
-    # Stored as B,G,R,A = (0,0,255,255); decode swaps to R,G,B,A red.
-    out = dds.write(bytes([0, 0, 255, 255]) * 16, 4, 4, dds.by_name("RGBA8"))
+def test_rgba8_decodes_as_stored() -> None:
+    # R8G8B8A8_UNORM: red is stored as (255, 0, 0, 255), the way png_to_dds
+    # writes it (proven in game) and the game's own RGBA8 textures are.
+    out = dds.write(bytes([255, 0, 0, 255]) * 16, 4, 4, dds.by_name("RGBA8"))
     _, _, rgba = image.decode_dds_to_rgba(dds.read(out))
+    assert rgba[0:4] == bytes([255, 0, 0, 255])
+
+
+def test_legacy_bgra_masked_dds_reads_as_rgba() -> None:
+    # A legacy 32bpp DDS (no fourCC, red mask 0x00FF0000) stores B, G, R, A.
+    bgra = dds.TextureFormat("BGRA", None, dds.DXGI.UNKNOWN, 0, 32, False, False, False)
+    out = dds.write(bytes([0, 0, 255, 255]) * 16, 4, 4, bgra)
+    img = dds.read(out)
+    assert img.pixels[0:4] == bytes([255, 0, 0, 255])
+    _, _, rgba = image.decode_dds_to_rgba(img)
     assert rgba[0:4] == bytes([255, 0, 0, 255])
 
 
