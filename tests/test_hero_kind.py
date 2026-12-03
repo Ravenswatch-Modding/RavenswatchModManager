@@ -1969,6 +1969,12 @@ def test_a_scratch_hero_takes_what_a_shipped_hero_has(tmp_path):
     # the button used on the move
     assert any(r.path.endswith("State Anim Split Enable")
                for r in parts["State Special Ability"].refs)
+    # ... without the move inertia a still one starts: no shipped state that
+    # holds the split does, and it resets the walk's step
+    def inertia(state):
+        return any(r.path.endswith("Move Inertia Activation Tester")
+                   for r in parts[state].refs)
+    assert not inertia("State Special Ability") and inertia("State Defense Ability")
     ctl = {f.name: f.text for f in EF.fields(parts["Secondary Ability Controller"])}
     assert ctl["value_9"] == ctl["value_10"] == "bool False"
 
