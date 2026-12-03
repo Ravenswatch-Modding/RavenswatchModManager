@@ -140,8 +140,7 @@ export const ptBR: Record<string, string> = {
   'Restart the game': 'Reiniciar o jogo',
   'Restore original files?': 'Restaurar os arquivos originais?',
   'Run {command}?': 'Executar {command}?',
-  'This deletes the mod from disk. There is no undo.':
-    'Isso apaga o mod do disco. Não é possível desfazer.',
+  'This deletes the mod from disk, are you sure?': 'Isso exclui o mod do disco. Tem certeza?',
   'This generates assets and writes the current mod set into your game install.':
     'Isso gera os recursos e grava o conjunto de mods atual na instalação do jogo.',
   'This puts every modified file back to its stock state, undoing the applied mods and removing the loader.':

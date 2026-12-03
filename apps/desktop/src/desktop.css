@@ -28,6 +28,13 @@
   white-space: nowrap;
 }
 
+.mod-enable-action {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-height: 44px;
+}
+
 /* Installed is a persistent label that sizes to its text, including at larger UI scales. */
 .mod-card-actions--overlay .installed-state {
   min-height: 2.5rem;

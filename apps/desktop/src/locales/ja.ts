@@ -142,8 +142,8 @@ export const ja: Record<string, string> = {
   'Restart the game': 'ゲームを再起動',
   'Restore original files?': '元のファイルを復元しますか？',
   'Run {command}?': '{command} を実行しますか？',
-  'This deletes the mod from disk. There is no undo.':
-    'Modをディスクから削除します。元に戻せません。',
+  'This deletes the mod from disk, are you sure?':
+    'ディスクからこのMODを削除します。よろしいですか？',
   'This generates assets and writes the current mod set into your game install.':
     'アセットを生成し、現在のModセットをゲームのインストール先に書き込みます。',
   'This puts every modified file back to its stock state, undoing the applied mods and removing the loader.':

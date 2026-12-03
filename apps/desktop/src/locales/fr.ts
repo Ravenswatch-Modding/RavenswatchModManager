@@ -139,8 +139,8 @@ export const fr: Record<string, string> = {
   'Restart the game': 'Redémarrer le jeu',
   'Restore original files?': "Restaurer les fichiers d'origine ?",
   'Run {command}?': 'Exécuter {command} ?',
-  'This deletes the mod from disk. There is no undo.':
-    "Cela supprime le mod du disque. Impossible d'annuler.",
+  'This deletes the mod from disk, are you sure?':
+    'Cela supprime le mod du disque. Voulez-vous continuer ?',
   'This generates assets and writes the current mod set into your game install.':
     "Cela génère les ressources et écrit l'ensemble de mods actuel dans votre installation du jeu.",
   'This puts every modified file back to its stock state, undoing the applied mods and removing the loader.':

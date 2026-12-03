@@ -10,7 +10,7 @@ import {
 } from '@rsmm/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useCanGoBack, useNavigate, useRouter } from '@tanstack/react-router';
-import { ArrowLeft, ArrowRight, ChevronDown, Download, ExternalLink, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, Download, ExternalLink } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { api, describeApiError, logApiError } from '../lib/api';
 import { getApiUrl } from '../lib/api-url';
@@ -29,6 +29,7 @@ import {
 import { activeProfile, isEnabledIn, useApp } from '../store';
 import { Button, CopyButton, InkSwitch, Markdown, MonoTag } from './chrome';
 import { useConfirmDisableHook } from './disable-hook-consent';
+import { InstalledState } from './installed-state';
 import { ListingRatingSummary, ListingReviews } from './listing-reviews';
 import { OverlayButton } from './overlay-button';
 import { PrivateGamesOnlyBadge } from './private-games-only-badge';
@@ -126,9 +127,10 @@ export function ModDetail({ slug }: { slug: string }) {
       // Deleting the mod from disk has no undo.
       const ok = await dialog.confirm({
         title: t('Uninstall {name}?', { name: liveBySlug?.name ?? modId }),
-        body: t('This deletes the mod from disk. There is no undo.'),
+        body: t('This deletes the mod from disk, are you sure?'),
         confirmLabel: t('Uninstall'),
         destructive: true,
+        appearance: 'notification',
       });
       if (!ok) return;
       setVersionBusy(modId);
@@ -300,6 +302,18 @@ export function ModDetail({ slug }: { slug: string }) {
             </div>
           ) : null
         }
+        headerAction={
+          installedHere && liveBySlug ? (
+            <div className="mod-enable-action">
+              <InkSwitch
+                size="lg"
+                on={enabled}
+                onClick={() => toggle(liveBySlug.id)}
+                label={enabled ? t('Disable {name}', { name }) : t('Enable {name}', { name })}
+              />
+            </div>
+          ) : null
+        }
         stats={
           apiMod ? (
             <>
@@ -343,30 +357,23 @@ export function ModDetail({ slug }: { slug: string }) {
         sidebar={
           <div className="mod-download-card">
             {installedHere && liveBySlug ? (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <InkSwitch
-                    on={enabled}
-                    onClick={() => toggle(liveBySlug.id)}
-                    label={enabled ? t('Disable {name}', { name }) : t('Enable {name}', { name })}
-                  />
-                  <MonoTag tone={enabled ? 'crimson' : 'default'}>
-                    {enabled ? t('enabled') : t('disabled')}
-                  </MonoTag>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <OverlayButton modId={liveBySlug.id} />
-                  <Button
-                    type="button"
-                    variant="danger"
-                    disabled={versionBusy !== null}
-                    onClick={() => void uninstall(liveBySlug.id)}
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden />
-                    {versionBusy === liveBySlug.id ? t('Uninstalling…') : t('Uninstall')}
-                  </Button>
-                </div>
-              </div>
+              <>
+                <RegistryPrimaryAction
+                  variant="secondary"
+                  disabled={versionBusy !== null}
+                  aria-busy={versionBusy === liveBySlug.id}
+                  aria-haspopup="dialog"
+                  title={t('Uninstall')}
+                  onClick={() => void uninstall(liveBySlug.id)}
+                >
+                  {versionBusy === liveBySlug.id ? (
+                    t('Uninstalling…')
+                  ) : (
+                    <InstalledState className="gap-2.5 text-base font-bold text-parchment" />
+                  )}
+                </RegistryPrimaryAction>
+                <OverlayButton modId={liveBySlug.id} className="mt-2" />
+              </>
             ) : (
               <RegistryPrimaryAction
                 type="button"

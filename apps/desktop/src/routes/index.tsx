@@ -208,9 +208,10 @@ function LibraryPage() {
       const mod = getMod(id);
       const ok = await dialog.confirm({
         title: t('Uninstall {name}?', { name: mod?.name ?? id }),
-        body: t('This deletes the mod from disk. There is no undo.'),
+        body: t('This deletes the mod from disk, are you sure?'),
         confirmLabel: t('Uninstall'),
         destructive: true,
+        appearance: 'notification',
       });
       if (!ok) return;
 

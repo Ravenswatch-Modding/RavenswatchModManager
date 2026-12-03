@@ -147,7 +147,7 @@ export const zhCN: Record<string, string> = {
   'Restart the game': '重启游戏',
   'Restore original files?': '还原原始文件？',
   'Run {command}?': '运行 {command}？',
-  'This deletes the mod from disk. There is no undo.': '这会从磁盘删除该模组，无法撤销。',
+  'This deletes the mod from disk, are you sure?': '这会从磁盘删除该模组，确定吗？',
   'This generates assets and writes the current mod set into your game install.':
     '这会生成资源，并把当前模组集合写入你的游戏安装目录。',
   'This puts every modified file back to its stock state, undoing the applied mods and removing the loader.':

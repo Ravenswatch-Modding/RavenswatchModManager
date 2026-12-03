@@ -410,6 +410,14 @@ a.mod-author-card-name:hover {
 .mod-primary-action:hover:not(:disabled):not([aria-disabled="true"]) {
   background: hsl(var(--oxblood));
 }
+.mod-primary-action[data-variant="secondary"] {
+  background: hsl(var(--parchment) / 0.05);
+  box-shadow: inset 0 0 0 1px hsl(var(--parchment) / 0.09);
+}
+.mod-primary-action[data-variant="secondary"]:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: hsl(var(--parchment) / 0.09);
+  box-shadow: inset 0 0 0 1px hsl(var(--parchment) / 0.16);
+}
 .mod-primary-action:disabled {
   opacity: 0.5;
   cursor: progress;

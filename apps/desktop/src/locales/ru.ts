@@ -143,8 +143,7 @@ export const ru: Record<string, string> = {
   'Restart the game': 'Перезапустить игру',
   'Restore original files?': 'Восстановить исходные файлы?',
   'Run {command}?': 'Выполнить {command}?',
-  'This deletes the mod from disk. There is no undo.':
-    'Мод будет удалён с диска. Отменить это нельзя.',
+  'This deletes the mod from disk, are you sure?': 'Мод будет удалён с диска. Вы уверены?',
   'This generates assets and writes the current mod set into your game install.':
     'Будут созданы ресурсы, а текущий набор модов записан в установленную игру.',
   'This puts every modified file back to its stock state, undoing the applied mods and removing the loader.':
