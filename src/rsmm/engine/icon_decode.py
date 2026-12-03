@@ -237,7 +237,7 @@ def rgba_to_png(rgba: bytes, width: int, height: int) -> bytes:
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
     return (b"\x89PNG\r\n\x1a\n"
             + _chunk(b"IHDR", ihdr)
-            + _chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+            + _chunk(b"IDAT", zlib.compress(bytes(raw), 1))   # see image.encode_png
             + _chunk(b"IEND", b""))
 
 

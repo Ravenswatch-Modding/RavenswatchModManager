@@ -38,11 +38,10 @@ number that was not a pointer, would load and misbehave with nothing logged.
 
 from __future__ import annotations
 
-import hashlib
 import re
 import struct
 import uuid
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass
 from functools import cache, lru_cache
 
@@ -122,8 +121,9 @@ class EntityFile:
         # vector when written (entity_append.place_new_components).
         self._first_new = len(self.objects)
         self._parts: dict[int, tuple[bytes, EG.Component | None]] = {}
-        self._pointers_key: bytes | None = None
+        self._pointers_key: tuple | None = None
         self._pointers: tuple = ({}, {})
+        self._index: tuple | None = None
         self._parts_classes: list[str] = []
 
     # ---- reading ---------------------------------------------------------
@@ -186,18 +186,23 @@ class EntityFile:
         candidates for those whose pointer could not be pinned down. Kept
         until the file changes (a clone asks twice, a kit clones dozens of
         times, and each answer scans every object)."""
-        h = hashlib.blake2b(digest_size=16)
-        for o in self.objects:
-            h.update(len(o).to_bytes(4, "little"))
-            h.update(o)
-        h.update(self.trailer)
-        h.update("|".join(c.name for c in self.cf.classes).encode())
-        key = h.digest()
-        if self._pointers_key != key:
-            self._pointers = self._scan_pointers()
-            self._pointers_key = key
-        owned, ambiguous = self._pointers
+        owned, ambiguous = self._scanned()
         return dict(owned), {k: list(v) for k, v in ambiguous.items()}
+
+    def _scanned(self) -> tuple[dict[int, Pointer], dict[int, list[Pointer]]]:
+        """``pointers()`` without the defensive copies (callers must not
+        mutate); a new scan drops the ``subtree`` index built on the old one."""
+        # The file as last scanned, compared byte for byte: objects are edited
+        # in place (pointers re-packed at the same length), so nothing short of
+        # the bytes can tell, and a compare is a memcmp where hashing the whole
+        # file on every call was most of a kit's clone time.
+        key = (tuple(c.name for c in self.cf.classes), bytes(self.trailer))
+        if (self._pointers_key is None or self._pointers_key[0] != key
+                or self._pointers_key[1] != self.objects):
+            self._pointers = self._scan_pointers()
+            self._pointers_key = (key, [bytes(o) for o in self.objects])
+            self._index = None
+        return self._pointers
 
     def _spans(self, o: int, special: set[int],
                node_cls: int | None = None) -> tuple[tuple[int, int], ...]:
@@ -333,7 +338,34 @@ class EntityFile:
     def subtree(self, objs: set[int]) -> list[int]:
         """Every sub-object ``objs`` own, transitively. Fails closed when one
         of them might own an ambiguous sub-object."""
-        owned, ambiguous = self.pointers()
+        children, suspects = self._subtree_index()
+        for x, cands in suspects:
+            if any(p.owner in objs for p in cands):
+                raise EntityEditError(
+                    f"cannot tell whether sub-object #{x} ({self._class(x)}) belongs to "
+                    f"what is being copied ({len(cands)} candidate pointers)")
+        out: list[int] = []
+        todo = deque(sorted(objs))
+        seen = set(objs)
+        while todo:
+            for x in children.get(todo.popleft(), ()):
+                if x not in seen:
+                    seen.add(x)
+                    out.append(x)
+                    todo.append(x)
+        return out
+
+    def _subtree_index(self) -> tuple[dict[int, list[int]], list[tuple[int, list[Pointer]]]]:
+        """``(children, suspects)`` for ``subtree``, built once per scan: each
+        owner's sub-objects in id order, and each ambiguous sub-object with the
+        candidate pointers that could own it. Rebuilding both on every call
+        (a scan of every pointer per node) made a kit's clones quadratic."""
+        owned, ambiguous = self._scanned()
+        if self._index is not None:
+            return self._index
+        children: dict[int, list[int]] = defaultdict(list)
+        for x in sorted(owned):
+            children[owned[x].owner].append(x)
         # Only a candidate whose owner's class owns this class of sub-object
         # somewhere in the file can be the owner: the id also occurs as plain
         # data (0x300, 0x500, 0x600 are common numbers), and a copied part
@@ -345,24 +377,12 @@ class EntityFile:
         # sub-object in any hero file), so Scarlet's "Event Wolf Secondary
         # Ability Active" spelling #1536 inside a picker does not own it.
         owners = {o for o, _ in pairs}
+        suspects = []
         for x, cands in ambiguous.items():
             fit = [p for p in cands if (self._owner_class(p.owner), self._class(x)) in pairs]
-            cands = fit or [p for p in cands if self._owner_class(p.owner) in owners]
-            if any(p.owner in objs for p in cands):
-                raise EntityEditError(
-                    f"cannot tell whether sub-object #{x} ({self._class(x)}) belongs to "
-                    f"what is being copied ({len(cands)} candidate pointers)")
-        out: list[int] = []
-        todo = sorted(objs)
-        seen = set(objs)
-        while todo:
-            o = todo.pop(0)
-            for x, p in sorted(owned.items()):
-                if p.owner == o and x not in seen:
-                    seen.add(x)
-                    out.append(x)
-                    todo.append(x)
-        return out
+            suspects.append((x, fit or [p for p in cands if self._owner_class(p.owner) in owners]))
+        self._index = (dict(children), suspects)
+        return self._index
 
     # ---- clone -------------------------------------------------------------
 

@@ -187,7 +187,9 @@ def encode_png(width: int, height: int, rgba: bytes) -> bytes:
         raw.append(0)
         raw += rgba[y * stride:(y + 1) * stride]
 
-    idat = zlib.compress(bytes(raw), 9)
+    # Level 1: these PNGs are cook inputs, caches and editor previews, never
+    # shipped; level 9 took 2.1 s on a 1240x1694 codex page, level 1 0.05 s.
+    idat = zlib.compress(bytes(raw), 1)
     return (b"\x89PNG\r\n\x1a\n"
             + chunk(b"IHDR", ihdr)
             + chunk(b"IDAT", idat)
