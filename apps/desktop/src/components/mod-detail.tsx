@@ -1,17 +1,16 @@
 import { ApiError } from '@rsmm/api-client';
 import { hasPrivateOnlyTag, isPrivateOnlyTag } from '@rsmm/schemas';
-import { RegistryDetailLayout, RegistryListingGallery, getRegistryMedia } from '@rsmm/ui';
+import {
+  ListingAuthors,
+  ModReport,
+  RegistryDetailLayout,
+  RegistryListingGallery,
+  RegistryPrimaryAction,
+  getRegistryMedia,
+} from '@rsmm/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useCanGoBack, useNavigate, useRouter } from '@tanstack/react-router';
-import {
-  ArrowLeft,
-  ArrowRight,
-  ChevronDown,
-  Download,
-  ExternalLink,
-  Plus,
-  Trash2,
-} from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, Download, ExternalLink, Trash2 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { api, describeApiError, logApiError } from '../lib/api';
 import { getApiUrl } from '../lib/api-url';
@@ -267,7 +266,7 @@ export function ModDetail({ slug }: { slug: string }) {
 
       <RegistryDetailLayout
         as="div"
-        className="desktop-mod-detail"
+        className="desktop-mod-detail mod-detail-mod"
         name={name}
         summary={summary}
         breadcrumbLabel={t('Breadcrumb')}
@@ -339,110 +338,114 @@ export function ModDetail({ slug }: { slug: string }) {
             </a>
           </>
         }
+        navigationAction={apiMod ? <ModReport slug={slug} report={api.mods.report} t={t} /> : null}
         sidebarLabel={t('Mod actions and details')}
         sidebar={
-          <>
-            <div className="mod-download-card">
-              {installedHere && liveBySlug ? (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <InkSwitch
-                      on={enabled}
-                      onClick={() => toggle(liveBySlug.id)}
-                      label={enabled ? t('Disable {name}', { name }) : t('Enable {name}', { name })}
-                    />
-                    <MonoTag tone={enabled ? 'crimson' : 'default'}>
-                      {enabled ? t('enabled') : t('disabled')}
-                    </MonoTag>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <OverlayButton modId={liveBySlug.id} />
-                    <Button
-                      type="button"
-                      variant="danger"
-                      disabled={versionBusy !== null}
-                      onClick={() => void uninstall(liveBySlug.id)}
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden />
-                      {versionBusy === liveBySlug.id ? t('Uninstalling…') : t('Uninstall')}
-                    </Button>
-                  </div>
+          <div className="mod-download-card">
+            {installedHere && liveBySlug ? (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <InkSwitch
+                    on={enabled}
+                    onClick={() => toggle(liveBySlug.id)}
+                    label={enabled ? t('Disable {name}', { name }) : t('Enable {name}', { name })}
+                  />
+                  <MonoTag tone={enabled ? 'crimson' : 'default'}>
+                    {enabled ? t('enabled') : t('disabled')}
+                  </MonoTag>
                 </div>
-              ) : (
-                <Button
-                  type="button"
-                  variant="primary"
-                  disabled={versionBusy !== null}
-                  onClick={() => {
-                    const ver = apiLatest ?? latestVersion?.version;
-                    if (!liveBySlug && ver && inTauri()) {
-                      void installVersion(ver, true);
-                      return;
-                    }
-                    installMod(modFolderId);
-                  }}
-                >
-                  <Plus className="h-4 w-4" aria-hidden />
-                  {versionBusy ? t('Installing…') : t('Install')}
-                </Button>
-              )}
-              {versionError ? (
-                <div role="alert" className="ember-banner mt-3 px-4 py-2 text-sm text-ash">
-                  {versionError}
+                <div className="flex flex-wrap items-center gap-2">
+                  <OverlayButton modId={liveBySlug.id} />
+                  <Button
+                    type="button"
+                    variant="danger"
+                    disabled={versionBusy !== null}
+                    onClick={() => void uninstall(liveBySlug.id)}
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden />
+                    {versionBusy === liveBySlug.id ? t('Uninstalling…') : t('Uninstall')}
+                  </Button>
                 </div>
-              ) : null}
-              {localVersion || apiLatest || sizeBytes != null || license || apiMod?.updatedAt ? (
-                <details className="mod-facts">
-                  <summary>
-                    {t('Details')}
-                    <ChevronDown className="mod-disclosure-chevron" size={18} aria-hidden />
-                  </summary>
-                  <dl>
-                    {localVersion ? (
-                      <Row
-                        k={t('Installed version')}
-                        v={
-                          <>
-                            v{localVersion}
-                            {outdated && apiLatest ? (
-                              <>
-                                <ArrowRight className="mx-1 inline-block h-3.5 w-3.5" aria-hidden />
-                                v{apiLatest}
-                              </>
-                            ) : null}
-                          </>
-                        }
-                      />
-                    ) : null}
-                    {apiLatest ? <Row k={t('Latest')} v={`v${apiLatest}`} /> : null}
-                    {apiMod?.updatedAt ? (
-                      <Row
-                        k={t('Updated')}
-                        v={
-                          <time dateTime={apiMod.updatedAt}>
-                            {new Date(apiMod.updatedAt).toLocaleDateString(t.tag)}
-                          </time>
-                        }
-                      />
-                    ) : null}
-                    {sizeBytes != null ? (
-                      <Row k={t('Size')} v={`${(sizeBytes / 1024 / 1024).toFixed(2)} MB`} />
-                    ) : null}
-                    {license ? <Row k={t('License')} v={license} /> : null}
-                  </dl>
-                </details>
-              ) : null}
-            </div>
-            <div className="mod-author-row">
-              <span className="mod-author-avatar" aria-hidden>
-                {author.slice(0, 2).toUpperCase()}
-              </span>
-              <div className="mod-author">
-                <span>{t('Created by')}</span>
-                <strong>{author}</strong>
               </div>
+            ) : (
+              <RegistryPrimaryAction
+                type="button"
+                disabled={versionBusy !== null}
+                onClick={() => {
+                  const ver = apiLatest ?? latestVersion?.version;
+                  if (!liveBySlug && ver && inTauri()) {
+                    void installVersion(ver, true);
+                    return;
+                  }
+                  installMod(modFolderId);
+                }}
+              >
+                <Download size={17} aria-hidden />
+                {versionBusy ? t('Installing…') : t('Install')}
+              </RegistryPrimaryAction>
+            )}
+            {versionError ? (
+              <div role="alert" className="ember-banner mt-3 px-4 py-2 text-sm text-ash">
+                {versionError}
+              </div>
+            ) : null}
+            <div className="mod-facts">
+              <dl>
+                <ListingAuthors
+                  label={t('Created by')}
+                  authors={[
+                    { userId: apiMod?.ownerId, name: author },
+                    ...(apiMod?.coAuthors ?? []).map((a) => ({
+                      userId: a.userId,
+                      name: a.name ?? (a.handle ? `@${a.handle}` : t('unknown')),
+                    })),
+                  ]}
+                  loadProfile={api.users.profile}
+                  profileLink={(id, name, className) => (
+                    <a
+                      href={`https://rsmm.me/u/${encodeURIComponent(id)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={className}
+                    >
+                      {name}
+                    </a>
+                  )}
+                />
+                {localVersion ? (
+                  <Row
+                    k={t('Installed version')}
+                    v={
+                      <>
+                        v{localVersion}
+                        {outdated && apiLatest ? (
+                          <>
+                            <ArrowRight className="mx-1 inline-block h-3.5 w-3.5" aria-hidden />v
+                            {apiLatest}
+                          </>
+                        ) : null}
+                      </>
+                    }
+                  />
+                ) : null}
+                {apiLatest ? <Row k={t('Latest')} v={`v${apiLatest}`} /> : null}
+                {apiMod?.updatedAt ? (
+                  <Row
+                    k={t('Updated')}
+                    v={
+                      <time dateTime={apiMod.updatedAt}>
+                        {new Date(apiMod.updatedAt).toLocaleDateString(t.tag)}
+                      </time>
+                    }
+                  />
+                ) : null}
+                {sizeBytes != null ? (
+                  <Row k={t('Size')} v={`${(sizeBytes / 1024 / 1024).toFixed(2)} MB`} />
+                ) : null}
+                {license ? <Row k={t('License')} v={license} /> : null}
+              </dl>
             </div>
-          </>
+          </div>
         }
       >
         <section id="about" className="mod-section" aria-labelledby="mod-about-heading">

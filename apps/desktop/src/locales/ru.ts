@@ -123,7 +123,6 @@ export const ru: Record<string, string> = {
   'About this mod': 'Об этом моде',
   Breadcrumb: 'Навигационная цепочка',
   'Created by': 'Автор',
-  Details: 'Детали',
   'Installed version': 'Установленная версия',
   'Mature content': 'Материалы для взрослых',
   'No version history is available.': 'История версий недоступна.',
@@ -1137,4 +1136,23 @@ export const ru: Record<string, string> = {
   'Remove heart from {release} ({count} total)': 'Убрать сердечко с {release} (всего: {count})',
   'Heart {release} ({count} total)': 'Поставить сердечко {release} (всего: {count})',
   'Hearts could not be refreshed.': 'Не удалось обновить сердечки.',
+
+  // Mod reports.
+  'Malware / virus': 'Вредоносное ПО / вирус',
+  'Stolen / copyrighted assets': 'Украденные материалы / нарушение авторских прав',
+  'Broken / does not work': 'Неисправен / не работает',
+  'Inappropriate content': 'Неприемлемый контент',
+  Spam: 'Спам',
+  Other: 'Другое',
+  Report: 'Пожаловаться',
+  'Report this mod': 'Пожаловаться на мод',
+  'Thanks — your report was submitted and will be reviewed by a moderator.':
+    'Спасибо — ваша жалоба отправлена и будет рассмотрена модератором.',
+  Reason: 'Причина',
+  'Details (optional)': 'Подробности (необязательно)',
+  "What's wrong with this mod?": 'Что не так с этим модом?',
+  'Could not submit report. Please try again later.':
+    'Не удалось отправить жалобу. Повторите попытку позже.',
+  'Submitting…': 'Отправка…',
+  'Submit report': 'Отправить жалобу',
 };

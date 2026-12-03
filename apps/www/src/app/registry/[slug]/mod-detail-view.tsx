@@ -1,7 +1,7 @@
 'use client';
 import { ApiError, type ModDetailResponse } from '@rsmm/api-client';
 import { type ModVersion, hasPrivateOnlyTag, isPrivateOnlyTag } from '@rsmm/schemas';
-import { Spinner, buttonVariants } from '@rsmm/ui';
+import { ListingAuthors, Spinner, buttonVariants } from '@rsmm/ui';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import type { Route } from 'next';
 import Link from 'next/link';
-import { Fragment } from 'react';
 import { api } from '../../../lib/api';
 import { getApiUrl } from '../../../lib/api-url';
 import { useSession } from '../../../lib/auth-client';
@@ -174,6 +173,7 @@ export function ModDetailView({
 
   return (
     <ListingDetailView
+      className="mod-detail-mod"
       name={mod.name}
       summary={mod.summary}
       media={media}
@@ -233,6 +233,17 @@ export function ModDetailView({
           <ListingRatingSummary target="mod" slug={slug} fallbackRating={mod.rating} />
         </>
       }
+      headerAction={
+        hydrated && session && (mod.canEdit ?? mod.isAuthor) ? (
+          <Link
+            href={`/my-mods/${slug}` as Route}
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+          >
+            <Pencil size={14} className="mr-2" aria-hidden />
+            Edit listing
+          </Link>
+        ) : null
+      }
       navigation={
         <>
           <a href="#about">About this mod</a>
@@ -250,17 +261,30 @@ export function ModDetailView({
           </a>
         </>
       }
+      navigationAction={<ReportModal slug={slug} />}
       sidebarLabel="Download and mod details"
       sidebar={
         <>
           <div className="mod-download-card">
             <ModActions slug={slug} version={latest} managerDownloads={managerDownloads} />
-            <details className="mod-facts">
-              <summary>
-                Details
-                <ChevronDown className="mod-disclosure-chevron" size={18} aria-hidden />
-              </summary>
+            <div className="mod-facts">
               <dl>
+                <ListingAuthors
+                  label="Created by"
+                  authors={[
+                    { userId: mod.ownerId, name: author },
+                    ...coAuthors.map((a) => ({
+                      userId: a.userId,
+                      name: a.name ?? (a.handle ? `@${a.handle}` : 'a co-author'),
+                    })),
+                  ]}
+                  loadProfile={api.users.profile}
+                  profileLink={(id, name, className) => (
+                    <Link href={`/u/${id}` as Route} className={className}>
+                      {name}
+                    </Link>
+                  )}
+                />
                 {latest || mod.latestVersion ? (
                   <div>
                     <dt>Version</dt>
@@ -286,54 +310,15 @@ export function ModDetailView({
                   </div>
                 ) : null}
               </dl>
-            </details>
-          </div>
-          <div className="mod-author-row">
-            <span className="mod-author-avatar" aria-hidden>
-              {author.slice(0, 2).toUpperCase()}
-            </span>
-            <div className="mod-author">
-              <span>Created by</span>
-              <div className="mod-author-names">
-                {mod.ownerId ? (
-                  <Link href={`/u/${mod.ownerId}` as Route}>{author}</Link>
-                ) : (
-                  <strong>{author}</strong>
-                )}
-                {coAuthors.length > 0 ? (
-                  <span className="mod-coauthors">
-                    {' '}
-                    with{' '}
-                    {coAuthors.map((a, i) => (
-                      <Fragment key={a.userId}>
-                        {i > 0 ? (i === coAuthors.length - 1 ? ' and ' : ', ') : null}
-                        <Link href={`/u/${a.userId}` as Route}>
-                          {a.name ?? (a.handle ? `@${a.handle}` : 'a co-author')}
-                        </Link>
-                      </Fragment>
-                    ))}
-                  </span>
-                ) : null}
-              </div>
             </div>
-            <FollowButton
-              key={`${slug}-${mod.isFollowing}`}
-              slug={slug}
-              initialFollowing={mod.isFollowing ?? false}
-              followerCount={mod.followerCount ?? 0}
-            />
-          </div>
-          {hydrated && session && (mod.canEdit ?? mod.isAuthor) ? (
-            <Link
-              href={`/my-mods/${slug}` as Route}
-              className={buttonVariants({ variant: 'outline', size: 'sm' })}
-            >
-              <Pencil size={14} className="mr-2" aria-hidden />
-              Edit listing
-            </Link>
-          ) : null}
-          <div className="mod-report">
-            <ReportModal slug={slug} />
+            <div className="mod-follow-action">
+              <FollowButton
+                key={`${slug}-${mod.isFollowing}`}
+                slug={slug}
+                initialFollowing={mod.isFollowing ?? false}
+                followerCount={mod.followerCount ?? 0}
+              />
+            </div>
           </div>
           {!privateOnly ? <ModPrivateOnlyControls slug={slug} privateOnly={false} /> : null}
         </>

@@ -120,7 +120,6 @@ export const ko: Record<string, string> = {
   'About this mod': '이 모드 정보',
   Breadcrumb: '탐색 경로',
   'Created by': '제작자',
-  Details: '상세 정보',
   'Installed version': '설치된 버전',
   'Mature content': '성인용 콘텐츠',
   'No version history is available.': '버전 기록이 없어요.',
@@ -1121,4 +1120,23 @@ export const ko: Record<string, string> = {
   'Remove heart from {release} ({count} total)': '{release}에서 하트 빼기 (총 {count})',
   'Heart {release} ({count} total)': '{release}에 하트 보내기 (총 {count})',
   'Hearts could not be refreshed.': '하트를 새로 고칠 수 없어요.',
+
+  // Mod reports.
+  'Malware / virus': '악성코드 / 바이러스',
+  'Stolen / copyrighted assets': '도용 / 저작권 침해 자료',
+  'Broken / does not work': '오류 / 작동하지 않음',
+  'Inappropriate content': '부적절한 콘텐츠',
+  Spam: '스팸',
+  Other: '기타',
+  Report: '신고',
+  'Report this mod': '이 모드 신고',
+  'Thanks — your report was submitted and will be reviewed by a moderator.':
+    '신고가 접수되었습니다. 관리자가 검토할 예정입니다.',
+  Reason: '사유',
+  'Details (optional)': '상세 내용 (선택 사항)',
+  "What's wrong with this mod?": '이 모드에 어떤 문제가 있나요?',
+  'Could not submit report. Please try again later.':
+    '신고를 제출하지 못했습니다. 나중에 다시 시도해 주세요.',
+  'Submitting…': '제출 중…',
+  'Submit report': '신고 제출',
 };

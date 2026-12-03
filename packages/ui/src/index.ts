@@ -1,5 +1,9 @@
 export { Dialog } from './components/dialog';
 export { CachedImage, ImageCacheProvider } from './components/cached-image';
+export { UserAvatar } from './components/user-avatar';
+export { ListingAuthors } from './components/listing-authors';
+export { RegistryPrimaryAction } from './components/registry-primary-action';
+export { ModReport } from './components/mod-report';
 export { cn } from './lib/cn';
 export { Button, buttonVariants } from './components/button';
 export {

@@ -1,5 +1,4 @@
 'use client';
-import { CachedImage } from './cached-image';
 
 import type { createApiClient } from '@rsmm/api-client';
 import type { Review } from '@rsmm/schemas';
@@ -11,6 +10,7 @@ import { Button } from './button';
 import { Input } from './input';
 import { ReviewEntry } from './review-entry';
 import { ReviewReplyBlock } from './review-reply';
+import { UserAvatar } from './user-avatar';
 
 export type ReviewTarget = 'mod' | 'collection';
 
@@ -375,18 +375,7 @@ function ListingReviewsContent({
           {items.map((r) => (
             <li key={r.id} className="border-t border-border/40 pt-4 first:border-t-0 first:pt-0">
               <ReviewEntry
-                avatar={
-                  r.userImage ? (
-                    <CachedImage
-                      loading="lazy"
-                      src={r.userImage}
-                      alt={r.userName ?? t('reviewer')}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <span>{(r.userName ?? '?').slice(0, 2).toUpperCase()}</span>
-                  )
-                }
+                avatar={<UserAvatar name={r.userName ?? t('reviewer')} image={r.userImage} />}
                 byline={
                   <>
                     {profileLink(

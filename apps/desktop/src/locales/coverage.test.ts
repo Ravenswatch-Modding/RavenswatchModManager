@@ -34,7 +34,7 @@ describe('translation coverage', () => {
   const messages = [
     ...new Set([
       ...extractMessages(SRC),
-      ...['listing-reviews.tsx', 'review-reply.tsx'].flatMap((file) =>
+      ...['listing-reviews.tsx', 'review-reply.tsx', 'mod-report.tsx'].flatMap((file) =>
         extractFromSource(
           readFileSync(
             new URL(`../../../../packages/ui/src/components/${file}`, import.meta.url),

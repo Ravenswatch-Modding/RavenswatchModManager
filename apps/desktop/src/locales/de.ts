@@ -121,7 +121,6 @@ export const de: Record<string, string> = {
   'About this mod': 'Über diese Mod',
   Breadcrumb: 'Brotkrumen',
   'Created by': 'Erstellt von',
-  Details: 'Details',
   'Installed version': 'Installierte Version',
   'Mature content': 'Inhalte für Erwachsene',
   'No version history is available.': 'Kein Versionsverlauf verfügbar.',
@@ -1152,4 +1151,23 @@ export const de: Record<string, string> = {
   'Remove heart from {release} ({count} total)': 'Herz von {release} entfernen ({count} insgesamt)',
   'Heart {release} ({count} total)': '{release} ein Herz geben ({count} insgesamt)',
   'Hearts could not be refreshed.': 'Herzen konnten nicht aktualisiert werden.',
+
+  // Mod reports.
+  'Malware / virus': 'Schadsoftware / Virus',
+  'Stolen / copyrighted assets': 'Gestohlene / urheberrechtlich geschützte Inhalte',
+  'Broken / does not work': 'Fehlerhaft / funktioniert nicht',
+  'Inappropriate content': 'Unangemessene Inhalte',
+  Spam: 'Spam',
+  Other: 'Sonstiges',
+  Report: 'Melden',
+  'Report this mod': 'Diesen Mod melden',
+  'Thanks — your report was submitted and will be reviewed by a moderator.':
+    'Danke — deine Meldung wurde eingereicht und wird von einem Moderator geprüft.',
+  Reason: 'Grund',
+  'Details (optional)': 'Details (optional)',
+  "What's wrong with this mod?": 'Was stimmt mit diesem Mod nicht?',
+  'Could not submit report. Please try again later.':
+    'Die Meldung konnte nicht gesendet werden. Bitte versuche es später erneut.',
+  'Submitting…': 'Wird gesendet…',
+  'Submit report': 'Meldung senden',
 };

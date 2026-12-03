@@ -1,6 +1,6 @@
 import type { Collection } from '@rsmm/schemas';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Plus } from 'lucide-react';
+import { Download, Loader2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { useSession } from '../lib/auth-client';
@@ -108,7 +108,7 @@ export function CollectionInstallButton({
       {progress ? (
         <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
       ) : (
-        <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       )}
       <span className="registry-install-label">
         {progress ? `${progress.value}/${progress.max}` : t('install')}
