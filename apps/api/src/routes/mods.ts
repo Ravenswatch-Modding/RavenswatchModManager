@@ -1406,6 +1406,7 @@ modsRouter.get(
     const perVersion = await db
       .select({
         version: schema.modVersions.version,
+        recent: sql<number>`coalesce(sum(${schema.modDownloads.count}) filter (where ${schema.modDownloads.day} >= ${cutoff}), 0)::int`,
         count: sql<number>`coalesce(sum(${schema.modDownloads.count}), 0)::int`,
       })
       .from(schema.modDownloads)
