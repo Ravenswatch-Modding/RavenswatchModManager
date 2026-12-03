@@ -39,6 +39,22 @@ def test_every_sub_object_in_piper_has_one_known_owner():
 
 
 @needs
+def test_subtree_sees_an_in_place_edit_of_the_same_length():
+    """``subtree``'s cached scan is dropped when a pointer is re-packed in
+    place (the file keeps its size, as every clone's re-pointing does)."""
+    import struct
+
+    ef = _piper()
+    owned, _ = ef.pointers()
+    x, ptr = min(owned.items())
+    assert x in ef.subtree({ptr.owner})
+    # point it at a component instead: a component is never a sub-object
+    struct.pack_into("<I", ef.objects[ptr.owner], ptr.offset, ef.component_ids[0])
+    assert x not in ef.subtree({ptr.owner})
+    assert x not in ef.pointers()[0]
+
+
+@needs
 def test_a_cloned_ability_links_to_its_copies_and_owns_its_own_sub_objects():
     ef = _piper()
     n0 = len(ef.objects)
