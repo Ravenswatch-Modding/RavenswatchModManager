@@ -1,0 +1,52 @@
+{
+  "totalDownloads": 40,
+  "days": 30,
+  "perVersion": [
+    {
+      "version": "0.1.5",
+      "count": 24,
+      "recent": 9
+    },
+    {
+      "version": "0.1.4",
+      "count": 11,
+      "recent": 3
+    },
+    {
+      "version": "0.1.3",
+      "count": 4,
+      "recent": 1
+    },
+    {
+      "version": "0.1.2",
+      "count": 1,
+      "recent": 0
+    }
+  ],
+  "series": [
+    {
+      "day": "2026-11-05",
+      "count": 1
+    },
+    {
+      "day": "2026-11-10",
+      "count": 2
+    },
+    {
+      "day": "2026-11-18",
+      "count": 4
+    },
+    {
+      "day": "2026-11-23",
+      "count": 2
+    },
+    {
+      "day": "2026-11-29",
+      "count": 1
+    },
+    {
+      "day": "2026-12-02",
+      "count": 3
+    }
+  ]
+}
