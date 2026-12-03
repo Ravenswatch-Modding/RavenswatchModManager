@@ -1828,6 +1828,39 @@ def test_skin_block_adds_multiple_wolf_skins_and_preserves_dlc_ownership(tmp_pat
 
 @needs_corpus
 @needs_install
+def test_a_default_skin_replaces_the_default_entity_and_adds_no_row(tmp_path):
+    """`default = true`: written over the Default skin entity, herodef and text
+    untouched, so other players keep sending and receiving index 0."""
+    from rsmm.engine import hero_cook as H
+    from rsmm.engine import herodef_skins as HS
+    from rsmm.engine import herodefs
+    from rsmm.sdk.content import ContentRegistry
+    from rsmm.sdk.kinds.skins import _hero_mats
+
+    reg = ContentRegistry("crimson")
+    reg.register("skin", id="ScarletCrimson", hero="Scarlet",
+                 skins=[{"id": "Crimson", "tint": "#c01818", "default": True}])
+    files = reg.emit(tmp_path)
+    default = HS.skins(corpus.read(herodefs.rel("Scarlet")))[0]
+    rel = H.entity_rel(default.entity)
+    assert not (tmp_path / herodefs.rel("Scarlet")).exists()
+    assert not [p for p in files if p.name.endswith(".LocalText.gen")]
+    mats = _hero_mats((tmp_path / rel).read_bytes(), H.resolve_base(
+        herodefs.stem("Scarlet"), H.pristine_app_settings(_install())).art_dir)
+    assert mats and all("Crimson" in m for m in mats)
+    cache = set(RC.parse((tmp_path / RC.cache_path_for(rel)).read_bytes()))
+    assert set(RC.parse(corpus.read(RC.cache_path_for(rel)))) <= cache
+    assert {f"3D|{m}|oCMaterial" for m in mats} <= cache
+
+    two = ContentRegistry("two")
+    two.register("skin", id="Two", hero="Scarlet",
+                 skins=[{"id": "A", "default": True}, {"id": "B", "default": True}])
+    with pytest.raises(Exception, match="only one skin"):
+        two.emit(tmp_path / "two")
+
+
+@needs_corpus
+@needs_install
 def test_a_scratch_hero_on_a_two_form_rig_with_a_bleeding_combo_and_a_dressed_summon(tmp_path):
     """Three things a second from-scratch hero (a wolf on Scarlet's rig) hit:
     - a two-form rig fills slots of its own form base (`Alt Form Preview

@@ -31,9 +31,13 @@ the game twice in ``HeroDef_PostLoad`` with a desynchronised stream.
 The engine side needs no hook: ``HeroDef_LoadSkinEntity`` loads skin N from a
 growable table built from this list (count at herodef+0x900), and both skin
 pages (Select_Hero_Book_Page, Hero_Meta_Progression) fill a Skin List Spawner
-with one ``HeroSkin_Miniature`` per entry. A peer without the mod that is sent
-a skin index it does not have falls back to skin 0 (the loader's own bounds
-check), so co-op degrades to Default rather than failing.
+with one ``HeroSkin_Miniature`` per entry. Other players are sent the skin as
+an index into this list. ``HeroDef_LoadSkinEntity`` falls back to skin 0 for
+an index past its table, but one player of the RW Mod Studio add-on reported
+that teammates without the mod could not see or revive a hero wearing an
+added skin (not reproduced here). For mixed lobbies the skin kind can
+replace the Default skin's entity instead (``default = true``), so no index
+changes.
 """
 
 from __future__ import annotations
