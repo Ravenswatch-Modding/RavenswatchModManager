@@ -1548,12 +1548,15 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
             ef.add_ref(state, "activates", snd)
         for t in [*timers, f"{tag} End Timer"]:
             ef.add_ref(state, "activates", t)
-        # Hand the body to the ability: every shipped ability state (Geppetto's
-        # basic attack and power, Hero_Common's own dash) activates the shared
-        # move-inertia tester on entry (unconfirmed as the freeze's cause; see
-        # Ability.variant).
+        # Hand the body to the ability: shipped ability states (Geppetto's
+        # basic attack and power, Hero_Common's own dash; 76 in the 13 heroes)
+        # activate the shared move-inertia tester on entry (unconfirmed as the
+        # freeze's cause; see Ability.variant). A moving one does not: none of
+        # the 9 shipped states holding the split (Piper's basic attack, Merlin's
+        # primary...) does, and inertia at its start resets the walk's step
+        # (RW Mod Studio's Merlin cast-on-the-move, seen in game 2026-11).
         mi = hero_common.component(MOVE_INERTIA)
-        if ab.has("no_inertia", "bare"):
+        if ab.moving or ab.has("no_inertia", "bare"):
             mi = None
         if mi is not None:
             ef.add_external_ref(state, "activates", mi.guid,
