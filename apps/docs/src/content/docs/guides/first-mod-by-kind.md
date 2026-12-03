@@ -1034,6 +1034,31 @@ keeping shading and line art; `albedo` / `mra` / `normal` are your own maps
 for the body material. `icon` is a PNG for the book; without it the source
 skin's icon is shown.
 
+A skin can also wear your own meshes. `model` is a `.glb` for the body,
+rigged to the game's skeleton with the original's bone names. `meshes`
+replaces any other mesh the source skin uses, named by its file name. For
+example, Merlin's Raven skin carries the staff `Merlin_Staff_Raven_GEO`:
+
+```toml
+[[content]]
+kind = "skin"
+id   = "merlin_own"
+hero = "Merlin"
+
+[[content.skins]]
+name   = "Wanderer"
+from   = "Raven"
+model  = "art/wanderer_body.glb"
+meshes = { Merlin_Staff_Raven_GEO = "art/wanderer_staff.glb" }
+```
+
+You can only replace a mesh that the source skin itself names. Default
+names none, because it only changes materials and takes its body from the
+hero. For your own body, pick a source skin that has a body of its own, as
+most non-Default skins do. If a mesh name is wrong, the apply error lists
+the meshes that skin has. `export-character --skin Raven` gives you that
+skin's body and weapons to start from in Blender.
+
 To reuse a shipped rig's skins on a frame hero, set `hero` to the id of
 the frame hero in the same mod. For example, a frame hero called
 `BloodWolf` that uses Scarlet's shipped wolf mesh and Default wolf
