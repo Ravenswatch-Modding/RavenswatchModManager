@@ -169,6 +169,29 @@ lists matches in every file of a hero. `clone` steps are refused here: copying
 an ability adds parts that only a custom hero builds. The kind is experimental
 until the steps are proven in game.
 
+**Bone physics.** The same steps make a bone swing on its own (hair, cloth, a
+tail) or stop swinging. `add_physics` puts a body on a bone, hung from
+`parent` by a spring; `set_physics` retunes a body the hero already has;
+`remove_physics` hands a bone back to the animation. `preset` is `hair`,
+`cloth`, `tail`, `ornament` or `stiff` (by default it is picked from the
+bone's name), and `values` overrides its numbers: `shape` (`box`, `sphere`,
+`cylinder`, `capsule`), `radius`, `length`, `depth` in metres, `mass`,
+`damping`, `friction`, `swing` and `twist` in degrees, `stiffness`,
+`spring_damping`, and `link` (the bone's place down the chain, which softens
+it). The bone must exist in the hero's skeleton. None of this has been seen in
+game yet.
+
+```toml
+[[content.abilities]]
+add_physics = "DEF.Hair01"
+parent      = "DEF.Head"
+preset      = "hair"
+values      = { stiffness = 5.0, swing = 40.0 }
+
+[[content.abilities]]
+remove_physics = "DEF.PHY.HatF"
+```
+
 ---
 
 ## `entity` — edit any shipped entity in place

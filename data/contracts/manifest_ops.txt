@@ -1,5 +1,6 @@
 ability:add_cinebloc
 ability:add_link
+ability:add_physics
 ability:add_selector
 ability:add_status
 ability:add_subobject
@@ -18,12 +19,14 @@ ability:owner_read
 ability:percent
 ability:read
 ability:remove_link
+ability:remove_physics
 ability:replace_subobject
 ability:retarget
 ability:retarget_targets
 ability:scale_by_talent
 ability:scale_with_level
 ability:set
+ability:set_physics
 ability:sound_volume
 ability:swap_ref
 ability:switch_off

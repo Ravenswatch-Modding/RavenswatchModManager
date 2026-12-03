@@ -73,6 +73,22 @@ One step per table::
                                           its sub-objects) that reads another
                                           part keeps its own number instead
 
+    add_physics = "DEF.Hair01"            a simulated body on a bone (hair,
+    parent = "DEF.Head"                   cloth, tail), sprung to ``parent``;
+    preset = "hair"                       ``parent`` gets an anchor when it has
+    values = { stiffness = 5.0 }          no body. ``preset`` hair / cloth /
+                                          tail / ornament / stiff (default: by
+                                          the bone's name); ``values`` over it:
+                                          shape (box / sphere / cylinder /
+                                          capsule), radius, length, depth (m),
+                                          mass, damping, friction, swing, twist
+                                          (degrees), stiffness, spring_damping,
+                                          link (number from the chain root)
+    set_physics = "DEF.PHY.Hat.L"         rewrite a bone's body and spring from
+    preset = "stiff"                      a preset and ``values``, as above
+    remove_physics = "DEF.PHY.HatF"       the bone follows the animation again
+                                          (bones sprung to it move to its parent)
+
     scale_by_talent = ["Bite Damage"]     value / multiply nodes scaled by a
     talent = "Attack Feral Bite"          talent's per-rarity factor (``tag``
     values = [10, 20, 30, 40]             "Attack" by default; ``percent``
@@ -168,7 +184,7 @@ MAX_NUMBERED_EDITS = 10_000
 _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "add_subobject",
         "replace_subobject", "switch_off", "override", "retarget", "retarget_targets", "event",
         "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip", "sound_volume",
-        "add_selector", "unlink_reads",
+        "add_selector", "unlink_reads", "add_physics", "set_physics", "remove_physics",
         "swap_ref", "scale_by_talent", "talent_number", "owner_read", "scale_with_level",
         "level_linear", "add_status", "read", "label_format",
         # building blocks (expanded by _expand before the loop)
@@ -179,7 +195,7 @@ _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "add_subob
 _KEYS = {*_OPS, "value", "to", "entity", "as", "as_new", "suffix", "from", "rename",
          "donor_index", "donor", "replace_ref", "node", "from_kind", "condition", "talent",
          "values", "tag", "flag", "factor", "base", "status", "switch", "duration", "amount",
-         "accessor", "text", "inputs", "count", "radius", "hit"}
+         "accessor", "text", "inputs", "count", "radius", "hit", "parent", "preset"}
 
 #: `targets`: Kintaro's quest lightning carries the whole pick-targets set,
 #: linked among itself (computer -> traverser -> radius, computer -> max
@@ -419,6 +435,28 @@ def expand_numbered_steps(steps: list[dict]) -> list[dict]:
     return expanded
 
 
+def _physics(ef: EntityFile, op: str, step: dict) -> None:
+    """Bone physics steps; see engine/bone_physics.py (format not proven in game)."""
+    from . import bone_physics as BP
+    bone = str(step[op])
+    try:
+        if op == "remove_physics":
+            BP.remove_bone(ef, bone)
+            return
+        values = step.get("values") or {}
+        if not isinstance(values, dict):
+            raise AbilityEditError(f"{op}: values is a table, e.g. {{ stiffness = 5.0 }}")
+        p = BP.params(step.get("preset"), bone, values)
+        if op == "set_physics":
+            BP.set_bone(ef, bone, p)
+        elif not step.get("parent"):
+            raise AbilityEditError("add_physics needs parent = <the bone it hangs from>")
+        else:
+            BP.add_bone(ef, bone, str(step["parent"]), p)
+    except BP.PhysicsError as e:
+        raise AbilityEditError(f"{op} {bone!r}: {e}") from e
+
+
 def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
           read=None, aliases: dict[bytes, str] | None = None,
           refs: dict[str, str] | None = None,
@@ -543,6 +581,8 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                         "level_linear needs value = <per level> (and optional base = <offset>)")
                 _level_linear(ef, str(step["level_linear"]), float(step["value"]),
                               float(step.get("base", 0.0)), f"{seed}:{n}")
+            elif op in ("add_physics", "set_physics", "remove_physics"):
+                _physics(ef, op, step)
             elif op == "add_status":
                 _add_status(ef, step, f"{seed}:{n}")
             elif op == "read":
