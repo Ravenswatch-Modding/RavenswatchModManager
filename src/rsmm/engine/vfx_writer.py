@@ -112,14 +112,14 @@ DEFAULTS: dict[str, dict] = {
         "flag_125": 0, "value_100": 0.0, "flag_126": 1, "color_f0": [0.0, 0.0, 0.0, 1.0]},
     "curve": {"mode": 2, "flag_8": 1, "flag_9": 0, "range": [0.0, 1.0], "step": _STEP},
     "size": {"enabled": 1, "scale": 1.0, "flag_5c": 0},
-    "color": {"enabled": 1, "value_38": 0},
+    "color": {"enabled": 1, "output": 0},
     "alpha": {"enabled": 1, "flag_68": 0, "pair_60": [0, 0], "flag_68b": 0, "value_6c": 0},
     "camera": {"enabled": 1, "offset": [0.0, 0.0, 1.0]},
     "billboard": {"enabled": 1, "flag_9": 0, "sort_c": 0.0, "material_root": "FX",
                   "uv_4c": [0.5, 0.5]},
-    "bloc": {"start": 0.0, "flag_28": 1, "name": "", "track": 0, "flag_50": 0},
+    "bloc": {"start": 0.0, "enabled": 1, "name": "", "track": 0, "flag_50": 0},
     "effect": {"flag_68": 0, "value_70": 0, "mode_6c": 1, "flag_69": 1},
-    "root": {"resource": 0, "flag_170": 0, "value_174": 0.0, "flag_1c": 0},
+    "root": {"resource": 0, "loop": 0, "rand_between_loop": 0.0, "flag_1c": 0},
 }
 
 LAYER_KEYS = {"name", "material", "blend", "burst", "rate", "lifetime", "size", "speed", "up",
@@ -298,7 +298,7 @@ def build(layers: list[dict], *, length: float | None = None, empty: bool = Fals
         if drag:
             drag = drag if isinstance(drag, list) else [drag, drag]
             mods.append(add(V.Obj("oC3dParticleEffectorDampingSettings", {
-                "enabled": 1, "flag_58": 1, "flag_59": 1, "flag_5a": 1,
+                "enabled": 1, "apply_x": 1, "apply_y": 1, "apply_z": 1,
                 "damping": _curve(drag, f"layer {n}: drag")})))
         rends = []
         if raw.get("mesh"):
@@ -336,7 +336,7 @@ def build(layers: list[dict], *, length: float | None = None, empty: bool = Fals
                                            "length": float(length if length else
                                                             (end or 0.1)),
                                            "flag_1c": 0}),
-        "flag_170": 0, "value_174": 0.0})
+        "loop": 0, "rand_between_loop": 0.0})
     cf = cooked.CookedFile(variant="A", hdr_a=0x10, flags=1, extra=1,
                            type_tag=_type_tag())
     used = {o.cls for o in objects}

@@ -18,6 +18,13 @@ resolved against the class table's version (the serializer's
 Addresses are the b9c3642884a8 build's ``Serialize`` (vtable slot 3).
 ``tests/test_vfx_codec.py`` re-encodes every shipped effect byte for byte.
 
+Field names: where the engine registers a member for its editor (a class's
+field registrar names each ``m_…`` member and its object offset, e.g.
+``m_fAverageTime`` at +0x10 of the random-force effector), the field here is
+that name in snake case without the type prefix (``average_time``). The engine
+names about a third of the members; the rest are named here for what they do
+when that is known, otherwise for their object offset (``value_2c``).
+
 A class without a function here is kept as its raw bytes (an object section)
 or, inline, as the raw bytes between its markers: a shipped effect always
 round-trips; only the classes listed can be WRITTEN from values.
@@ -229,9 +236,9 @@ def _root(io: _Io) -> None:
     io.obj("settings")                    # oCVisualEffectSettings: the effect's settings
     io.obj("cinematic")                   # oCCinematic: when each plays
     if io.ver("oCScheduledVfxSettings") != 0:
-        io.u8("flag_170")
+        io.u8("loop")
     if io.ver("oCScheduledVfxSettings") >= 2:
-        io.f32("value_174")
+        io.f32("rand_between_loop")
 
 
 @_cls("oCVisualEffectSettings")
@@ -258,11 +265,11 @@ def _cinematic(io: _Io) -> None:
 
 
 def _cine_bloc(io: _Io) -> None:
-    """oICineBloc (0x1406cfcd0): start, a byte, a name, a u32."""
+    """oICineBloc (0x1406cfcd0): start, enabled, a name, a u32."""
     v = io.ver("oICineBloc")
     io.f32("start")
     if v != 0:
-        io.u8("flag_28")
+        io.u8("enabled")
     if 1 < v < 4:
         io.str("name")
     if v > 3:
@@ -468,11 +475,11 @@ def _size_ramp(io: _Io) -> None:
 
 @_cls("oC3dParticleEffectorColorRampSettings")
 def _color_ramp(io: _Io) -> None:
-    """0x14061efd0: colour over life (a ramp), a u32 (v>=1)."""
+    """0x14061efd0: colour over life (a ramp), its output (v>=1)."""
     _effector(io)
     io.sub("ramp", _ramp)
     if io.ver("oC3dParticleEffectorColorRampSettings") != 0:
-        io.u32("value_38")
+        io.u32("output")
 
 
 @_cls("oC3dParticleEffectorAlphaRampSettings")
@@ -514,9 +521,9 @@ def _damping(io: _Io) -> None:
     _effector(io)
     if io.ver("oC3dParticleEffectorDampingSettings") < 3:
         raise VfxError("damping below v3 is not supported")
-    io.u8("flag_58")
-    io.u8("flag_59")
-    io.u8("flag_5a")
+    io.u8("apply_x")
+    io.u8("apply_y")
+    io.u8("apply_z")
     io.sub("damping", _curve)
 
 
@@ -542,8 +549,8 @@ def _simple(cls: str, *fields: tuple[str, str], doc: str = "") -> None:
     CLASSES[cls] = fn
 
 
-_simple("oC3dParticleEffectorOrientWithSpeedSettings", ("value_10", "f"), ("value_14", "f"),
-        ("flag_18", "b"), doc="turns particles along their flight")
+_simple("oC3dParticleEffectorOrientWithSpeedSettings", ("speed_ratio", "f"), ("width", "f"),
+        ("static_size", "b"), doc="turns particles along their flight")
 _simple("oC3dParticleEffectorSelfRotateSettings", ("speed_min", "f"), ("speed_max", "f"),
         doc="spins each particle")
 
@@ -745,9 +752,9 @@ def _trail_particles(io: _Io) -> None:
         raise VfxError("trail particle renderer other than v2 is not supported")
     _renderer(io)
     io.obj("trail")
-    io.f32("value_10")
-    io.f32("value_14")
-    io.f32("value_18")
+    io.f32("segment_length_max")
+    io.f32("persistence")
+    io.f32("size_factor")
 
 
 @_cls("oC3dTrailEffectorConstantSpeedSetting")
@@ -797,9 +804,9 @@ def _trail_alpha(io: _Io) -> None:
 
 @_cls("oC3dTrailEffectorSpeedNormSetting")
 def _trail_speed_norm(io: _Io) -> None:
-    """0x1406135d0: a float."""
+    """0x1406135d0: the speed every particle is held to (``m_fNorm``)."""
     _effector(io)
-    io.f32("value_10")
+    io.f32("norm")
 
 
 @_cls("oC3dTrailEffectorGravityAxisSettings")
@@ -972,18 +979,21 @@ def _cam_shake(io: _Io) -> None:
 
 @_cls("oCCameraShake")
 def _camera_shake(io: _Io) -> None:
-    """0x1408aa110: seven axes (inline oCCameraShakeAxis, at +0x08 every 0x28)."""
-    for i in range(1, 8):
-        io.obj(f"axis_{i}")
+    """0x1408aa110: seven axes (inline oCCameraShakeAxis)."""
+    for axis in ("move_x", "move_y", "move_z", "roll_x", "roll_y", "roll_z", "fov"):
+        io.obj(axis)
 
 
 @_cls("oCCameraShakeAxis")
 def _camera_shake_axis(io: _Io) -> None:
-    """0x1408a98b0 (v2): four floats, a byte (v>=1). v1 stored two of the
-    floats in degrees; v2 as read."""
+    """0x1408a98b0 (v2): amplitude and frequency (mean, bias), a byte
+    (v>=1). v1 stored the biases in other units; v2 as read."""
     _ver_is(io, "oCCameraShakeAxis", 2)
-    _vec(io, "vec_8", 4)
-    io.u8("flag_18")
+    io.f32("amplitude_mean")
+    io.f32("amplitude_bias")
+    io.f32("frequency_mean")
+    io.f32("frequency_bias")
+    io.u8("inverse_sin_rand")
 
 
 @_cls("oC3dParticleEmitterPointSettings")
@@ -1022,11 +1032,11 @@ def _random_force(io: _Io) -> None:
     """0x140622130 (v1): a float, two vec3, two floats."""
     _ver_is(io, "oC3dParticleEffectorRandomForceSettings", 1)
     _effector(io)
-    io.f32("value_10")
-    _vec(io, "vec_14", 3)
+    io.f32("average_time")
+    _vec(io, "force", 3)
     _vec(io, "vec_20", 3)
-    io.f32("value_2c")
-    io.f32("value_30")
+    io.f32("rotation_speed")
+    io.f32("rotation_speed_bias")
 
 
 @_cls("oC3dParticleEffectorGravityAxisSettings")
@@ -1035,11 +1045,11 @@ def _gravity_axis(io: _Io) -> None:
     byte."""
     _ver_is(io, "oC3dParticleEffectorGravityAxisSettings", 2)
     _effector(io)
-    io.f32("value_2c")
-    _vec(io, "vec_20", 3)
-    _vec(io, "vec_14", 3)
-    io.sub("curve", _curve)
-    io.u8("flag_10")
+    io.f32("force_factor")
+    _vec(io, "axis", 3)
+    _vec(io, "axis_position", 3)
+    io.sub("force_over_time", _curve)
+    io.u8("use_target_position")
 
 
 @_cls("oC3dParticleEffectorGravityPointSettings")
@@ -1048,10 +1058,10 @@ def _gravity_point(io: _Io) -> None:
     byte."""
     _ver_is(io, "oC3dParticleEffectorGravityPointSettings", 2)
     _effector(io)
-    io.f32("value_20")
-    _vec(io, "vec_14", 3)
-    io.sub("curve", _curve)
-    io.u8("flag_10")
+    io.f32("force_factor")
+    _vec(io, "point_position", 3)
+    io.sub("force_over_time", _curve)
+    io.u8("use_target_position")
 
 
 @_cls("oC3dParticleEffectorForceOrientSettings")
@@ -1060,31 +1070,31 @@ def _force_orient(io: _Io) -> None:
     _ver_is(io, "oC3dParticleEffectorForceOrientSettings", 3)
     _effector(io)
     _vec(io, "vec_10", 4)
-    io.u8("flag_20")
+    io.u8("on_start_only")
 
 
 @_cls("oC3dParticleEffectorPhysicCollisionSettings")
 def _physic_collision(io: _Io) -> None:
-    """0x1408a40b0 (v1): three floats, then a handle (FUN_140205f50: a u32
-    present-flag, the id when set, two 8-byte words)."""
+    """0x1408a40b0 (v1): bounce ratio, bounce damping, ray-cast radius, then
+    the collider filter (FUN_140205f50: a u32 present-flag, the id when set,
+    two 8-byte words)."""
     _ver_is(io, "oC3dParticleEffectorPhysicCollisionSettings", 1)
     _effector(io)
-    io.f32("value_10")
-    io.f32("value_14")
-    io.f32("value_18")
-    has = io.u32("handle_set")
+    io.f32("bounce_ratio")
+    io.f32("bounce_damping_ratio")
+    io.f32("ray_cast_radius")
+    has = io.u32("collider_filter_set")
     if has & 0xFFFF:
-        io.u32("handle_id")
-    io.u64("handle_a")
-    io.u64("handle_b")
+        io.u32("collider_filter_id")
+    io.u64("collider_filter_a")
+    io.u64("collider_filter_b")
 
 
 @_cls("oC3dParticleEffectorFadeNearCamSettings")
 def _fade_near_cam(io: _Io) -> None:
-    """0x14045c850: two floats."""
+    """0x14045c850: the fade interval (two distances)."""
     _effector(io)
-    io.f32("value_10")
-    io.f32("value_14")
+    _vec(io, "fade_interval", 2)
 
 
 @_cls("oC3dParticleEffectorApplyParentSpeedSettings")
@@ -1098,21 +1108,22 @@ def _parent_speed(io: _Io) -> None:
 
 @_cls("oC3dParticleEffectorCollisionPlaneSettings")
 def _collision_plane(io: _Io) -> None:
-    """0x1406245a0 (v1): three floats, a vec4 (the plane), a byte."""
+    """0x1406245a0 (v1): the plane's position and orientation (a quaternion),
+    and whether it follows the target."""
     _ver_is(io, "oC3dParticleEffectorCollisionPlaneSettings", 1)
     _effector(io)
-    _vec(io, "vec_14", 3)
-    _vec(io, "plane", 4)
-    io.u8("flag_10")
+    _vec(io, "position", 3)
+    _vec(io, "orientation", 4)
+    io.u8("use_target_position")
 
 
 @_cls("oC3dParticleEffectorColorConstantSettings")
 def _color_constant(io: _Io) -> None:
-    """0x140620be0 (v1): a colour (r, g, b, a), a u32."""
+    """0x140620be0 (v1): a colour (r, g, b, a), its output."""
     _ver_is(io, "oC3dParticleEffectorColorConstantSettings", 1)
     _effector(io)
     _vec(io, "color", 4)
-    io.u32("value_20")
+    io.u32("output")
 
 
 @_cls("oC3dParticleEffectorAlphaConstantSettings")
@@ -1151,12 +1162,12 @@ def _constraint_zone(io: _Io) -> None:
 
 @_cls("oC3dParticleEffectorRandomOrientSettings")
 def _random_orient(io: _Io) -> None:
-    """0x140626130 (v1): three floats, a vec3, a byte."""
+    """0x140626130 (v1): an angle range (min, max per axis), a byte."""
     _ver_is(io, "oC3dParticleEffectorRandomOrientSettings", 1)
     _effector(io)
-    _vec(io, "vec_10", 3)
-    _vec(io, "vec_1c", 3)
-    io.u8("flag_28")
+    _vec(io, "angle_min", 3)
+    _vec(io, "angle_max", 3)
+    io.u8("on_start_only")
 
 
 @_cls("oC3dParticleEffectorUvRampSettings")
