@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 import threading
 import urllib.error
@@ -752,7 +753,8 @@ def test_a_staged_file_changed_after_import_is_refused(editor):
     code, out = call("/api/upload", {"name": "a.png", "data": base64.b64encode(
         b"\x89PNG one").decode()}, token=srv.token)
     sid = json.loads(out)["id"]
-    assert maps._staging().stat().st_mode & 0o077 == 0, "private to this user"
+    if os.name != "nt":  # Windows has no POSIX mode bits: stat reports 0o777
+        assert maps._staging().stat().st_mode & 0o077 == 0, "private to this user"
     (maps._staging() / sid).write_bytes(b"\x89PNG two")
     body = {"chapter": "DarkHills", "mod_id": "x-y", "edits": {},
             "map": {"id": "M", "pool": {}}, "art": {"art/a.png": sid}}
