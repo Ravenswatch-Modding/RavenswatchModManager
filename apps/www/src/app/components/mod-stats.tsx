@@ -45,10 +45,10 @@ export function ModStats({ slug }: { slug: string }) {
         data && (
           <div className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-semibold">
+              <p>
                 {data.totalDownloads.toLocaleString()}{' '}
                 {data.totalDownloads === 1 ? 'download' : 'downloads'} total
-              </h3>
+              </p>
               {hasSplit && rows && rows.length > 0 && (
                 <div className="flex gap-4 text-xs text-muted-foreground">
                   {[
