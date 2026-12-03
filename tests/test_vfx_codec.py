@@ -51,6 +51,32 @@ def test_every_shipped_effect_round_trips_and_every_object_decodes():
 
 
 @needs_corpus
+def test_members_the_engine_names_decode_under_those_names():
+    """Field registrars name these members (m_fForceFactor, m_v3PointPosition,
+    m_oForceOverTime, m_bUseTargetPosition, m_fAmplitudeMean, ...)."""
+    from rsmm.engine import corpus
+    want = {
+        "oC3dParticleEffectorGravityPointSettings":
+            {"enabled", "force_factor", "point_position", "force_over_time",
+             "use_target_position"},
+        "oC3dParticleEffectorRandomForceSettings":
+            {"enabled", "average_time", "force", "vec_20", "rotation_speed",
+             "rotation_speed_bias"},
+        "oCCameraShakeAxis":
+            {"amplitude_mean", "amplitude_bias", "frequency_mean", "frequency_bias",
+             "inverse_sin_rand"},
+    }
+    seen = {}
+    for rel in _effects():
+        for o in _all_objects(V.decode(corpus.read(rel))):
+            if o.cls in want:
+                seen.setdefault(o.cls, set(o.fields))
+        if len(seen) == len(want):
+            break
+    assert seen == want
+
+
+@needs_corpus
 def test_a_decoded_effect_reads_as_values():
     """The debug gizmo effect: one particle system played for a second."""
     from rsmm.engine import corpus
