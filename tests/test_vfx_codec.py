@@ -83,13 +83,44 @@ def test_a_written_effect_falls_drags_spins_and_glows():
         {"enabled": 1, "force": [0.0, pytest.approx(-9.8), 0.0], "local": 0}]
     keys = by["oC3dParticleEffectorDampingSettings"][0]["damping"]["keys"]
     assert [k[1] for k in keys] == [4.0, 1.0]
-    assert by["oC3dParticleEffectorSelfRotateSettings"][0]["speed_max"] == \
-        pytest.approx(math.pi / 2)
+    # spin = the particle's angular velocity (+0x58, seeded from range_88):
+    # SelfRotate's speed_max would ACCELERATE the turn (FUN_140626210)
+    assert "oC3dParticleEffectorSelfRotateSettings" not in by
+    assert by["oC3dParticleEmitterSettings"][0]["range_88"] == \
+        [pytest.approx(math.pi / 2)] * 2
     assert len(by["oI3dBillboardParticleRendererSettings"]) == 1
     light = by["oC3dLightParticleRendererSettings"][0]
     assert light["intensity"] == 12.0 and light["material"] == "OmniLightToon.mat.ot"
     with pytest.raises(VW.EffectError):
         VW.build([{"burst": 1}])                       # neither a sprite nor a light
+
+
+@needs_corpus
+def test_up_rises_and_rotation_sets_the_starting_angle():
+    """vfx_writer: ``up`` is the vertical velocity of the emitter's shape (local
+    y = value_d0 in shapes 0/4, value_d4 in the ring shape 3, where d0 runs
+    round the ring: FUN_140618350); ``rotation`` is the starting-angle range,
+    rate_90 mode 0 words 1 and 4 (FUN_1406175b0), as shipped (-45, 45)
+    sprites; left out, any angle (0..2pi, the shipped default)."""
+    import struct
+
+    from rsmm.engine import vfx_writer as VW
+
+    def emitter(layer):
+        v = V.decode(VW.build([{"material": "Materials\\Dot_Blurred_Square_01.mat.ot",
+                                **layer}]))
+        return next(o.fields for o in v.objects if o.cls == "oC3dParticleEmitterSettings")
+
+    ring = emitter({"speed": 8, "up": 3})
+    assert (ring["shape"], ring["value_cc"], ring["value_d0"], ring["value_d4"]) == (3, 8, 0, 3)
+    still = emitter({"up": 3})
+    assert (still["shape"], still["value_d0"], still["value_d4"]) == (4, 3, 0)
+    assert still["rate_90"] == VW.DEFAULTS["emitter"]["rate_90"]
+    turned = emitter({"rotation": 45})
+    deg = [struct.unpack("<f", struct.pack("<I", w))[0] for w in turned["rate_90"]]
+    assert turned["rate_90"][0] == 0
+    assert deg[1] == pytest.approx(-0.7853982) and deg[4] == pytest.approx(0.7853982)
+    assert turned["range_88"] == [0.0, 0.0]
 
 
 def _flat(d, pre=""):
