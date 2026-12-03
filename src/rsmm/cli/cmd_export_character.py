@@ -143,6 +143,29 @@ def _is_skin(strings: list[str], hero: str, default_keys: set[str]) -> bool:
                for t in strings)
 
 
+def _herodef_skins(default_rel: str) -> list[str]:
+    """The skins the hero's herodef lists (what the book shows), as the suffix
+    after ``<stem>_`` of each skin entity; [] when no herodef names this
+    Default. Entities such as Merlin's ``Dash_Staff_*`` look like skins to
+    the name and material heuristic but are not."""
+    from rsmm.engine import corpus, herodefs
+    from rsmm.engine import herodef_skins as HS
+
+    for name in herodefs.names():
+        raw = corpus.read(herodefs.rel(name) or "")
+        try:
+            skins = HS.skins(raw) if raw else []
+        except HS.HerodefSkinError:
+            continue
+        rels = ["EntitySettings/" + k.entity.replace("\\", "/")
+                + ".EntitySettingsResource.gen" for k in skins]
+        if rels and rels[0].lower() == default_rel.lower():
+            prefix = rels[0].rsplit("_Default.", 1)[0] + "_"
+            return [r[len(prefix):].split(".entity")[0] for r in rels[1:]
+                    if r.startswith(prefix)]
+    return []
+
+
 def _vertex_count(geo: bytes) -> int:
     from rsmm.engine import cooked
     from rsmm.engine import geometry_cook as GC
@@ -172,18 +195,21 @@ def resolve_setup(hero: str, skin: str | None, paths: list[str]) -> dict:
     # Inline mesh -> material pairs (the gun, the flask); the default look wins.
     mesh_mats = {m: g for p in [*base, default]
                  for m, g in _mesh_groups(_entity_strings(p), hero) if g}
-    setup = {"body": next((m for n, b, m in objs if n == "Character Mesh"), None),
+    # Kintaro names his "Character Mesh Kintaro"; a body hangs from no bone.
+    setup = {"body": next((m for n, b, m in objs if n == "Character Mesh"), None)
+             or next((m for n, b, m in objs if n.startswith("Character Mesh ") and not b), None),
              "attachments": {n: {"bone": b, "mesh": m} for n, b, m in objs
                              if b and n != "Character Mesh"},
-             "extra": [], "body_mats": None, "mesh_mats": mesh_mats, "skins": sorted(
+             "extra": [], "body_mats": None, "mesh_mats": mesh_mats,
+             "skins": _herodef_skins(default) or sorted(
                  p[len(folder) + len(stem) + 1:].split(".entity")[0] for p in ents
                  if p.startswith(folder + stem + "_") and "_Default." not in p
                  and "_FX." not in p and _is_skin(_entity_strings(p), hero, set(mats)))}
     if skin:
-        skin_rel = next((p for p in ents if p.startswith(folder)
-                         and p[len(folder):].lower().endswith(f"_{skin.lower()}.entity.ot"
-                                                              ".entitysettingsresource.gen")),
-                        None)
+        # The whole name, not a suffix: Hero_Merlin_Dash_Staff_Raven (the staff
+        # alone) also ends in "_Raven" and sorts before Hero_Merlin_Raven.
+        want = f"{folder}{stem}_{skin}.entity.ot.EntitySettingsResource.gen".lower()
+        skin_rel = next((p for p in ents if p.lower() == want), None)
         if skin_rel is None:
             raise SystemExit(f"no skin {skin!r} for {hero}; have: {', '.join(setup['skins'])}")
         ss = _entity_strings(skin_rel)

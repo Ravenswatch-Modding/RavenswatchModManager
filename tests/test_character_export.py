@@ -97,6 +97,23 @@ def test_skins_resolve_from_the_hero_entities():
         "Piper_Flute_Combat_GEO.fbx")
 
 
+@pytest.mark.skipif(corpus.read("3D/Characters/Heroes/Merlin/Merlin_GEO.fbx.Geometry.gen") is None,
+                    reason="no Merlin geometry")
+def test_a_skin_is_found_by_its_whole_name_and_listed_from_the_herodef():
+    """Hero_Merlin_Dash_Staff_Raven (the staff alone) also ends in "_Raven":
+    the Raven skin resolved to it and exported the staff as Merlin's body."""
+    from rsmm.cli import cmd_export_character as X
+    paths = X._asset_paths()
+    merlin = X.resolve_setup("Merlin", None, paths)
+    assert "Raven" in merlin["skins"] and not any("Staff" in s for s in merlin["skins"])
+    for skin in ("Raven", "Druidic", "Nightmare", "WhiteMage"):
+        body = X.resolve_setup("Merlin", skin, paths)["body"]
+        assert body.endswith(f"Merlin_{skin}_SKIN_GEO.fbx"), (skin, body)
+    # Kintaro's body object is "Character Mesh Kintaro", not "Character Mesh".
+    if corpus.read("3D/Characters/Heroes/Kintaro/Kintaro_GEO.fbx.Geometry.gen"):
+        assert X.resolve_setup("Kintaro", None, paths)["body"].endswith("Kintaro_GEO.fbx")
+
+
 @needs
 def test_full_materials_and_the_weapon_on_its_bone():
     slots = CE.material_slots("Characters\\Heroes\\Piper\\Textures\\M_Piper.mat.ot")
