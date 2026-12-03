@@ -30,6 +30,16 @@ the shipped ones edited):
 * the herodef with the skins appended (``engine.herodef_skins``) and its
   preload cache with the new icons.
 
+A skin can also wear meshes of the mod's own, cooked over the ones its
+source skin names: ``model`` is the body (rigged to the game's skeleton,
+cooked with ``transform = {skin = "gltf", submeshes = "map"}`` unless given),
+and ``meshes = { "<mesh file name>" = "art/x.glb" }`` (or ``{model,
+transform}``) any other mesh, such as Merlin's staff
+(``Merlin_Staff_Raven_GEO``; default transform ``{fit = "rig", submeshes =
+"map"}``). Only a mesh the source skin's own entity names can be swapped, so
+a body needs a source skin with a body of its own: Default only sets
+materials.
+
 The skins' GUIDs are derived from mod id + hero + skin id, so the profile
 remembers a skin across re-applies and updates of the mod.
 
@@ -60,7 +70,8 @@ from . import _common as C
 
 _FIELDS = frozenset({"hero", "skins"})
 _SKIN_FIELDS = frozenset({"id", "name", "description", "from", "icon", "tint",
-                          "albedo", "mra", "normal", "default"})
+                          "albedo", "mra", "normal", "default", "model", "transform",
+                          "meshes"})
 _FRAME_SKIN_FIELDS = frozenset({"from", "id", "name", "description", "icon"})
 _NON_DLC_CONDITIONS = frozenset({
     "GameEventGameUnlockConditionSettings", "NamedEventGameLockConditionSettings",
@@ -223,6 +234,50 @@ def _hue_shifted(cooked_raw: bytes, rgb) -> bytes | None:
     return PC.cook_texture(icon_decode.rgba_to_png(bytes(out), w, h))
 
 
+def _mesh_specs(o: dict, src, src_raw: bytes, art_dir: str, prefix: str, block: str,
+                where: str) -> dict[str, dict]:
+    """``model`` (the body) and ``meshes`` (any other mesh the source skin
+    names, by file name) -> {shipped .fbx ref: {model, transform, what}}.
+
+    Only a mesh the source skin's own entity names can be swapped: a skin
+    entity is laid over the hero's, and Default names none (it only sets
+    materials), so its body lives in the hero's entity and every skin."""
+    from ...cli.cmd_export_character import _asset_paths, resolve_setup
+    from ...engine import entity_strings as ES
+
+    named = {t for _s, _o, t in ES.list_strings(src_raw) if t.lower().endswith(".fbx")}
+    out: dict[str, dict] = {}
+    if o.get("model"):
+        key = src.entity.rsplit("\\", 1)[-1].removesuffix(".entity.ot").removeprefix(prefix)
+        hero = art_dir.rsplit("\\", 1)[-1]
+        try:
+            body = resolve_setup(hero, None if key == "Default" else key, _asset_paths())["body"]
+        except (SystemExit, KeyError):
+            body = None
+        if body not in named:
+            raise _err(block, f"{where}: `model` needs a source skin with a body of its own; "
+                              f"{src.entity} uses the hero's. Pick one with `from`")
+        out[body] = {"model": o["model"], "what": "model",
+                     "transform": o.get("transform") or {"skin": "gltf", "submeshes": "map"}}
+    extra = o.get("meshes") or {}
+    if not isinstance(extra, dict):
+        raise _err(block, f"{where}: `meshes` is a table of mesh name = glb path")
+    by_stem = {t.rsplit("\\", 1)[-1].removesuffix(".fbx").lower(): t for t in named}
+    for name, spec in extra.items():
+        spec = spec if isinstance(spec, dict) else {"model": spec}
+        ref = by_stem.get(str(name).rsplit("\\", 1)[-1].removesuffix(".fbx").lower())
+        if ref is None:
+            raise _err(block, f"{where}: meshes.{name}: {src.entity} names no such mesh; "
+                              f"have {', '.join(sorted(by_stem))}")
+        if ref in out:
+            raise _err(block, f"{where}: meshes.{name} is the body; give it as `model`")
+        if not spec.get("model") or set(spec) - {"model", "transform"}:
+            raise _err(block, f"{where}: meshes.{name} takes `model` and `transform`")
+        out[ref] = {"model": spec["model"], "what": f"meshes.{name}",
+                    "transform": spec.get("transform") or {"fit": "rig", "submeshes": "map"}}
+    return out
+
+
 def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     from ...engine import character_export as CE
     from ...engine import corpus
@@ -371,6 +426,20 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             lowres = donor.replace(".mat.ot", "_LowRes.mat.ot")
             if lowres != donor:
                 swaps.setdefault(lowres, mat_ref)
+
+        # Meshes of the mod's own, cooked over the ones the source skin names.
+        meshes = _mesh_specs(o, src, src_raw, b.art_dir, prefix, block, f"skins[{n}]")
+        for k, (donor_fbx, spec) in enumerate(meshes.items()):
+            geo_ref = (f"{donor_fbx.rsplit(chr(92), 1)[0]}\\"
+                       f"{tag}{'' if k == 0 else f'_{k}'}_GEO.fbx")
+            template = corpus.read(PC.art_cooked_path(donor_fbx))
+            if template is None:
+                raise _err(block, f"skins[{n}]: mesh {donor_fbx} was not found")
+            put(PC.art_cooked_path(geo_ref), PC.cook_model(
+                _mod_source(out_dir, spec["model"], block, f"skins[{n}].{spec['what']}")
+                .read_bytes(), template, transform=spec["transform"]))
+            art.append(f"3D|{geo_ref}|oCGeometry")
+            swaps[donor_fbx] = geo_ref
 
         new_ref = b.default_skin if as_default else f"{ent_dir}\\{prefix}{sid}.entity.ot"
         new_rel = H.entity_rel(new_ref)

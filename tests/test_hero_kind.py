@@ -2263,3 +2263,45 @@ def test_components_added_by_edits_stay_distinct_across_entities_of_one_donor(tm
         raw = next(p for p in files if p.name == name).read_bytes()
         for c in EG.parse(raw, s).components:
             assert seen.setdefault(c.guid, f"{s}:{c.name}") == f"{s}:{c.name}", c.name
+
+
+@needs_corpus
+@needs_install
+def test_a_skin_wears_its_own_body_and_staff(tmp_path):
+    """`model` cooks over the body the source skin names, `meshes` over any
+    other mesh it names; the skin entity and its cache point at the new ones."""
+    from rsmm.engine import character_export as CE
+    from rsmm.engine import entity_strings as ES
+    from rsmm.engine import hero_cook as H
+    from rsmm.engine import herodef_skins as HS
+    from rsmm.engine import herodefs
+    from rsmm.sdk.content import ContentRegistry
+
+    body = "Characters\\Heroes\\Merlin\\Skin\\Merlin_Raven_SKIN_GEO.fbx"
+    staff = "Characters\\Heroes\\Merlin\\Merlin_Staff_Raven_GEO.fbx"
+    art = tmp_path / "art"
+    art.mkdir()
+    for ref, name in ((body, "body.glb"), (staff, "staff.glb")):
+        geo = corpus.read("3D/" + ref.replace("\\", "/") + ".Geometry.gen")
+        (art / name).write_bytes(CE.export(geo, {}, name=name, textures=False))
+    reg = ContentRegistry("own_mesh")
+    reg.register("skin", id="MerlinOwn", hero="Merlin", skins=[{
+        "id": "Own", "name": "Own", "from": "Raven", "model": "art/body.glb",
+        "meshes": {"Merlin_Staff_Raven_GEO": "art/staff.glb"}}])
+    reg.emit(tmp_path)
+    own = HS.skins((tmp_path / herodefs.rel("Merlin")).read_bytes())[-1]
+    rel = H.entity_rel(own.entity)
+    names = {t for _s, _o, t in ES.list_strings((tmp_path / rel).read_bytes())}
+    new = ["Characters\\Heroes\\Merlin\\Skin\\Merlin_Own_GEO.fbx",
+           "Characters\\Heroes\\Merlin\\Merlin_Own_1_GEO.fbx"]
+    assert set(new) <= names and body not in names and staff not in names
+    cache = set(RC.parse((tmp_path / RC.cache_path_for(rel)).read_bytes()))
+    for ref in new:
+        assert f"3D|{ref}|oCGeometry" in cache
+        assert (tmp_path / ("3D/" + ref.replace("\\", "/") + ".Geometry.gen")).exists()
+
+    bad = ContentRegistry("no_body")
+    bad.register("skin", id="Bad", hero="Merlin",
+                 skins=[{"id": "Bad", "name": "Bad", "model": "art/body.glb"}])
+    with pytest.raises(Exception, match="body of its own"):
+        bad.emit(tmp_path / "bad")
