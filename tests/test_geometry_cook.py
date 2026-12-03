@@ -547,3 +547,44 @@ def test_fit_centres_a_skinned_template_on_its_body_not_its_accessories():
     centroid = geometry_cook._centre_of(pts, use_centroid=True)
     assert bbox_c[2] < -0.7, "the wyrm drags the bounding box backwards"
     assert abs(centroid[2]) < 0.2, "the centroid stays on the body"
+
+
+def test_own_bones_follow_the_game_bone_they_hang_from():
+    """Hair strands a modeller added under the head: their geometry rides the
+    nearest ancestor on the game skeleton instead of failing the cook."""
+    from rsmm.engine import gltf
+
+    b = gltf.GlbBuilder()
+    tip = b.add_node(gltf.Node(name="Hair.Tip"))
+    root = b.add_node(gltf.Node(name="Hair.Root", children=[tip]))
+    b.add_node(gltf.Node(name="Head", children=[root]), is_root=True)
+    parents = geometry_cook._glb_parents(b.build_glb())
+    assert parents == {"Hair.Root": "Head", "Hair.Tip": "Hair.Root"}
+    skins = [[[("Hair.Tip", 1.0)], [("Head", 1.0)], [("Loose", 1.0)]]]
+    got = geometry_cook._ancestor_aliases(skins, ["Head", "Neck"], {}, parents)
+    assert got == {"Hair.Tip": "Head"}        # "Loose" hangs from nothing known
+    assert geometry_cook._ancestor_aliases(
+        skins, ["Head"], {"Hair.Tip": "Neck"}, parents) == {}   # transform.bones wins
+
+
+def test_unweighted_vertices_take_the_nearest_weighted_vertex():
+    infl = [[("A", 1.0)], [("B", 1.0)], []]
+    pos = [(0.0, 0.0, 0.0), (5.0, 0.0, 0.0), (4.0, 0.0, 0.0)]
+    recs = geometry_cook._gltf_skin_records(infl, 3, ["A", "B"], {}, {}, pos)
+    assert recs[2] == recs[1]
+    with pytest.raises(NotReversedError):
+        geometry_cook._gltf_skin_records([[], []], 2, ["A"], {}, {}, pos[:2])
+
+
+def test_a_submesh_over_the_bone_limit_folds_its_weakest_bones_into_parents():
+    limit = geometry_cook.MAX_RECORD_PALETTE
+    merged = ["Root"] + [f"B{i}" for i in range(limit + 1)]
+    parents = {f"B{i}": "Root" for i in range(limit + 1)}
+    enc = geometry_cook._encode_skin
+    recs = [enc((0, 0, 0, 0), (1.0, 0.0, 0.0, 0.0))]
+    recs += [enc((i + 1, 0, 0, 0), (1.0 if i else 0.25, 0.0, 0.0, 0.0))
+             for i in range(limit + 1)]
+    used = set(merged)
+    geometry_cook._fold_weakest_bones(recs, merged, used, parents)
+    assert len(used) == limit and "B0" not in used and "B1" not in used
+    assert geometry_cook._decode_skin(recs[1])[0][0] == 0      # B0's vertex now on Root
