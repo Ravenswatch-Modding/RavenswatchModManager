@@ -21,28 +21,33 @@ def _effects() -> list[str]:
 
 needs_corpus = pytest.mark.skipif(not _effects(), reason="no effect corpus")
 
-#: Classes that must decode into fields wherever they appear (the writer's set).
-CORE = {"oCVisualEffectParticleSetting", "oCVfxControlCineBloc", "oC3dParticleEmitterSettings",
-        "oC3dParticleEffectorSizeRampSettings", "oC3dParticleEffectorColorRampSettings",
-        "oC3dParticleEffectorAlphaRampSettings", "oC3dParticleEffectorSubImageIndexSettings",
-        "oC3dParticleEffectorDampingSettings", "oC3dParticleEffectorCameraOffsetSettings",
-        "oI3dBillboardParticleRendererSettings"}
+
+def _all_objects(v):
+    """Every object of an effect, inline ones included."""
+    todo = list(v.objects)
+    while todo:
+        o = todo.pop()
+        yield o
+        if o.raw is None:
+            todo += [x for x in o.fields.values() if isinstance(x, V.Obj)]
 
 
 @needs_corpus
-def test_every_shipped_effect_round_trips_and_core_classes_decode():
+def test_every_shipped_effect_round_trips_and_every_object_decodes():
+    """Each class the shipped effects use is transcribed from its Serialize:
+    no object, inline ones included, is left as raw bytes."""
     from rsmm.engine import corpus
-    raw_core: collections.Counter = collections.Counter()
+    raw: collections.Counter = collections.Counter()
     for rel in _effects():
         b = corpus.read(rel)
         v = V.decode(b)
         assert V.encode(v) == b, rel
-        for o in v.objects:
-            if o.cls in CORE and o.raw is not None:
-                raw_core[o.cls] += 1
+        for o in _all_objects(v):
+            if o.raw is not None:
+                raw[o.cls] += 1
         assert v.root.fields["settings"].raw is None
         assert v.root.fields["cinematic"].raw is None
-    assert not raw_core
+    assert not raw, raw
 
 
 @needs_corpus
