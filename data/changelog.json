@@ -1,6 +1,20 @@
 {
-  "generated": "2026-12-01",
+  "generated": "2026-12-03",
   "entries": [
+    {
+      "version": "",
+      "date": "2026-12-03",
+      "summary": "Hero skins can wear meshes of their own, ability steps for bone physics and effects, and fixes for textures and skin export.",
+      "highlights": [
+        "A skin can bring its own body and weapon meshes (model, meshes), or replace a hero's default look.",
+        "New ability steps add_physics, set_physics and remove_physics make hair, cloth or tails swing on their own.",
+        "New ability steps add_effect and set_effect give an ability a new effect, or another look.",
+        "Imported characters keep their own bones; animation clips skip bones the hero lacks.",
+        "Uncompressed textures read with the right colours, and each hero skin exports with its own body.",
+        "Animation clips read 7x faster."
+      ],
+      "cli_version": 53
+    },
     {
       "version": "6.2.1",
       "date": "2026-12-01",
@@ -500,17 +514,6 @@
         "Editor Hero tab: a greyed-out Save button now says why"
       ],
       "cli_version": 24
-    },
-    {
-      "version": "",
-      "date": "2026-11-01",
-      "summary": "Hero builder: spawned objects (bombs, orbs) can now carry their own bleed; ability steps refuse copying parts across data versions; link can point a plain number at a value",
-      "highlights": [
-        "Heroes: bleed applied by a spawned bomb now deals damage (it needs its own damage owner)",
-        "Hero ability steps: copying a part from a newer-version entity is refused with a clear error instead of silently breaking the entity",
-        "Hero ability steps: link can now make a plain number read another part"
-      ],
-      "cli_version": 23
     }
   ]
 }
