@@ -3,10 +3,10 @@
 // (EntityComponent_RunActivate / EntityComponent_RunDeactivate).
 
 #include "hook_ui_state.h"
+#include "ui_event_order.h"
 
 #include <windows.h>
 
-#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -241,6 +241,7 @@ UiClass g_quit_cls = {"oe::dt::LevelGs", "QuitLoading", UiKind::Loading, 0};
 // The LevelGs whose quit-to-menu fade is open, or 0. Held outside g_open:
 // prune_locked would drop it as "not active". Guarded by g_mu.
 std::uintptr_t g_quit_ptr = 0;
+std::uintptr_t g_quit_vft = 0;   // g_quit_ptr's vftable when it opened
 constexpr std::size_t kLevelGsDoneOff = 0x30;   // set to 1 when DespawnUiOut's timer expires
 
 // The SelectionMenu class entry; null until armed.
@@ -347,19 +348,7 @@ void flush() {
     DWORD other = 0;
     {
         std::lock_guard<std::mutex> lk(g_mu);
-        std::vector<std::uintptr_t> held;   // ptrs with an earlier event held back
-        for (auto it = g_pending.begin(); it != g_pending.end();) {
-            const bool blocked = std::find(held.begin(), held.end(), it->ptr) != held.end();
-            if (!blocked && (it->tid == tid || it->tid == 0)) {
-                out.push_back(*it);
-                it = g_pending.erase(it);
-            } else {
-                if (!blocked) held.push_back(it->ptr);
-                if (left == 0) other = it->tid;
-                ++left;
-                ++it;
-            }
-        }
+        left = rsmm::drain_in_order(g_pending, tid, out, other);
         g_dirty.store(!g_pending.empty(), std::memory_order_release);
         // Draining can unblock another thread's events: make it look again.
         if (!out.empty()) g_gen.fetch_add(1, std::memory_order_acq_rel);
@@ -486,16 +475,25 @@ void hook_set_mode(void* sm, void* st, void* a, void* b) {
 // is open. A different LevelGs still open is stale (it went away without a
 // DespawnUiOut expiry or a Leave): its close is queued before the new open.
 void quit_open(std::uintptr_t lg, const char* why) {
+    std::uintptr_t stale = 0;
     {
         std::lock_guard<std::mutex> lk(g_mu);
         if (g_quit_ptr == lg) return;
-        if (g_quit_ptr != 0)
-            g_pending.push_back({false, g_quit_ptr, &g_quit_cls, nullptr, nullptr, GetCurrentThreadId()});
+        stale = g_quit_ptr;
+        if (stale != 0)
+            g_pending.push_back({false, stale, &g_quit_cls, nullptr, nullptr, GetCurrentThreadId()});
         g_quit_ptr = lg;
+        g_quit_vft = 0;
+        mem_load(lg, &g_quit_vft);
         g_pending.push_back({true, lg, &g_quit_cls, nullptr, nullptr, GetCurrentThreadId()});
         mark_dirty_locked();
     }
     char buf[120];
+    if (stale != 0) {
+        std::snprintf(buf, sizeof(buf), "[ui-state] QuitLoading replaced stale 0x%llx",
+                      static_cast<unsigned long long>(stale));
+        Loader::get().log(buf);
+    }
     std::snprintf(buf, sizeof(buf), "[ui-state] QuitLoading open (%s) tid=%lu", why,
                   static_cast<unsigned long>(GetCurrentThreadId()));
     Loader::get().log(buf);
@@ -555,6 +553,16 @@ void hook_level_leave(void* lg, void* arg) {
 // (tid 0: any thread may flush it), emitted by the next outermost runner: prune
 // runs inside Lua calls that hold the script lock, so it must not flush here.
 void prune_locked() {
+    // The quit LevelGs is gone (unreadable or another vftable): its close was
+    // missed, so close it here rather than leave loading open all run.
+    if (g_quit_ptr != 0) {
+        std::uintptr_t vft = 0;
+        if (!mem_load(g_quit_ptr, &vft) || vft != g_quit_vft) {
+            g_pending.push_back({false, g_quit_ptr, &g_quit_cls, nullptr, nullptr, 0});
+            mark_dirty_locked();
+            g_quit_ptr = 0;
+        }
+    }
     for (std::size_t i = 0; i < g_open.size();) {
         const Tracked t = g_open[i];
         if (is_active_checked(t.ptr, t.cls)) { ++i; continue; }
