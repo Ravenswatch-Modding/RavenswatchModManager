@@ -42,6 +42,15 @@ pub struct Autosave {
     /// so recovered `model:` adds can be rebuilt and staged.
     #[serde(default)]
     pub models: Value,
+    /// A map clone's added objects as Save writes them (`map.objects`, with
+    /// their names); `scenery` then holds no adds. Null for a scenery mod.
+    #[serde(default)]
+    pub objects: Value,
+    /// Ground surface overrides: (slot, art path in the mod, file on disk).
+    #[serde(default)]
+    pub surfaces: Vec<(String, String, String)>,
+    #[serde(default)]
+    pub export_minimap: bool,
 }
 
 impl Autosave {
@@ -53,7 +62,7 @@ impl Autosave {
             Value::Null => false,
             _ => true,
         };
-        some(&self.scenery) || !self.groups.is_empty() || some(&self.keep_edits) || self.keep_map.is_some() || some(&self.strokes) || some(&self.recipe) || !self.blocked.is_empty()
+        some(&self.scenery) || !self.groups.is_empty() || some(&self.keep_edits) || self.keep_map.is_some() || some(&self.strokes) || some(&self.recipe) || !self.blocked.is_empty() || some(&self.objects)
     }
 }
 

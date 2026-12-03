@@ -6,7 +6,7 @@ Every `rsmm` subcommand, auto-generated from the dispatch table (`rsmm.cli._disp
 Do not edit by hand — run `rsmm docs-gen` after adding or renaming a subcommand. For task-oriented prose, see the [CLI guide](/reference/cli/).
 :::
 
-**65 commands.**
+**66 commands.**
 
 | Command | Module | Summary |
 |---|---|---|
@@ -49,6 +49,7 @@ Do not edit by hand — run `rsmm docs-gen` after adding or renaming a subcomman
 | `rsmm new` | `rsmm.cli.cmd_new` | rsmm new — scaffold a mod directory. |
 | `rsmm overlay` | `rsmm.cli.cmd_overlay` | rsmm overlay — read the live HUD data a mod publishes. |
 | `rsmm pack` | `rsmm.cli.cmd_pack` | rsmm pack — bundle a mod for distribution. |
+| `rsmm playtest` | `rsmm.cli.cmd_playtest` | `rsmm playtest <mod>` — did the game place the mod's pinned tiles, once each? |
 | `rsmm poi` | `rsmm.cli.cmd_poi` | `rsmm poi` — browse the tiles and kinds a `poi` content def can use. |
 | `rsmm publish` | `rsmm.cli.cmd_publish` | rsmm publish — upload a mod to the store from the command line. |
 | `rsmm rebuild-asset-map` | `rsmm.engine.find_iyg` | Ravenswatch Asset Decrypter — builds a full obfuscated -> plaintext |

@@ -404,7 +404,8 @@ def test_repo_sha256(tmp_path: Path):
 
 
 def test_all_repo_mods_are_v3(tmp_path: Path):
-    """Every example mod under mods/ must declare sdk_version >=3 + use v3 conventions."""
+    """No mod under mods/ declares an sdk_version older than 3. A mod that
+    declares none targets the current SDK (`rsmm pack` stamps SDK_RANGE)."""
     import tomllib
 
     from rsmm.engine.paths import MODS_DIR
@@ -419,7 +420,9 @@ def test_all_repo_mods_are_v3(tmp_path: Path):
             continue
         body = tomllib.loads(mf.read_text(encoding="utf-8"))
         meta = body.get("mod", {})
-        spec = str(meta.get("sdk_version", ""))
+        if "sdk_version" not in meta:
+            continue
+        spec = str(meta["sdk_version"])
         # Accept ">=3.0" or "3.x" or "3" — anything that mentions 3.
         if "3" not in spec:
             bad.append(f"{entry.name}: sdk_version={spec!r}")

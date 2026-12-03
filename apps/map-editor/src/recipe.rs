@@ -1,7 +1,7 @@
 //! The chapter's map-generation recipe: tile spots, the kinds of tile each
 //! spot may take, and the tile (POI) pool. From `/map/api/recipe` and
-//! `/map/api/tiles`; the same data and rules the browser editor uses
-//! (`eligible()` / `sampleLayout()` in map.html).
+//! `/map/api/tiles`. A tile fits a spot when one of its kinds matches
+//! (`src/rsmm/engine/tile_cook.py`).
 
 use std::collections::{BTreeMap, BTreeSet};
 

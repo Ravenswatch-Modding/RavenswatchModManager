@@ -192,6 +192,22 @@ values      = { stiffness = 5.0, swing = 40.0 }
 remove_physics = "DEF.PHY.HatF"
 ```
 
+**Effects.** `set_effect` changes the look an effect part plays; `add_effect`
+copies an effect part of the same file (same bone, same offset) under a new
+name, gives it a look and starts it from an animatic at `start` seconds. The
+look must be one the hero already loads, such as another of its own effects:
+anything else is refused, because it would load as nothing. The animatic
+needs at least one cine bloc of its own. Not yet seen in game.
+
+```toml
+[[content.abilities]]
+add_effect = "Evasion Aura Fx"
+donor      = "Fx Primary Evasion"
+value      = "Settings\\Heroes\\Hero_Piper_FX\\Piper_Ultimate_2_Aura.vfx.ot"
+to         = "Default Move Anim"
+start      = 0.1
+```
+
 ---
 
 ## `entity` — edit any shipped entity in place
@@ -774,9 +790,10 @@ chapters = [2, 0, 1, 3]
 **Prove it.** Start a new run and read the chapter you land in.
 
 **Trap.** This rewrites the game's one run order in place — there is no
-second mode to pick from a menu, so the `id` is only a label, and two mods
-that both set `chapters` (or a `map` mod with `chapter = N`) collide on the
-same file. A FIXED order is data-safe; per-run randomisation is not (it needs
+second mode to pick from a menu, so the `id` is only a label. `rsmm apply`
+merges the file record by record, so a `map` mod's `chapter = N` survives
+next to it; two mods that both set `chapters` still collide, and the later
+one wins. A FIXED order is data-safe; per-run randomisation is not (it needs
 engine RNG and multiplayer determinism). Proven in game: skipping chapters
 and running them out of order. Each chapter may appear once; a repeat is
 refused, because the game skips it.
@@ -818,8 +835,10 @@ fill  = { "40x40" = [], "64x64" = [] }
 **Prove it.** `R.maps.chapters()` lists each chapter's map: the one you
 repointed says `resref` and resolves to a mapdef that is not the vanilla one.
 
-**Trap.** `chapter` overrides `All_Chapters` as a whole file, so it conflicts
-with a `game_mode` edit in another mod (last writer wins). `tribe` has shown
+**Trap.** `chapter` rewrites one record of `All_Chapters`. `rsmm apply`
+merges the file record by record, so maps on different chapters and a
+`game_mode` reorder all survive; two mods on the same chapter: the later one
+wins. `tribe` has shown
 no visible effect. A removal that leaves a counted recipe kind (Start,
 Map_Boss, Teleporter, …) with no pool tile is refused. Baba Yaga is not
 tile-generated, so it takes neither `pool` nor `tilegen`. To change what a
@@ -1054,6 +1073,31 @@ keeping shading and line art; `albedo` / `mra` / `normal` are your own maps
 for the body material. `icon` is a PNG for the book; without it the source
 skin's icon is shown.
 
+A skin can also wear your own meshes. `model` is a `.glb` for the body,
+rigged to the game's skeleton with the original's bone names. `meshes`
+replaces any other mesh the source skin uses, named by its file name. For
+example, Merlin's Raven skin carries the staff `Merlin_Staff_Raven_GEO`:
+
+```toml
+[[content]]
+kind = "skin"
+id   = "merlin_own"
+hero = "Merlin"
+
+[[content.skins]]
+name   = "Wanderer"
+from   = "Raven"
+model  = "art/wanderer_body.glb"
+meshes = { Merlin_Staff_Raven_GEO = "art/wanderer_staff.glb" }
+```
+
+You can only replace a mesh that the source skin itself names. Default
+names none, because it only changes materials and takes its body from the
+hero. For your own body, pick a source skin that has a body of its own, as
+most non-Default skins do. If a mesh name is wrong, the apply error lists
+the meshes that skin has. `export-character --skin Raven` gives you that
+skin's body and weapons to start from in Blender.
+
 To reuse a shipped rig's skins on a frame hero, set `hero` to the id of
 the frame hero in the same mod. For example, a frame hero called
 `BloodWolf` that uses Scarlet's shipped wolf mesh and Default wolf
@@ -1089,7 +1133,24 @@ shipped ones. Pick one on the hero-select page and start a run wearing it.
 **Trap.** Put every skin for one hero in ONE block's `skins` list: two blocks
 for the same hero in a mod would overwrite each other, and the emit refuses
 it. Two *mods* adding skins to the same hero do not merge yet; the last one
-applied wins. A co-op partner without the mod sees your new skin as Default.
+applied wins.
+
+**Playing online with people who don't have the mod.** The game tells other
+players which skin you wear by its position in the hero's skin list. A
+player without your mod doesn't have the added skins in their list. One
+player reported that their teammates without the mod could then not see or
+revive their hero. RSMM hasn't reproduced this yet. To avoid it, set
+`default = true` on one skin. That skin then replaces the hero's Default
+instead of being added after it. It gets no entry in the book and needs no
+`name`. Other players see the hero's normal Default, and you see your skin.
+
+```toml
+[[content]]
+kind = "skin"
+id   = "scarlet_crimson"
+hero = "Scarlet"
+skins = [ { id = "Crimson", tint = "#c41e1e", default = true } ]
+```
 
 ---
 
@@ -1694,8 +1755,9 @@ or `trail = "fx:BeanTrail"` on a projectile.
 
 A layer: `burst` particles at once and/or `rate` per second for `duration`
 seconds (from `delay`); each lives `lifetime` s at `size` m, flies `speed`
-m/s outward from a sphere of `radius` (`spread` degrees of it) plus `up` m/s,
-starts turned up to `rotation` degrees, and runs through `colors` (r, g, b,
+m/s outward, flat, from a ring of `radius` around it (`spread` degrees of it)
+plus `up` m/s, starts turned up to `rotation` degrees either way (left out:
+any angle), turns `spin` degrees a second, and runs through `colors` (r, g, b,
 alpha) and `grow` (size multiples) over its life. Unproven in game
 (2026-11-08).
 

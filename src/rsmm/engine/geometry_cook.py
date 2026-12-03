@@ -439,13 +439,85 @@ def _record_palettes(main: bytes) -> list[list[str]] | None:
 MAX_RECORD_PALETTE = 63
 
 
+def _glb_parents(glb_bytes: bytes) -> dict[str, str]:
+    """Each named node of the .glb -> the name of its parent node."""
+    from .unify import read_glb
+
+    nodes = read_glb(glb_bytes)[0].get("nodes", [])
+    return {nodes[c].get("name", ""): n.get("name", "")
+            for n in nodes for c in n.get("children", [])
+            if 0 <= c < len(nodes) and nodes[c].get("name")}
+
+
+def _ancestor_in(bone: str, names, parents: dict[str, str]) -> str | None:
+    p = parents.get(bone)
+    while p and p not in names:
+        p = parents.get(p)
+    return p or None
+
+
+def _ancestor_aliases(skins: list, palette: list[str], aliases: dict[str, str],
+                      parents: dict[str, str]) -> dict[str, str]:
+    """Weighted joints that are not on the game skeleton -> the nearest
+    ancestor that is. The game skins a mesh only to its own skeleton, so
+    geometry a modeller hung on bones of their own (hair strands) follows the
+    game bone those hang from. `transform.bones` entries win."""
+    known = set(palette)
+    names = {n for sk in skins if sk for vert in sk for n, _w in vert}
+    out = {}
+    for n in sorted(names - known - set(aliases)):
+        a = _ancestor_in(n, known, parents)
+        if a:
+            out[n] = a
+    return out
+
+
+def _fold_weakest_bones(recs: list[bytes], merged: list[str], used: set[str],
+                        parents: dict[str, str]) -> None:
+    """Bring a record under MAX_RECORD_PALETTE bones, in place: while it is
+    over, the bone carrying the least total weight hands its weights to its
+    nearest ancestor among the bones still used."""
+    total: dict[str, float] = {}
+    for rec in recs:
+        for b, x in zip(*_decode_skin(rec), strict=True):
+            if x > 0.0:
+                total[merged[b]] = total.get(merged[b], 0.0) + x
+    folded = []
+    while len(used) > MAX_RECORD_PALETTE:
+        cands = [(total[b], b, a) for b in used
+                 if (a := _ancestor_in(b, used, parents)) is not None]
+        if not cands:
+            return
+        _w, bone, into = min(cands)
+        bi, ai = merged.index(bone), merged.index(into)
+        for vi, rec in enumerate(recs):
+            idx, w = _decode_skin(rec)
+            if not any(b == bi and x > 0.0 for b, x in zip(idx, w, strict=True)):
+                continue
+            acc: dict[int, float] = {}
+            for b, x in zip(idx, w, strict=True):
+                if x > 0.0:
+                    b = ai if b == bi else b
+                    acc[b] = acc.get(b, 0.0) + x
+            items = list(acc.items()) + [(0, 0.0)] * (4 - len(acc))
+            recs[vi] = _encode_skin([b for b, _x in items], [x for _b, x in items])
+        total[into] += total.pop(bone)
+        used.discard(bone)
+        folded.append(f"{bone} -> {into}")
+    _log.info("a submesh was weighted to more than %d bones; the weakest handed their "
+              "weights to their parent: %s", MAX_RECORD_PALETTE, ", ".join(folded))
+
+
 def _per_record_palettes(main: bytes, blended: list[list[bytes] | None],
-                         placed: list, merged: list[str]) -> list[list[str] | None]:
+                         placed: list, merged: list[str],
+                         parents: dict[str, str] | None = None) -> list[list[str] | None]:
     """Each record's own palette, with its skin records re-indexed IN PLACE.
 
     A record keeps the template's own palette when that covers every bone its
     vertices use (an unedited model then cooks byte-identical); otherwise it
     gets the template's order filtered to what is used, plus the new bones.
+    Given the .glb's bone `parents`, a record over the game's per-submesh
+    limit has its weakest bones folded into their parents first.
     """
     tpl = _record_palettes(main) or []
     out: list[list[str] | None] = []
@@ -457,6 +529,8 @@ def _per_record_palettes(main: bytes, blended: list[list[bytes] | None],
         for rec in recs:
             idx, w = _decode_skin(rec)
             used.update(merged[b] for b, x in zip(idx, w, strict=True) if x > 0.0)
+        if parents and len(used) > MAX_RECORD_PALETTE:
+            _fold_weakest_bones(recs, merged, used, parents)
         own = tpl[ri] if ri < len(tpl) else []
         if used <= set(own):
             pal = list(own)
@@ -1103,6 +1177,14 @@ def swap_geometry(template_cooked: bytes, glb_bytes: bytes,
             "transform.skin='gltf' needs the template's bone-name palettes, "
             "and this template's could not be read — so a joint name from the "
             ".glb has nothing to bind to")
+    parents = _glb_parents(glb_bytes) if skin_mode == "gltf" else None
+    if parents is not None:
+        own = _ancestor_aliases(skins, palette, aliases, parents)
+        if own:
+            _log.info("skin='gltf': bone(s) not on the game skeleton follow the game bone "
+                      "they hang from: %s",
+                      ", ".join(f"{b} -> {a}" for b, a in sorted(own.items())))
+            aliases.update(own)
 
     # Lay the custom submeshes onto the template's records. `merge` (the
     # default, and what every shipped swap was cooked with) collapses them all
@@ -1238,7 +1320,7 @@ def swap_geometry(template_cooked: bytes, glb_bytes: bytes,
             blended[ri] = [rigid_rec] * n if rigid_rec else None
         elif skin_mode == "gltf":
             blended[ri] = _gltf_skin_records(pskins[ri], n, palette, aliases,
-                                             missing)
+                                             missing, sm.positions)
         elif src is not None and src["positions"]:
             knn[ri] = _build_transfer(sm.positions, src)
             gap = bind_pose_gap(knn[ri], src)
@@ -1272,7 +1354,7 @@ def swap_geometry(template_cooked: bytes, glb_bytes: bytes,
     # bones read garbage matrices and flew off as long stray lines (a custom
     # hero, in game, 2026-09-25).
     rec_palettes = (_per_record_palettes(cf.sections[target].payload, blended,
-                                         placed, palette)
+                                         placed, palette, parents)
                     if palette is not None else None)
 
     cf.sections[target] = cooked.Section(
@@ -1368,20 +1450,24 @@ def _drop_bone_geometry(subs: list, skins: list, drop: set[str],
 
 def _gltf_skin_records(infl: Influences | None, count: int,
                        palette: list[str], aliases: dict[str, str],
-                       missing: dict[str, int]) -> list[bytes] | None:
+                       missing: dict[str, int],
+                       positions: list | None = None) -> list[bytes] | None:
     """One cooked skinning record per vertex, bound BY NAME to `palette`.
 
     This is the path that makes a hand-rigged mesh possible at all: the
     modeller's own weights are used, so nothing is guessed from proximity and
     a body in a different pose is no longer a problem. Unresolvable names are
-    counted in `missing` for one collected warning; a vertex left with no
-    influence at all is fatal, because it would render pinned to bone 0.
+    counted in `missing` for one collected warning. A vertex left with no
+    influence at all (an earring nobody weighted) takes the weights of the
+    nearest vertex that has some, given `positions`; with none to copy from
+    it is fatal, because it would render pinned to bone 0.
     """
     if infl is None:
         return None
     index = {n: i for i, n in enumerate(palette)}
     out: list[bytes] = []
     orphans = 0
+    holes: list[int] = []
     for vi in range(count):
         acc: dict[int, float] = {}
         for name, w in (infl[vi] if vi < len(infl) else []):
@@ -1393,6 +1479,7 @@ def _gltf_skin_records(infl: Influences | None, count: int,
             acc[slot] = acc.get(slot, 0.0) + w
         if not acc:
             orphans += 1
+            holes.append(vi)
             out.append(_encode_skin((0, 0, 0, 0), (1.0, 0.0, 0.0, 0.0)))
             continue
         top = sorted(acc.items(), key=lambda kv: kv[1], reverse=True)[:4]
@@ -1403,6 +1490,19 @@ def _gltf_skin_records(infl: Influences | None, count: int,
             idx.append(0)
             weights.append(0.0)
         out.append(_encode_skin(idx, weights))
+    if orphans and positions is not None and orphans < count:
+        # ponytail: linear nearest-vertex scan, O(holes x skinned); a k-d tree
+        # if meshes with thousands of unweighted vertices turn up.
+        hole_set = set(holes)
+        skinned = [(positions[i], out[i]) for i in range(count) if i not in hole_set]
+        for vi in holes:
+            p = positions[vi]
+            out[vi] = min(skinned, key=lambda s: (s[0][0] - p[0]) ** 2 + (s[0][1] - p[1]) ** 2
+                          + (s[0][2] - p[2]) ** 2)[1]
+        _log.info("skin='gltf': %d of %d vertices had no weight on a bone of the game "
+                  "skeleton and took the weights of the nearest weighted vertex",
+                  orphans, count)
+        orphans = 0
     if orphans:
         raise NotReversedError(
             "oCGeometry",

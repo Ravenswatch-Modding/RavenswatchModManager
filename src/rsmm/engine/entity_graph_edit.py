@@ -38,11 +38,10 @@ number that was not a pointer, would load and misbehave with nothing logged.
 
 from __future__ import annotations
 
-import hashlib
 import re
 import struct
 import uuid
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass
 from functools import cache, lru_cache
 
@@ -64,6 +63,36 @@ from .entity_components import _remap_class_tags, class_closure, extend_class_ta
 
 _B, _E = cooked.MARK_BEGIN, cooked.MARK_END
 _NS = uuid.UUID("5f0c6a2e-4a55-4f0e-9d0a-6c1b1f5e7a11")
+
+#: An empty text payload: no literal, then the localized half (3, type "",
+#: bank "", row -1, key "") — what a label with no text holds, and what every
+#: text slot that reads a node carries.
+_TEXT_EMPTY = (b"\x00\x00\x00\x00" + b"\x03\x00\x00\x00" + bytes(8)
+               + b"\xff\xff\xff\xff" + bytes(4))
+
+
+def _text_payload_size(p: bytes | bytearray, at: int) -> int | None:
+    """Bytes of the text payload at ``at`` (literal, 3, type, bank, row, key;
+    Hero_Beowulf's trait description is ``'' 3 'Text' '<bank>' 2 '<key>'``),
+    or None unless the union's END follows it."""
+    i = at
+
+    def lstr() -> bool:
+        nonlocal i
+        if i + 4 > len(p):
+            return False
+        i += 4 + struct.unpack_from("<I", p, i)[0]
+        return i <= len(p)
+
+    if not lstr() or i + 4 > len(p) or struct.unpack_from("<I", p, i)[0] != 3:
+        return None
+    i += 4
+    if not (lstr() and lstr()) or i + 4 > len(p):
+        return None
+    i += 4
+    if not lstr() or p[i:i + 4] != _E:
+        return None
+    return i - at
 
 
 class EntityEditError(ValueError):
@@ -92,8 +121,9 @@ class EntityFile:
         # vector when written (entity_append.place_new_components).
         self._first_new = len(self.objects)
         self._parts: dict[int, tuple[bytes, EG.Component | None]] = {}
-        self._pointers_key: bytes | None = None
+        self._pointers_key: tuple | None = None
         self._pointers: tuple = ({}, {})
+        self._index: tuple | None = None
         self._parts_classes: list[str] = []
 
     # ---- reading ---------------------------------------------------------
@@ -156,18 +186,23 @@ class EntityFile:
         candidates for those whose pointer could not be pinned down. Kept
         until the file changes (a clone asks twice, a kit clones dozens of
         times, and each answer scans every object)."""
-        h = hashlib.blake2b(digest_size=16)
-        for o in self.objects:
-            h.update(len(o).to_bytes(4, "little"))
-            h.update(o)
-        h.update(self.trailer)
-        h.update("|".join(c.name for c in self.cf.classes).encode())
-        key = h.digest()
-        if self._pointers_key != key:
-            self._pointers = self._scan_pointers()
-            self._pointers_key = key
-        owned, ambiguous = self._pointers
+        owned, ambiguous = self._scanned()
         return dict(owned), {k: list(v) for k, v in ambiguous.items()}
+
+    def _scanned(self) -> tuple[dict[int, Pointer], dict[int, list[Pointer]]]:
+        """``pointers()`` without the defensive copies (callers must not
+        mutate); a new scan drops the ``subtree`` index built on the old one."""
+        # The file as last scanned, compared byte for byte: objects are edited
+        # in place (pointers re-packed at the same length), so nothing short of
+        # the bytes can tell, and a compare is a memcmp where hashing the whole
+        # file on every call was most of a kit's clone time.
+        key = (tuple(c.name for c in self.cf.classes), bytes(self.trailer))
+        if (self._pointers_key is None or self._pointers_key[0] != key
+                or self._pointers_key[1] != self.objects):
+            self._pointers = self._scan_pointers()
+            self._pointers_key = (key, [bytes(o) for o in self.objects])
+            self._index = None
+        return self._pointers
 
     def _spans(self, o: int, special: set[int],
                node_cls: int | None = None) -> tuple[tuple[int, int], ...]:
@@ -303,7 +338,34 @@ class EntityFile:
     def subtree(self, objs: set[int]) -> list[int]:
         """Every sub-object ``objs`` own, transitively. Fails closed when one
         of them might own an ambiguous sub-object."""
-        owned, ambiguous = self.pointers()
+        children, suspects = self._subtree_index()
+        for x, cands in suspects:
+            if any(p.owner in objs for p in cands):
+                raise EntityEditError(
+                    f"cannot tell whether sub-object #{x} ({self._class(x)}) belongs to "
+                    f"what is being copied ({len(cands)} candidate pointers)")
+        out: list[int] = []
+        todo = deque(sorted(objs))
+        seen = set(objs)
+        while todo:
+            for x in children.get(todo.popleft(), ()):
+                if x not in seen:
+                    seen.add(x)
+                    out.append(x)
+                    todo.append(x)
+        return out
+
+    def _subtree_index(self) -> tuple[dict[int, list[int]], list[tuple[int, list[Pointer]]]]:
+        """``(children, suspects)`` for ``subtree``, built once per scan: each
+        owner's sub-objects in id order, and each ambiguous sub-object with the
+        candidate pointers that could own it. Rebuilding both on every call
+        (a scan of every pointer per node) made a kit's clones quadratic."""
+        owned, ambiguous = self._scanned()
+        if self._index is not None:
+            return self._index
+        children: dict[int, list[int]] = defaultdict(list)
+        for x in sorted(owned):
+            children[owned[x].owner].append(x)
         # Only a candidate whose owner's class owns this class of sub-object
         # somewhere in the file can be the owner: the id also occurs as plain
         # data (0x300, 0x500, 0x600 are common numbers), and a copied part
@@ -315,24 +377,12 @@ class EntityFile:
         # sub-object in any hero file), so Scarlet's "Event Wolf Secondary
         # Ability Active" spelling #1536 inside a picker does not own it.
         owners = {o for o, _ in pairs}
+        suspects = []
         for x, cands in ambiguous.items():
             fit = [p for p in cands if (self._owner_class(p.owner), self._class(x)) in pairs]
-            cands = fit or [p for p in cands if self._owner_class(p.owner) in owners]
-            if any(p.owner in objs for p in cands):
-                raise EntityEditError(
-                    f"cannot tell whether sub-object #{x} ({self._class(x)}) belongs to "
-                    f"what is being copied ({len(cands)} candidate pointers)")
-        out: list[int] = []
-        todo = sorted(objs)
-        seen = set(objs)
-        while todo:
-            o = todo.pop(0)
-            for x, p in sorted(owned.items()):
-                if p.owner == o and x not in seen:
-                    seen.add(x)
-                    out.append(x)
-                    todo.append(x)
-        return out
+            suspects.append((x, fit or [p for p in cands if self._owner_class(p.owner) in owners]))
+        self._index = (dict(children), suspects)
+        return self._index
 
     # ---- clone -------------------------------------------------------------
 
@@ -948,6 +998,17 @@ class EntityFile:
     #: one working item countdown (Curse_Lose_Life_Gain_Damage) read.
     TIMER_TIME_LEFT = 0x16831980
     TIMER_ELAPSED = 0x1683197E
+    #: Reads of a text node into a text slot (union type 5), one per class
+    #: over every shipped entity file (surveyed 2026-12-02: 414 String Format
+    #: reads, 161 value / selector reads). A trait or ability description that
+    #: shows live numbers reads a String Format this way (Hero_Piper).
+    TEXT_ACCESSOR = {
+        "oCEntityCpntStringFormatValueSettings": 0x13800D8D,
+        "oCEntityCpntValueSettings": 0x0FD2C969,
+        "oCEntityCpntValueSelectorSettings": 0x0FD2C969,
+        "oCEntityCpntValueSwitchSelectorSettings": 0x0FD2C969,
+        "oCEntityCpntGetValueSettings": 0x16ABF2F0,
+    }
 
     def _value_pickers(self, c: EG.Component) -> list[EG.Token]:
         return [t for t in EG.tokens(c)
@@ -955,8 +1016,9 @@ class EntityFile:
 
     def source_value(self, comp: str, n: int, target: str, *, accessor: int | None = None) -> None:
         """Make the n-th number slot of ``comp`` read component ``target`` (a node
-        of this file read as the slot's decimal, int, bool or vec3), literal or
-        sourced before; its inline value goes.
+        of this file read as the slot's decimal, int, bool, vec3 or text),
+        literal or sourced before; its inline value goes (a text slot's
+        localized key becomes the blank payload sourced text slots hold).
         ``accessor`` names which output to read, for a target with several (a
         Timer: ``TIMER_ELAPSED`` / ``TIMER_TIME_LEFT``)."""
         c = self.component(comp)
@@ -972,15 +1034,25 @@ class EntityFile:
             raise EntityEditError(f"{comp!r}: number slot {n} has no value")
         kind = struct.unpack_from("<I", p, u + 8)[0]
         table = {0: self.F32_ACCESSOR, 1: self.INT_ACCESSOR, 2: self.BOOL_ACCESSOR,
-                 3: self.VEC3_ACCESSOR}.get(kind)
+                 3: self.VEC3_ACCESSOR, 5: self.TEXT_ACCESSOR}.get(kind)
         if table is None:
-            raise EntityEditError(f"{comp!r}: number slot {n} is not a decimal, int, bool, or vec3")
+            raise EntityEditError(f"{comp!r}: number slot {n} is not a decimal, int, bool, "
+                                  "vec3 or text")
         acc = accessor if accessor is not None else table.get(t.cls)
         if acc is None:
-            want = {3: "a vec3", 2: "a bool", 1: "an int"}.get(kind, "a number")
+            want = {5: "text", 3: "a vec3", 2: "a bool", 1: "an int"}.get(kind, "a number")
             raise EntityEditError(f"{target!r} is a {t.cls}; no known way to read it into {want}")
+        if kind == 5:
+            size = _text_payload_size(p, u + 16)
+            if size is None:
+                raise EntityEditError(f"{comp!r}: text slot {n} has a layout this edit can't read")
         p[at:u] = b"\x01\x00" + self._picker(target) + struct.pack("<I", acc)
         u = p.find(union, at)
+        if kind == 5:
+            # A sourced text slot holds no text of its own: the blank payload
+            # every shipped read carries (Hero_Piper's trait description).
+            p[u + 16:u + 16 + size] = _TEXT_EMPTY
+            return
         if kind == 1:
             struct.pack_into("<i", p, u + 16, 0)
         elif kind == 2:

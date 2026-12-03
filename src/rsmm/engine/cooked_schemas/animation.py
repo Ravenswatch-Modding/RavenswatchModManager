@@ -107,38 +107,15 @@ def _f32(buf: bytes, off: int) -> float:
     return struct.unpack_from("<f", buf, off)[0]
 
 
-def _find_section_end(data: bytes, start: int) -> int:
-    """Skip past a sub-object's matching END marker. Handles nesting.
-    Stride 4 to avoid false marker matches inside f32 payload — same
-    rule as `rsmm.engine.cooked._find_section_end`.
-    """
-    depth = 1
-    pos = start
-    n = len(data)
-    while pos + 4 <= n:
-        tag = data[pos:pos + 4]
-        if tag == MARK_BEGIN:
-            depth += 1
-            pos += 4
-            continue
-        if tag == MARK_END:
-            depth -= 1
-            pos += 4
-            if depth == 0:
-                return pos
-            continue
-        pos += 1
-    raise ValueError("unterminated sub-object: missing END marker")
-
-
 def _parse_track(sec: bytes, body_start: int) -> tuple[AnimationTrack, int]:
     """Parse one oCAnimationTrack starting at `body_start` (the byte after
     the opening BEGIN marker). Returns (track, abs_end_offset) where
     `abs_end_offset` is the position past the matching END.
-    """
-    end_pos = _find_section_end(sec, body_start)
-    body_end = end_pos - 4               # exclusive of END marker
 
+    Every stream is count-prefixed and a track nests no object, so the body
+    is read by its counts and its END marker must follow the duration. (A
+    byte scan for the END first cost ~30 ms a clip.)
+    """
     tp = body_start
     res_prelude = _u32(sec, tp); tp += 4   # dispatch-wrapper preface (oIResource flag)
     leading_u32 = _u32(sec, tp); tp += 4   # first call: vtbl+0x90 (always 0 in v1.7 writer)
@@ -151,7 +128,9 @@ def _parse_track(sec: bytes, body_start: int) -> tuple[AnimationTrack, int]:
         count = _u32(sec, tp); tp += 4
         if vi % 2 == 0:
             # Times: count * u32 wire (each holds a u16 quantized timestamp)
-            times = [_u32(sec, tp + i * 4) for i in range(count)]
+            if tp + count * 4 > len(sec):
+                raise ValueError(f"track {name!r} stream {vi}: {count} keys past the end")
+            times = list(struct.unpack_from(f"<{count}I", sec, tp))
             tp += count * 4
             streams.append(times)
         else:
@@ -168,11 +147,10 @@ def _parse_track(sec: bytes, body_start: int) -> tuple[AnimationTrack, int]:
             streams.append(vals)
 
     duration = _f32(sec, tp); tp += 4
-    if tp != body_end:
+    if sec[tp:tp + 4] != MARK_END:
         raise ValueError(
-            f"track {name!r}: parsed {tp - body_start} bytes, expected "
-            f"{body_end - body_start}"
-        )
+            f"track {name!r}: no END marker after {tp - body_start} parsed bytes")
+    end_pos = tp + 4
 
     track = AnimationTrack(
         res_prelude=res_prelude,

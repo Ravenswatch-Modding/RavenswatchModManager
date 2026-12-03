@@ -55,7 +55,8 @@ CONTENT_FIELDS: dict[str, frozenset[str]] = {
         "imports", "repoint_pools", "casts",
     }),
     "boss": frozenset({"base", "becomes", "name"}),
-    "map": frozenset({"base", "chapter", "tribe", "pool", "tilegen", "place", "terrain",
+    "map": frozenset({"base", "chapter", "tribe", "pool", "tilegen", "place", "place_links",
+                      "terrain",
                       "blank", "objects", "scenery", "surfaces", "minimap", "tiling"}),
     "hero": frozenset({
         "base", "name", "description", "model", "transform", "albedo", "mra",

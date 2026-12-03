@@ -81,3 +81,30 @@ def test_prints_do_not_corrupt_frames(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(app, "handle", noisy)
     got = _run(tmp_path, {"id": 1, "method": "GET", "target": "/map/api/nope"})
     assert got[1][0]["status"] == 404
+
+
+def test_a_cancel_for_a_finished_or_unknown_request_is_not_kept(tmp_path):
+    """Only requests in flight can be cancelled: a late cancel would otherwise
+    stay in the set for the rest of the session."""
+    import io
+
+    from rsmm.cli.editor import stdio
+    pipe = stdio.Pipe(io.BytesIO(), mods=tmp_path)
+    req = {"id": 3, "method": "GET", "target": "/map/api/nope"}
+    parsed = pipe.handle_line(json.dumps(req).encode())
+    pipe.run_one(*parsed)
+    for rid in (3, 12345):
+        pipe.handle_line(json.dumps({"cancel": rid}).encode())
+    assert not pipe._cancelled and not pipe._active
+
+
+def test_call_answers_one_request_and_exits(monkeypatch, tmp_path, capsysbinary):
+    """`rsmm editor --call`: the same routes for a script or agent, one request
+    per run, the answer alone on stdout and a failing exit code on an error."""
+    from rsmm.cli.editor import server
+    monkeypatch.setenv("RSMM_MODS_DIR", str(tmp_path))
+    assert server.run(["--call", "GET", "/map/api/state"]) == 0
+    assert "chapters" in json.loads(capsysbinary.readouterr().out)
+    assert server.run(["--call", "POST", "/map/api/nope", "{}"]) == 1
+    assert json.loads(capsysbinary.readouterr().out) == {"error": "not found"}
+    assert server.run(["--call", "GET", "no-slash"]) == 2

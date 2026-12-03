@@ -21,28 +21,59 @@ def _effects() -> list[str]:
 
 needs_corpus = pytest.mark.skipif(not _effects(), reason="no effect corpus")
 
-#: Classes that must decode into fields wherever they appear (the writer's set).
-CORE = {"oCVisualEffectParticleSetting", "oCVfxControlCineBloc", "oC3dParticleEmitterSettings",
-        "oC3dParticleEffectorSizeRampSettings", "oC3dParticleEffectorColorRampSettings",
-        "oC3dParticleEffectorAlphaRampSettings", "oC3dParticleEffectorSubImageIndexSettings",
-        "oC3dParticleEffectorDampingSettings", "oC3dParticleEffectorCameraOffsetSettings",
-        "oI3dBillboardParticleRendererSettings"}
+
+def _all_objects(v):
+    """Every object of an effect, inline ones included."""
+    todo = list(v.objects)
+    while todo:
+        o = todo.pop()
+        yield o
+        if o.raw is None:
+            todo += [x for x in o.fields.values() if isinstance(x, V.Obj)]
 
 
 @needs_corpus
-def test_every_shipped_effect_round_trips_and_core_classes_decode():
+def test_every_shipped_effect_round_trips_and_every_object_decodes():
+    """Each class the shipped effects use is transcribed from its Serialize:
+    no object, inline ones included, is left as raw bytes."""
     from rsmm.engine import corpus
-    raw_core: collections.Counter = collections.Counter()
+    raw: collections.Counter = collections.Counter()
     for rel in _effects():
         b = corpus.read(rel)
         v = V.decode(b)
         assert V.encode(v) == b, rel
-        for o in v.objects:
-            if o.cls in CORE and o.raw is not None:
-                raw_core[o.cls] += 1
+        for o in _all_objects(v):
+            if o.raw is not None:
+                raw[o.cls] += 1
         assert v.root.fields["settings"].raw is None
         assert v.root.fields["cinematic"].raw is None
-    assert not raw_core
+    assert not raw, raw
+
+
+@needs_corpus
+def test_members_the_engine_names_decode_under_those_names():
+    """Field registrars name these members (m_fForceFactor, m_v3PointPosition,
+    m_oForceOverTime, m_bUseTargetPosition, m_fAmplitudeMean, ...)."""
+    from rsmm.engine import corpus
+    want = {
+        "oC3dParticleEffectorGravityPointSettings":
+            {"enabled", "force_factor", "point_position", "force_over_time",
+             "use_target_position"},
+        "oC3dParticleEffectorRandomForceSettings":
+            {"enabled", "average_time", "force", "vec_20", "rotation_speed",
+             "rotation_speed_bias"},
+        "oCCameraShakeAxis":
+            {"amplitude_mean", "amplitude_bias", "frequency_mean", "frequency_bias",
+             "inverse_sin_rand"},
+    }
+    seen = {}
+    for rel in _effects():
+        for o in _all_objects(V.decode(corpus.read(rel))):
+            if o.cls in want:
+                seen.setdefault(o.cls, set(o.fields))
+        if len(seen) == len(want):
+            break
+    assert seen == want
 
 
 @needs_corpus
@@ -83,13 +114,44 @@ def test_a_written_effect_falls_drags_spins_and_glows():
         {"enabled": 1, "force": [0.0, pytest.approx(-9.8), 0.0], "local": 0}]
     keys = by["oC3dParticleEffectorDampingSettings"][0]["damping"]["keys"]
     assert [k[1] for k in keys] == [4.0, 1.0]
-    assert by["oC3dParticleEffectorSelfRotateSettings"][0]["speed_max"] == \
-        pytest.approx(math.pi / 2)
+    # spin = the particle's angular velocity (+0x58, seeded from range_88):
+    # SelfRotate's speed_max would ACCELERATE the turn (FUN_140626210)
+    assert "oC3dParticleEffectorSelfRotateSettings" not in by
+    assert by["oC3dParticleEmitterSettings"][0]["range_88"] == \
+        [pytest.approx(math.pi / 2)] * 2
     assert len(by["oI3dBillboardParticleRendererSettings"]) == 1
     light = by["oC3dLightParticleRendererSettings"][0]
     assert light["intensity"] == 12.0 and light["material"] == "OmniLightToon.mat.ot"
     with pytest.raises(VW.EffectError):
         VW.build([{"burst": 1}])                       # neither a sprite nor a light
+
+
+@needs_corpus
+def test_up_rises_and_rotation_sets_the_starting_angle():
+    """vfx_writer: ``up`` is the vertical velocity of the emitter's shape (local
+    y = value_d0 in shapes 0/4, value_d4 in the ring shape 3, where d0 runs
+    round the ring: FUN_140618350); ``rotation`` is the starting-angle range,
+    rate_90 mode 0 words 1 and 4 (FUN_1406175b0), as shipped (-45, 45)
+    sprites; left out, any angle (0..2pi, the shipped default)."""
+    import struct
+
+    from rsmm.engine import vfx_writer as VW
+
+    def emitter(layer):
+        v = V.decode(VW.build([{"material": "Materials\\Dot_Blurred_Square_01.mat.ot",
+                                **layer}]))
+        return next(o.fields for o in v.objects if o.cls == "oC3dParticleEmitterSettings")
+
+    ring = emitter({"speed": 8, "up": 3})
+    assert (ring["shape"], ring["value_cc"], ring["value_d0"], ring["value_d4"]) == (3, 8, 0, 3)
+    still = emitter({"up": 3})
+    assert (still["shape"], still["value_d0"], still["value_d4"]) == (4, 3, 0)
+    assert still["rate_90"] == VW.DEFAULTS["emitter"]["rate_90"]
+    turned = emitter({"rotation": 45})
+    deg = [struct.unpack("<f", struct.pack("<I", w))[0] for w in turned["rate_90"]]
+    assert turned["rate_90"][0] == 0
+    assert deg[1] == pytest.approx(-0.7853982) and deg[4] == pytest.approx(0.7853982)
+    assert turned["range_88"] == [0.0, 0.0]
 
 
 def _flat(d, pre=""):

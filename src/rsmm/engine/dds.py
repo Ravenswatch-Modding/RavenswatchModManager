@@ -287,10 +287,14 @@ def read(data: bytes) -> DdsImage:
             raise ValueError(f"DDS fourCC {pf_fourcc!r} not in registry")
         fmt = FORMATS[name]
     elif pf_flags & DDPF_RGB and pf_bit_count == 32:
-        # Uncompressed BGRA / RGBA — use the generic RGBA8 mapping. Mask-
-        # based channel ordering disambiguation is intentionally not done
-        # here; modder content uses BC1/3/5/7 or DXGI in practice.
+        # Uncompressed 32bpp: the masks give the channel order. RGBA8 means
+        # R, G, B, A in memory, so a BGRA file (red mask 0x00FF0000, what
+        # most legacy exporters write) has its R and B swapped here.
         fmt = FORMATS["RGBA8"]
+        if struct.unpack_from("<I", data, 4 + 88)[0] == 0x00FF0000:
+            px = bytearray(data[128:])
+            px[0::4], px[2::4] = px[2::4], px[0::4]
+            data = data[:128] + bytes(px)
     else:
         raise ValueError(
             f"DDS pixel format unsupported (flags={pf_flags:#x}, fourCC={pf_fourcc!r})"

@@ -134,8 +134,7 @@ impl Terrain {
         Some(a + (b - a) * tr)
     }
 
-    /// The colour the browser editor gives the ground (`groundColor` in
-    /// map.html, without the tint layer), in linear RGB.
+    /// The ground's colour by height (without the tint layer), in linear RGB.
     pub fn color(&self, i: usize) -> [f32; 3] {
         if self.hmin == self.hmax {
             // The plain stage a tile is edited on: a quiet dark floor.

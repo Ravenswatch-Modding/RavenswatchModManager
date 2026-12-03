@@ -51,6 +51,9 @@ class Pipe:
         self._out = out
         self._lock = threading.Lock()
         self._cancelled: set[int] = set()
+        #: Requests accepted and not yet answered: a cancel for any other id
+        #: (one already answered) is dropped, or the set grew all session.
+        self._active: set[int] = set()
         self._clock = threading.Lock()
 
     def send(self, rid: int, status: int, ctype: str, data: bytes,
@@ -86,7 +89,8 @@ class Pipe:
         if "cancel" in req:
             if isinstance(req["cancel"], int):
                 with self._clock:
-                    self._cancelled.add(req["cancel"])
+                    if req["cancel"] in self._active:
+                        self._cancelled.add(req["cancel"])
             return None
         rid, method, target = req.get("id"), req.get("method"), req.get("target")
         if not isinstance(rid, int) or rid <= 0 or not isinstance(method, str) \
@@ -97,6 +101,8 @@ class Pipe:
         body = b""
         if "body" in req:
             body = json.dumps(req["body"]).encode("utf-8")
+        with self._clock:
+            self._active.add(rid)
         return rid, method, target, body
 
     def run_one(self, rid: int, method: str, target: str, body: bytes) -> None:
@@ -116,6 +122,7 @@ class Pipe:
         finally:
             with self._clock:
                 self._cancelled.discard(rid)
+                self._active.discard(rid)
         if r.status == 499:
             self.send(rid, 499, app.JSON, b"")      # cancelled: tell the app it's done
             return

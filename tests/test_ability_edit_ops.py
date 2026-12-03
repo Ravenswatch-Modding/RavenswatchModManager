@@ -541,3 +541,72 @@ def test_clone_as_new_clears_override():
     alt = by_name["Alt Character Mesh"]
     assert alt.override is None
     assert "Wolf_Alpha_GEO.fbx" in "".join(alt.literals)
+
+
+# --- text slots (#475) ------------------------------------------------------------
+
+def _text_slot(raw, comp, field):
+    """``(field text, union payload)`` of ``comp``'s text slot ``field``."""
+    from rsmm.engine.entity_graph_edit import _B, EntityFile
+    ef = EntityFile(raw, "Hero_Red")
+    c, f, at = ef._field(comp, field)
+    p = bytes(ef.objects[c.index - 1][at + f.offset:at + f.offset + f.size])
+    union = _B + struct.pack("<I", [x.name for x in ef.cf.classes].index("oCEntityValueUnion"))
+    u = p.find(union)
+    return f.text, p[u + 16:-8]                     # up to the union's and picker's ENDs
+
+
+def test_text_payload_size_reads_a_localized_key_and_fails_closed():
+    from rsmm.engine.entity_graph_edit import _E, _TEXT_EMPTY, _text_payload_size
+
+    def lstr(s):
+        return struct.pack("<I", len(s)) + s
+    beowulf = (lstr(b"") + struct.pack("<I", 3) + lstr(b"Text")
+               + lstr(b"Hero_Beowulf_Common~GAM.xls") + struct.pack("<i", 2)
+               + lstr(b"Ability_Trait_Desc"))
+    assert _text_payload_size(b"xx" + beowulf + _E, 2) == len(beowulf)
+    assert _text_payload_size(_TEXT_EMPTY + _E, 0) == len(_TEXT_EMPTY)
+    assert _text_payload_size(beowulf + b"junk", 0) is None
+    assert _text_payload_size(beowulf[:-3], 0) is None
+
+
+@needs_corpus
+def test_read_points_a_literal_text_slot_at_a_string_format():
+    """A trait description shipped as a localized key reads a String Format,
+    the way Hero_Piper's does: the accessor after the link, a blank payload."""
+    from rsmm.engine.entity_graph_edit import _TEXT_EMPTY
+    slot = ("Trait Ability Controller", "value_18")
+    text, _ = _text_slot(_raw(), *slot)
+    assert text.startswith("text 'Text'")
+    out = _apply([{"read": ".".join(slot), "to": "Basic Attack Desc Format",
+                   "accessor": 0x13800D8D}])
+    assert _accessors(out, slot[0], "Basic Attack Desc Format") == [0x13800D8D]
+    text, payload = _text_slot(out, *slot)
+    assert "<- [String Format]" in text and payload == _TEXT_EMPTY
+
+
+@needs_corpus
+def test_label_format_builds_a_string_format_for_a_text_slot():
+    slot = ("Trait Ability Controller", "value_18")
+    out = _apply([{"label_format": ".".join(slot), "text": "Momentum +{0}",
+                   "inputs": [{"node": "Combo Points Counter", "accessor": 0x1163B1E9,
+                               "type": "int"}]}])
+    fmt = _part(out, "Trait Ability Controller value_18 Format")
+    assert fmt.cls == "oCEntityCpntStringFormatValueSettings"
+    assert _accessors(out, slot[0], fmt.name) == [0x13800D8D]
+    assert b"Momentum +{0}" in out
+
+
+@needs_corpus
+def test_label_format_rejects_a_slot_the_part_does_not_have():
+    with pytest.raises(AE.AbilityEditError, match="no value field"):
+        _apply([{"label_format": "Trait Ability Controller.value_999", "text": "{0}",
+                 "inputs": [{"node": "Combo Points Counter", "accessor": 1, "type": "int"}]}])
+
+
+@needs_corpus
+def test_link_reads_a_string_format_into_a_literal_text_slot_by_default():
+    out = _apply([{"link": "Trait Ability Controller.value_18",
+                   "to": "Basic Attack Desc Format"}])
+    assert _accessors(out, "Trait Ability Controller", "Basic Attack Desc Format") \
+        == [0x13800D8D]

@@ -496,7 +496,13 @@ export function createApiClient(options: ApiClientOptions) {
     days: z.number().int(),
     totalDownloads: z.number().int().nonnegative(),
     series: z.array(z.object({ day: z.string(), count: z.number().int() })),
-    perVersion: z.array(z.object({ version: z.string(), count: z.number().int() })),
+    perVersion: z.array(
+      z.object({
+        version: z.string(),
+        count: z.number().int(),
+        recent: z.number().int().optional(),
+      }),
+    ),
   });
   const authorsResponseSchema = z.object({
     ownerId: z.string().nullable(),

@@ -89,6 +89,18 @@ One step per table::
     remove_physics = "DEF.PHY.HatF"       the bone follows the animation again
                                           (bones sprung to it move to its parent)
 
+    set_effect = "Fx Ultimate 2 Loop"     the look an effect part plays
+    value = "Settings\\...\\X.vfx.ot"     (every look it has is replaced)
+
+    add_effect = "My Trail Fx"            a new effect part: a copy of
+    donor = "Fx Primary Evasion"          ``donor`` (same file, same bone and
+    value = "Settings\\...\\X.vfx.ot"     offset) playing ``value``, started
+    to = "Basic Attack Anim"              by animatic ``to`` at ``start`` s
+    start = 0.1                           (the animatic needs a cine bloc)
+
+    Both refuse a look the caches that preload the entity do not list: it
+    would load as null. Any look the hero's own effects use is listed.
+
     scale_by_talent = ["Bite Damage"]     value / multiply nodes scaled by a
     talent = "Attack Feral Bite"          talent's per-rarity factor (``tag``
     values = [10, 20, 30, 40]             "Attack" by default; ``percent``
@@ -130,6 +142,10 @@ One step per table::
                  accessor = 0x16abf2f0,   (``<entity>|<part>`` for another
                  type = "text" }, ... ]   file's) through ``accessor``; type
                                           "text" or "number"
+    label_format = "Trait Ability Controller.value_18"   the same String
+                                          Format, read by any text slot: a
+                                          trait or ability description that
+                                          shows live numbers (Hero_Piper's)
 
     add_subobject = "Wolf Basic Attack Combo.bytes_4"   append a copy of entry
     donor_index = 1                       ``donor_index`` of that id list (a
@@ -174,10 +190,12 @@ owner, ...) stops the apply rather than install an ability that does nothing.
 
 from __future__ import annotations
 
+import re
+import struct
 from dataclasses import dataclass, field
 
 from . import entity_check as CK
-from .entity_graph_edit import EntityEditError, EntityFile, id_list_bounds
+from .entity_graph_edit import _TEXT_EMPTY, EntityEditError, EntityFile, id_list_bounds
 
 MAX_NUMBERED_EDITS = 10_000
 
@@ -185,6 +203,7 @@ _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "add_subob
         "replace_subobject", "switch_off", "override", "retarget", "retarget_targets", "event",
         "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip", "sound_volume",
         "add_selector", "unlink_reads", "add_physics", "set_physics", "remove_physics",
+        "add_effect", "set_effect",
         "swap_ref", "scale_by_talent", "talent_number", "owner_read", "scale_with_level",
         "level_linear", "add_status", "read", "label_format",
         # building blocks (expanded by _expand before the loop)
@@ -195,7 +214,8 @@ _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "add_subob
 _KEYS = {*_OPS, "value", "to", "entity", "as", "as_new", "suffix", "from", "rename",
          "donor_index", "donor", "replace_ref", "node", "from_kind", "condition", "talent",
          "values", "tag", "flag", "factor", "base", "status", "switch", "duration", "amount",
-         "accessor", "text", "inputs", "count", "radius", "hit", "parent", "preset"}
+         "accessor", "text", "inputs", "count", "radius", "hit", "parent", "preset",
+         "start"}
 
 #: `targets`: Kintaro's quest lightning carries the whole pick-targets set,
 #: linked among itself (computer -> traverser -> radius, computer -> max
@@ -298,6 +318,7 @@ def _label_format(ef: EntityFile, step: dict, read, seed: str) -> None:
     import struct
 
     from . import cooked
+    from . import entity_fields as EF
     from . import entity_graph as EG
     from . import entity_parts as P
     from .entity_graph_edit import kind_label
@@ -306,8 +327,17 @@ def _label_format(ef: EntityFile, step: dict, read, seed: str) -> None:
     text, inputs = step.get("text"), step.get("inputs")
     if not isinstance(text, str) or not isinstance(inputs, list) or not inputs:
         raise AbilityEditError("label_format needs text = '<template>' and inputs = [ ... ]")
-    if ef.component(label).cls != "oCEntityCpntLabelUiSettings":
-        raise AbilityEditError(f"label_format: {label!r} is not a label")
+    # "Part.value_N": any text slot reads the format (a trait description)
+    part, _, fld = label.rpartition(".")
+    slot = None
+    if part and fld.startswith("value_"):
+        values = [x.name for x in EF.fields(ef.component(part)) if x.kind == "value"]
+        if fld not in values:
+            raise AbilityEditError(f"label_format: {part!r} has no value field {fld!r}")
+        slot = values.index(fld)
+    elif ef.component(label).cls != "oCEntityCpntLabelUiSettings":
+        raise AbilityEditError(f"label_format: {label!r} is not a label or a 'Part.value_N' "
+                               "text slot")
 
     def link_to(node: str) -> P.Link:
         ref, bar, name = node.partition("|")
@@ -343,9 +373,15 @@ def _label_format(ef: EntityFile, step: dict, read, seed: str) -> None:
         entries += P._B + struct.pack("<II", w.ci(entry_cls), kind) + P.num_bytes(num, w.ci) \
             + struct.pack("<I", 0) + P._E
     template = P.Num(5, P._lstr(text) + _TEXT_EMPTY[4:])
-    name = f"{label} Format"
+    name = f"{part} {fld} Format" if slot is not None else f"{label} Format"
     fmt = w.add("oCEntityCpntStringFormatValueSettings", name, flags=0x101,
                 body=P.num_bytes(template, w.ci) + struct.pack("<I", len(inputs)) + entries)
+    if slot is not None:
+        try:
+            ef.source_value(part, slot, name, accessor=_LABEL_READS_FORMAT)
+        except EntityEditError as e:
+            raise AbilityEditError(f"label_format: {e}") from e
+        return
     point(ef, label, "value_21", fmt.guid, fmt.path)
     # the accessor after the picker: how a label reads a String Format
     c, f, at = ef._field(label, "value_21")
@@ -358,12 +394,6 @@ def _label_format(ef: EntityFile, step: dict, read, seed: str) -> None:
         raise AbilityEditError(f"label_format: {label!r} value_21 has no accessor after its link")
     p = ef.objects[c.index - 1]
     struct.pack_into("<I", p, at + f.offset + acc.offset, _LABEL_READS_FORMAT)
-
-
-#: An empty text payload: no literal, then the localized half (3, type "",
-#: bank "", row -1, key "") — what a label with no text holds.
-_TEXT_EMPTY = (b"\x00\x00\x00\x00" + b"\x03\x00\x00\x00" + bytes(8)
-               + b"\xff\xff\xff\xff" + bytes(4))
 
 
 @dataclass
@@ -455,6 +485,59 @@ def _physics(ef: EntityFile, op: str, step: dict) -> None:
             BP.add_bone(ef, bone, str(step["parent"]), p)
     except BP.PhysicsError as e:
         raise AbilityEditError(f"{op} {bone!r}: {e}") from e
+
+
+_FX_CLS = "oCEntityCpntFxSettings"
+
+
+def _looks(ef: EntityFile, part: str) -> set[str]:
+    """The .vfx.ot paths an Fx part's own setups play (bytes_1: u32 n + ids)."""
+    from . import entity_fields as EF
+    c = ef.component(part)
+    if c.cls != _FX_CLS:
+        raise AbilityEditError(f"{part!r} is a {c.cls}, not an effect (Fx) part")
+    f = next(x for x in EF.fields(c) if x.name == "bytes_1")
+    b = c.body[f.offset:f.offset + f.size]
+    out = set()
+    for i in struct.unpack_from(f"<{struct.unpack_from('<I', b)[0]}I", b, 4):
+        p = bytes(ef.objects[i])
+        for m in re.finditer(rb"\.vfx\.ot", p):
+            for st in range(m.start() - 1, max(3, m.start() - 300), -1):
+                if struct.unpack_from("<I", p, st - 4)[0] == m.end() - st:
+                    out.add(p[st:m.end()].decode("latin-1"))
+                    break
+    return out
+
+
+def _preloaded(stem: str, vfx: str) -> None:
+    """Refuse a look a cache that preloads ``stem`` does not list."""
+    own = f"\\{stem}.entity.ot".lower()
+    caches = {k: v for k, v in CK._cache_index().items() if any(p.lower().endswith(own) for p in v)}
+    if not caches:
+        raise AbilityEditError(f"no shipped cache preloads {stem}; its effects cannot change")
+    missing = sorted(k for k, v in caches.items() if vfx not in v)
+    if missing:
+        raise AbilityEditError(f"{vfx} is not preloaded with {stem} ({', '.join(missing)}); "
+                               "pick a look the hero's own effects use")
+
+
+def _effect(ef: EntityFile, op: str, step: dict, seed: str) -> None:
+    from . import hero_ability as HA
+    vfx = str(step.get("value") or "")
+    if not vfx.lower().endswith(".vfx.ot"):
+        raise AbilityEditError(f"{op} needs value = <Settings\\...\\name.vfx.ot>")
+    _preloaded(ef.name, vfx)
+    part = str(step[op])
+    if op == "add_effect":
+        if not step.get("donor") or not step.get("to"):
+            raise AbilityEditError("add_effect needs donor = <an Fx part to copy> and "
+                                   "to = <the animatic that starts it>")
+        donor = ef.component(str(step["donor"]))
+        _looks(ef, donor.path)
+        part = next(iter(ef.clone([donor.path], rename={donor.name: part}, seed=seed).values()))
+        ef.add_cinebloc(str(step["to"]), part, float(step.get("start", 0.0)))
+    for old in _looks(ef, part):
+        HA.set_fx(ef, part, vfx, old=old)
 
 
 def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
@@ -583,6 +666,8 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                               float(step.get("base", 0.0)), f"{seed}:{n}")
             elif op in ("add_physics", "set_physics", "remove_physics"):
                 _physics(ef, op, step)
+            elif op in ("add_effect", "set_effect"):
+                _effect(ef, op, step, f"{seed}:{n}")
             elif op == "add_status":
                 _add_status(ef, step, f"{seed}:{n}")
             elif op == "read":

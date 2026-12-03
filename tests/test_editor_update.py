@@ -74,3 +74,32 @@ def test_an_unsigned_manifest_is_refused(tmp_path, install):
     (tmp_path / "ch" / EU.MANIFEST_NAME).write_text('{"build": 99, "assets": {}}')
     with pytest.raises(EU.EditorUpdateError, match="signature"):
         EU.check(1, base)
+
+
+def test_an_old_file_still_in_use_stops_the_update_before_anything_changes(
+        tmp_path, install, monkeypatch):
+    """Windows, updated twice without a restart: the last `.old` is the running
+    editor and cannot be removed, so this swap could not move its file."""
+    base = _publish(tmp_path / "ch", {"rsmm-map-editor": b"new editor", "rsmm": b"new cli"})
+    (install / "rsmm-map-editor.old").write_bytes(b"running")
+    monkeypatch.setattr(EU, "clear_old", lambda d: None)        # it could not delete it
+    with pytest.raises(EU.EditorUpdateError, match="restart"):
+        EU.apply_update(install, EU.check(1, base), base)
+    assert (install / "rsmm").read_bytes() == b"old cli"
+    assert not list(install.glob("*.new"))
+
+
+def test_a_swap_failing_half_way_puts_every_file_back(tmp_path, install, monkeypatch):
+    base = _publish(tmp_path / "ch", {"rsmm-map-editor": b"new editor", "rsmm": b"new cli"})
+    real = EU.os.replace
+
+    def replace(src, dst):
+        if str(dst).endswith("rsmm-map-editor") and str(src).endswith(".new"):
+            raise PermissionError("in use")
+        return real(src, dst)
+    monkeypatch.setattr(EU.os, "replace", replace)
+    with pytest.raises(EU.EditorUpdateError, match="nothing was changed"):
+        EU.apply_update(install, EU.check(1, base), base)
+    assert (install / "rsmm-map-editor").read_bytes() == b"old editor"
+    assert (install / "rsmm").read_bytes() == b"old cli"
+    assert not list(install.glob("*.new"))

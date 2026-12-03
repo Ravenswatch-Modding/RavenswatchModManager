@@ -664,10 +664,25 @@ recentre — because a mesh rigged to the game's skeleton is already in place.
 
 Two helpers go with it. `bones={"MyBone": "DEF.Spine"}` renames joints on the
 way in, for a rig that came from elsewhere; a name the target's skeleton does
-not have is reported, and a vertex left with no usable bone is an error rather
-than a silent pin to bone 0. `drop_bones=["DEF.PHY.Grab"]` deletes the geometry
+not have is reported. `drop_bones=["DEF.PHY.Grab"]` deletes the geometry
 a bone drives, for a donor carrying something that has to become a separate
 object — a chain, a slung weapon.
+
+The game moves a mesh only with the bones of its own skeleton, so some things
+are fixed for you while cooking, and the apply log lists each one:
+
+- **Bones you added.** If you parent your own bones under a game bone, such as
+  hair strands under `DEF.Head`, their weights go to the nearest game bone
+  above them. That geometry then follows that game bone. A clip that animates
+  your own bones keeps the game bones' keys and leaves out your bones' keys.
+  Hair that should sway can hang from the hero's own physics bones, if it
+  has any (Piper has `DEF.PHY.Hair.L` and `DEF.PHY.Hair.R`).
+- **Vertices with no weights.** A vertex weighted to no game bone, such as an
+  earring nobody rigged, takes the weights of the nearest vertex that has
+  some. A mesh where no vertex has weights is still refused.
+- **More than 63 bones on one submesh.** The game skins at most 63 bones per
+  submesh. Above that, the bone carrying the least weight hands its weights
+  to its parent, until 63 are left.
 
 Note that an `rsmm uncook` mesh carries **no** glTF skin (its weights ride in
 `extras.rsmm.cooked_b64`, which Blender discards on re-export), so `skin="gltf"`
