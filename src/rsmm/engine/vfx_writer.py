@@ -12,16 +12,17 @@ An effect is one or more LAYERS, each a particle system the engine plays from
 
 * ``burst`` particles at once and/or ``rate`` per second while it plays;
 * each lives ``lifetime`` seconds (a min, max range) at ``size`` metres;
-* ``speed`` m/s outward from a sphere of ``radius`` (``spread`` degrees of
-  it; 360 all round), plus ``up`` m/s straight up; each starts turned up to
-  ``rotation`` degrees either way;
+* ``speed`` m/s outward, flat, from a ring of ``radius`` round the vertical
+  (``spread`` degrees of it; 360 all round), plus ``up`` m/s straight up;
+  each starts turned up to ``rotation`` degrees either way (left out: any
+  angle, as most shipped sprites);
 * over its life its colour (and opacity) runs through ``colors`` and its size
   through ``grow`` (multiples of ``size``), keys spaced evenly;
 * drawn camera-facing with ``material`` (an FX-rooted ``.mat.ot``) and
   ``blend`` (the billboard's mode, 0 as most shipped particles);
 * ``gravity`` m/s² pulls it down (a number; or an [x, y, z] force, Y up),
   ``drag`` slows it by that fraction per second (a number, or a list over its
-  life), ``spin`` turns it that many degrees per second;
+  life), ``spin`` turns it that many degrees per second, steadily;
 * ``light`` makes each particle a point light of that intensity (shipped 2 to
   50) in its colour, as wide as its size: a glow under a hit. A layer with
   ``light`` and no ``material`` is only a light, as shipped glows are;
@@ -36,10 +37,13 @@ An effect is one or more LAYERS, each a particle system the engine plays from
 
 Field meanings were read off the shipped effects (``vfx_codec`` names their
 fields; the emitter's are: ``value_18`` burst, ``value_14`` rate, ``range_8``
-lifetime, ``range_80`` size, ``range_88`` rotation, ``value_cc/d0/d4``
-velocity with the sphere shape 3's ``value_100`` radius, ``value_11c``
-spread). Everything an effect does not set takes the value most shipped
-objects of its class hold (``DEFAULTS``). The file's class table is the
+lifetime, ``range_80`` size, ``range_88`` angular velocity (rad/s),
+``rate_90`` starting angle (mode 0: words 1 and 4 are its range),
+``value_cc/d0/d4`` velocity: local x/y/z in shapes 0 and 4; in the ring
+shape 3 (``value_100`` radius, ``value_11c`` spread) outward / round the ring
+/ up, the engine's emitter frame FUN_140618350). Everything an effect does
+not set takes the value most shipped objects of its class hold
+(``DEFAULTS``). The file's class table is the
 engine's: each class's id and version as the shipped effects declare them.
 """
 
@@ -124,7 +128,7 @@ LAYER_KEYS = {"name", "material", "blend", "burst", "rate", "lifetime", "size", 
 
 #: Classes a layer adds only when it uses them (their parents are in CLASSES).
 OPTIONAL = ("oC3dParticleEffectorForceFieldSettings", "oC3dParticleEffectorDampingSettings",
-            "oC3dParticleEffectorSelfRotateSettings", "oC3dLightParticleRendererSettings",
+            "oC3dLightParticleRendererSettings",
             "oI3dMeshParticleRendererSettings")
 
 #: ``mesh = "decal"``: the cube the game projects ground decals with (278 of
@@ -238,14 +242,22 @@ def build(layers: list[dict], *, length: float | None = None, empty: bool = Fals
         e["value_14"] = float(raw.get("rate", 0.0))
         e["range_8"] = _pair(raw.get("lifetime", 0.5), f"layer {n}: lifetime")
         e["range_80"] = _pair(raw.get("size", 1.0), f"layer {n}: size")
-        rot = math.radians(float(raw.get("rotation", 0.0)))
-        e["range_88"] = [-rot, rot]
+        # particle +0x54 is the angle, +0x58 its rate: the frame step adds
+        # dt * +0x58 to +0x54 (FUN_1405aee00); spawn seeds +0x58 from range_88
+        # (FUN_140617370) and +0x54 from rate_90 (FUN_1406175b0).
+        if raw.get("rotation") is not None:
+            rot = float(raw["rotation"])
+            e["rate_90"] = [0, _rad_bits(-rot), 0, 0, _rad_bits(rot), 0, 0]
+        spin = math.radians(float(raw.get("spin", 0.0)))
+        e["range_88"] = [spin, spin]
         speed, up = float(raw.get("speed", 0.0)), float(raw.get("up", 0.0))
-        if speed:                         # outward from a sphere (shape 3)
+        if speed:                         # outward from a flat ring (shape 3)
             e["shape"] = 3
             e["value_cc"] = speed
             e["vec_d8"] = [speed / 8] * 3
-        e["value_d0"] = up
+            e["value_d4"] = up            # shape 3: d0 runs round the ring, d4 is up
+        else:
+            e["value_d0"] = up            # shapes 0/4: (cc, d0, d4) = local x, y, z
         e["value_100"] = float(raw.get("radius", 0.0))
         e["value_11c"] = math.radians(float(raw.get("spread", 360.0)))
         if raw.get("angle") is not None:
@@ -288,13 +300,6 @@ def build(layers: list[dict], *, length: float | None = None, empty: bool = Fals
             mods.append(add(V.Obj("oC3dParticleEffectorDampingSettings", {
                 "enabled": 1, "flag_58": 1, "flag_59": 1, "flag_5a": 1,
                 "damping": _curve(drag, f"layer {n}: drag")})))
-        if raw.get("spin"):
-            # speed_max turns the SPRITE: the emitter seeds particle +0x58 from
-            # the layer's rotation range (FUN_140617370) and SelfRotate adds
-            # speed_max*dt to +0x58 (FUN_140626210); speed_min feeds +0x54.
-            mods.append(add(V.Obj("oC3dParticleEffectorSelfRotateSettings", {
-                "enabled": 1, "speed_min": 0.0,
-                "speed_max": math.radians(float(raw["spin"]))})))
         rends = []
         if raw.get("mesh"):
             if not raw.get("material"):

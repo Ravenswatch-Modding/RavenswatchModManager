@@ -1674,8 +1674,9 @@ or `trail = "fx:BeanTrail"` on a projectile.
 
 A layer: `burst` particles at once and/or `rate` per second for `duration`
 seconds (from `delay`); each lives `lifetime` s at `size` m, flies `speed`
-m/s outward from a sphere of `radius` (`spread` degrees of it) plus `up` m/s,
-starts turned up to `rotation` degrees, and runs through `colors` (r, g, b,
+m/s outward, flat, from a ring of `radius` around it (`spread` degrees of it)
+plus `up` m/s, starts turned up to `rotation` degrees either way (left out:
+any angle), turns `spin` degrees a second, and runs through `colors` (r, g, b,
 alpha) and `grow` (size multiples) over its life. Unproven in game
 (2026-11-08).
 
