@@ -169,6 +169,22 @@ lists matches in every file of a hero. `clone` steps are refused here: copying
 an ability adds parts that only a custom hero builds. The kind is experimental
 until the steps are proven in game.
 
+**Effects.** `set_effect` changes the look an effect part plays; `add_effect`
+copies an effect part of the same file (same bone, same offset) under a new
+name, gives it a look and starts it from an animatic at `start` seconds. The
+look must be one the hero already loads, such as another of its own effects:
+anything else is refused, because it would load as nothing. The animatic
+needs at least one cine bloc of its own. Not yet seen in game.
+
+```toml
+[[content.abilities]]
+add_effect = "Evasion Aura Fx"
+donor      = "Fx Primary Evasion"
+value      = "Settings\\Heroes\\Hero_Piper_FX\\Piper_Ultimate_2_Aura.vfx.ot"
+to         = "Default Move Anim"
+start      = 0.1
+```
+
 ---
 
 ## `entity` — edit any shipped entity in place
