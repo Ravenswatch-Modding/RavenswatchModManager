@@ -1,11 +1,12 @@
 import { Dialog } from '@rsmm/ui';
-import { CircleAlert, CircleCheck, Info } from 'lucide-react';
+import { CircleAlert, CircleCheck, Info, X } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useT } from '../lib/i18n-react';
 import { ApplyProgressToast } from './apply-progress';
 import { Button } from './chrome';
 import './notification-surface.css';
+import './cli-update-dialog.css';
 
 type ToastTone = 'default' | 'success' | 'error';
 
@@ -84,6 +85,8 @@ interface ConfirmOptions {
   /** Label for the button that resolves false (default "Cancel"). */
   cancelLabel?: string;
   destructive?: boolean;
+  /** Opt in to the update popup's surface without restyling other dialogs. */
+  appearance?: 'notification';
 }
 
 interface DialogApi {
@@ -158,6 +161,7 @@ function DialogModal({
   }
 
   const opts = state.opts;
+  const notification = state.kind === 'confirm' && state.opts.appearance === 'notification';
 
   return (
     <Dialog
@@ -181,12 +185,40 @@ function DialogModal({
       }}
     >
       <div className="absolute inset-0 bg-pitch/80" onClick={cancel} />
-      <div className="grimoire-card grimoire-card--raised relative max-h-[calc(100dvh-2rem)] w-[min(480px,92vw)] overflow-y-auto p-5">
-        <h3 id={titleId} className="font-fraktur text-xl text-parchment">
-          {opts.title}
-        </h3>
+      <div
+        className={
+          notification
+            ? 'cli-update-dialog notification-surface grimoire-card grimoire-card--raised relative max-h-[calc(100dvh-2rem)] w-[min(560px,100%)] overflow-y-auto p-6'
+            : 'grimoire-card grimoire-card--raised relative max-h-[calc(100dvh-2rem)] w-[min(480px,92vw)] overflow-y-auto p-5'
+        }
+      >
+        <div className={notification ? 'flex items-start justify-between gap-4' : undefined}>
+          <h3
+            id={titleId}
+            className={`font-fraktur text-parchment ${notification ? 'text-2xl' : 'text-xl'}`}
+          >
+            {opts.title}
+          </h3>
+          {notification ? (
+            <button
+              type="button"
+              aria-label={t('Close')}
+              onClick={cancel}
+              className="-mr-1 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-parchment/85 text-oxblood transition-colors hover:bg-parchment"
+            >
+              <X className="h-5 w-5" aria-hidden />
+            </button>
+          ) : null}
+        </div>
         {state.kind === 'confirm' && state.opts.body ? (
-          <p id={bodyId} className="font-serif-italic text-ash mt-2">
+          <p
+            id={bodyId}
+            className={
+              notification
+                ? 'mt-3 font-serif-italic text-base leading-relaxed text-parchment'
+                : 'font-serif-italic text-ash mt-2'
+            }
+          >
             {state.opts.body}
           </p>
         ) : null}
@@ -221,11 +253,27 @@ function DialogModal({
             )}
           </div>
         ) : null}
-        <div className="mt-5 flex justify-end gap-2">
-          <Button type="button" size="sm" ref={cancelBtnRef} onClick={cancel}>
+        <div
+          className={
+            notification ? 'mt-6 flex flex-wrap justify-end gap-3' : 'mt-5 flex justify-end gap-2'
+          }
+        >
+          <Button
+            type="button"
+            size={notification ? 'md' : 'sm'}
+            className={notification ? 'cli-update-dialog__defer' : undefined}
+            ref={cancelBtnRef}
+            onClick={cancel}
+          >
             {(state.kind === 'confirm' && state.opts.cancelLabel) || t('Cancel')}
           </Button>
-          <Button type="button" size="sm" variant="primary" ref={confirmBtnRef} onClick={commit}>
+          <Button
+            type="button"
+            size={notification ? 'md' : 'sm'}
+            variant="primary"
+            ref={confirmBtnRef}
+            onClick={commit}
+          >
             {/* Caller-supplied labels arrive already translated — the call
                 sites hold a `t` of their own. Only the default is ours. */}
             {state.kind === 'prompt'

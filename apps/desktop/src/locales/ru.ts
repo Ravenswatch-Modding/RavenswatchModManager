@@ -123,8 +123,6 @@ export const ru: Record<string, string> = {
   'About this mod': 'Об этом моде',
   Breadcrumb: 'Навигационная цепочка',
   'Created by': 'Автор',
-  'Get this mod': 'Получить мод',
-  'Installed mod': 'Установленный мод',
   'Installed version': 'Установленная версия',
   'Mature content': 'Материалы для взрослых',
   'No version history is available.': 'История версий недоступна.',
@@ -145,8 +143,7 @@ export const ru: Record<string, string> = {
   'Restart the game': 'Перезапустить игру',
   'Restore original files?': 'Восстановить исходные файлы?',
   'Run {command}?': 'Выполнить {command}?',
-  'This deletes the mod from disk. There is no undo.':
-    'Мод будет удалён с диска. Отменить это нельзя.',
+  'This deletes the mod from disk, are you sure?': 'Мод будет удалён с диска. Вы уверены?',
   'This generates assets and writes the current mod set into your game install.':
     'Будут созданы ресурсы, а текущий набор модов записан в установленную игру.',
   'This puts every modified file back to its stock state, undoing the applied mods and removing the loader.':
@@ -1138,4 +1135,23 @@ export const ru: Record<string, string> = {
   'Remove heart from {release} ({count} total)': 'Убрать сердечко с {release} (всего: {count})',
   'Heart {release} ({count} total)': 'Поставить сердечко {release} (всего: {count})',
   'Hearts could not be refreshed.': 'Не удалось обновить сердечки.',
+
+  // Mod reports.
+  'Malware / virus': 'Вредоносное ПО / вирус',
+  'Stolen / copyrighted assets': 'Украденные материалы / нарушение авторских прав',
+  'Broken / does not work': 'Неисправен / не работает',
+  'Inappropriate content': 'Неприемлемый контент',
+  Spam: 'Спам',
+  Other: 'Другое',
+  Report: 'Пожаловаться',
+  'Report this mod': 'Пожаловаться на мод',
+  'Thanks — your report was submitted and will be reviewed by a moderator.':
+    'Спасибо — ваша жалоба отправлена и будет рассмотрена модератором.',
+  Reason: 'Причина',
+  'Details (optional)': 'Подробности (необязательно)',
+  "What's wrong with this mod?": 'Что не так с этим модом?',
+  'Could not submit report. Please try again later.':
+    'Не удалось отправить жалобу. Повторите попытку позже.',
+  'Submitting…': 'Отправка…',
+  'Submit report': 'Отправить жалобу',
 };

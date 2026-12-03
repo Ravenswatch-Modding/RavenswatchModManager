@@ -8,7 +8,7 @@ import {
 } from '@rsmm/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { ExternalLink, Loader2, Plus, WifiOff } from 'lucide-react';
+import { Download, ExternalLink, Loader2, Plus, WifiOff } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Button, CopyButton, Panel } from '../components/chrome';
 import { CollectionInstallButton } from '../components/collection-install-button';
@@ -424,7 +424,7 @@ function InstallButton({ m, installed, profile, installing, onInstall }: Install
         </>
       ) : (
         <>
-          <Plus className="h-3.5 w-3.5 shrink-0" />
+          <Download className="h-3.5 w-3.5 shrink-0" aria-hidden />
           <span className="registry-install-label">{t('install')}</span>
         </>
       )}

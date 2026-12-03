@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { type ReviewTextOptions, reviewText } from '../lib/review-text';
 import { Button } from './button';
 import { ReviewEntry } from './review-entry';
+import { UserAvatar } from './user-avatar';
 
 /**
  * The owner's public reply under a review (mods, collections, guides), with
@@ -112,7 +113,12 @@ export function ReviewReplyBlock({
   return (
     <div className="mt-3 border-s border-border ps-2 sm:ps-3">
       <ReviewEntry
-        avatar={<UserRound className="h-4 w-4" aria-hidden />}
+        avatar={
+          <UserAvatar
+            name={t('Author reply')}
+            fallback={<UserRound className="h-4 w-4" aria-hidden />}
+          />
+        }
         byline={<span className="text-sm font-medium">{t('Author reply')}</span>}
         date={review.ownerReplyAt}
         locale={locale}

@@ -127,8 +127,6 @@ export const zhCN: Record<string, string> = {
   'About this mod': '关于此模组',
   Breadcrumb: '导航路径',
   'Created by': '作者',
-  'Get this mod': '获取此模组',
-  'Installed mod': '已安装的模组',
   'Installed version': '已安装版本',
   'Mature content': '成人内容',
   'No version history is available.': '暂无版本历史。',
@@ -149,7 +147,7 @@ export const zhCN: Record<string, string> = {
   'Restart the game': '重启游戏',
   'Restore original files?': '还原原始文件？',
   'Run {command}?': '运行 {command}？',
-  'This deletes the mod from disk. There is no undo.': '这会从磁盘删除该模组，无法撤销。',
+  'This deletes the mod from disk, are you sure?': '这会从磁盘删除该模组，确定吗？',
   'This generates assets and writes the current mod set into your game install.':
     '这会生成资源，并把当前模组集合写入你的游戏安装目录。',
   'This puts every modified file back to its stock state, undoing the applied mods and removing the loader.':
@@ -1098,4 +1096,22 @@ export const zhCN: Record<string, string> = {
   'Remove heart from {release} ({count} total)': '取消点赞 {release}（共 {count} 个赞）',
   'Heart {release} ({count} total)': '点赞 {release}（共 {count} 个赞）',
   'Hearts could not be refreshed.': '无法刷新点赞。',
+
+  // Mod reports.
+  'Malware / virus': '恶意软件 / 病毒',
+  'Stolen / copyrighted assets': '盗用 / 侵犯版权的资源',
+  'Broken / does not work': '损坏 / 无法运行',
+  'Inappropriate content': '不当内容',
+  Spam: '垃圾信息',
+  Other: '其他',
+  Report: '举报',
+  'Report this mod': '举报此模组',
+  'Thanks — your report was submitted and will be reviewed by a moderator.':
+    '感谢反馈，你的举报已提交，将由管理员审核。',
+  Reason: '原因',
+  'Details (optional)': '详情（可选）',
+  "What's wrong with this mod?": '这个模组有什么问题？',
+  'Could not submit report. Please try again later.': '无法提交举报，请稍后重试。',
+  'Submitting…': '正在提交…',
+  'Submit report': '提交举报',
 };

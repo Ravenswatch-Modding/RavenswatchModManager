@@ -190,8 +190,17 @@ of row navigation. Do not add a second Library row layout.
 Mod details in Browse, Library, and the browser preview use `RegistryDetailLayout`,
 the same full-page frame as the web registry. Keep tags in the header, section
 links in its sticky navigation, About in the unboxed reading column, and version
-history in the registry disclosure. Install controls and plain metadata rows use
-the registry action sidebar, followed by the author row. Reuse
+history in the registry disclosure. About text fills the reading column. Registry
+mods use the shared `ModReport` control on the right of the section navigation.
+The registry action sidebar groups install controls and always-visible metadata
+in one card, with authors in the first metadata row. Desktop Install and the
+website's Open in mod manager use `RegistryPrimaryAction`. Once installed, the
+same slot becomes a secondary Installed button with the shared installed
+checkmark. Activating it opens an uninstall confirmation using the update
+popup's appearance. The larger enabled switch sits at the right of the page
+header above the gallery, with an accessible name and no visible status text.
+There is no separate uninstall button in the card. Authors and reviews use the
+shared `UserAvatar` component for account photos. Reuse
 `packages/ui/src/registry-detail.css`; desktop overrides only the shell gutters
 and sticky offset. Do not restore separate About, Facts, or Tags panels.
 

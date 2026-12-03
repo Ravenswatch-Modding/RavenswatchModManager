@@ -428,10 +428,12 @@ export function InkSwitch({
   on,
   onClick,
   label,
+  size = 'sm',
 }: {
   on: boolean;
   onClick: () => void;
   label: string;
+  size?: 'sm' | 'lg';
 }) {
   return (
     <button
@@ -439,16 +441,20 @@ export function InkSwitch({
       role="switch"
       aria-checked={on}
       aria-label={label}
+      title={label}
       onClick={onClick}
       className={cn(
-        'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 ease-grimoire',
+        'relative inline-flex shrink-0 items-center rounded-full border transition-colors duration-150 ease-grimoire',
+        size === 'lg' ? 'h-9 w-16' : 'h-6 w-11',
         on ? 'border-crimson bg-crimson' : 'border-parchment/10 bg-parchment/10',
       )}
     >
       <span
         className={cn(
-          'block h-4 w-4 rounded-full transition-transform duration-150 ease-grimoire',
-          on ? 'translate-x-6 bg-parchment animate-ink-stamp' : 'translate-x-1 bg-smoke',
+          'block rounded-full transition-transform duration-150 ease-grimoire',
+          size === 'lg' ? 'h-7 w-7' : 'h-4 w-4',
+          on ? 'bg-parchment animate-ink-stamp' : 'translate-x-1 bg-smoke',
+          on && (size === 'lg' ? 'translate-x-8' : 'translate-x-6'),
         )}
       />
     </button>

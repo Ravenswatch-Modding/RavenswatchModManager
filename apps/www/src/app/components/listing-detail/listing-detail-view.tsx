@@ -1,8 +1,8 @@
 'use client';
 
+import { RegistryDetailLayout } from '@rsmm/ui';
 import type { ReactNode } from 'react';
 import type { ModMedia } from '../../../lib/mod-presentation';
-import { RegistryDetailLayout } from '@rsmm/ui';
 import { MDPreview } from '../md-editor';
 import { ListingGallery } from './listing-gallery';
 
@@ -14,9 +14,11 @@ export function ListingDetailView({
   breadcrumb,
   labels,
   stats,
+  headerAction,
   media,
   nsfw,
   navigation,
+  navigationAction,
   sidebar,
   sidebarLabel,
   children,
@@ -27,9 +29,11 @@ export function ListingDetailView({
   breadcrumb: ReactNode;
   labels?: ReactNode;
   stats: ReactNode;
+  headerAction?: ReactNode;
   media: ModMedia[];
   nsfw?: boolean;
   navigation: ReactNode;
+  navigationAction?: ReactNode;
   sidebar: ReactNode;
   sidebarLabel: string;
   children: ReactNode;
@@ -42,8 +46,10 @@ export function ListingDetailView({
       breadcrumb={breadcrumb}
       labels={labels}
       stats={stats}
+      headerAction={headerAction}
       media={<ListingGallery media={media} name={name} nsfw={nsfw} />}
       navigation={navigation}
+      navigationAction={navigationAction}
       sidebar={sidebar}
       sidebarLabel={sidebarLabel}
     >

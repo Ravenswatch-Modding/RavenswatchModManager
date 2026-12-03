@@ -1,11 +1,11 @@
 'use client';
 import type { ModVersion } from '@rsmm/schemas';
-import { ArrowDownToLine, ExternalLink, Loader2, X } from 'lucide-react';
+import { RegistryPrimaryAction } from '@rsmm/ui';
+import { Download, ExternalLink, Loader2, X } from 'lucide-react';
 import Link from 'next/link';
 import { type MouseEvent, useEffect, useId, useRef, useState } from 'react';
 import { getApiUrl } from '../../../lib/api-url';
 import { watchAppLaunch } from '../../../lib/app-launch';
-import { formatFileSize } from '../../../lib/mod-presentation';
 import type { InstallerDownloads } from '../../../lib/releases';
 
 function isPlainClick(event: MouseEvent<HTMLAnchorElement>) {
@@ -72,24 +72,23 @@ export function ModActions({
     <div className="mod-install">
       {version && downloadUrl ? (
         <>
-          <a className="mod-download" href={downloadUrl}>
-            <ArrowDownToLine size={20} aria-hidden />
-            <span className="mod-download-copy">
-              <span className="mod-download-label">Download mod</span>
-              <span className="mod-download-meta">
-                <span>Version {version.version}</span>
-                <span aria-hidden>·</span>
-                <span>{formatFileSize(version.sizeBytes)}</span>
-              </span>
-            </span>
-          </a>
-          <a className="mod-open-app" href={appUrl} onClick={openManager} aria-disabled={opening}>
+          <RegistryPrimaryAction
+            as="a"
+            href={appUrl}
+            onClick={openManager}
+            aria-disabled={opening}
+            aria-label={opening ? 'Opening RSMM…' : 'Open in mod manager'}
+          >
             {opening ? (
               <Loader2 size={17} className="animate-spin motion-reduce:animate-none" aria-hidden />
             ) : (
               <ExternalLink size={17} aria-hidden />
             )}
             <output>{opening ? 'Opening RSMM…' : 'Open in mod manager'}</output>
+          </RegistryPrimaryAction>
+          <a className="mod-download-manual" href={downloadUrl}>
+            <Download size={16} aria-hidden />
+            Download manually
           </a>
         </>
       ) : (
@@ -128,7 +127,7 @@ export function ModActions({
               className="mod-manager-platform"
               href={managerDownloads.windows ?? '/download#windows'}
             >
-              <ArrowDownToLine size={20} aria-hidden />
+              <Download size={20} aria-hidden />
               <span>
                 <strong>
                   {managerDownloads.windows ? 'Download for Windows' : 'Windows download options'}
@@ -137,7 +136,7 @@ export function ModActions({
               </span>
             </a>
             <a className="mod-manager-platform" href={managerDownloads.linux ?? '/download#linux'}>
-              <ArrowDownToLine size={20} aria-hidden />
+              <Download size={20} aria-hidden />
               <span>
                 <strong>
                   {managerDownloads.linux ? 'Download for Linux' : 'Linux download options'}

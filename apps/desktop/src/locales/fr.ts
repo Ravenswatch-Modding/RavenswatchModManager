@@ -119,8 +119,6 @@ export const fr: Record<string, string> = {
   'About this mod': 'À propos de ce mod',
   Breadcrumb: "Fil d'Ariane",
   'Created by': 'Créé par',
-  'Get this mod': 'Obtenir ce mod',
-  'Installed mod': 'Mod installé',
   'Installed version': 'Version installée',
   'Mature content': 'Contenu pour adultes',
   'No version history is available.': 'Aucun historique des versions disponible.',
@@ -141,8 +139,8 @@ export const fr: Record<string, string> = {
   'Restart the game': 'Redémarrer le jeu',
   'Restore original files?': "Restaurer les fichiers d'origine ?",
   'Run {command}?': 'Exécuter {command} ?',
-  'This deletes the mod from disk. There is no undo.':
-    "Cela supprime le mod du disque. Impossible d'annuler.",
+  'This deletes the mod from disk, are you sure?':
+    'Cela supprime le mod du disque. Voulez-vous continuer ?',
   'This generates assets and writes the current mod set into your game install.':
     "Cela génère les ressources et écrit l'ensemble de mods actuel dans votre installation du jeu.",
   'This puts every modified file back to its stock state, undoing the applied mods and removing the loader.':
@@ -1152,4 +1150,23 @@ export const fr: Record<string, string> = {
   'Remove heart from {release} ({count} total)': 'Retirer le cœur de {release} ({count} au total)',
   'Heart {release} ({count} total)': 'Donner un cœur à {release} ({count} au total)',
   'Hearts could not be refreshed.': "Impossible d'actualiser les cœurs.",
+
+  // Mod reports.
+  'Malware / virus': 'Logiciel malveillant / virus',
+  'Stolen / copyrighted assets': 'Ressources volées / protégées par le droit d’auteur',
+  'Broken / does not work': 'Défectueux / ne fonctionne pas',
+  'Inappropriate content': 'Contenu inapproprié',
+  Spam: 'Spam',
+  Other: 'Autre',
+  Report: 'Signaler',
+  'Report this mod': 'Signaler ce mod',
+  'Thanks — your report was submitted and will be reviewed by a moderator.':
+    'Merci — votre signalement a été envoyé et sera examiné par un modérateur.',
+  Reason: 'Motif',
+  'Details (optional)': 'Détails (facultatif)',
+  "What's wrong with this mod?": 'Quel est le problème avec ce mod ?',
+  'Could not submit report. Please try again later.':
+    'Impossible d’envoyer le signalement. Veuillez réessayer plus tard.',
+  'Submitting…': 'Envoi…',
+  'Submit report': 'Envoyer le signalement',
 };

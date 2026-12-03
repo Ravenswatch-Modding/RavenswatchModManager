@@ -19,9 +19,7 @@ export function ReviewEntry({
 }) {
   return (
     <div className="flex items-start gap-3">
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-muted text-xs font-semibold">
-        {avatar}
-      </div>
+      {avatar}
       <div className="min-w-0 flex-1 break-words">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {byline}

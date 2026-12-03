@@ -10,8 +10,10 @@ export function RegistryDetailLayout({
   breadcrumb,
   labels,
   stats,
+  headerAction,
   media,
   navigation,
+  navigationAction,
   sidebar,
   sidebarLabel,
   breadcrumbLabel = 'Breadcrumb',
@@ -25,8 +27,10 @@ export function RegistryDetailLayout({
   breadcrumb: ReactNode;
   labels?: ReactNode;
   stats: ReactNode;
+  headerAction?: ReactNode;
   media: ReactNode;
   navigation?: ReactNode;
+  navigationAction?: ReactNode;
   sidebar: ReactNode;
   sidebarLabel: string;
   breadcrumbLabel?: string;
@@ -38,12 +42,21 @@ export function RegistryDetailLayout({
       <nav aria-label={breadcrumbLabel} className="mod-breadcrumb">
         {breadcrumb}
       </nav>
-      <RegistryModDetailHeader name={name} summary={summary} labels={labels} stats={stats} />
+      <RegistryModDetailHeader
+        name={name}
+        summary={summary}
+        labels={labels}
+        stats={stats}
+        action={headerAction}
+      />
       {media}
       <div className="mod-body">
         {navigation ? (
           <nav className="mod-section-nav" aria-label={navigationLabel}>
-            {navigation}
+            <div className="mod-section-nav-links">{navigation}</div>
+            {navigationAction ? (
+              <div className="mod-section-nav-action">{navigationAction}</div>
+            ) : null}
           </nav>
         ) : null}
         <RegistryDetailContentLayout sidebar={sidebar} sidebarLabel={sidebarLabel}>

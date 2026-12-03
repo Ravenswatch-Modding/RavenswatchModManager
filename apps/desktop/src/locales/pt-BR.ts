@@ -120,8 +120,6 @@ export const ptBR: Record<string, string> = {
   'About this mod': 'Sobre este mod',
   Breadcrumb: 'Trilha de navegação',
   'Created by': 'Criado por',
-  'Get this mod': 'Obter este mod',
-  'Installed mod': 'Mod instalado',
   'Installed version': 'Versão instalada',
   'Mature content': 'Conteúdo adulto',
   'No version history is available.': 'Nenhum histórico de versões disponível.',
@@ -142,8 +140,7 @@ export const ptBR: Record<string, string> = {
   'Restart the game': 'Reiniciar o jogo',
   'Restore original files?': 'Restaurar os arquivos originais?',
   'Run {command}?': 'Executar {command}?',
-  'This deletes the mod from disk. There is no undo.':
-    'Isso apaga o mod do disco. Não é possível desfazer.',
+  'This deletes the mod from disk, are you sure?': 'Isso exclui o mod do disco. Tem certeza?',
   'This generates assets and writes the current mod set into your game install.':
     'Isso gera os recursos e grava o conjunto de mods atual na instalação do jogo.',
   'This puts every modified file back to its stock state, undoing the applied mods and removing the loader.':
@@ -1141,4 +1138,23 @@ export const ptBR: Record<string, string> = {
     'Remover o coração de {release} ({count} no total)',
   'Heart {release} ({count} total)': 'Dar um coração a {release} ({count} no total)',
   'Hearts could not be refreshed.': 'Não foi possível atualizar os corações.',
+
+  // Mod reports.
+  'Malware / virus': 'Malware / vírus',
+  'Stolen / copyrighted assets': 'Recursos roubados / protegidos por direitos autorais',
+  'Broken / does not work': 'Com defeito / não funciona',
+  'Inappropriate content': 'Conteúdo impróprio',
+  Spam: 'Spam',
+  Other: 'Outro',
+  Report: 'Denunciar',
+  'Report this mod': 'Denunciar este mod',
+  'Thanks — your report was submitted and will be reviewed by a moderator.':
+    'Obrigado — sua denúncia foi enviada e será analisada por um moderador.',
+  Reason: 'Motivo',
+  'Details (optional)': 'Detalhes (opcional)',
+  "What's wrong with this mod?": 'Qual é o problema com este mod?',
+  'Could not submit report. Please try again later.':
+    'Não foi possível enviar a denúncia. Tente novamente mais tarde.',
+  'Submitting…': 'Enviando…',
+  'Submit report': 'Enviar denúncia',
 };

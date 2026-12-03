@@ -122,8 +122,6 @@ export const ja: Record<string, string> = {
   'About this mod': 'このModについて',
   Breadcrumb: 'パンくずリスト',
   'Created by': '作成者',
-  'Get this mod': 'このModを入手',
-  'Installed mod': 'インストール済みのMod',
   'Installed version': 'インストール済みのバージョン',
   'Mature content': '成人向けコンテンツ',
   'No version history is available.': 'バージョン履歴はありません。',
@@ -144,8 +142,8 @@ export const ja: Record<string, string> = {
   'Restart the game': 'ゲームを再起動',
   'Restore original files?': '元のファイルを復元しますか？',
   'Run {command}?': '{command} を実行しますか？',
-  'This deletes the mod from disk. There is no undo.':
-    'Modをディスクから削除します。元に戻せません。',
+  'This deletes the mod from disk, are you sure?':
+    'ディスクからこのMODを削除します。よろしいですか？',
   'This generates assets and writes the current mod set into your game install.':
     'アセットを生成し、現在のModセットをゲームのインストール先に書き込みます。',
   'This puts every modified file back to its stock state, undoing the applied mods and removing the loader.':
@@ -1141,4 +1139,23 @@ export const ja: Record<string, string> = {
   'Remove heart from {release} ({count} total)': '{release} からハートを外す（合計 {count}）',
   'Heart {release} ({count} total)': '{release} にハートを送る（合計 {count}）',
   'Hearts could not be refreshed.': 'ハートを更新できませんでした。',
+
+  // Mod reports.
+  'Malware / virus': 'マルウェア / ウイルス',
+  'Stolen / copyrighted assets': '盗用・著作権侵害の素材',
+  'Broken / does not work': '不具合 / 動作しない',
+  'Inappropriate content': '不適切なコンテンツ',
+  Spam: 'スパム',
+  Other: 'その他',
+  Report: '報告',
+  'Report this mod': 'この Mod を報告',
+  'Thanks — your report was submitted and will be reviewed by a moderator.':
+    '報告を送信しました。モデレーターが内容を確認します。',
+  Reason: '理由',
+  'Details (optional)': '詳細（任意）',
+  "What's wrong with this mod?": 'この Mod にはどのような問題がありますか？',
+  'Could not submit report. Please try again later.':
+    '報告を送信できませんでした。後でもう一度お試しください。',
+  'Submitting…': '送信中…',
+  'Submit report': '報告を送信',
 };

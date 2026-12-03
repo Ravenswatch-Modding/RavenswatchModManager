@@ -3,7 +3,7 @@ import { CachedImage } from '@rsmm/ui';
 import { ProgressBar } from '@rsmm/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useCanGoBack, useNavigate, useRouter } from '@tanstack/react-router';
-import { ArrowLeft, Download, Loader2, Plus, UserPlus } from 'lucide-react';
+import { ArrowLeft, Download, Loader2, UserPlus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
   Button,
@@ -282,7 +282,7 @@ function CollectionDetailPage() {
                     </>
                   ) : someInstalled ? (
                     <>
-                      <Plus className="h-4 w-4" /> {t('install rest')}
+                      <Download className="h-4 w-4" aria-hidden /> {t('install rest')}
                     </>
                   ) : (
                     <>
@@ -398,7 +398,7 @@ function CollectionDetailPage() {
                           {installing[m.slug] ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           ) : (
-                            <Plus className="h-3.5 w-3.5" />
+                            <Download className="h-3.5 w-3.5" aria-hidden />
                           )}
                         </Button>
                       )}
