@@ -95,6 +95,7 @@ def test_a_written_effect_falls_drags_spins_and_glows():
         VW.build([{"burst": 1}])                       # neither a sprite nor a light
 
 
+@needs_corpus
 def test_up_rises_and_rotation_sets_the_starting_angle():
     """vfx_writer: ``up`` is the vertical velocity of the emitter's shape (local
     y = value_d0 in shapes 0/4, value_d4 in the ring shape 3, where d0 runs
