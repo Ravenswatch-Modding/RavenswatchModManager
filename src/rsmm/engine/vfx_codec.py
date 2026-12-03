@@ -81,6 +81,10 @@ class _Io:
     def u32(self, name: str):
         return self._prim(name, "<I")
 
+    def u64(self, name: str):
+        """Stream ``+0x80``: eight bytes."""
+        return self._prim(name, "<Q")
+
     def f32(self, name: str):
         return self._prim(name, "<f")
 
@@ -629,6 +633,541 @@ def _light(io: _Io) -> None:
     io.u32("max")
     io.u8("flag_48")
     _resource(io, "material")
+
+
+# trails ---------------------------------------------------------------------------
+# A trail is a ribbon left behind a moving point (projectile streaks, dash arcs).
+# Each class is its Serialize (vtable slot 3) with the version gates the shipped
+# effects use (one version per class in all 2513); older layouts are refused.
+
+CLASSES["oCVisualEffectTrailSetting"] = _particle_setting   # same Serialize, 0x14059caa0
+
+
+@_cls("oC3dTrailEffectSetting")
+def _trail_effect(io: _Io) -> None:
+    """0x14059a5a0 (v2): modifiers, emitters (inline lists), a mode (0..1),
+    a u32, a pair, then the renderers list."""
+    if io.ver("oC3dTrailEffectSetting") != 2:
+        raise VfxError("trail effect other than v2 is not supported")
+    io.obj("modifiers")
+    io.obj("emitters")
+    io.u32("mode_68")
+    io.u32("value_6c")
+    _vec(io, "pair_70", 2)
+    io.obj("renderers")
+
+
+def _trail_emitter_base(io: _Io) -> None:
+    """oI3dTrailEmitterSetting (0x140610bf0, v5): on, a vec3, three floats,
+    a vec4, a mode (0..1, FUN_140635380), a float."""
+    if io.ver("oI3dTrailEmitterSetting") != 5:
+        raise VfxError("trail emitter base other than v5 is not supported")
+    io.u8("enabled")
+    _vec(io, "vec_c", 3)
+    io.f32("value_18")
+    io.f32("value_1c")
+    io.f32("value_20")
+    _vec(io, "vec_2c", 4)
+    io.u32("mode_24")
+    io.f32("value_28")
+
+
+@_cls("oC3dTrailEmitterPointSettings")
+def _trail_point(io: _Io) -> None:
+    """0x1406118d0 (v2): the base only (v0/v1 carried legacy fields)."""
+    if io.ver("oC3dTrailEmitterPointSettings") != 2:
+        raise VfxError("trail point emitter other than v2 is not supported")
+    _trail_emitter_base(io)
+
+
+def _trail_renderer(io: _Io) -> None:
+    """oI3dTrailRendererSetting (0x140616060): on, the material, a byte. The
+    simple and smooth renderers write these themselves, then their own."""
+    io.u8("enabled")
+    _resource(io, "material")
+    io.u8("flag_48")
+
+
+@_cls("oC3dSimpleTrailRendererSetting")
+def _simple_trail(io: _Io) -> None:
+    """0x14045d020: the base's fields, a byte, a vec3."""
+    _trail_renderer(io)
+    io.u8("flag_50")
+    _vec(io, "vec_54", 3)
+
+
+@_cls("oC3dSmoothTrailRendererSetting")
+def _smooth_trail(io: _Io) -> None:
+    """0x14045d390: as the simple one, plus a float (v>=1)."""
+    _simple_trail(io)
+    if io.ver("oC3dSmoothTrailRendererSetting") != 0:
+        io.f32("value_60")
+
+
+@_cls("oC3dTrailEffectorColorRampSettings")
+def _trail_color(io: _Io) -> None:
+    """0x140612450: colour along the trail (a ramp, FUN_1404ec140)."""
+    _effector(io)                         # oI3dTrailEffectorSetting: same 0x1404ea170
+    io.sub("ramp", _ramp)
+
+
+@_cls("oC3dTrailEffectorFadeTrailEndSettings")
+def _trail_fade_end(io: _Io) -> None:
+    """0x140615fd0: two floats (the object's +0x14, then +0x10)."""
+    _effector(io)
+    io.f32("value_14")
+    io.f32("value_10")
+
+
+@_cls("oC3dTrailEffectorSizeRampSettings")
+def _trail_size(io: _Io) -> None:
+    """0x140612710: width along the trail (a curve), a float."""
+    _effector(io)
+    io.sub("size", _curve)
+    io.f32("value_58")
+
+
+@_cls("oC3dTrailEmitterStickSettings")
+def _trail_stick(io: _Io) -> None:
+    """0x1406112c0 (v3): the base, a vec3 (v>1), a byte (v>=3)."""
+    if io.ver("oC3dTrailEmitterStickSettings") != 3:
+        raise VfxError("trail stick emitter other than v3 is not supported")
+    _trail_emitter_base(io)
+    _vec(io, "vec_40", 3)
+    io.u8("flag_4c")
+
+
+@_cls("oC3dTrailParticleRendererSettings")
+def _trail_particles(io: _Io) -> None:
+    """0x14045f990 (v2): a particle renderer (FUN_140627240) whose trail is an
+    inline setting, then three floats (v<2 carried a material and a vec3)."""
+    if io.ver("oC3dTrailParticleRendererSettings") != 2:
+        raise VfxError("trail particle renderer other than v2 is not supported")
+    _renderer(io)
+    io.obj("trail")
+    io.f32("value_10")
+    io.f32("value_14")
+    io.f32("value_18")
+
+
+@_cls("oC3dTrailEffectorConstantSpeedSetting")
+def _trail_constant_speed(io: _Io) -> None:
+    """0x140613150: three floats, a byte (v>=1)."""
+    _effector(io)
+    _vec(io, "vec_14", 3)
+    if io.ver("oC3dTrailEffectorConstantSpeedSetting") != 0:
+        io.u8("flag_10")
+
+
+@_cls("oC3dTrailEffectorForceFieldSettings")
+def _trail_force(io: _Io) -> None:
+    """0x140614d20: a force (x, y, z), a byte, as the particle force field."""
+    _effector(io)
+    _vec(io, "force", 3)
+    io.u8("local")
+
+
+@_cls("oC3dTrailEffectorRandomForceSettings")
+def _trail_random_force(io: _Io) -> None:
+    """0x140612ff0: a float, two vec3."""
+    _effector(io)
+    io.f32("value_10")
+    _vec(io, "vec_14", 3)
+    _vec(io, "vec_20", 3)
+
+
+@_cls("oC3dTrailEffectorUvRampSettings")
+def _trail_uv(io: _Io) -> None:
+    """0x1406157e0: two curves, a pair, a byte, a float (v>=1)."""
+    _effector(io)
+    io.sub("curve_10", _curve)
+    io.sub("curve_58", _curve)
+    _vec(io, "pair_a0", 2)
+    io.u8("flag_a8")
+    if io.ver("oC3dTrailEffectorUvRampSettings") != 0:
+        io.f32("value_ac")
+
+
+@_cls("oC3dTrailEffectorAlphaRampSettings")
+def _trail_alpha(io: _Io) -> None:
+    """0x140612b10: opacity along the trail (a curve)."""
+    _effector(io)
+    io.sub("alpha", _curve)
+
+
+@_cls("oC3dTrailEffectorSpeedNormSetting")
+def _trail_speed_norm(io: _Io) -> None:
+    """0x1406135d0: a float."""
+    _effector(io)
+    io.f32("value_10")
+
+
+@_cls("oC3dTrailEffectorGravityAxisSettings")
+def _trail_gravity_axis(io: _Io) -> None:
+    """0x140614a10: a float, two vec3 (+0x1c, then +0x10), a curve."""
+    _effector(io)
+    io.f32("value_28")
+    _vec(io, "vec_1c", 3)
+    _vec(io, "vec_10", 3)
+    io.sub("curve", _curve)
+
+
+@_cls("oC3dTrailEffectorGravityPointSettings")
+def _trail_gravity_point(io: _Io) -> None:
+    """0x1406140a0: a float, a vec3, a curve."""
+    _effector(io)
+    io.f32("value_1c")
+    _vec(io, "vec_10", 3)
+    io.sub("curve", _curve)
+
+
+# beams ----------------------------------------------------------------------------
+# A beam is a strip between two points (lightning, tethers, lasers); same rules
+# as the trails above.
+
+CLASSES["oCVisualEffectBeamSetting"] = _particle_setting    # same Serialize, 0x14059caa0
+CLASSES["oC3dBeamEffectorAlphaRampSetting"] = _trail_alpha  # same Serialize, 0x140612b10
+
+
+@_cls("oC3dBeamEffectSetting")
+def _beam_effect(io: _Io) -> None:
+    """0x1405b2ad0 (v1): modifiers, emitters, renderers (inline lists), a u32
+    (v0 added a vec3)."""
+    if io.ver("oC3dBeamEffectSetting") != 1:
+        raise VfxError("beam effect other than v1 is not supported")
+    io.obj("modifiers")
+    io.obj("emitters")
+    io.obj("renderers")
+    io.u32("value_68")
+
+
+@_cls("oC3dBeamEmitterSettings")
+def _beam_emitter(io: _Io) -> None:
+    """0x14062cda0 (v1): oI3dBeamEmitterSetting's fields written inline (on, a
+    float, a mode 0..1, a float, a vec4), two floats, four vec3, a byte, a
+    float, a byte (v>=1)."""
+    io.u8("enabled")
+    io.f32("value_c")
+    io.u32("mode_10")
+    io.f32("value_14")
+    _vec(io, "vec_18", 4)
+    io.f32("value_28")
+    io.f32("value_2c")
+    _vec(io, "vec_30", 3)
+    _vec(io, "vec_3c", 3)
+    _vec(io, "vec_48", 3)
+    _vec(io, "vec_54", 3)
+    io.u8("flag_60")
+    io.f32("value_64")
+    if io.ver("oC3dBeamEmitterSettings") != 0:
+        io.u8("flag_61")
+
+
+@_cls("oC3dBillboardBeamRendererSetting")
+def _beam_billboard(io: _Io) -> None:
+    """0x14045e310: on, the material."""
+    io.u8("enabled")
+    _resource(io, "material")
+
+
+@_cls("oC3dMeshBeamRendererSetting")
+def _beam_mesh(io: _Io) -> None:
+    """0x140630370: on, the material, a u32 (v0 wrote it through a check)."""
+    io.u8("enabled")
+    _resource(io, "material")
+    io.u32("value_48")
+
+
+@_cls("oC3dBeamEffectorColorRampSetting")
+def _beam_color(io: _Io) -> None:
+    """0x14062dfd0: colour along the beam (a ramp)."""
+    _effector(io)                         # oI3dBeamEffectorSetting: same 0x1404ea170
+    io.sub("ramp", _ramp)
+
+
+@_cls("oC3dBeamEffectorFadeSetting")
+def _beam_fade(io: _Io) -> None:
+    """0x14062e630: two floats, a mode (0..1)."""
+    _effector(io)
+    io.f32("value_10")
+    io.f32("value_14")
+    io.u32("mode_18")
+
+
+@_cls("oC3dBeamEffectorSizeRampSetting")
+def _beam_size(io: _Io) -> None:
+    """0x14062e3f0: width along the beam (a curve), a float (v>=1)."""
+    _effector(io)
+    io.sub("size", _curve)
+    if io.ver("oC3dBeamEffectorSizeRampSetting") != 0:
+        io.f32("value_58")
+
+
+@_cls("oC3dBeamEffectorUvOffsetSetting")
+def _beam_uv(io: _Io) -> None:
+    """0x14062f2a0: two curves, then (v>=1) two pairs, a u32, a float, a pair."""
+    _effector(io)
+    io.sub("curve_30", _curve)
+    io.sub("curve_78", _curve)
+    if io.ver("oC3dBeamEffectorUvOffsetSetting") != 0:
+        _vec(io, "pair_10", 2)
+        _vec(io, "pair_18", 2)
+        io.u32("value_20")
+        io.f32("value_24")
+        _vec(io, "pair_28", 2)
+
+
+@_cls("oC3dBeamEffectorRandomOffsetSetting")
+def _beam_random(io: _Io) -> None:
+    """0x14062ec90: three floats, a vec3, a pair."""
+    _effector(io)
+    _vec(io, "vec_10", 3)
+    _vec(io, "vec_1c", 3)
+    _vec(io, "pair_28", 2)
+
+
+@_cls("oC3dBeamEffectorOscillationSetting")
+def _beam_oscillation(io: _Io) -> None:
+    """0x14062fa10: a curve, a float, a mode (0..2), a byte."""
+    _effector(io)
+    io.sub("curve", _curve)
+    io.f32("value_5c")
+    io.u32("mode_58")
+    io.u8("flag_60")
+
+
+# the remaining particle classes, timeline blocs --------------------------------------
+
+CLASSES["oC3dParticleEffectorForceSpeedNormSettings"] = _trail_speed_norm  # 0x1406135d0
+CLASSES["oC3dParticleEffectorApplyParentColorSettings"] = _effector        # 0x1404ea170
+
+
+def _ver_is(io: _Io, cls: str, v: int) -> None:
+    if io.ver(cls) != v:
+        raise VfxError(f"{cls} other than v{v} is not supported")
+
+
+@_cls("oCStickTimeBloc")
+def _stick_bloc(io: _Io) -> None:
+    """0x1406d19d0 (first vtable; v1): a timeline bloc and nothing more (v0
+    carried a string)."""
+    _ver_is(io, "oCStickTimeBloc", 1)
+    _cine_bloc(io)
+
+
+@_cls("oCCineBlocCamShake")
+def _cam_shake(io: _Io) -> None:
+    """0x1408aa870 (v2): a timeline bloc, the shake (an inline object), then
+    floats and two bytes."""
+    _ver_is(io, "oCCineBlocCamShake", 2)
+    _cine_bloc(io)
+    io.obj("shake")
+    io.f32("value_1cc")
+    io.f32("value_1d0")
+    io.u8("flag_1c0")
+    io.u8("flag_1c1")
+    io.f32("value_1c4")
+    io.f32("value_1c8")
+
+
+@_cls("oCCameraShake")
+def _camera_shake(io: _Io) -> None:
+    """0x1408aa110: seven axes (inline oCCameraShakeAxis, at +0x08 every 0x28)."""
+    for i in range(1, 8):
+        io.obj(f"axis_{i}")
+
+
+@_cls("oCCameraShakeAxis")
+def _camera_shake_axis(io: _Io) -> None:
+    """0x1408a98b0 (v2): four floats, a byte (v>=1). v1 stored two of the
+    floats in degrees; v2 as read."""
+    _ver_is(io, "oCCameraShakeAxis", 2)
+    _vec(io, "vec_8", 4)
+    io.u8("flag_18")
+
+
+@_cls("oC3dParticleEmitterPointSettings")
+def _emitter_point(io: _Io) -> None:
+    """0x14061b250 (v4): the emitter base, a float, three vec3, a byte."""
+    _ver_is(io, "oC3dParticleEmitterPointSettings", 4)
+    _emitter_base(io)
+    io.f32("value_c8")
+    _vec(io, "vec_cc", 3)
+    _vec(io, "vec_d8", 3)
+    _vec(io, "vec_e4", 3)
+    io.u8("flag_f0")
+
+
+@_cls("oCDtSurfaceParticleEmitterSettings")
+def _emitter_surface(io: _Io) -> None:
+    """0x140295570 (v1): the emitter base, six floats."""
+    _ver_is(io, "oCDtSurfaceParticleEmitterSettings", 1)
+    _emitter_base(io)
+    for off in ("c8", "cc", "d0", "d4", "d8", "dc"):
+        io.f32(f"value_{off}")
+
+
+@_cls("oC3dSubParticleRendererSettings")
+def _sub_particles(io: _Io) -> None:
+    """0x14062b670 (v3): a particle renderer that spawns a particle effect
+    (an inline object) at each particle, and a byte."""
+    _ver_is(io, "oC3dSubParticleRendererSettings", 3)
+    _renderer(io)
+    io.obj("effect")
+    io.u8("flag_88")
+
+
+@_cls("oC3dParticleEffectorRandomForceSettings")
+def _random_force(io: _Io) -> None:
+    """0x140622130 (v1): a float, two vec3, two floats."""
+    _ver_is(io, "oC3dParticleEffectorRandomForceSettings", 1)
+    _effector(io)
+    io.f32("value_10")
+    _vec(io, "vec_14", 3)
+    _vec(io, "vec_20", 3)
+    io.f32("value_2c")
+    io.f32("value_30")
+
+
+@_cls("oC3dParticleEffectorGravityAxisSettings")
+def _gravity_axis(io: _Io) -> None:
+    """0x1406235a0 (v2): a pull toward a line: a float, two vec3, a curve, a
+    byte."""
+    _ver_is(io, "oC3dParticleEffectorGravityAxisSettings", 2)
+    _effector(io)
+    io.f32("value_2c")
+    _vec(io, "vec_20", 3)
+    _vec(io, "vec_14", 3)
+    io.sub("curve", _curve)
+    io.u8("flag_10")
+
+
+@_cls("oC3dParticleEffectorGravityPointSettings")
+def _gravity_point(io: _Io) -> None:
+    """0x140622a40 (v2): a pull toward a point: a float, a vec3, a curve, a
+    byte."""
+    _ver_is(io, "oC3dParticleEffectorGravityPointSettings", 2)
+    _effector(io)
+    io.f32("value_20")
+    _vec(io, "vec_14", 3)
+    io.sub("curve", _curve)
+    io.u8("flag_10")
+
+
+@_cls("oC3dParticleEffectorForceOrientSettings")
+def _force_orient(io: _Io) -> None:
+    """0x140625ac0 (v3): a vec4, a byte (v1 had another byte between)."""
+    _ver_is(io, "oC3dParticleEffectorForceOrientSettings", 3)
+    _effector(io)
+    _vec(io, "vec_10", 4)
+    io.u8("flag_20")
+
+
+@_cls("oC3dParticleEffectorPhysicCollisionSettings")
+def _physic_collision(io: _Io) -> None:
+    """0x1408a40b0 (v1): three floats, then a handle (FUN_140205f50: a u32
+    present-flag, the id when set, two 8-byte words)."""
+    _ver_is(io, "oC3dParticleEffectorPhysicCollisionSettings", 1)
+    _effector(io)
+    io.f32("value_10")
+    io.f32("value_14")
+    io.f32("value_18")
+    has = io.u32("handle_set")
+    if has & 0xFFFF:
+        io.u32("handle_id")
+    io.u64("handle_a")
+    io.u64("handle_b")
+
+
+@_cls("oC3dParticleEffectorFadeNearCamSettings")
+def _fade_near_cam(io: _Io) -> None:
+    """0x14045c850: two floats."""
+    _effector(io)
+    io.f32("value_10")
+    io.f32("value_14")
+
+
+@_cls("oC3dParticleEffectorApplyParentSpeedSettings")
+def _parent_speed(io: _Io) -> None:
+    """0x14061dac0 (v1): a byte, a float."""
+    _ver_is(io, "oC3dParticleEffectorApplyParentSpeedSettings", 1)
+    _effector(io)
+    io.u8("flag_10")
+    io.f32("value_14")
+
+
+@_cls("oC3dParticleEffectorCollisionPlaneSettings")
+def _collision_plane(io: _Io) -> None:
+    """0x1406245a0 (v1): three floats, a vec4 (the plane), a byte."""
+    _ver_is(io, "oC3dParticleEffectorCollisionPlaneSettings", 1)
+    _effector(io)
+    _vec(io, "vec_14", 3)
+    _vec(io, "plane", 4)
+    io.u8("flag_10")
+
+
+@_cls("oC3dParticleEffectorColorConstantSettings")
+def _color_constant(io: _Io) -> None:
+    """0x140620be0 (v1): a colour (r, g, b, a), a u32."""
+    _ver_is(io, "oC3dParticleEffectorColorConstantSettings", 1)
+    _effector(io)
+    _vec(io, "color", 4)
+    io.u32("value_20")
+
+
+@_cls("oC3dParticleEffectorAlphaConstantSettings")
+def _alpha_constant(io: _Io) -> None:
+    """0x140620dd0 (v2): an opacity, a byte."""
+    _ver_is(io, "oC3dParticleEffectorAlphaConstantSettings", 2)
+    _effector(io)
+    io.f32("alpha")
+    io.u8("flag_10")
+
+
+def _zone(io: _Io) -> None:
+    """FUN_1404bec70 (format 2): a shape kind and its sizes, named by the
+    engine's own labels: 0 box (vec3), 1 sphere radius, 2 cylinder radius and
+    half height, 3 cone half angle and half height, 4 capsule radius and
+    height."""
+    if io.u32("format") != 2:
+        raise VfxError("zone format other than 2 is not supported")
+    kind = io.u32("kind")
+    if kind == 1:
+        io.f32("radius")
+    elif kind in (2, 3, 4):
+        io.f32("a")
+        io.f32("b")
+    else:
+        _vec(io, "box", 3)
+
+
+@_cls("oC3dParticleEffectorConstraintZoneSettings")
+def _constraint_zone(io: _Io) -> None:
+    """0x1406212c0: a zone, a float."""
+    _effector(io)
+    io.sub("zone", _zone)
+    io.f32("value_3c")
+
+
+@_cls("oC3dParticleEffectorRandomOrientSettings")
+def _random_orient(io: _Io) -> None:
+    """0x140626130 (v1): three floats, a vec3, a byte."""
+    _ver_is(io, "oC3dParticleEffectorRandomOrientSettings", 1)
+    _effector(io)
+    _vec(io, "vec_10", 3)
+    _vec(io, "vec_1c", 3)
+    io.u8("flag_28")
+
+
+@_cls("oC3dParticleEffectorUvRampSettings")
+def _uv_ramp(io: _Io) -> None:
+    """0x140626c80 (v1): two curves, a pair, a byte (v0 stored other curves)."""
+    _ver_is(io, "oC3dParticleEffectorUvRampSettings", 1)
+    _effector(io)
+    io.sub("curve_10", _curve)
+    io.sub("curve_58", _curve)
+    _vec(io, "pair_a0", 2)
+    io.u8("flag_a8")
 
 
 # ---- files ------------------------------------------------------------------------
