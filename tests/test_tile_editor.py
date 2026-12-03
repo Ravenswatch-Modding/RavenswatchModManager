@@ -203,3 +203,32 @@ def test_blank_tile_keeps_nothing_of_its_base(tmp_path):
     standing = [p.ref for lv in tmp_path.rglob("*.level.ot.GameStream.gen")
                 for _i, p in LP.objects(lv.read_bytes()) if p.pos[1] > -500]
     assert standing == [PROP]
+
+
+@needs_game
+def test_a_blank_tile_saved_before_anything_is_placed_is_written(tmp_path):
+    """File > New tile, blank, then Save: nothing placed, removed or moved, but
+    the blank itself is the edit, so the poi is written and not taken out."""
+    from rsmm.cli.editor.bridge import Bridge
+
+    b = Bridge(mods=tmp_path, tab="map")
+    body = {"tile": TILE, "places": [], "own": True, "copies": 1, "clear": False,
+            "remove": [], "move": [], "blank": {"kinds": ["Crystal"], "height": 0},
+            "mod_id": "blank-tile"}
+    st, _h, out = b.request("POST", "/map/api/t3/save", json.dumps(body).encode(),
+                            {"X-RSMM-Token": b.token, "Content-Type": "application/json"})
+    assert st == 200, out
+    assert (tmp_path / "blank-tile" / "pois" / TE.poi_id(TILE)).is_dir()
+    st, _h, out = b.request("GET", "/map/api/t3/mod?id=blank-tile")
+    assert json.loads(out)["tiles"][TILE]["blank"]["kinds"] == ["Crystal"]
+
+
+def test_a_move_that_only_turns_keeps_the_objects_own_scale():
+    """No ``scale`` on a move means "keep it": not 1.0, which shrank a shipped
+    1.3x object that was only rotated. A new place still defaults to 1.0."""
+    h = 0.5 ** 0.5
+    edit = TE.clean_edit({"own": True, "move": [{"entity": PROP, "at": [0, 0, 0], "pos": [1, 0, 1],
+                                    "quat": [0, h, 0, h]}]})
+    assert "quat" in edit["move"][0] and "scale" not in edit["move"][0]
+    placed = TE.clean_places([{"entity": PROP, "pos": [0, 0, 0], "quat": [0, h, 0, h]}])
+    assert placed[0]["scale"] == 1.0

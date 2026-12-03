@@ -175,6 +175,56 @@ def _merge_app_settings(enc: str, srcs: list[Path],
     return out_path
 
 
+def is_game_mode(decoded: str) -> bool:
+    """True for a game mode (``All_Chapters``): every ``map`` mod with a
+    ``chapter`` and every ``game_mode`` mod rewrites the same file."""
+    return decoded.endswith(".gamemodedefaultdef.ot.meModeDefaultDefinition.gen")
+
+
+def merge_game_mode(vanilla: bytes, mods: list[bytes]) -> tuple[bytes, list[int]]:
+    """``(merged, clashes)``: every section a mod changed against ``vanilla``.
+
+    A game mode is one object per chapter plus a root, each its own section, so
+    one mod pointing chapter 0 at its map and another pointing chapter 1 at
+    theirs touch different sections and both survive. ``clashes`` lists the
+    sections more than one mod changed; the later mod's wins there.
+    """
+    from rsmm.engine import cooked
+    base = cooked.parse(vanilla)
+    out = cooked.parse(vanilla)
+    owner: dict[int, int] = {}
+    clashes = []
+    for m, raw in enumerate(mods):
+        cf = cooked.parse(raw)
+        if len(cf.sections) != len(base.sections):
+            raise ValueError("a mod's game mode has a different object count")
+        for i, (a, b) in enumerate(zip(base.sections, cf.sections, strict=True)):
+            if a.payload != b.payload:
+                if i in owner and out.sections[i].payload != b.payload:
+                    clashes.append(i)
+                owner[i] = m
+                out.sections[i] = b
+    return cooked.emit(out), sorted(set(clashes))
+
+
+def _merge_game_mode(enc: str, srcs: list[Path], vanilla: Path | None) -> Path | None:
+    """Every mod's chapter swaps (and run order) in one ``All_Chapters``."""
+    if vanilla is None:
+        return None
+    try:
+        merged, clashes = merge_game_mode(vanilla.read_bytes(), [p.read_bytes() for p in srcs])
+    except (OSError, ValueError):
+        return None
+    if clashes:
+        print(f"  [warn] game mode: {len(clashes)} chapter record(s) changed by more "
+              f"than one mod; the later mod's kept", file=sys.stderr)
+    out_dir = _text_merge_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / enc.replace("\\", "__").replace("/", "__")
+    out_path.write_bytes(merged)
+    return out_path
+
+
 #: Cooked suffix of a chapter's map definition (see `rsmm.engine.map_pool`).
 _MAPDEF_GEN_SUFFIX = ".mapdef.ot.DtMapDefinition.gen"
 

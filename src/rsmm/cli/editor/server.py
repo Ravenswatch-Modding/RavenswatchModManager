@@ -148,6 +148,29 @@ def find_install(raw: str) -> Path | None:
     return None
 
 
+def _call(method: str, target: str = "", body: str = "", *extra: str) -> int:
+    """One request through `app.handle`, the answer on stdout; exit 0 on 2xx."""
+    if not target.startswith("/") or extra:
+        print("rsmm editor --call: METHOD ROUTE [BODY], e.g. GET /map/api/state",
+              file=sys.stderr)
+        return 2
+    if body == "-":
+        body = sys.stdin.read()
+    elif body.startswith("@"):
+        body = Path(body[1:]).read_text(encoding="utf-8")
+    ctx = app.Context(start="map")
+    headers = {"X-RSMM-Token": ctx.token, "Content-Type": app.JSON}
+    # Anything the engine prints must not mix into the answer.
+    saved, sys.stdout = sys.stdout, sys.stderr
+    try:
+        r = app.handle(ctx, method, target, headers, body.encode("utf-8"))
+    finally:
+        sys.stdout = saved
+    sys.stdout.buffer.write(r.data)
+    sys.stdout.buffer.flush()
+    return 0 if 200 <= r.status < 300 else 1
+
+
 def run(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="rsmm editor",
@@ -160,6 +183,11 @@ def run(argv: list[str] | None = None) -> int:
     ap.add_argument("--stdio", action="store_true",
                     help="serve framed requests on stdin/stdout instead of HTTP "
                          "(the native map editor's transport)")
+    ap.add_argument("--call", nargs="+", metavar=("METHOD ROUTE", "BODY"),
+                    help="answer one request and exit, for scripts and agents: "
+                         "METHOD ROUTE [BODY], e.g. GET /map/api/recipe?chapter=DarkHills "
+                         "or POST /map/api/save @body.json (BODY is JSON, @file, or - for "
+                         "stdin). Same routes and saves as the native map editor")
     args = ap.parse_args(argv if argv is not None else sys.argv[1:])
     if args.game_dir:
         game = find_install(args.game_dir)
@@ -174,6 +202,8 @@ def run(argv: list[str] | None = None) -> int:
     if args.stdio:
         from rsmm.cli.editor import stdio
         return stdio.run()
+    if args.call:
+        return _call(*args.call)
     try:
         srv = serve(args.port, tab=args.tab)
     except OSError:

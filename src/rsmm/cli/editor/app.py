@@ -143,6 +143,19 @@ class Request:
 Route = Callable[[Request], object]
 
 
+def routes() -> list[dict]:
+    """Every route, with what it is for: how a script or an agent finds out
+    what the editors can do (``rsmm editor --call GET /routes``). A route's
+    text comes from its editor's ``HELP`` (``(method, path) -> str``)."""
+    out = []
+    for mount, ed in _editors().items():
+        helps = getattr(ed, "HELP", {})
+        for method, path in ed.ROUTES:
+            out.append({"method": method, "path": f"/{mount}{path}",
+                        "help": helps.get((method, path), "")})
+    return out
+
+
 def _editors() -> dict[str, object]:
     from rsmm.cli.editor import abilities, content, herobuilder, maps, saves
     return {m.MOUNT: m for m in (content, herobuilder, abilities, maps, saves)}
@@ -244,6 +257,9 @@ def handle(ctx: Context, method: str, target: str, headers: Mapping[str, str],
                       # "<" escaped: a folder named "</script>" must not end the shell's script.
                       __RSMM_GAME__=json.dumps(ctx.game).replace("<", "\\u003c"))
         return Reply(200, HTML, page.encode("utf-8"))
+
+    if path == "/routes" and method == "GET":
+        return _json(200, routes())
 
     mount, _, rest = path.lstrip("/").partition("/")
     editor = _editors().get(mount)

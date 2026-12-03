@@ -1,10 +1,11 @@
 //! Meshes and textures, fetched through the backend and decoded off the UI
 //! thread. What comes back is CPU-side data ready for one GPU upload.
 //!
-//! The decode mirrors `src/rsmm/cli/editor/pages/models.js` so both editors
-//! draw the same thing: every node that has a mesh is merged *without* its node
-//! transform, a node named `AABB` is skipped, and a texture flagged `swap_rb`
-//! has its red and blue channels swapped back.
+//! The decode follows the cooker (`geometry_cook._glb_parse`) so the editor
+//! draws what the game gets: every node that has a mesh is merged through its
+//! world matrix (a skinned one without it, as glTF says), a node named `AABB`
+//! is skipped, and a texture flagged `swap_rb` has its red and blue channels
+//! swapped back.
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};

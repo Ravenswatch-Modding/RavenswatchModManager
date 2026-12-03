@@ -1,5 +1,6 @@
-//! What the author changed, as data: the same document the browser editor
-//! saves (`sceneryDoc()` in map.html), so a mod made in one opens in the other.
+//! What the author changed, as data: the document `/map/api/save` writes and
+//! the map kind reads (`src/rsmm/sdk/kinds/maps.py`), so a saved mod reopens
+//! as it was.
 //!
 //! Scenery edits are `{level: {moves, removes, adds}}`. Moves and removes are
 //! keyed by the object's id in its level and anchored to its shipped entity and
@@ -92,6 +93,8 @@ pub const BLOCK_CELL: f32 = 2.0;
 pub const BLOCK_NAME: &str = "Blocked area";
 /// Height of a blocked area's wall, from 1 m under the ground.
 pub const BLOCK_HEIGHT: f32 = 8.0;
+/// Most cells one blocked-area wall spans per side (what `block_rects` writes).
+pub const BLOCK_MAX_CELLS: i32 = 60;
 
 /// Blocked cells covered by rectangles `(x0, z0, x1, z1)` (inclusive cell
 /// indexes), each at most 60 cells (120 m) a side. Walls may overlap, so each
@@ -99,7 +102,7 @@ pub const BLOCK_HEIGHT: f32 = 8.0;
 /// first or z first, whichever is bigger): a ragged painted edge then costs
 /// half the walls a disjoint tiling does. The union is exactly `cells`.
 pub fn block_rects(cells: &BTreeSet<(i32, i32)>) -> Vec<(i32, i32, i32, i32)> {
-    const MAX: i32 = 60;
+    const MAX: i32 = BLOCK_MAX_CELLS;
     let full = |x0: i32, z0: i32, x1: i32, z1: i32| (x0..=x1).all(|x| (z0..=z1).all(|z| cells.contains(&(x, z))));
     let grow = |x: i32, z: i32, x_first: bool| {
         let (mut x0, mut z0, mut x1, mut z1) = (x, z, x, z);
@@ -637,11 +640,15 @@ impl Edits {
     pub fn load_objects(&mut self, doc: &Value) {
         for o in doc.as_array().into_iter().flatten() {
             // A painted blocked area comes back as cells.
-            if o["collider"].as_bool() == Some(true) && o["name"].as_str() == Some(BLOCK_NAME) {
+            // The size comes from the mod: one larger than the editor ever
+            // writes is not a painted area (and would mean billions of
+            // cells), so it loads as an ordinary collider and saves as it was.
+            let b = &o["collision"][0]["size"];
+            let (w, d) = (b[0].as_f64().unwrap_or(0.0) as f32, b[2].as_f64().unwrap_or(0.0) as f32);
+            let c = |v: f32| (v / BLOCK_CELL).round() as i32;
+            let painted = (1..=BLOCK_MAX_CELLS).contains(&c(w)) && (1..=BLOCK_MAX_CELLS).contains(&c(d));
+            if painted && o["collider"].as_bool() == Some(true) && o["name"].as_str() == Some(BLOCK_NAME) {
                 let p = |i: usize| o["pos"][i].as_f64().unwrap_or(0.0) as f32;
-                let b = &o["collision"][0]["size"];
-                let (w, d) = (b[0].as_f64().unwrap_or(0.0) as f32, b[2].as_f64().unwrap_or(0.0) as f32);
-                let c = |v: f32| (v / BLOCK_CELL).round() as i32;
                 let (x0, z0) = (c(p(0) - w * 0.5), c(p(2) - d * 0.5));
                 for x in x0..x0 + c(w) {
                     for z in z0..z0 + c(d) {
@@ -813,19 +820,31 @@ pub fn read_scale(v: &Value) -> Vec3 {
     }
 }
 
-/// Snapshot undo: an edit set is small (a few thousand entries at most).
+/// Snapshot undo. Every snapshot is a whole edit set, and its brush dabs
+/// alone can reach the save cap of 20000, so the history is bounded by the
+/// entries it holds as well as by count: [`History::BUDGET`] entries is
+/// about 200 MB at worst, 50 levels on a fully painted map.
 #[derive(Default)]
 pub struct History {
     undo: Vec<Edits>,
     redo: Vec<Edits>,
 }
 
+/// Roughly how much a snapshot holds, in entries.
+fn weight(e: &Edits) -> usize {
+    1 + e.strokes.len() + e.adds.len() + e.moves.len() + e.removed.len() + e.blocked.len() + e.spot_adds.len() + e.spot_moves.len()
+}
+
 impl History {
+    const MAX: usize = 500;
+    const BUDGET: usize = 1_000_000;
+
     pub fn push(&mut self, before: &Edits) {
         if self.undo.last() != Some(before) {
             self.undo.push(before.clone());
-            if self.undo.len() > 500 {
-                self.undo.remove(0);
+            let mut total: usize = self.undo.iter().map(weight).sum();
+            while self.undo.len() > Self::MAX || (total > Self::BUDGET && self.undo.len() > 1) {
+                total -= weight(&self.undo.remove(0));
             }
         }
         self.redo.clear();
@@ -1005,5 +1024,46 @@ mod history_tests {
         assert_eq!(cur.blocked.len(), 1);
         h.jump(&mut cur, 3);
         assert_eq!(cur.blocked.len(), 3);
+    }
+}
+
+#[cfg(test)]
+mod review_fix_tests {
+    use super::*;
+
+    fn block(size: f64) -> Value {
+        json!([{"collider": true, "name": BLOCK_NAME, "pos": [0.0, 0.0, 0.0],
+                "collision": [{"kind": "wall", "size": [size, BLOCK_HEIGHT, size]}]}])
+    }
+
+    #[test]
+    fn a_painted_blocked_area_reads_back_as_cells() {
+        let mut e = Edits::default();
+        e.load_objects(&block(8.0));
+        assert_eq!(e.blocked.len(), 16);
+        assert!(e.adds.is_empty());
+    }
+
+    #[test]
+    fn an_oversized_blocked_area_stays_a_collider_instead_of_billions_of_cells() {
+        let mut e = Edits::default();
+        e.load_objects(&block(20000.0));
+        assert!(e.blocked.is_empty());
+        assert_eq!(e.adds.len(), 1, "kept as an ordinary collider, saved as it was");
+    }
+
+    #[test]
+    fn undo_history_is_bounded_by_what_it_holds() {
+        let dab = Stroke { op: "raise".into(), x: 0.0, z: 0.0, radius: 1.0, amount: None, falloff: String::new(), layer: String::new(), color: None };
+        let mut h = History::default();
+        for n in 0..200 {
+            let mut e = Edits::default();
+            e.strokes = vec![dab.clone(); 20000];
+            e.next_uid = n; // each snapshot differs
+            h.push(&e);
+        }
+        let held: usize = h.undo.iter().map(weight).sum();
+        assert!(held <= History::BUDGET, "{held} entries held");
+        assert!(h.undo.len() >= 40, "still a useful history: {}", h.undo.len());
     }
 }

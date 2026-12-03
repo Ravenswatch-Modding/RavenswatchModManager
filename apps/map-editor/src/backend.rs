@@ -63,7 +63,9 @@ struct Header {
     len: usize,
 }
 
-type Waiters = Arc<Mutex<HashMap<u64, Sender<Response>>>>;
+/// `None` once the stdout reader has stopped: nothing can answer a request
+/// after that, so `send` refuses instead of leaving a caller blocked forever.
+type Waiters = Arc<Mutex<Option<HashMap<u64, Sender<Response>>>>>;
 
 /// A cheap, clonable handle to the running `rsmm editor --stdio`.
 #[derive(Clone)]
@@ -87,6 +89,8 @@ impl Backend {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
+            // A piped stream on Windows otherwise gets the ANSI code page.
+            .env("PYTHONIOENCODING", "utf-8")
             .spawn()
             .with_context(|| format!("could not start {prog}"))?;
         let stdin = child.stdin.take().unwrap();
@@ -97,7 +101,18 @@ impl Backend {
         {
             let log = log.clone();
             thread::spawn(move || {
-                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                // Raw lines, decoded lossily: one line that is not UTF-8 must
+                // not end the drain, or the closed pipe makes every later
+                // backend write to stderr fail and its request never answer.
+                let mut r = BufReader::new(stderr);
+                let mut buf = Vec::new();
+                loop {
+                    buf.clear();
+                    match r.read_until(b'\n', &mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {}
+                    }
+                    let line = String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string();
                     let mut l = log.lock().unwrap();
                     l.push(line);
                     let excess = l.len().saturating_sub(2000);
@@ -113,14 +128,18 @@ impl Backend {
         }
         let hello: serde_json::Value = serde_json::from_slice(&body)?;
 
-        let waiters: Waiters = Arc::default();
+        let waiters: Waiters = Arc::new(Mutex::new(Some(HashMap::new())));
         {
             let waiters = waiters.clone();
             let log = log.clone();
             thread::spawn(move || loop {
                 match read_frame(&mut stdout) {
                     Ok((h, body)) => {
-                        let tx = if h.id > 0 { waiters.lock().unwrap().remove(&(h.id as u64)) } else { None };
+                        let tx = if h.id > 0 {
+                            waiters.lock().unwrap().as_mut().and_then(|w| w.remove(&(h.id as u64)))
+                        } else {
+                            None
+                        };
                         match tx {
                             Some(tx) => {
                                 let _ = tx.send(Response { status: h.status, ctype: h.ctype, body });
@@ -136,7 +155,8 @@ impl Backend {
                     Err(e) => {
                         log.lock().unwrap().push(format!("[editor] backend stopped: {e:#}"));
                         // Fail everything still waiting so no loader hangs.
-                        waiters.lock().unwrap().clear();
+                        // and refuse every later one (see `Waiters`).
+                        *waiters.lock().unwrap() = None;
                         return;
                     }
                 }
@@ -158,7 +178,12 @@ impl Backend {
     pub fn send(&self, method: &str, target: &str, body: Option<&serde_json::Value>) -> Result<Receiver<Response>> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = channel();
-        self.waiters.lock().unwrap().insert(id, tx);
+        match self.waiters.lock().unwrap().as_mut() {
+            Some(w) => {
+                w.insert(id, tx);
+            }
+            None => bail!("the rsmm backend stopped"),
+        }
         let mut req = serde_json::json!({"id": id, "method": method, "target": target});
         if let Some(b) = body {
             req["body"] = b.clone();
@@ -167,7 +192,9 @@ impl Backend {
         line.push(b'\n');
         let mut w = self.stdin.lock().unwrap();
         if let Err(e) = w.write_all(&line).and_then(|_| w.flush()) {
-            self.waiters.lock().unwrap().remove(&id);
+            if let Some(w) = self.waiters.lock().unwrap().as_mut() {
+                w.remove(&id);
+            }
             return Err(e).context("the rsmm backend is not running");
         }
         Ok(rx)

@@ -135,18 +135,55 @@ def apply_update(d: Path, state: dict, base: str | None = None) -> list[str]:
         if not any(n.startswith("rsmm-map-editor") for n in members):
             raise EditorUpdateError(f"{name}: no editor in the zip")
         clear_old(d)
+        # A `.old` that survived clear_old is a file still in use (Windows,
+        # updated twice without a restart): the swap could not move it, so
+        # stop before any file of the install is touched.
+        stuck = sorted(n for n in members if (d / n).exists() and (d / f"{n}.old").exists())
+        if stuck:
+            raise EditorUpdateError("restart the map editor before updating again "
+                                    f"({stuck[0]}.old is in use)")
         # Everything lands beside its target first, so a full disk fails
         # before any file of the install is touched.
         staged = []
-        for n, info in members.items():
-            tmp = d / f"{n}.new"
-            tmp.write_bytes(z.read(info))
-            staged.append((n, tmp))
-    for n, tmp in staged:
-        dst = d / n
-        if dst.exists():
-            os.replace(dst, d / f"{n}.old")
-        os.replace(tmp, dst)
-        if n != "README.txt" and os.name != "nt":
-            dst.chmod(0o755)
+        try:
+            for n, info in members.items():
+                tmp = d / f"{n}.new"
+                staged.append((n, tmp))
+                tmp.write_bytes(z.read(info))
+        except OSError as e:
+            _drop(t for _, t in staged)
+            raise EditorUpdateError(f"could not stage the update: {e}") from e
+    # All or nothing: a rename failing half-way puts back what was swapped,
+    # rather than leave new files beside old ones.
+    done: list[tuple[Path, bool]] = []
+    try:
+        for n, tmp in staged:
+            dst = d / n
+            had = dst.exists()
+            if had:
+                os.replace(dst, d / f"{n}.old")
+            done.append((dst, had))
+            os.replace(tmp, dst)
+            if n != "README.txt" and os.name != "nt":
+                dst.chmod(0o755)
+    except OSError as e:
+        for dst, had in reversed(done):
+            try:
+                if had:
+                    os.replace(dst.with_name(dst.name + ".old"), dst)
+                else:
+                    dst.unlink(missing_ok=True)
+            except OSError:
+                pass
+        _drop(t for _, t in staged)
+        raise EditorUpdateError(f"the update could not replace the editor's files ({e}); "
+                                "nothing was changed") from e
     return sorted(n for n, _ in staged)
+
+
+def _drop(paths) -> None:
+    for p in paths:
+        try:
+            p.unlink(missing_ok=True)
+        except OSError:
+            pass

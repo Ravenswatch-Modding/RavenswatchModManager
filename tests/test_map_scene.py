@@ -212,3 +212,21 @@ def test_bc5_normal_blocks_decode_red_and_green():
     block = bytes([255, 0]) + bytes(6) + bytes([0, 128]) + idx1
     rgba = ID.decode_to_rgba(block, 4, 4, "BC5U")
     assert {tuple(rgba[i:i + 4]) for i in range(0, 64, 4)} == {(255, 128, 255, 255)}
+
+
+def test_an_effect_in_a_drawn_child_shows_once(monkeypatch):
+    """A parent drawn from its child: the child's flame comes with the child's
+    parts and is not added by the parent again."""
+    refs = {b"parent": [("EntitySettings", "Child")],
+            b"child": [("FX", "Fire.vfx.ot")]}
+    monkeypatch.setattr(MS, "_bytes", lambda root, ref: ref.lower().encode())
+    monkeypatch.setattr(MS, "resource_refs", lambda data: refs.get(data, []))
+    monkeypatch.setattr(MS, "idle_effect", lambda path: True)
+    monkeypatch.setattr(MS, "vfx_parts", lambda path: ((f"fx:{path}", None),))
+    MS.entity_parts.cache_clear()
+    MS._idle_effects.cache_clear()
+    try:
+        assert [p for p, _m in MS.entity_parts("Parent")] == ["fx:Fire.vfx.ot"]
+    finally:
+        MS.entity_parts.cache_clear()
+        MS._idle_effects.cache_clear()

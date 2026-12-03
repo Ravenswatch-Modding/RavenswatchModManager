@@ -118,9 +118,12 @@ pub fn read_glb(file: &Path) -> Result<(Vec<u8>, Vec3, Vec3)> {
 
 /// Stage a file with the backend; returns its staged id.
 pub fn upload(be: &Backend, rel: &str, bytes: &[u8]) -> Result<String> {
-    // The backend's `/api/upload` cap (`app.MAX_UPLOAD`).
-    if bytes.len() > 96 << 20 {
-        bail!("{rel}: {} MiB is over the 96 MiB import limit", bytes.len() >> 20);
+    // The backend caps the request BODY at `app.MAX_UPLOAD` (96 MiB), and the
+    // file travels base64-encoded in JSON: 4/3 its size plus the wrapper.
+    const BODY_CAP: usize = 96 << 20;
+    const RAW_CAP: usize = (BODY_CAP - (64 << 10)) / 4 * 3;
+    if bytes.len() > RAW_CAP {
+        bail!("{rel}: {} MiB is over the {} MiB import limit", bytes.len() >> 20, RAW_CAP >> 20);
     }
     let body = json!({"name": rel.rsplit('/').next().unwrap_or(rel), "data": base64::engine::general_purpose::STANDARD.encode(bytes)});
     let r = be.call("POST", "/map/api/upload", Some(&body))?;

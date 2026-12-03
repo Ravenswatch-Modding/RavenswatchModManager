@@ -13,7 +13,9 @@ only exist on a clone. The page is ``pages/map.html``.
 
 from __future__ import annotations
 
+import atexit
 import base64
+import functools
 import hashlib
 import re
 import secrets
@@ -172,8 +174,17 @@ def _mod(req: Request) -> dict:
 # the mod's own art (models and textures the editor imported)
 # --------------------------------------------------------------------------
 
-#: Where an imported file waits until a save copies it into ``mods/<id>/art``.
-STAGING = Path(tempfile.gettempdir()) / "rsmm-map-editor-staging"
+@functools.cache
+def _staging() -> Path:
+    """Where an imported file waits until a save copies it into
+    ``mods/<id>/art``: a folder of this process's own (``mkdtemp`` makes it
+    0700), never a fixed name in the shared temp dir another local user could
+    create first and swap files in. Removed when the backend exits."""
+    d = Path(tempfile.mkdtemp(prefix="rsmm-map-editor-"))
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 #: A staged file's id: content hash + extension.
 _STAGED_ID = re.compile(r"^[0-9a-f]{32}\.(glb|png)$")
 #: Where a model or texture lives in a mod: ``art/[<folder>/...]<name>.glb|png``
@@ -197,8 +208,7 @@ def _upload(req: Request) -> dict:
     if not data.startswith(_MAGIC[ext]):
         raise Fail(400, f"that is not a .{ext} file")
     sid = f"{hashlib.sha256(data).hexdigest()[:32]}.{ext}"
-    STAGING.mkdir(parents=True, exist_ok=True)
-    (STAGING / sid).write_bytes(data)
+    (_staging() / sid).write_bytes(data)
     return {"id": sid}
 
 
@@ -211,9 +221,13 @@ def _as_art(body: dict) -> dict[str, Path]:
     for rel, sid in art.items():
         if not isinstance(rel, str) or not ART_PATH.match(rel):
             raise Fail(400, f"art: {rel!r} is not art/[folder/]<name>.glb or .png")
-        if not isinstance(sid, str) or not _STAGED_ID.match(sid) or not (STAGING / sid).is_file():
+        staged = _staging() / sid if isinstance(sid, str) and _STAGED_ID.match(sid) else None
+        if staged is None or not staged.is_file():
             raise Fail(400, f"art: {rel} was not imported in this session; import it again")
-        out[rel] = STAGING / sid
+        # The id is the content's hash: the file is still what was imported.
+        if hashlib.sha256(staged.read_bytes()).hexdigest()[:32] != sid.split(".")[0]:
+            raise Fail(400, f"art: {rel} changed since it was imported; import it again")
+        out[rel] = staged
     return out
 
 
@@ -263,6 +277,11 @@ def _as_map(body: dict) -> dict | None:
     objects = m.get("objects") or []
     if not isinstance(objects, list) or not all(isinstance(o, dict) for o in objects):
         raise Fail(400, "map.objects: expected a list of objects")
+    from rsmm.sdk.kinds.maps import _OBJECT_KEYS
+    for n, o in enumerate(objects):
+        if set(o) - _OBJECT_KEYS:
+            raise Fail(400, f"map.objects[{n}]: unknown key(s) {sorted(set(o) - _OBJECT_KEYS)}")
+        _no_null(o, f"map.objects[{n}]")
     surfaces = m.get("surfaces") or {}
     if not isinstance(surfaces, dict) or not all(
             k in ("base", "R", "G", "B", "A") and isinstance(v, str) and ART_PATH.match(v)
@@ -277,18 +296,41 @@ def _as_map(body: dict) -> dict | None:
             k in ("base", "R", "G", "B", "A") and isinstance(v, (int, float))
             and not isinstance(v, bool) and 0.005 <= v <= 2.0 for k, v in tiling.items()):
         raise Fail(400, "map.tiling: expected {layer: repeats per metre, 0.005 .. 2}")
+    links = m.get("place_links", "all")
+    if links not in ("all", "underground", "none"):
+        raise Fail(400, "map.place_links: expected all, underground or none")
     blank = m.get("blank")
     if blank is not None and (isinstance(blank, bool) or not isinstance(blank, (int, float))):
         raise Fail(400, "map.blank: expected the flat ground's height in metres")
+    _no_null(terrain, "map.terrain")
+    sc = _as_scenery({"scenery": m.get("scenery")}) if m.get("scenery") else {}
+    # The manifest writes a clone's scenery as moves / removes only: an add
+    # there would be lost (and failed the read-back check as a 500).
+    if any("adds" in e for e in sc.values()):
+        raise Fail(400, "map.scenery: a map's added objects go in map.objects, not scenery adds")
     return {"id": str(m.get("id", "")).strip(), "play": bool(m.get("play")),
             "pool": {k: list(pool.get(k) or []) for k in ("add", "remove")},
             "place": place, "terrain": terrain,
+            **({"place_links": links} if links != "all" else {}),
             **({"blank": float(blank)} if blank is not None else {}),
             **({"objects": objects} if objects else {}),
             **({"surfaces": dict(surfaces)} if surfaces else {}),
             **({"tiling": {k: float(v) for k, v in tiling.items()}} if tiling else {}),
             **({"minimap": minimap} if minimap else {}),
-            **({"scenery": _as_scenery({"scenery": m.get("scenery")})} if m.get("scenery") else {})}
+            **({"scenery": sc} if sc else {})}
+
+
+def _no_null(v, what: str) -> None:
+    """Refuse a null anywhere in ``v``: TOML has none, so the manifest
+    writer would fail on it as an internal error."""
+    if v is None:
+        raise Fail(400, f"{what}: null is not a value")
+    if isinstance(v, dict):
+        for k, x in v.items():
+            _no_null(x, f"{what}.{k}")
+    elif isinstance(v, list):
+        for i, x in enumerate(v):
+            _no_null(x, f"{what}[{i}]")
 
 
 def _as_scenery(body: dict) -> dict:
@@ -298,6 +340,7 @@ def _as_scenery(body: dict) -> dict:
     if not isinstance(sc, dict) or not all(
             isinstance(k, str) and isinstance(v, dict) for k, v in sc.items()):
         raise Fail(400, "scenery: expected {level: {moves, removes, adds}}")
+    _no_null(sc, "scenery")
     return {lv: {k: e[k] for k in ("moves", "removes", "adds") if e.get(k)}
             for lv, e in sc.items() if any(e.get(k) for k in ("moves", "removes", "adds"))}
 
@@ -411,6 +454,132 @@ def _save(req: Request) -> dict:
     return {"path": f"mods/{mod_id}/manifest.toml", "changes": changes, "next": NEXT_STEP}
 
 
+# --------------------------------------------------------------------------
+# for scripts and agents: small edits to a saved mod, and what it builds into
+# --------------------------------------------------------------------------
+
+def _walk(doc, parts: list[str], make: bool):
+    """The container ``parts`` leads to inside ``doc`` (dicts by key, lists by
+    index); with ``make``, missing tables on the way are created."""
+    for p in parts:
+        if isinstance(doc, list):
+            if not (p.isdigit() and int(p) < len(doc)):
+                raise ValueError(f"no index {p!r} in a list of {len(doc)}")
+            doc = doc[int(p)]
+        elif isinstance(doc, dict):
+            if p not in doc:
+                if not make:
+                    raise ValueError(f"no key {p!r}")
+                doc[p] = {}
+            doc = doc[p]
+        else:
+            raise ValueError(f"{p!r}: not inside a table or a list")
+    return doc
+
+
+def apply_ops(doc: dict, ops: list) -> list[str]:
+    """Apply ``[{op, path, value}]`` to a save document in place.
+
+    ``path`` is slash-separated keys and list indexes into the document
+    ``/map/api/mod`` returns (``map/objects/3/pos``, ``edits/kinds/Camp/count``,
+    ``map/place/new4``). ``set`` writes a value, ``add`` appends to a list (or
+    inserts at an index) and ``remove`` drops a key or a list entry.
+    """
+    if not isinstance(ops, list) or not ops:
+        raise ValueError("ops: expected a non-empty list of {op, path, value}")
+    done = []
+    for n, o in enumerate(ops):
+        if not isinstance(o, dict) or o.get("op") not in ("set", "add", "remove") \
+                or not isinstance(o.get("path"), str) or not o["path"].strip("/"):
+            raise ValueError(f"ops[{n}]: expected {{op: set|add|remove, path, value}}")
+        *head, last = o["path"].strip("/").split("/")
+        if head[:1] == ["mod_id"] or last == "mod_id":
+            raise ValueError(f"ops[{n}]: the mod id is not editable here")
+        try:
+            parent = _walk(doc, head, make=o["op"] != "remove")
+            if o["op"] == "set":
+                if "value" not in o:
+                    raise ValueError("set needs a value")
+                if isinstance(parent, list):
+                    parent[int(last)] = o["value"]
+                else:
+                    parent[last] = o["value"]
+            elif o["op"] == "add":
+                if "value" not in o:
+                    raise ValueError("add needs a value")
+                target = parent[int(last)] if isinstance(parent, list) else \
+                    parent.setdefault(last, [])
+                if isinstance(target, list):
+                    target.append(o["value"])
+                elif isinstance(parent, list) and last.isdigit():
+                    parent.insert(int(last), o["value"])
+                else:
+                    raise ValueError(f"{last!r} is not a list")
+            elif isinstance(parent, list):
+                parent.pop(int(last))
+            else:
+                if last not in parent:
+                    raise ValueError(f"no key {last!r}")
+                del parent[last]
+        except (ValueError, IndexError, KeyError, TypeError) as e:
+            raise ValueError(f"ops[{n}] {o['op']} {o['path']}: {e}") from None
+        done.append(f"{o['op']} {o['path']}")
+    return done
+
+
+def _edit(req: Request) -> dict:
+    """Read a saved mod, apply ``ops``, and save it (or only check it, with
+    ``check: true``) through the same path as a full save."""
+    mod_id = str(req.body.get("id", "")).strip().lower()
+    doc = _mod(Request(req.ctx, "GET", "/api/mod", {"id": mod_id}, {}))
+    doc.pop("folder", None)
+    done = apply_ops(doc, req.body.get("ops"))
+    doc["mod_id"] = mod_id
+    inner = Request(req.ctx, "POST", "/api/save", {}, doc)
+    if req.body.get("check"):
+        return {"ops": done, "changes": _check(inner)["changes"]}
+    return {"ops": done, **_save(inner)}
+
+
+def _report(req: Request) -> dict:
+    from rsmm.cli.editor import map_report
+    mod_id = req.arg("id")
+    if not ME.valid_mod_id(mod_id):
+        raise Fail(400, "bad mod id")
+    return map_report.report(req.ctx.mods_dir, mod_id)
+
+
+#: What each route is for, as `GET /routes` lists it.
+HELP = {
+    ("GET", "/api/state"): "chapters, and the editor mods saved under mods/",
+    ("GET", "/api/recipe"): "?chapter=<key>: a chapter's generation recipe (slots, kinds, fill)",
+    ("GET", "/static/*"): "the page's vendored scripts",
+    ("GET", "/api/file"): "?path=3D/...|FX/...: a mesh (.glb) or texture (.png) of the game",
+    ("GET", "/api/terrain"): "?chapter=<key>: the ground's heights",
+    ("GET", "/api/terrain/look"): "?chapter=<key>: the ground's material and blend weights",
+    ("GET", "/api/environment"): "?chapter=<key>: sun, ambient and fog",
+    ("GET", "/api/scene"): "?chapter=<key>: the chapter's objects, as drawn",
+    ("GET", "/api/tiles"): "?chapter=<key>: the chapter's tile pool",
+    ("GET", "/api/catalog"): "every shipped tile: path, name, biome, flags, width, height",
+    ("GET", "/api/layers"): "?chapter=<key>: the terrain's paint layers",
+    ("GET", "/api/layer"): "?chapter=<key>&name=<layer>: one paint layer",
+    ("GET", "/api/tile"): "?chapter=<key>&path=<pool path>: one tile's contents",
+    ("GET", "/api/mod"): "?id=<mod>: a saved editor mod, as the save body it came from",
+    ("GET", "/api/report"): "?id=<mod>: build the mod and read it back: objects still "
+                            "standing, ground height, slots and pins, generation warnings",
+    ("POST", "/api/check"): "a save body: what saving it would change (it must cook)",
+    ("POST", "/api/save"): "{chapter, mod_id, name, edits, map, scenery}: write "
+                           "mods/<mod_id>/manifest.toml; refused if it does not cook",
+    ("POST", "/api/edit"): "{id, ops: [{op: set|add|remove, path, value}], check?}: change "
+                           "a saved mod in place; paths walk the /api/mod document "
+                           "(map/objects/0/pos, edits/kinds/Camp/count)",
+    ("POST", "/api/upload"): "{name, data: base64}: stage a .glb/.png for the next save",
+    ("GET", "/api/scenery"): "?chapter=<key>: the chapter's scenery objects",
+    ("GET", "/api/scenery/props"): "?chapter=<key>: props that chapter can place",
+    **getattr(_tiles, "HELP", {}),
+}
+
+
 #: GET routes whose answer depends only on game data (see diskcache).
 CACHED = frozenset({
     "/api/scene", "/api/tiles", "/api/catalog", "/api/layers", "/api/layer",
@@ -433,6 +602,8 @@ ROUTES = {
     ("GET", "/api/layer"): _drawn(lambda req, ch: ME.terrain_layer_json(ch, req.arg("name"))),
     ("GET", "/api/tile"): _drawn(lambda req, ch: ME.tile_json(ch, req.arg("path"))),
     ("GET", "/api/mod"): _mod,
+    ("GET", "/api/report"): _report,
+    ("POST", "/api/edit"): _edit,
     ("POST", "/api/check"): _check,
     ("POST", "/api/save"): _save,
     ("POST", "/api/upload"): _upload,
