@@ -6,6 +6,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -221,6 +222,16 @@ std::vector<Pending> g_pending;   // events waiting for the outermost runner
 // component, because a UI controller is often activated inside a non-UI
 // component's activation (a state's listeners), whose runner does not match.
 std::atomic<bool> g_dirty{false};
+// Bumped under g_mu when an event is queued or drained. A thread whose last
+// flush saw this generation has nothing new to drain, so it skips the lock.
+std::atomic<std::uint64_t> g_gen{1};
+thread_local std::uint64_t t_seen_gen = 0;
+
+// Caller holds g_mu.
+inline void mark_dirty_locked() {
+    g_dirty.store(true, std::memory_order_release);
+    g_gen.fetch_add(1, std::memory_order_acq_rel);
+}
 
 // The BookMenu class entry (kind Root), set at arm time; null until then.
 const UiClass* g_book_cls = nullptr;
@@ -283,7 +294,7 @@ void record(void* cpnt, const UiClass* cls) {
         if (cls == g_selection_cls) flow = t_flow ? t_flow : "unknown";
         g_open.push_back({ptr, cls, flow});
         g_pending.push_back({true, ptr, cls, nullptr, flow, tid});
-        g_dirty.store(true, std::memory_order_release);
+        mark_dirty_locked();
         if (flow) {
             // Rare event: log it outside the lock.
             lk.unlock();
@@ -297,7 +308,7 @@ void record(void* cpnt, const UiClass* cls) {
     } else if (!active && was) {
         g_open.erase(g_open.begin() + static_cast<std::ptrdiff_t>(i));
         g_pending.push_back({false, ptr, cls, nullptr, nullptr, tid});
-        g_dirty.store(true, std::memory_order_release);
+        mark_dirty_locked();
     }
 }
 
@@ -326,7 +337,9 @@ std::string payload(const Pending& e) {
 // Emit what the runners queued, once the outermost runner on this thread has
 // returned: a mod handler never runs inside the engine's activation.
 // Only this thread's events (and tid 0 = any thread) are drained: another
-// thread's runner may be mid-activation.
+// thread's runner may be mid-activation. Events for one controller keep their
+// queued order: an event waits while an earlier one for the same ptr is held
+// for another thread, so a close never reaches mods before its open.
 void flush() {
     const DWORD tid = GetCurrentThreadId();
     std::vector<Pending> out;
@@ -334,17 +347,23 @@ void flush() {
     DWORD other = 0;
     {
         std::lock_guard<std::mutex> lk(g_mu);
+        std::vector<std::uintptr_t> held;   // ptrs with an earlier event held back
         for (auto it = g_pending.begin(); it != g_pending.end();) {
-            if (it->tid == tid || it->tid == 0) {
+            const bool blocked = std::find(held.begin(), held.end(), it->ptr) != held.end();
+            if (!blocked && (it->tid == tid || it->tid == 0)) {
                 out.push_back(*it);
                 it = g_pending.erase(it);
             } else {
+                if (!blocked) held.push_back(it->ptr);
                 if (left == 0) other = it->tid;
                 ++left;
                 ++it;
             }
         }
         g_dirty.store(!g_pending.empty(), std::memory_order_release);
+        // Draining can unblock another thread's events: make it look again.
+        if (!out.empty()) g_gen.fetch_add(1, std::memory_order_acq_rel);
+        t_seen_gen = g_gen.load(std::memory_order_acquire);
     }
     // One line per distinct stranded state: runners fire many times a frame.
     thread_local std::size_t t_last_left = 0;
@@ -367,6 +386,14 @@ void flush() {
     }
 }
 
+// After the outermost runner on this thread returns: flush if something was
+// queued since this thread last looked.
+inline void maybe_flush() {
+    if (t_depth == 0 && g_dirty.load(std::memory_order_acquire) &&
+        g_gen.load(std::memory_order_acquire) != t_seen_gen)
+        flush();
+}
+
 void hook_activate(void* cpnt) {
     const UiClass* cls = cpnt ? match(cpnt) : nullptr;
     ++t_depth;
@@ -378,7 +405,7 @@ void hook_activate(void* cpnt) {
     }
     --t_depth;
     if (cls) record(cpnt, cls);
-    if (t_depth == 0 && g_dirty.load(std::memory_order_acquire)) flush();
+    maybe_flush();
 }
 
 // The talent pick activates its SelectionMenu inside this call (any phase).
@@ -393,7 +420,7 @@ void hook_deactivate(void* cpnt) {
     g_real_deactivate(cpnt);
     --t_depth;
     if (cls) record(cpnt, cls);
-    if (t_depth == 0 && g_dirty.load(std::memory_order_acquire)) flush();
+    maybe_flush();
 }
 
 // ---- the book's mode ---------------------------------------------------------
@@ -442,27 +469,31 @@ void hook_set_mode(void* sm, void* st, void* a, void* b) {
             std::lock_guard<std::mutex> lk(g_mu);
             if (const char* w = ui_book_mode_name(before)) {
                 g_pending.push_back({false, bm, g_book_cls, w, nullptr, tid});
-                g_dirty.store(true, std::memory_order_release);
+                mark_dirty_locked();
             }
             if (const char* w = ui_book_mode_name(after)) {
                 g_pending.push_back({true, bm, g_book_cls, w, nullptr, tid});
-                g_dirty.store(true, std::memory_order_release);
+                mark_dirty_locked();
             }
         }
     }
-    if (t_depth == 0 && g_dirty.load(std::memory_order_acquire)) flush();
+    maybe_flush();
 }
 
 // ---- quit-to-menu loading ---------------------------------------------------
 
-// Idempotent: queue the open if nothing is open / the close if `lg` is open.
+// Idempotent: queue the open unless `lg` is already open / the close if `lg`
+// is open. A different LevelGs still open is stale (it went away without a
+// DespawnUiOut expiry or a Leave): its close is queued before the new open.
 void quit_open(std::uintptr_t lg, const char* why) {
     {
         std::lock_guard<std::mutex> lk(g_mu);
-        if (g_quit_ptr != 0) return;
+        if (g_quit_ptr == lg) return;
+        if (g_quit_ptr != 0)
+            g_pending.push_back({false, g_quit_ptr, &g_quit_cls, nullptr, nullptr, GetCurrentThreadId()});
         g_quit_ptr = lg;
         g_pending.push_back({true, lg, &g_quit_cls, nullptr, nullptr, GetCurrentThreadId()});
-        g_dirty.store(true, std::memory_order_release);
+        mark_dirty_locked();
     }
     char buf[120];
     std::snprintf(buf, sizeof(buf), "[ui-state] QuitLoading open (%s) tid=%lu", why,
@@ -476,7 +507,7 @@ void quit_close(std::uintptr_t lg, const char* why) {
         if (g_quit_ptr == 0 || g_quit_ptr != lg) return;
         g_quit_ptr = 0;
         g_pending.push_back({false, lg, &g_quit_cls, nullptr, nullptr, GetCurrentThreadId()});
-        g_dirty.store(true, std::memory_order_release);
+        mark_dirty_locked();
     }
     char buf[120];
     std::snprintf(buf, sizeof(buf), "[ui-state] QuitLoading close (%s) tid=%lu", why,
@@ -489,7 +520,7 @@ void hook_spawn_ui_out(void* lg, std::int32_t phase, float* dt) {
     g_real_spawn_ui_out(lg, phase, dt);
     --t_depth;
     if (phase == 0 && lg) quit_open(reinterpret_cast<std::uintptr_t>(lg), "SpawnUiOut phase 0");
-    if (t_depth == 0 && g_dirty.load(std::memory_order_acquire)) flush();
+    maybe_flush();
 }
 
 void hook_despawn_ui_out(void* lg, std::int32_t phase, float* dt) {
@@ -507,7 +538,7 @@ void hook_despawn_ui_out(void* lg, std::int32_t phase, float* dt) {
         if (mine && mem_load(p + kLevelGsDoneOff, &done) && done == 1)
             quit_close(p, "DespawnUiOut expiry");
     }
-    if (t_depth == 0 && g_dirty.load(std::memory_order_acquire)) flush();
+    maybe_flush();
 }
 
 // Fallback close; the pointer is only compared, never read.
@@ -516,7 +547,7 @@ void hook_level_leave(void* lg, void* arg) {
     g_real_leave(lg, arg);
     --t_depth;
     if (lg) quit_close(reinterpret_cast<std::uintptr_t>(lg), "LevelGs leave");
-    if (t_depth == 0 && g_dirty.load(std::memory_order_acquire)) flush();
+    maybe_flush();
 }
 
 // Drop tracked controllers that are gone or no longer active (destroyed
@@ -529,7 +560,7 @@ void prune_locked() {
         if (is_active_checked(t.ptr, t.cls)) { ++i; continue; }
         g_open.erase(g_open.begin() + static_cast<std::ptrdiff_t>(i));
         g_pending.push_back({false, t.ptr, t.cls, nullptr, nullptr, 0});
-        g_dirty.store(true, std::memory_order_release);
+        mark_dirty_locked();
     }
 }
 
