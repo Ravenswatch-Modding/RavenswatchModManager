@@ -1,4 +1,5 @@
 ability:add_cinebloc
+ability:add_effect
 ability:add_link
 ability:add_selector
 ability:add_status
@@ -24,6 +25,7 @@ ability:retarget_targets
 ability:scale_by_talent
 ability:scale_with_level
 ability:set
+ability:set_effect
 ability:sound_volume
 ability:swap_ref
 ability:switch_off

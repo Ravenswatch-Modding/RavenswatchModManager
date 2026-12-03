@@ -73,6 +73,18 @@ One step per table::
                                           its sub-objects) that reads another
                                           part keeps its own number instead
 
+    set_effect = "Fx Ultimate 2 Loop"     the look an effect part plays
+    value = "Settings\\...\\X.vfx.ot"     (every look it has is replaced)
+
+    add_effect = "My Trail Fx"            a new effect part: a copy of
+    donor = "Fx Primary Evasion"          ``donor`` (same file, same bone and
+    value = "Settings\\...\\X.vfx.ot"     offset) playing ``value``, started
+    to = "Basic Attack Anim"              by animatic ``to`` at ``start`` s
+    start = 0.1                           (the animatic needs a cine bloc)
+
+    Both refuse a look the caches that preload the entity do not list: it
+    would load as null. Any look the hero's own effects use is listed.
+
     scale_by_talent = ["Bite Damage"]     value / multiply nodes scaled by a
     talent = "Attack Feral Bite"          talent's per-rarity factor (``tag``
     values = [10, 20, 30, 40]             "Attack" by default; ``percent``
@@ -162,6 +174,8 @@ owner, ...) stops the apply rather than install an ability that does nothing.
 
 from __future__ import annotations
 
+import re
+import struct
 from dataclasses import dataclass, field
 
 from . import entity_check as CK
@@ -172,7 +186,7 @@ MAX_NUMBERED_EDITS = 10_000
 _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "add_subobject",
         "replace_subobject", "switch_off", "override", "retarget", "retarget_targets", "event",
         "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip", "sound_volume",
-        "add_selector", "unlink_reads",
+        "add_selector", "unlink_reads", "add_effect", "set_effect",
         "swap_ref", "scale_by_talent", "talent_number", "owner_read", "scale_with_level",
         "level_linear", "add_status", "read", "label_format",
         # building blocks (expanded by _expand before the loop)
@@ -183,7 +197,7 @@ _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "add_subob
 _KEYS = {*_OPS, "value", "to", "entity", "as", "as_new", "suffix", "from", "rename",
          "donor_index", "donor", "replace_ref", "node", "from_kind", "condition", "talent",
          "values", "tag", "flag", "factor", "base", "status", "switch", "duration", "amount",
-         "accessor", "text", "inputs", "count", "radius", "hit"}
+         "accessor", "text", "inputs", "count", "radius", "hit", "start"}
 
 #: `targets`: Kintaro's quest lightning carries the whole pick-targets set,
 #: linked among itself (computer -> traverser -> radius, computer -> max
@@ -433,6 +447,59 @@ def expand_numbered_steps(steps: list[dict]) -> list[dict]:
     return expanded
 
 
+_FX_CLS = "oCEntityCpntFxSettings"
+
+
+def _looks(ef: EntityFile, part: str) -> set[str]:
+    """The .vfx.ot paths an Fx part's own setups play (bytes_1: u32 n + ids)."""
+    from . import entity_fields as EF
+    c = ef.component(part)
+    if c.cls != _FX_CLS:
+        raise AbilityEditError(f"{part!r} is a {c.cls}, not an effect (Fx) part")
+    f = next(x for x in EF.fields(c) if x.name == "bytes_1")
+    b = c.body[f.offset:f.offset + f.size]
+    out = set()
+    for i in struct.unpack_from(f"<{struct.unpack_from('<I', b)[0]}I", b, 4):
+        p = bytes(ef.objects[i])
+        for m in re.finditer(rb"\.vfx\.ot", p):
+            for st in range(m.start() - 1, max(3, m.start() - 300), -1):
+                if struct.unpack_from("<I", p, st - 4)[0] == m.end() - st:
+                    out.add(p[st:m.end()].decode("latin-1"))
+                    break
+    return out
+
+
+def _preloaded(stem: str, vfx: str) -> None:
+    """Refuse a look a cache that preloads ``stem`` does not list."""
+    own = f"\\{stem}.entity.ot".lower()
+    caches = {k: v for k, v in CK._cache_index().items() if any(p.lower().endswith(own) for p in v)}
+    if not caches:
+        raise AbilityEditError(f"no shipped cache preloads {stem}; its effects cannot change")
+    missing = sorted(k for k, v in caches.items() if vfx not in v)
+    if missing:
+        raise AbilityEditError(f"{vfx} is not preloaded with {stem} ({', '.join(missing)}); "
+                               "pick a look the hero's own effects use")
+
+
+def _effect(ef: EntityFile, op: str, step: dict, seed: str) -> None:
+    from . import hero_ability as HA
+    vfx = str(step.get("value") or "")
+    if not vfx.lower().endswith(".vfx.ot"):
+        raise AbilityEditError(f"{op} needs value = <Settings\\...\\name.vfx.ot>")
+    _preloaded(ef.name, vfx)
+    part = str(step[op])
+    if op == "add_effect":
+        if not step.get("donor") or not step.get("to"):
+            raise AbilityEditError("add_effect needs donor = <an Fx part to copy> and "
+                                   "to = <the animatic that starts it>")
+        donor = ef.component(str(step["donor"]))
+        _looks(ef, donor.path)
+        part = next(iter(ef.clone([donor.path], rename={donor.name: part}, seed=seed).values()))
+        ef.add_cinebloc(str(step["to"]), part, float(step.get("start", 0.0)))
+    for old in _looks(ef, part):
+        HA.set_fx(ef, part, vfx, old=old)
+
+
 def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
           read=None, aliases: dict[bytes, str] | None = None,
           refs: dict[str, str] | None = None,
@@ -557,6 +624,8 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                         "level_linear needs value = <per level> (and optional base = <offset>)")
                 _level_linear(ef, str(step["level_linear"]), float(step["value"]),
                               float(step.get("base", 0.0)), f"{seed}:{n}")
+            elif op in ("add_effect", "set_effect"):
+                _effect(ef, op, step, f"{seed}:{n}")
             elif op == "add_status":
                 _add_status(ef, step, f"{seed}:{n}")
             elif op == "read":
