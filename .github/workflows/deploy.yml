@@ -21,7 +21,7 @@ name: Deploy
 #   (also the way back after a failed run).
 #
 # Needs one repository secret, VERCEL_TOKEN (vercel.com/account/tokens, scoped
-# to the ovillis-projects team). Projects are found by name, so no IDs.
+# to the ravenswatch-mod-manager team). Projects are found by name, so no IDs.
 
 on:
   workflow_run:
@@ -58,7 +58,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  VERCEL_SCOPE: ovillis-projects
+  VERCEL_SCOPE: ravenswatch-mod-manager
   VERCEL_CLI: vercel@65.14.0
 
 jobs:
