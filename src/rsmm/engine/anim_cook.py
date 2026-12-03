@@ -164,14 +164,19 @@ def cook(glb: bytes, template_payload: bytes, *, name: str | None = None,
     Returns ``(payload, notes)``. A template bone the glTF does not animate
     keeps its first template key as a constant pose (listed in ``notes``);
     with ``strict`` that is an error. A glTF bone the template does not have
-    is an error: the skeleton would have no joint to drive.
+    (a bone the modeller added, such as a hair strand) has no joint to drive
+    in game: its keys are left out and listed in ``notes``. The game skins a
+    mesh only to its own skeleton, so geometry on such a bone follows the
+    game bone it hangs from (``geometry_cook``'s ancestor alias). Animating
+    none of the template's bones is an error.
     """
     tpl = A.parse_payload(template_payload)
     src = read_gltf_animation(glb, name)
     names = {t.name for t in tpl.tracks}
     unknown = sorted(set(src) - names)
-    if unknown:
+    if unknown and not set(src) & names:
         raise AnimCookError(f"glTF animates bone(s) the target skeleton lacks: {unknown[:8]}")
+    src = {b: ch for b, ch in src.items() if b in names}
     duration = max((t for ch in src.values() for keys in ch.values() for t, _ in keys),
                    default=0.0)
     if duration <= 0:
@@ -183,7 +188,8 @@ def cook(glb: bytes, template_payload: bytes, *, name: str | None = None,
     if declared and declared > duration - 1e-6:
         duration = declared
 
-    notes: list[str] = []
+    notes: list[str] = [f"{b}: not on the game skeleton, its keys are left out"
+                        for b in unknown]
     tracks = []
     for tr in tpl.tracks:
         ch = src.get(tr.name, {})
