@@ -33,6 +33,15 @@ the shipped ones edited):
 The skins' GUIDs are derived from mod id + hero + skin id, so the profile
 remembers a skin across re-applies and updates of the mod.
 
+``default = true`` on one skin makes it REPLACE the hero's Default instead:
+its entity is written over the Default skin entity (the cache keeps every
+Default line and adds the skin's), and it gets no row in the herodef and no
+text. The game sends a hero's skin to the other players as an index into
+that list, so a player without the mod gets index 0 and builds their own
+Default. An added row sends an index such a player does not have: one
+player of the RW Mod Studio add-on reported that teammates without the mod
+then could not see or revive the hero (not reproduced here).
+
 For a frame hero, ``hero`` names that hero's id in the same mod. Each entry
 names an alternate of the frame's rig with ``from`` and can override
 its ``id``, ``name``, ``description``, and ``icon``. The same list can
@@ -51,7 +60,7 @@ from . import _common as C
 
 _FIELDS = frozenset({"hero", "skins"})
 _SKIN_FIELDS = frozenset({"id", "name", "description", "from", "icon", "tint",
-                          "albedo", "mra", "normal"})
+                          "albedo", "mra", "normal", "default"})
 _FRAME_SKIN_FIELDS = frozenset({"from", "id", "name", "description", "icon"})
 _NON_DLC_CONDITIONS = frozenset({
     "GameEventGameUnlockConditionSettings", "NamedEventGameLockConditionSettings",
@@ -278,17 +287,24 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     pairs: dict[str, str] = {}
     keys: list[tuple[str, str]] = []
     icon_lines: list[str] = []
+    replaces_default = False
     for n, o in enumerate(entries):
         bad = sorted(set(o) - _SKIN_FIELDS)
         if bad:
             raise _err(block, f"skins[{n}]: unsupported field(s) {bad}; "
                               f"known: {sorted(_SKIN_FIELDS)}")
+        as_default = o.get("default", False)
+        if not isinstance(as_default, bool):
+            raise _err(block, f"skins[{n}]: `default` is true or false")
+        if as_default and replaces_default:
+            raise _err(block, f"skins[{n}]: only one skin can replace {hero}'s Default")
+        replaces_default |= as_default
         sid = _skin_id(o, n, block)
         if sid.lower() in seen or sid.lower() in by_name:
             raise _err(block, f"skins[{n}]: {sid!r} is already a skin of {hero}")
         seen.add(sid.lower())
         name = o.get("name")
-        if not isinstance(name, str) or not name.strip():
+        if not as_default and (not isinstance(name, str) or not name.strip()):
             raise _err(block, f"skins[{n}]: needs a `name` (the title the book shows)")
         src_name = str(o.get("from") or "Default").replace(" ", "").lower()
         src = by_name.get(src_name)
@@ -356,13 +372,21 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             if lowres != donor:
                 swaps.setdefault(lowres, mat_ref)
 
-        new_ref = f"{ent_dir}\\{prefix}{sid}.entity.ot"
+        new_ref = b.default_skin if as_default else f"{ent_dir}\\{prefix}{sid}.entity.ot"
         new_rel = H.entity_rel(new_ref)
         put(new_rel, ES.replace_strings(src_raw, swaps, require_all=False) if swaps else src_raw)
         src_self = f"EntitySettings|{src.entity}|oCEntitySettingsResource"
         lines = (set(RC.parse(src_cache)) - {src_self}) | set(art) | {
             f"EntitySettings|{new_ref}|oCEntitySettingsResource"}
+        if as_default:
+            # Append-only: the shipped Default's preloads stay listed.
+            default_cache = corpus.read(RC.cache_path_for(new_rel))
+            if default_cache is None:
+                raise SchemaNotMined(f"skin {block}: {new_ref}'s cache is missing")
+            lines |= set(RC.parse(default_cache))
         put(RC.cache_path_for(new_rel), RC.render(sorted(lines)))
+        if as_default:
+            continue
 
         # The book icon: the mod's, or the source skin's.
         icon = src.icon
@@ -379,6 +403,9 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         specs.append(HS.NewSkin(guid=skin_guid(mod_id, stem, sid), entity=new_ref, icon=icon,
                                 title=HS.TextRef(bank, 0, ""), description=HS.TextRef(bank, 0, ""),
                                 dlc_template=dlc))
+
+    if not specs:
+        return written      # only a Default replacement: herodef and text stay shipped
 
     # Text: the keys are appended to the hero's skins bank; each reference
     # carries the row its key lands on (the book reads by row).

@@ -1069,7 +1069,24 @@ shipped ones. Pick one on the hero-select page and start a run wearing it.
 **Trap.** Put every skin for one hero in ONE block's `skins` list: two blocks
 for the same hero in a mod would overwrite each other, and the emit refuses
 it. Two *mods* adding skins to the same hero do not merge yet; the last one
-applied wins. A co-op partner without the mod sees your new skin as Default.
+applied wins.
+
+**Playing online with people who don't have the mod.** The game tells other
+players which skin you wear by its position in the hero's skin list. A
+player without your mod doesn't have the added skins in their list. One
+player reported that their teammates without the mod could then not see or
+revive their hero. RSMM hasn't reproduced this yet. To avoid it, set
+`default = true` on one skin. That skin then replaces the hero's Default
+instead of being added after it. It gets no entry in the book and needs no
+`name`. Other players see the hero's normal Default, and you see your skin.
+
+```toml
+[[content]]
+kind = "skin"
+id   = "scarlet_crimson"
+hero = "Scarlet"
+skins = [ { id = "Crimson", tint = "#c41e1e", default = true } ]
+```
 
 ---
 
