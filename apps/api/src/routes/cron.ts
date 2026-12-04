@@ -31,8 +31,8 @@ function timingSafeEqualStr(a: string, b: string): boolean {
  * Telemetry retention. The privacy policy states that usage and crash reports
  * are deleted after 12 months, so something has to actually delete them —
  * a stated retention period with no job behind it is a false statement, not a
- * policy. Runs on the same daily tick as the scan drain because Vercel's Hobby
- * plan allows exactly one cron.
+ * policy. Runs on every scan-drain tick (every 10 minutes); the deletes are
+ * no-ops on all but the first tick past each cutoff.
  */
 const RETENTION_DAYS = 365;
 
@@ -79,9 +79,9 @@ const CRON_DRAIN_MAX = 3;
  * uploaded version whose VirusTotal analysis wasn't finished at upload time
  * would sit 'pending' forever (hidden by the fail-closed serve gate) once the
  * owner stopped watching. This endpoint gives the queue a drain independent of
- * that. Wired to a daily Vercel Cron backstop (Hobby caps crons at once/day;
- * see apps/api/vercel.json) — the fast path is the opportunistic kick on the
- * public browse endpoint (routes/mods.ts), which drains on organic traffic.
+ * that. Wired to a Vercel Cron every 10 minutes (apps/api/vercel.json, Pro
+ * plan); the GitHub Actions heartbeat that covered for Hobby's once-a-day cap
+ * (.github/workflows/scan-drain.yml) is disabled.
  *
  * Auth: Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`. We reject
  * anything else so the endpoint can't be used to trigger scans at will.
