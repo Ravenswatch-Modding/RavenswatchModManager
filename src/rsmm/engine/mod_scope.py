@@ -71,7 +71,7 @@ CLIENT_CALLS: frozenset[str] = frozenset({
 
 
 #: `[[content]]` kinds whose whole output is a presentation-only asset.
-CLIENT_KINDS: frozenset[str] = frozenset({"mesh"})
+CLIENT_KINDS: frozenset[str] = frozenset({"mesh", "animation"})
 
 
 _IDENT = r"[A-Za-z_]\w*"
@@ -127,6 +127,11 @@ def asset_is_client_only(decoded: str) -> bool:
     # A cooked mesh is a texture-style override that carries geometry: same
     # resource name, drawn on this machine only (collision is entity data).
     if name.endswith(".Geometry.gen"):
+        return True
+    # Materials and animation clips are skin data: how a hero looks and moves
+    # on this machine. Hit timing, root motion and hitboxes live in the
+    # entity's states (EntitySettings), which stay gameplay.
+    if name.endswith((".Material.gen", ".Animation.gen")):
         return True
     if p.startswith("Audio/") and name.endswith(".bank"):
         return True
@@ -327,9 +332,9 @@ def manifest_reasons(manifest: dict) -> list[str]:
     reasons = []
     content = manifest.get("content")
     if content:
-        # `kind = "mesh"` only cooks one .Geometry.gen over a shipped mesh: a
-        # presentation override (see asset_is_client_only). Anything else, or
-        # a malformed entry, is gameplay.
+        # `kind = "mesh"` / `"animation"` only cook one .Geometry.gen /
+        # .Animation.gen over a shipped one: a presentation override (see
+        # asset_is_client_only). Anything else, or a malformed entry, is gameplay.
         if not isinstance(content, list):
             content = [content]
         n = sum(1 for c in content if not (isinstance(c, dict) and c.get("kind") in CLIENT_KINDS))
