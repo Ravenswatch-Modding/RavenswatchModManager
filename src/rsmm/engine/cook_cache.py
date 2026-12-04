@@ -25,10 +25,11 @@ with a pointer to https://docs.rsmm.me/reverse-engineering/notes/.
 from __future__ import annotations
 
 import hashlib
+import sys
 from pathlib import Path
 
 from . import cooked, cooked_schemas
-from .paths import REPO_ROOT
+from .paths import REPO_ROOT, user_data_dir
 
 # Source extension -> cooked-asset class name. Authoritative mapping for the
 # "what should this become when cooked?" question. Cooked / encoded variants
@@ -72,7 +73,12 @@ def _class_by_magic(src_bytes: bytes) -> str | None:
 
 
 def _cache_dir() -> Path:
-    d = REPO_ROOT / ".rsmm" / "cook_cache"
+    # Frozen, REPO_ROOT is PyInstaller's _MEIPASS, wiped on exit: a cache there
+    # is empty on every run, so the desktop app recooked every asset each apply.
+    if getattr(sys, "frozen", False):
+        d = user_data_dir() / "asset_cook_cache"
+    else:
+        d = REPO_ROOT / ".rsmm" / "cook_cache"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
