@@ -362,22 +362,31 @@ def _load_manifest(mod_dir: Path) -> tuple[dict, list[str]]:
         return {}, [f"manifest.toml cannot be read ({e})"]
 
 
-def _cosmetic_entities(assets: Path, files: list[Path]) -> tuple[set[str], dict[str, str]]:
+def is_hero_entity(rel: str) -> bool:
+    """A hero entity file, which `entity_scope` can accept as looks only."""
+    return rel.startswith("EntitySettings/Heroes/") and rel.endswith(".EntitySettingsResource.gen")
+
+
+def _check_entities(ents: dict[str, bytes]) -> tuple[set[str], dict[str, str]]:
     """Hero entity files that only change looks (a skin, or a summon copy that
     differs only in meshes), per `entity_scope`; and why the others are not."""
+    if not ents:
+        return set(), {}
     from . import entity_scope
+    v = entity_scope.check(ents)
+    return v.accepted, v.reasons
+
+
+def _cosmetic_entities(assets: Path, files: list[Path]) -> tuple[set[str], dict[str, str]]:
     ents = {}
     for f in files:
         rel = f.relative_to(assets).as_posix()
-        if rel.startswith("EntitySettings/Heroes/") and rel.endswith(".EntitySettingsResource.gen"):
+        if is_hero_entity(rel):
             try:
                 ents[rel] = f.read_bytes()
             except OSError:
                 continue
-    if not ents:
-        return set(), {}
-    v = entity_scope.check(ents)
-    return v.accepted, v.reasons
+    return _check_entities(ents)
 
 
 def classify_mod_dir(mod_dir: Path) -> ScopeVerdict:
@@ -416,10 +425,14 @@ def classify_mod_dir(mod_dir: Path) -> ScopeVerdict:
     return verdict
 
 
-def classify_runtime(game_mod_dir: Path, decoded_assets: list[str]) -> ScopeVerdict:
+def classify_runtime(game_mod_dir: Path, decoded_assets: list[str],
+                     entities: dict[str, bytes] | None = None) -> ScopeVerdict:
     """Classify a mod as it is APPLIED to a game: its runtime folder under
     ``<game>/mods/`` (manifest + Lua the loader runs) and the decoded paths of
-    the asset overrides the apply journal records for it."""
+    the asset overrides the apply journal records for it. ``entities`` holds
+    the applied bytes of its hero entity files, by decoded path, so a skin's
+    entities count as looks the way `classify_mod_dir` counts them; one not
+    given (unreadable) is gameplay."""
     game_mod_dir = Path(game_mod_dir)
     manifest, reasons = _load_manifest(game_mod_dir)
     verdict = ScopeVerdict(str(manifest.get("mod", {}).get("id") or game_mod_dir.name))
@@ -432,8 +445,11 @@ def classify_runtime(game_mod_dir: Path, decoded_assets: list[str]) -> ScopeVerd
                 verdict.reasons.append(f"{lua.name} cannot be read")
                 continue
             verdict.reasons += [f"{lua.name}: {r}" for r in lua_reasons(text)]
+    cosmetic, entity_reasons = _check_entities(dict(entities or {}))
     for dec in decoded_assets:
-        if not asset_is_client_only(dec):
+        if dec in entity_reasons:
+            verdict.reasons.append(f"{dec} {entity_reasons[dec]}")
+        elif not asset_is_client_only(dec) and dec not in cosmetic:
             verdict.reasons.append(f"overrides game data ({dec})")
     verdict.reasons = sorted(set(verdict.reasons))
     return verdict

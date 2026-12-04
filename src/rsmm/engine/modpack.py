@@ -30,6 +30,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -221,7 +222,7 @@ def read_modpack(game_dir: Path) -> Modpack:
         active = {}
 
     from rsmm.engine.cipher import decode
-    from rsmm.engine.mod_scope import classify_runtime
+    from rsmm.engine.mod_scope import classify_runtime, is_hero_entity
 
     # Which mod each applied file belongs to, by decoded path.
     by_mod: dict[str, list[str]] = {}
@@ -239,7 +240,15 @@ def read_modpack(game_dir: Path) -> Modpack:
     for name in sorted(set(by_mod) | set(lua_dirs)):
         encoded_paths = by_mod.get(name, [])
         decoded = [decode(e.replace("\\", "/")) for e in encoded_paths]
-        verdict = classify_runtime(Path(game_dir) / "mods" / name, decoded)
+        # A skin's hero entity files are looks only when their applied bytes
+        # say so; one that cannot be read stays gameplay.
+        entities: dict[str, bytes] = {}
+        cooking = Path(game_dir) / COOKING_SUBDIR
+        for e, dec in zip(encoded_paths, decoded, strict=True):
+            if is_hero_entity(dec):
+                with suppress(OSError):
+                    entities[dec] = (cooking / e.replace("\\", "/")).read_bytes()
+        verdict = classify_runtime(Path(game_dir) / "mods" / name, decoded, entities)
         if verdict.client_only:
             client_only.append(name)
             continue
