@@ -30,6 +30,7 @@ export {
   RegistryDetailContentLayout,
 } from './components/registry-detail-layout';
 export { RegistryListingGallery, type RegistryMedia } from './components/registry-listing-gallery';
+export { RegistryBrowseTabs, type RegistryBrowseKind } from './components/registry-browse-tabs';
 export { RegistrySearchBar } from './components/registry-search-bar';
 export {
   RegistryResultsControls,

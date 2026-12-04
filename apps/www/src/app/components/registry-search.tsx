@@ -1,30 +1,27 @@
 'use client';
 
-import { RegistrySearchBar } from '@rsmm/ui';
+import { type RegistryBrowseKind, RegistryBrowseTabs, RegistrySearchBar } from '@rsmm/ui';
 import type { Route } from 'next';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { registrySearchParams } from '../../lib/registry-query';
 
-type BrowseKind = 'mods' | 'collections';
-
-function BrowseLinks({ kind, queryString = '' }: { kind: BrowseKind; queryString?: string }) {
+function BrowseLinks({
+  kind,
+  queryString = '',
+}: { kind: RegistryBrowseKind; queryString?: string }) {
   return (
-    <nav aria-label="Browse registry" className="flex items-center gap-5 whitespace-nowrap">
-      {(['mods', 'collections'] as const).map((item) => {
-        const path = item === 'mods' ? '/registry' : '/c';
-        return (
-          <Link
-            key={item}
-            href={(queryString ? `${path}?${queryString}` : path) as Route}
-            aria-current={item === kind ? 'page' : undefined}
-            className={`inline-flex min-h-10 items-center rounded font-fraktur text-2xl leading-none transition-colors ${item === kind ? 'text-parchment' : 'text-ash hover:text-white'}`}
-          >
-            {item === 'mods' ? 'Mods' : 'Collections'}
-          </Link>
-        );
-      })}
+    <nav aria-label="Browse registry">
+      <RegistryBrowseTabs
+        active={kind}
+        renderLink={(item, props) => {
+          const path = item === 'mods' ? '/registry' : '/c';
+          return (
+            <Link href={(queryString ? `${path}?${queryString}` : path) as Route} {...props} />
+          );
+        }}
+      />
     </nav>
   );
 }
@@ -35,7 +32,7 @@ export function RegistrySearch({
   filtersOpen,
   onOpenFilters,
 }: {
-  kind?: BrowseKind;
+  kind?: RegistryBrowseKind;
   activeFilters?: number;
   filtersOpen?: boolean;
   onOpenFilters?: () => void;
@@ -72,7 +69,7 @@ export function RegistrySearch({
   );
 }
 
-export function RegistrySearchFallback({ kind = 'mods' }: { kind?: BrowseKind }) {
+export function RegistrySearchFallback({ kind = 'mods' }: { kind?: RegistryBrowseKind }) {
   return (
     <>
       <BrowseLinks kind={kind} />
