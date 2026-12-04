@@ -1,4 +1,5 @@
 'use client';
+import { ApiTimeoutError } from '@rsmm/api-client';
 import { buttonVariants } from '@rsmm/ui';
 import { useState } from 'react';
 import { api } from '../../lib/api';
@@ -8,7 +9,7 @@ type Result = { slug: string; labelled: boolean; reasons: string[]; error?: stri
 /**
  * Runs the store's own "Private games only" check over every published mod
  * (new uploads are checked by themselves; this is for mods published before
- * the check existed). Batches of 10 until the API says there are no more.
+ * the check existed). One mod per request until the API says there are no more.
  */
 export function PrivateOnlyCheck() {
   const [running, setRunning] = useState(false);
@@ -22,12 +23,27 @@ export function PrivateOnlyCheck() {
     setChecked(0);
     const all: Result[] = [];
     try {
+      // One mod per request: a 200 MB mod can take most of the client's 30 s
+      // by itself, and ten in one batch timed out. A mod that still times out
+      // is listed as unread and the run moves on to the next one.
       let offset: number | null = 0;
       while (offset !== null) {
-        const page = await api.moderation.privateOnlyBackfill(offset);
-        all.push(...page.results);
+        const at: number = offset;
+        try {
+          const page = await api.moderation.privateOnlyBackfill(at, 1);
+          all.push(...page.results);
+          offset = page.next;
+        } catch (err) {
+          if (!(err instanceof ApiTimeoutError)) throw err;
+          all.push({
+            slug: `mod #${at + 1}`,
+            labelled: false,
+            reasons: [],
+            error: 'timed out',
+          });
+          offset = at + 1;
+        }
         setChecked(all.length);
-        offset = page.next;
       }
       setResults(all);
     } catch (err) {

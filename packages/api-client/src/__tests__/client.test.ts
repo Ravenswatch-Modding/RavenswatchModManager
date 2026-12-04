@@ -220,6 +220,22 @@ describe('error mapping', () => {
     expect(err.status).toBe(0);
     expect(err.message).toContain('timed out after 5ms');
   });
+
+  it('raises ApiTimeoutError when fetch rejects with the abort reason (browsers)', async () => {
+    const hang = vi.fn(
+      (_url: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        }),
+    ) as unknown as typeof fetch;
+    const api = createApiClient({
+      baseUrl: 'https://api.example.com',
+      fetch: hang,
+      timeoutMs: 5,
+      retries: 0,
+    });
+    expect(await api.mods.list().catch((e) => e)).toBeInstanceOf(ApiTimeoutError);
+  });
 });
 
 describe('retry policy', () => {

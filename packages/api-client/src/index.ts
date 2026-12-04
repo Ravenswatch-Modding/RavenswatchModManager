@@ -204,13 +204,10 @@ export function createApiClient(options: ApiClientOptions) {
         credentials: 'include',
       });
     } catch (err) {
-      if (
-        (err instanceof DOMException && err.name === 'AbortError') ||
-        (err instanceof Error && err.name === 'AbortError')
-      ) {
-        if (ctrl.signal.reason === 'timeout') {
-          throw new ApiTimeoutError(path, timeoutMs);
-        }
+      // Browsers reject with the abort reason itself (the string 'timeout'),
+      // not an AbortError: the signal says which it was either way.
+      if (ctrl.signal.aborted && ctrl.signal.reason === 'timeout') {
+        throw new ApiTimeoutError(path, timeoutMs);
       }
       throw err;
     } finally {
