@@ -1,6 +1,16 @@
 {
-  "generated": "2026-12-03",
+  "generated": "2026-12-04",
   "entries": [
+    {
+      "version": "",
+      "date": "2026-12-04",
+      "summary": "Faster apply: the desktop app keeps its asset cook cache between runs. The Private games only check counts translated text, VFX settings and skins that ship hero entity files as cosmetic.",
+      "highlights": [
+        "Applying mods is faster after the first time: the desktop app now keeps cooked assets between runs.",
+        "Mods that only add translated text, VFX settings or skins with their own hero files no longer get the Private games only label."
+      ],
+      "cli_version": 54
+    },
     {
       "version": "",
       "date": "2026-12-03",
@@ -502,18 +512,6 @@
         "Packed talent mods no longer fail to emit on the installing player's machine"
       ],
       "cli_version": 25
-    },
-    {
-      "version": "",
-      "date": "2026-11-01",
-      "summary": "Hero builder: one-byte flag fields can be set (bleed from a spawned bomb now respects armour plates); Hero tab writes lint-valid bases; Sun Wukong talents open again; greyed Save explains why",
-      "highlights": [
-        "Hero builder: set can now change one-byte flag fields (lets a bomb's bleed respect armour plates)",
-        "Editor Hero tab: heroes it creates no longer fail rsmm lint (base was written as Red_Update6)",
-        "Editor: Sun Wukong talent mods open again",
-        "Editor Hero tab: a greyed-out Save button now says why"
-      ],
-      "cli_version": 24
     }
   ]
 }
