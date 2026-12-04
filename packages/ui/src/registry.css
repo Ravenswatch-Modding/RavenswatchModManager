@@ -209,3 +209,28 @@
 .registry-content-tooltip>span{display:block;padding:.875rem 1rem;border-radius:.5rem;background:#000;box-shadow:0 8px 24px rgb(0 0 0/.5)}
 .registry-content-tooltip strong{display:block;margin-bottom:.25rem;color:hsl(var(--gilt));font-size:.8125rem;font-weight:600}
 .registry-content-tooltip--nsfw strong{color:hsl(337 47% 70%)}
+
+.registry-browse-tabs {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  white-space: nowrap;
+}
+.registry-browse-tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--icon-button-size, 40px);
+  border-radius: 0.25rem;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+  color: hsl(var(--ash));
+  transition: color 150ms;
+}
+.registry-browse-tab:hover,
+.registry-browse-tab[aria-current="page"],
+.registry-browse-tab[aria-pressed="true"] {
+  color: hsl(var(--text-title, 0 0% 100%));
+}

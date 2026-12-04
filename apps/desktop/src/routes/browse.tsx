@@ -1,5 +1,6 @@
 import { type ModListItem, hasPrivateOnlyTag, isPrivateOnlyTag } from '@rsmm/schemas';
 import {
+  RegistryBrowseTabs,
   RegistryFilterDialog,
   RegistryGridSkeleton,
   RegistryListingCard,
@@ -142,24 +143,11 @@ function BrowsePage() {
   return (
     <div className="space-y-app">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-5">
-          <button
-            type="button"
-            aria-pressed={tab === 'mods'}
-            className={`min-h-[var(--icon-button-size)] rounded font-fraktur text-2xl leading-none transition-colors duration-150 ${tab === 'mods' ? 'text-parchment' : 'text-ash hover:text-white'}`}
-            onClick={() => setTab('mods')}
-          >
-            {t('Mods')}
-          </button>
-          <button
-            type="button"
-            aria-pressed={tab === 'collections'}
-            className={`min-h-[var(--icon-button-size)] rounded font-fraktur text-2xl leading-none transition-colors duration-150 ${tab === 'collections' ? 'text-parchment' : 'text-ash hover:text-white'}`}
-            onClick={() => setTab('collections')}
-          >
-            {t('Collections')}
-          </button>
-        </div>
+        <RegistryBrowseTabs
+          active={tab}
+          onSelect={setTab}
+          labels={{ mods: t('Mods'), collections: t('Collections') }}
+        />
         <div className="min-w-[260px] flex-1">
           <RegistrySearchBar
             query={q}

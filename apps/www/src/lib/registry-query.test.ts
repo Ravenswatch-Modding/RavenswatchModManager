@@ -4,7 +4,7 @@ import {
   readRegistryQuery,
   registryFilterCount,
   registryFilterHref,
-  registrySearchHref,
+  registrySearchParams,
 } from './registry-query';
 
 describe('registry browse URLs', () => {
@@ -66,17 +66,18 @@ describe('registry browse URLs', () => {
     ).toBe('/registry?q=hero&sort=recent');
   });
   it('keeps filters when searching, escapes punctuation, and resets pagination', () => {
-    const href = registrySearchHref(
+    const params = registrySearchParams(
       'category=cosmetic&tags=hero&hidePrivateOnly=1&page=4',
       '  scarlet & snow  ',
     );
-    const result = readRegistryQuery(href.split('?')[1] ?? '');
+    const result = readRegistryQuery(params.toString());
     expect(result.query).toBe('scarlet & snow');
     expect(result.page).toBe(1);
+    expect(registrySearchParams('q=hero&page=4', 'hero').get('page')).toBe('4');
     expect(result.filters.category).toBe('cosmetic');
     expect(result.filters.tags).toEqual(['hero']);
     expect(result.filters.hidePrivateOnly).toBe(true);
-    expect(registrySearchHref('q=hero&page=4', '')).toBe('/registry');
+    expect(registrySearchParams('q=hero&page=4', '').toString()).toBe('');
   });
   it('counts every active modal filter', () => {
     expect(

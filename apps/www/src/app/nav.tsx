@@ -59,7 +59,6 @@ function NotificationBell() {
 const navLinks = [
   { href: '/' as const, label: 'Home' },
   { href: '/registry' as const, label: 'Registry' },
-  { href: '/c' as const, label: 'Collections' },
 ];
 
 const userMenuLinks = [
@@ -207,6 +206,7 @@ function UserMenu() {
 }
 
 function isActivePath(pathname: string, href: string): boolean {
+  if (href === '/registry' && (pathname === '/c' || pathname.startsWith('/c/'))) return true;
   if (href === '/') return pathname === '/';
   return pathname === href || pathname.startsWith(`${href}/`);
 }
