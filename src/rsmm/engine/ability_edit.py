@@ -521,12 +521,13 @@ def _preloaded(stem: str, vfx: str) -> None:
                                "pick a look the hero's own effects use")
 
 
-def _effect(ef: EntityFile, op: str, step: dict, seed: str) -> None:
+def _effect(ef: EntityFile, op: str, step: dict, seed: str, own_cache: bool) -> None:
     from . import hero_ability as HA
     vfx = str(step.get("value") or "")
     if not vfx.lower().endswith(".vfx.ot"):
         raise AbilityEditError(f"{op} needs value = <Settings\\...\\name.vfx.ot>")
-    _preloaded(ef.name, vfx)
+    if not own_cache:
+        _preloaded(ef.name, vfx)
     part = str(step[op])
     if op == "add_effect":
         if not step.get("donor") or not step.get("to"):
@@ -543,13 +544,16 @@ def _effect(ef: EntityFile, op: str, step: dict, seed: str) -> None:
 def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
           read=None, aliases: dict[bytes, str] | None = None,
           refs: dict[str, str] | None = None,
-          clip_lengths: dict[str, float] | None = None) -> Result:
+          clip_lengths: dict[str, float] | None = None,
+          own_cache: bool = False) -> Result:
     """Apply ``steps`` to ``files`` (entity stem -> bytes, the base family).
     ``aliases`` (alias GUID -> entity ref) lets an override reach an ancestor
     the entity inherits by alias (a hero written from scratch reaches
     Hero_Common and Character_Common only that way). ``refs`` (stem -> entity
     ref) names the files edited together, so the check reads each one's
-    EDITED bytes when another of them links to it."""
+    EDITED bytes when another of them links to it. ``own_cache``: the files
+    get a preload cache written for them (a hero written from scratch), which
+    lists any look an effect step brings in, so no shipped cache must."""
     read = read or CK._corpus_reader
     edits: dict[str, EntityFile] = {}
     #: (step, stem, part, {GUID: label}): links an override copied from a
@@ -667,7 +671,7 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
             elif op in ("add_physics", "set_physics", "remove_physics"):
                 _physics(ef, op, step)
             elif op in ("add_effect", "set_effect"):
-                _effect(ef, op, step, f"{seed}:{n}")
+                _effect(ef, op, step, f"{seed}:{n}", own_cache)
             elif op == "add_status":
                 _add_status(ef, step, f"{seed}:{n}")
             elif op == "read":

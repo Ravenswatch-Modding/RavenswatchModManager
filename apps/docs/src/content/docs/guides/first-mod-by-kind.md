@@ -196,7 +196,9 @@ remove_physics = "DEF.PHY.HatF"
 copies an effect part of the same file (same bone, same offset) under a new
 name, gives it a look and starts it from an animatic at `start` seconds. The
 look must be one the hero already loads, such as another of its own effects:
-anything else is refused, because it would load as nothing. The animatic
+anything else is refused, because it would load as nothing. A hero made with
+`frame` and no `base` writes its own preload list, so it can take any look a
+shipped preload list names, another hero's or a map's. The animatic
 needs at least one cine bloc of its own. Not yet seen in game.
 
 ```toml

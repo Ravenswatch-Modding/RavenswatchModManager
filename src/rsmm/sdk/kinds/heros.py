@@ -2300,7 +2300,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         src_stem = src_ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot")
         try:
             res = AE.apply({src_stem: src_raw}, [dict(st) for st in spec.get("edits") or []],
-                           main=src_stem, seed=f"{mod_id}:{hid}:entity:{eid}")
+                           main=src_stem, seed=f"{mod_id}:{hid}:entity:{eid}",
+                           own_cache=True)
         except AE.AbilityEditError as e:
             raise ContentError(f"hero {hid}: entities.{eid}: {e}") from e
         for w in res.warnings:
@@ -2457,7 +2458,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                            seed=f"{mod_id}:{hid}:edits", read=edit_read,
                            aliases={a.guid: a.stream for a in H.aliases(app)},
                            refs=edit_refs,
-                           clip_lengths=dict(own_clips.values()))
+                           clip_lengths=dict(own_clips.values()), own_cache=True)
         except AE.AbilityEditError as e:
             raise ContentError(f"hero {hid}: edits: {e}") from e
         main = res.files[scope]

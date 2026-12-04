@@ -2305,3 +2305,28 @@ def test_a_skin_wears_its_own_body_and_staff(tmp_path):
                  skins=[{"id": "Bad", "name": "Bad", "model": "art/body.glb"}])
     with pytest.raises(Exception, match="body of its own"):
         bad.emit(tmp_path / "bad")
+
+
+@needs_corpus
+def test_a_scratch_heros_effect_edit_is_preloaded_by_its_own_cache(tmp_path):
+    """`set_effect` on a hero written from scratch: no shipped cache preloads
+    the hero, but the cache it writes lists the new look. A look no shipped
+    cache lists is still refused."""
+    from rsmm.engine import ability_edit as AE
+    from rsmm.engine.entity_graph_edit import EntityFile
+    flames = "Settings\\Avalon\\Ambient_Flames_Small_01.vfx.ot"   # a map's look
+
+    def emit(look, out):
+        return heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "abilities": {"special": {"template": "Piper: Secondary"}},
+            "edits": [{"set_effect": "Fx_Secondary_Channel", "value": look}]}}), out)
+    files = emit(flames, tmp_path / "a")
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    ef = EntityFile(main.read_bytes(), "Hero_Solo")
+    assert AE._looks(ef, "Ability Secondary\\Fx_Secondary_Channel") == {flames}
+    cache = next(p for p in files if p.name == "Solo.herodef.UsedRscCache.ot").read_bytes()
+    assert f"FX|{flames}|oCScheduledVfxSettings".encode() in cache
+    with pytest.raises(ContentError, match="no shipped preload cache lists"):
+        emit("Settings\\Nowhere\\Not_A_Look.vfx.ot", tmp_path / "b")
