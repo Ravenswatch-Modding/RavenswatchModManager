@@ -4,6 +4,15 @@
     {
       "version": "",
       "date": "2026-12-04",
+      "summary": "The app no longer labels skins that ship hero entity files (such as Metal Legend) as changing the game",
+      "highlights": [
+        "The app no longer labels skins that ship hero entity files (such as Metal Legend) as changing the game"
+      ],
+      "cli_version": 55
+    },
+    {
+      "version": "",
+      "date": "2026-12-04",
       "summary": "Faster apply: the desktop app keeps its asset cook cache between runs. The Private games only check counts translated text, VFX settings and skins that ship hero entity files as cosmetic.",
       "highlights": [
         "Applying mods is faster after the first time: the desktop app now keeps cooked assets between runs.",
@@ -500,18 +509,6 @@
         "R.audio: mute any in-game sound — everything, a mixer category (music, voices, menus), a folder, or single events (FMOD export hooks, no game addresses). Multiselect config values now reach mod Lua and survive config rewrites."
       ],
       "loader_version": 51
-    },
-    {
-      "version": "",
-      "date": "2026-11-05",
-      "summary": "Item actions: items can reset cooldowns, upgrade talents, duplicate items and spawn consumables; editor support; two content-emit fixes",
-      "highlights": [
-        "Items can now DO things: an effects entry with `action` resets a cooldown, upgrades talents, duplicates an item or spawns consumables, once on pickup or on a trigger",
-        "The item editor has a \"+ Action\" row for them",
-        "A typo in a talent or item patch list no longer stops the whole apply for every mod",
-        "Packed talent mods no longer fail to emit on the installing player's machine"
-      ],
-      "cli_version": 25
     }
   ]
 }
