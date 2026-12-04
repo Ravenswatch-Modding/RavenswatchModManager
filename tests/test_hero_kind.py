@@ -2360,3 +2360,40 @@ def test_a_scratch_hero_lends_a_donors_part_with_what_it_reaches(tmp_path):
         emit([{"lend": "Event Defensive Ability Active"}], tmp_path / "b")
     with pytest.raises(ContentError, match="own system"):
         emit([{"lend": "Defensive Ability Controller", "from": "Piper"}], tmp_path / "c")
+
+
+@needs_corpus
+def test_a_lent_buttons_spawned_entity_reads_the_hero_and_gets_its_spawner_values(tmp_path):
+    """A lent spawner whose entity reads its donor's own button parts fires a
+    copy of the hero's own: Melusine's wave sizes its hit from her width and
+    lengths, which it now reads, live, from the hero's lent copies; her talent
+    reads are left alone. A lent spawner value (Piper's zone duration) sets its
+    number on that copy, not on a part of the hero."""
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine.entity_graph_edit import EntityFile
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": {"power": {"template": "Melusine: Secondary"},
+                      "special": {"template": "Piper: Secondary"}}}}), tmp_path)
+    main_ref = "Heroes\\Hero_Common\\Hero_Solo.entity.ot"
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    ef = EntityFile(main.read_bytes(), "Hero_Solo")
+    mine = {c.guid: c.name for c in ef.graph().components}
+    copies = {p.name.split(".")[0]: EG.parse(p.read_bytes(), p.name.split(".")[0])
+              for p in files if "_Lent" in p.name}
+    spawned = {c.name: AT.spawned_entity(c) for c in ef.graph().components
+               if c.cls == AT._SPAWNER}
+    wave = copies[spawned["Secondary Ability Spawner"].rsplit("\\", 1)[-1][:-10]]
+    reads = {c.name: c for c in wave.components if c.cls == AT._GET_VALUE}
+    for gv, part in (("Owner Width Get Value", "Secondary Ability Attack Width"),
+                     ("Owner Max Length Get Value", "Secondary Ability Attack Max Length")):
+        assert main_ref in reads[gv].literals
+        assert mine.get(reads[gv].refs[-1].guid) == part
+    assert "Heroes\\Hero_Melusine\\Hero_Melusine.entity.ot" in reads["Owner Skill Heal"].literals
+    zone = copies[spawned["Secondary Ability Zone Spawner Static"].rsplit("\\", 1)[-1][:-10]]
+    in_zone = {c.guid: c.name for c in zone.components}
+    sv = ef.component("Secondary Ability Duration Spawn Value")
+    assert [in_zone.get(pk.guid) for pk in AT.deep_picks(ef, sv, AT._children(ef))
+            if pk.guid not in mine] == ["Duration"]

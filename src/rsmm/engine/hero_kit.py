@@ -2139,6 +2139,82 @@ def reader(copies: list[Copy]):
     return lambda ref: CK._corpus_reader(src.get(ref, ref))
 
 
+def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[Copy],
+               read) -> bytes:
+    """``main`` (a hero written from scratch) with each lent spawner whose
+    shipped entity reads its donor's own button parts pointed at a copy of the
+    hero's own (``copies``), whose reads name the parts the lend copied
+    (ability_template._with_read_targets). Melusine's wave sizes its hit from
+    her width and lengths: spawned by another hero those reads found nothing,
+    and the wave hit no one (play test 2026-12-04). Reads of the donor's
+    talents are left to find nothing, as for a hero without those talents."""
+    from . import ability_template as AT
+    from .entity_graph_edit import EntityFile
+    ef = EntityFile(main, scope)
+    have = {c.name for c in ef.graph().components}
+    for c in list(ef.graph().components):
+        ent = AT.spawned_entity(c) if c.cls == AT._SPAWNER else None
+        heroes = {r["hero"] for r in owner_reads(ent) if r["own"]} if ent else set()
+        if len(heroes) != 1:
+            continue
+        dref = heroes.pop()
+        dstem = dref.rsplit("\\", 1)[-1].removesuffix(".entity.ot")
+        raw = read(dref)
+        if raw is None:
+            continue
+        reads: dict[str, str] = {}
+        for gv, t in AT.owner_read_targets(read, ent, EntityFile(raw, dstem)):
+            if not AT.lendable(t):
+                continue
+            name = next((n for n in (t.name, f"{t.name} ({dstem.removeprefix('Hero_')})")
+                         if n in have), None)
+            if name is None:
+                raise KitError(f"{c.name} spawns {ent}, which reads {dstem}'s {t.name!r}; "
+                               "the lend did not copy it")
+            reads[gv] = name
+        if not reads:
+            continue
+        # spawners of one entity (Piper's basic attack has five) share a copy
+        ref = next((k.ref for k in copies if k.source == ent and k.reads == reads), None)
+        if ref is None:
+            ref = f"Heroes\\{folder}\\Hero_{hid}_Lent{len(copies) + 1}.entity.ot"
+            copies.append(Copy(ent, ref, reads))
+        ef.set_value(c.name, "template[1]", ref)
+        _repoint_into_copy(ef, ent, ref, read)
+    return ef.to_bytes()
+
+
+def _repoint_into_copy(ef, ent: str, ref: str, read) -> None:
+    """Links of ``ef`` into shipped entity ``ent`` (a lent spawner value's
+    target: Piper's zone duration and radius) re-pointed at ``ref``, its copy,
+    whose GUIDs the hero kind restamps from ``ref`` (prop_cook)."""
+    from . import ability_template as AT
+    from . import hero_cook as H
+    from . import prop_cook as PC
+    from .entity_graph_edit import _E, _lstr
+    raw = read(ent)
+    if raw is None:
+        return
+    theirs = {c.guid for c in EG.parse(raw).components}
+    rel = H.entity_rel(ref)
+    old = ent.rsplit("\\", 1)[-1].removesuffix(".entity.ot") + "\\"
+    new = ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot") + "\\"
+    head = AT._picker_head(ef)
+    # a spawner value names the entity its target is in, too
+    for c in list(ef.graph().components):
+        if c.cls == "oCEntityCpntSpawnerValueSettings" and ent in c.literals:
+            ef.set_value(c.name, "template[1]", ref)
+    # An edit moves later spans in its own object, so scan again after each.
+    while True:
+        kids = AT._children(ef)
+        pk = next((pk for c in ef.graph().components
+                   for pk in AT.deep_picks(ef, c, kids) if pk.guid in theirs), None)
+        if pk is None:
+            return
+        ef.objects[pk.obj][pk.a:pk.b] = (head + PC.derive_guid(f"{rel}#{pk.guid.hex()}")
+                                         + _lstr(pk.path.replace(old, new)) + _E)
+
+
 def build_copy(copy: Copy, main: bytes, main_ref: str) -> bytes:
     """``copy``'s bytes: its source with each owner read aimed at this hero
     (``main``, its final gameplay entity at ``main_ref``)."""

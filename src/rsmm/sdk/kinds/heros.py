@@ -2371,6 +2371,14 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     # hero builder's kit, given donors of its own, run on its own states.
     kit_copies: list = []
     kit_resources: set[str] = set()
+    # A lent button's spawned entity that reads its donor's own parts fires
+    # as a copy of the hero's own (hero_kit.lent_reads).
+    from ...engine import hero_kit as HK
+    try:
+        main = HK.lent_reads(main, scope, hid=hid, folder=_SCRATCH_FOLDER,
+                              copies=kit_copies, read=read)
+    except HK.KitError as e:
+        raise ContentError(f"hero {hid}: {e}") from e
     if hooks or pets is not None:
         from ...engine import ability_edit as AE
         from ...engine import hero_kit as HK
@@ -2547,6 +2555,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 sw[l_mat] = mref
             _looks[id(c.look)] = sw
         c.data = _ES.replace_strings(c.data, _looks[id(c.look)], require_all=False)
+    copy_blobs: dict[str, bytes] = {}
     for c in kit_copies:
         if c.shipped:
             continue
@@ -2564,7 +2573,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             raise ContentError(f"hero {hid}: {e}") from e
         if c.data is None:
             blob = PC.restamp_entity_guids(blob, H.entity_rel(c.ref))
-        put(H.entity_rel(c.ref), _EA.group_class_runs(blob))
+        copy_blobs[c.ref] = _EA.group_class_runs(blob)
+        put(H.entity_rel(c.ref), copy_blobs[c.ref])
         art.append(f"EntitySettings|{c.ref}|oCEntitySettingsResource")
     for ref in (skin_ref, lowres_ref):
         entities[ref] = HF.skin_frame(alias, HF.guid(scope, ref), skin_values,
@@ -2723,24 +2733,25 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     put(RC.cache_path_for(_rel(hid)), RC.render(sorted(lines)))
     for ref in (skin_ref, lowres_ref, *alternate_refs):
         put(RC.cache_path_for(H.entity_rel(ref)), RC.render(sorted(lines - {_self_line(hid)})))
-    _check_scratch(hid, entities, app, H.Alias(alias, scope, main_ref), lines)
+    _check_scratch(hid, entities, app, H.Alias(alias, scope, main_ref), lines, copy_blobs)
     return written
 
 
 def _check_scratch(hid: str, entities: dict[str, bytes], app: str, own_alias,
-                   lines: set[str]) -> None:
+                   lines: set[str], copies: dict[str, bytes] | None = None) -> None:
     """Every file of a hero written from scratch, checked as a whole new file
     (engine/entity_check.py): it holds together, each link reaches a part it
     inherits (through parent paths AND aliases: its FX file reaches Hero_Common
     by alias) or one of its own files, each resource it names is preloaded.
     It has no original to vouch for its links, so nothing is waved through.
-    Errors stop the build; warnings are printed."""
+    Errors stop the build; warnings are printed. ``copies``: the entities of
+    its own it spawns, read for links into them, not checked here."""
     from ...engine import entity_check as CK
     from ...engine import hero_cook as H
     aliases = {a.guid: a.stream for a in H.aliases(app)}
     aliases[own_alias.guid] = own_alias.stream
     by_stem = {ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot"): blob
-               for ref, blob in entities.items()}
+               for ref, blob in {**(copies or {}), **entities}.items()}
 
     def read(ref: str):
         own = by_stem.get(ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot"))
