@@ -173,6 +173,17 @@ export default function SignUpPage() {
                 Sign in
               </Link>
             </p>
+            <p className="text-center text-xs text-muted-foreground">
+              By creating an account you agree to the{' '}
+              <Link className="underline hover:text-foreground" href="/terms">
+                Terms of Service
+              </Link>
+              . The{' '}
+              <Link className="underline hover:text-foreground" href="/privacy">
+                Privacy Policy
+              </Link>{' '}
+              explains how your data is used.
+            </p>
           </form>
         </CardContent>
       </Card>

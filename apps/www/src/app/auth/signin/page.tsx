@@ -150,6 +150,17 @@ function SignInInner() {
                 Sign up
               </Link>
             </p>
+            <p className="text-center text-xs text-muted-foreground">
+              Signing in with a provider for the first time creates an account under the{' '}
+              <Link className="underline hover:text-foreground" href="/terms">
+                Terms of Service
+              </Link>
+              . See the{' '}
+              <Link className="underline hover:text-foreground" href="/privacy">
+                Privacy Policy
+              </Link>{' '}
+              for how your data is used.
+            </p>
           </form>
         </CardContent>
       </Card>
