@@ -2305,3 +2305,98 @@ def test_a_skin_wears_its_own_body_and_staff(tmp_path):
                  skins=[{"id": "Bad", "name": "Bad", "model": "art/body.glb"}])
     with pytest.raises(Exception, match="body of its own"):
         bad.emit(tmp_path / "bad")
+
+
+_SOLO_FRAME = {"rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+               "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot"}
+_SOLO_CLIP = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+_SPIKE = "Heroes/Hero_Red/Hero_Red_Projectile_Spike"
+
+
+def _solo(tmp_path, **frame):
+    return heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
+        "frame": {**_SOLO_FRAME, **frame}}), tmp_path)
+
+
+def _solo_main(files):
+    from rsmm.engine import entity_graph as EG
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    return EG.parse(main.read_bytes(), "Hero_Solo")
+
+
+@needs_corpus
+@needs_install
+def test_a_scratch_button_set_to_none_is_cut_from_the_shared_base(tmp_path):
+    """`frame.abilities.dash = "none"`: the hero's dash controller points at no
+    state, as the base's empty slots do. Left out, Hero_Common's dash stays."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    def dash_state(files):
+        main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+        ef = EntityFile(main.read_bytes(), "Hero_Solo")
+        names = [c.name for c in ef.graph().components]
+        if "Dash Ability Controller" not in names:
+            return None
+        return next(f.text for f in EF.fields(ef.component("Dash Ability Controller"))
+                    if f.name == "ref_2")
+
+    assert dash_state(_solo(tmp_path / "a")) is None            # inherited, not written
+    off = dash_state(_solo(tmp_path / "b", abilities={"dash": "none"}))
+    assert off is not None and "(none)" in off
+    with pytest.raises(ContentError, match="a button is one of"):
+        _solo(tmp_path / "c", abilities={"nope": "none"})
+
+
+@needs_corpus
+@needs_install
+def test_a_scratch_anim_step_is_refused_not_dropped(tmp_path):
+    """A kit `anim` step swaps a clone's clip; on a scratch hero nothing would
+    swap it, so it is refused and points at the button's `clip`."""
+    ok = {"clip": _SOLO_CLIP, "duration": 0.9}
+    with pytest.raises(ContentError, match=r"frame\.abilities\.<slot>\.clip"):
+        _solo(tmp_path / "a", abilities={"power": {**ok, "steps": [{"anim": _SOLO_CLIP}]}})
+    with pytest.raises(ContentError, match=r"frame\.hooks\[0\]\.steps.*clip"):
+        _solo(tmp_path / "b", abilities={"power": ok}, hooks=[{
+            "when": "State Power Ability",
+            "steps": [{"repeat": 2, "steps": [{"anim": _SOLO_CLIP}]}]}])
+
+
+@needs_corpus
+@needs_install
+def test_frame_hooks_build_a_timeline_on_their_state(tmp_path):
+    files = _solo(tmp_path / "a", abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9}},
+                  hooks=[{"when": "State Power Ability", "steps": [{"fire": _SPIKE}]}])
+    g = _solo_main(files)
+    shots = [c.name for c in g.components if " Shot " in c.name and c.name.startswith("Kit ")]
+    assert shots, "the hook built no shot"
+    plain = _solo(tmp_path / "b", abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9}})
+    assert not [c for c in _solo_main(plain).components if c.name.startswith("Kit Talent")]
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("hooks,msg", [
+    ("State X", "list of"), ([], "list of"), (["State X"], "list of"),
+    ([{"steps": [{"wait": 1}]}], r"hooks\[0\]"),
+    ([{"when": "", "steps": [{"wait": 1}]}], r"hooks\[0\]"),
+    ([{"when": "State X", "steps": []}], r"hooks\[0\]"),
+    ([{"when": "State X", "steps": [{"wait": 1}], "replace": True}], r"hooks\[0\]"),
+])
+def test_bad_frame_hooks_are_refused(tmp_path, hooks, msg):
+    with pytest.raises(ContentError, match=msg):
+        _solo(tmp_path, hooks=hooks)
+
+
+@needs_corpus
+@needs_install
+def test_a_scratch_hero_refusal_names_the_frame_counterpart(tmp_path):
+    with pytest.raises(ContentError) as e:
+        heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
+            "frame": dict(_SOLO_FRAME), "kit": {}, "attacks": {}, "talents": {},
+            "transform": {}}), tmp_path)
+    msg = str(e.value)
+    assert "kit to frame.abilities" in msg and "frame.hooks" in msg
+    assert "attacks to frame.projectiles" in msg and "talents to frame.talents" in msg
+    assert "transform has no frame counterpart yet" in msg
+    assert "effects" not in msg and "albedo" not in msg      # only what was passed

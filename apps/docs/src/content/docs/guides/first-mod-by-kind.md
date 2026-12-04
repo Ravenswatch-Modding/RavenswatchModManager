@@ -1811,6 +1811,30 @@ icon_disabled = "Heroes\\Red\\Ability_WOLF_Special_Disabled.png"   # when its na
 A talent's `actions` also fire on `attack` and `trait` now, beside `dash`,
 `power`, `special`, `defense` and `ultimate`.
 
+A button set to `"none"` does nothing. The hero keeps no ability on it:
+
+```toml
+[content.frame.abilities]
+dash = "none"
+```
+
+Without a `dash` entry the hero keeps the shared base's dash. `"none"` points
+the button's controller at no state, as the base's empty slots are. It is not yet
+tested in game.
+
+`[[content.frame.hooks]]` hangs steps on any state, free of the buttons. It is
+the `kit.talents` of a clone. `when` is a state name and `steps` is a
+non-empty list, the same steps a button takes:
+
+```toml
+[[content.frame.hooks]]
+when  = "Event Dismounted Basic Attack Active Finisher"
+steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
+```
+
+An `anim` step is an error on a hero written from scratch. Set the button's
+animation with `clip` (`clip = "anim:<name>"` for one of your own).
+
 ##### Entities of its own
 
 `[content.frame.entities.<Id>]` makes an entity of the hero's own from a
@@ -1850,6 +1874,32 @@ edits = [
 
 A summon step's `look` (`{ albedo = "art/x.png" }`) is
 written for a from-scratch hero too.
+
+##### Moving a clone to a frame hero
+
+A hero with `base` is a clone. A hero with `frame` and no `base` is written
+from scratch. A scratch hero takes only `frame`, `name`, `description` and
+`memoirs`. Any other clone field is an error that names the `frame` key to use.
+Keep `base` for a clone: it still works.
+
+| Clone field | On a frame hero |
+|---|---|
+| `kit` | `frame.abilities` (per button: `clip`, `steps`), `frame.pets`, `frame.hooks` |
+| `kit.dash = "none"` | `frame.abilities.dash = "none"` |
+| `kit.talents` | `frame.hooks` |
+| `abilities` | `frame.edits` and `frame.entities` |
+| `attacks` | `frame.projectiles`, fired by a step `fire = "own:<id>"` |
+| `talents` | `frame.talents` |
+| `values` | `set` steps in `frame.edits` |
+| `skills` | the `name` and `description` of each button and talent |
+| `effects` | `frame.effects` |
+| `materials` | `frame.materials`, named `"mat:<Name>"` in `frame.edits` |
+| `model`, `albedo` | `frame.model`, `frame.albedo` |
+| `mra`, `normal` | `frame.materials.<Name>.mra` and `.normal`, on a named material, not the body |
+| `portrait` | `frame.portrait` |
+| `animations` | `frame.animations` (a new clip) and a button's `clip` |
+| `weapons` | `frame.weapon` |
+| `transform`, `placeholder`, `borrow`, `hide`, `references`, `outfits` | no frame counterpart yet |
 
 ---
 
