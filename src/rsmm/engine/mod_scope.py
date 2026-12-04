@@ -333,8 +333,8 @@ def manifest_reasons(manifest: dict) -> list[str]:
     content = manifest.get("content")
     if content:
         # `kind = "mesh"` / `"animation"` only cook one .Geometry.gen /
-        # .Animation.gen over a shipped one: a presentation override (see asset_is_client_only). Anything else, or
-        # a malformed entry, is gameplay.
+        # .Animation.gen over a shipped one: a presentation override (see
+        # asset_is_client_only). Anything else, or a malformed entry, is gameplay.
         if not isinstance(content, list):
             content = [content]
         n = sum(1 for c in content if not (isinstance(c, dict) and c.get("kind") in CLIENT_KINDS))
