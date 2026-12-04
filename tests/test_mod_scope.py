@@ -239,3 +239,16 @@ def test_runtime_classification_reads_lua_and_decoded_assets(tmp_path):
     mod = make_mod(tmp_path / "m", lua=SDK + 'R.log("x")')
     assert classify_runtime(mod, ["Audio/Music.bank"]).client_only
     assert not classify_runtime(mod, ["Definitions/Enemies/X.enemydef.ot"]).client_only
+
+
+@pytest.mark.skipif(__import__("rsmm.engine.corpus", fromlist=["x"]).source() == "none",
+                    reason="needs a game install or mirror")
+def test_runtime_classification_accepts_an_applied_skin_entity(tmp_path):
+    # A skin's hero entity files: looks only when the applied bytes say so,
+    # gameplay when they cannot be read (not handed in).
+    from rsmm.engine import corpus
+    skin = "EntitySettings/Heroes/Hero_Piper/Hero_Piper_Albino.entity.ot.EntitySettingsResource.gen"
+    cache = skin.replace(".ot.EntitySettingsResource.gen", ".UsedRscCache.ot")
+    mod = make_mod(tmp_path / "m")
+    assert classify_runtime(mod, [skin, cache], {skin: corpus.read(skin)}).client_only
+    assert not classify_runtime(mod, [skin, cache]).client_only
