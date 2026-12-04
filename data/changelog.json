@@ -2,6 +2,19 @@
   "generated": "2026-12-04",
   "entries": [
     {
+      "version": "6.2.2",
+      "date": "2026-12-04",
+      "summary": "Hero skins can wear their own meshes, new ability steps for bone physics and effects, a faster apply, and fewer mods wrongly marked Private games only.",
+      "highlights": [
+        "A skin can bring its own body and weapon meshes, or replace a hero's default look.",
+        "New ability steps add physics to hair, cloth or tails, and give an ability a new effect or another look.",
+        "Applying mods is faster after the first time: the desktop app keeps cooked assets between runs.",
+        "Cosmetic mods (skins, materials, animation clips, translated text, VFX settings) no longer get the Private games only label.",
+        "The mod page and website Mods and Collections tabs match the desktop app."
+      ],
+      "loader_version": 68
+    },
+    {
       "version": "",
       "date": "2026-12-04",
       "summary": "The app no longer labels skins that ship hero entity files (such as Metal Legend) as changing the game",
@@ -498,15 +511,6 @@
         "New R.audio SDK: mute everything, a mixer category (music, voices, menus), a sound folder, or single sounds",
         "New fmod-sounds config picker lists every sound from the installed game, including one list per hero",
         "Multi-choice mod settings now reach a mod's Lua and are no longer lost when a mod saves another setting"
-      ],
-      "loader_version": 51
-    },
-    {
-      "version": "",
-      "date": "2026-11-06",
-      "summary": "R.audio: mute any in-game sound — everything, a mixer category (music, voices, menus), a folder, or single events (FMOD export hooks, no game addresses). Multiselect config values now reach mod Lua and survive config rewrites.",
-      "highlights": [
-        "R.audio: mute any in-game sound — everything, a mixer category (music, voices, menus), a folder, or single events (FMOD export hooks, no game addresses). Multiselect config values now reach mod Lua and survive config rewrites."
       ],
       "loader_version": 51
     }
