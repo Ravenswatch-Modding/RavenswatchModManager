@@ -1268,8 +1268,8 @@ function buttonsCard() {
     text: SLOT_LABEL[s] || s, onclick: () => { S.slot = s; draw(); } })));
   const slot = S.slot, b = ab[slot];
   const kids = [tabs];
-  if (!b) {
-    kids.push(el("p", { class: "lead", text: `${SLOT_LABEL[slot] || slot} is not written: the button does nothing. Write it from data (a clip, hits at set times, steps), or lend a shipped hero's button whole.` }),
+  if (!b || b === "none") {
+    kids.push(el("p", { class: "lead", text: `${SLOT_LABEL[slot] || slot} ${b ? 'is set to "none"' : "is not written"}: the button does nothing. Write it from data (a clip, hits at set times, steps), or lend a shipped hero's button whole.` }),
       el("div", { class: "add" },
         el("button", { type: "button", class: "primary", text: "Write it from data", onclick: () => {
           ab[slot] = slot === "attack"

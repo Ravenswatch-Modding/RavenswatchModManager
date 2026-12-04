@@ -2400,3 +2400,22 @@ def test_a_scratch_hero_refusal_names_the_frame_counterpart(tmp_path):
     assert "attacks to frame.projectiles" in msg and "talents to frame.talents" in msg
     assert "transform has no frame counterpart yet" in msg
     assert "effects" not in msg and "albedo" not in msg      # only what was passed
+
+
+@needs_corpus
+@needs_install
+def test_a_frame_clone_hero_takes_a_none_button(tmp_path):
+    """`_frame_family` (a clone with `frame`) reads each button as a table;
+    `"none"` is skipped there and cuts the slot, as on a scratch hero."""
+    files = heros.emit("m", ContentDef(kind="hero", id="Self", fields={
+        "base": "Kintaro", "frame": {
+            "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "abilities": {"dash": "none"}}}), tmp_path / "assets")
+    assert any(p.name == "Hero_Self.entity.ot.EntitySettingsResource.gen" for p in files)
+    with pytest.raises(ContentError, match="a button is one of"):
+        heros.emit("m", ContentDef(kind="hero", id="Self", fields={
+            "base": "Kintaro", "frame": {
+                "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+                "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+                "abilities": {"nope": "none"}}}), tmp_path / "b")

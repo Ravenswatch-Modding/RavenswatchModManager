@@ -1890,16 +1890,21 @@ Keep `base` for a clone: it still works.
 | `abilities` | `frame.edits` and `frame.entities` |
 | `attacks` | `frame.projectiles`, fired by a step `fire = "own:<id>"` |
 | `talents` | `frame.talents` |
-| `values` | `set` steps in `frame.edits` |
+| `values` | `set` steps in `frame.edits`. See the note below the table. |
 | `skills` | the `name` and `description` of each button and talent |
-| `effects` | `frame.effects` |
-| `materials` | `frame.materials`, named `"mat:<Name>"` in `frame.edits` |
+| `effects` | no frame counterpart yet. A clone's `effects` tints the base's own effects. `frame.effects` defines new effects from `layers`. |
+| `materials` | no frame counterpart yet. A clone's `materials` retextures a shipped material by stem. `frame.materials` defines new named materials, used as `"mat:<Name>"` in `frame.edits`. |
 | `model`, `albedo` | `frame.model`, `frame.albedo` |
 | `mra`, `normal` | `frame.materials.<Name>.mra` and `.normal`, on a named material, not the body |
 | `portrait` | `frame.portrait` |
 | `animations` | `frame.animations` (a new clip) and a button's `clip` |
 | `weapons` | `frame.weapon` |
 | `transform`, `placeholder`, `borrow`, `hide`, `references`, `outfits` | no frame counterpart yet |
+
+A `set` step names a part of the hero's own entity, such as
+`"Power Ability Hit 1 Damage"`. No command lists those names for a frame hero
+before it is built. `rsmm entity-graph "Heroes\Hero_Common\Hero_Common.entity.ot"`
+lists the shared base's parts, which every frame hero starts from.
 
 ---
 

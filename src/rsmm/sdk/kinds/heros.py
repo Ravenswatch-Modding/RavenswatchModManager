@@ -1309,10 +1309,13 @@ _CLONE_TO_FRAME = {
     "abilities": "frame.edits and frame.entities",
     "attacks": "frame.projectiles, fired by a step `fire = \"own:<id>\"`",
     "talents": "frame.talents",
-    "values": "`set` steps in frame.edits",
+    "values": "`set` steps in frame.edits (no command lists a frame hero's part names "
+              "before it is built)",
     "skills": "the name and description of each frame.abilities button and frame.talents entry",
-    "effects": "frame.effects",
-    "materials": "frame.materials (named `mat:<Name>` in frame.edits)",
+    "effects": "has no frame counterpart yet for a tint (frame.effects defines new effects "
+               "from `layers`)",
+    "materials": "has no frame counterpart yet for retexturing a shipped material by stem "
+                 "(frame.materials defines new named materials, `mat:<Name>`)",
     "model": "frame.model",
     "albedo": "frame.albedo",
     "mra": "frame.materials.<Name>.mra (a named material, not the body)",
@@ -1428,8 +1431,9 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     if unknown:
         raise ContentError(
             f"hero {hid}: a hero written from scratch takes frame, name, description and "
-            "memoirs. Move " + "; ".join(
-                f"{k} to {_CLONE_TO_FRAME[k]}" if k in _CLONE_TO_FRAME
+            "memoirs. " + "; ".join(
+                (f"{k} {_CLONE_TO_FRAME[k]}" if _CLONE_TO_FRAME[k].startswith("has no")
+                 else f"{k} to {_CLONE_TO_FRAME[k]}") if k in _CLONE_TO_FRAME
                 else f"{k} has no frame counterpart yet" for k in unknown))
     rig = str(frame.get("rig") or "")
     mesh, material = str(frame.get("mesh") or ""), str(frame.get("material") or "")
@@ -2871,8 +2875,14 @@ def _frame_family(frame: dict, b, R, H, app: str, herodef: bytes, hero_alias: by
         # Buttons written from data (engine/hero_ability.py); their card text
         # appended to the base's bank as the hero's own keys.
         from ...engine import hero_ability as HA
-        abilities = []
+        abilities, off = [], []
         for slot, raw in (frame.get("abilities") or {}).items():
+            if raw == "none":
+                if slot not in HA.CONTROLLERS:
+                    raise ContentError(f"hero {hid}: frame.abilities.{slot}: a button is one "
+                                       f"of {', '.join(HA.CONTROLLERS)}")
+                off.append(str(slot))
+                continue
             raw = dict(raw)
             card = {k: raw.pop(k) for k in ("name", "description") if k in raw}
             word = HA.slot_word(str(slot))
@@ -2887,7 +2897,7 @@ def _frame_family(frame: dict, b, R, H, app: str, herodef: bytes, hero_alias: by
         main, fx, skin = HF.build_hero(
             read, scope=f"Hero_{hid}", fx_ref=R.entity_ref(fx_base), common_alias=common_alias,
             mesh=mesh, material=material, slots=slots, talents=talents,
-            abilities=abilities, seed=f"{mod_id}:{hid}")
+            abilities=abilities, off=off, seed=f"{mod_id}:{hid}")
     except HA.AbilityError as e:
         raise ContentError(f"hero {hid}: {e}") from e
     except HF.FrameError as e:

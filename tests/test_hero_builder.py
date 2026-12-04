@@ -215,3 +215,15 @@ def test_a_saved_hero_is_handed_to_the_web_editor_as_a_download(mods):
     got = HB._save(_req(mods, {"mod": "m", "block": "Nyx", "hero": _block(mods)}))
     assert got["mod"] == "m"
     assert got["saved"] == str(mods / "m" / "manifest.toml")    # <mods>/<id>/manifest.toml
+
+
+def test_a_none_button_passes_the_check_and_survives_a_save(mods):
+    nyx = _block(mods)
+    nyx["frame"]["abilities"]["dash"] = "none"
+    assert HB.problems(nyx, mods / "m") == []
+    HB._save(_req(mods, {"mod": "m", "block": "Nyx", "hero": nyx}))
+    assert _block(mods)["frame"]["abilities"]["dash"] == "none"
+    again = HB._heroes(_req(mods, mod="m"))["heroes"][0]
+    assert again["frame"]["abilities"]["dash"] == "none"
+    nyx["frame"]["abilities"]["dash"] = 3
+    assert any("dash" in p and "none" in p for p in HB.problems(nyx, mods / "m"))
