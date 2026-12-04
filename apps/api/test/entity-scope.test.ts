@@ -2,7 +2,14 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import table from '../../../data/entity_scope.json';
-import { EntityFile, type EntityTable, checkEntities, entityKey } from '../src/entity-scope.js';
+import {
+  EntityFile,
+  type EntityTable,
+  MAX_ENTITY_BYTES,
+  PRESENTATION_CLASSES,
+  checkEntities,
+  entityKey,
+} from '../src/entity-scope.js';
 
 const T = table as unknown as EntityTable;
 const GEN = '.entity.ot.EntitySettingsResource.gen';
@@ -38,6 +45,11 @@ describe('entity scope', () => {
     );
   });
 
+  it('does not read a file larger than any hero entity', () => {
+    const v = checkEntities(new Map([[SKIN, Buffer.alloc(MAX_ENTITY_BYTES + 1)]]));
+    expect(v.reasons.get(SKIN)).toBe('is larger than any hero entity the check reads');
+  });
+
   it.skipIf(!HEROES || !existsSync(HEROES))(
     'digests every shipped hero entity as the Python table does',
     () => {
@@ -66,4 +78,26 @@ describe('entity scope', () => {
     const raw = readFileSync(join(HEROES, 'Hero_Piper', `Hero_Piper_Albino${GEN}`));
     expect(checkEntities(new Map([[SKIN, raw]])).accepted.has(SKIN)).toBe(true);
   });
+
+  it.skipIf(!HEROES || !existsSync(HEROES))(
+    'rejects a skin whose component vector leaves out a gameplay record',
+    () => {
+      const raw = readFileSync(join(HEROES, 'Hero_Piper', `Hero_Piper_Albino${GEN}`));
+      const f = new EntityFile(raw, T.slots, new Set(T.event_safe));
+      const trailer = f.sections[f.sections.length - 1] as Buffer;
+      const o = trailer.indexOf(Buffer.from([0x11, 0x11, 0xbb, 0xaa])) + 8;
+      const count = trailer.readUInt32LE(o);
+      const gone = (f.components.find((c) => !PRESENTATION_CLASSES.has(c.cls))?.index ?? 0) - 1;
+      const ids: number[] = [];
+      for (let k = 0; k < count; k++) ids.push(trailer.readUInt32LE(o + 4 + 4 * k));
+      const kept = ids.filter((x) => x !== gone);
+      const vec = Buffer.alloc(4 + 4 * kept.length);
+      vec.writeUInt32LE(kept.length);
+      kept.forEach((x, k) => vec.writeUInt32LE(x, 4 + 4 * k));
+      const nt = Buffer.concat([trailer.subarray(0, o), vec, trailer.subarray(o + 4 + 4 * count)]);
+      const at = raw.lastIndexOf(trailer);
+      const mod = Buffer.concat([raw.subarray(0, at), nt, raw.subarray(at + trailer.length)]);
+      expect(checkEntities(new Map([[SKIN, mod]])).accepted.has(SKIN)).toBe(false);
+    },
+  );
 });

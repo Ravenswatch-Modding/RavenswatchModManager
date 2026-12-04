@@ -8,6 +8,7 @@ import pytest
 
 from rsmm.engine import corpus
 from rsmm.engine import entity_scope as ES
+from rsmm.engine.entity_append import component_vector
 
 GEN = ".entity.ot.EntitySettingsResource.gen"
 SKIN = "EntitySettings/Heroes/Hero_Piper/Hero_Piper_Albino" + GEN
@@ -78,6 +79,27 @@ def test_summon_copy_at_a_new_path_matches_its_twin():
     b = bytearray(raw)
     b[_gameplay_byte(raw)] ^= 1
     assert copy in ES.check({copy: bytes(b)}).reasons
+
+
+def test_oversized_file_is_gameplay_unread():
+    v = ES.check({SKIN: bytes(ES.MAX_BYTES + 1)})
+    assert v.reasons[SKIN] == "is larger than any hero entity the check reads"
+
+
+@needs_game
+def test_component_left_out_of_the_vector_is_gameplay():
+    """Every record still matches, but the game no longer attaches one."""
+    raw = corpus.read(SKIN)
+    f = ES.EntityFile(raw)
+    trailer = f.cf.sections[-1].payload
+    o, ids = component_vector(trailer)
+    gone = next(c.index - 1 for c in f.components if c.cls not in ES.PRESENTATION_CLASSES)
+    kept = [x for x in ids if x != gone]
+    new = (trailer[:o] + len(kept).to_bytes(4, "little")
+           + b"".join(x.to_bytes(4, "little") for x in kept) + trailer[o + 4 + 4 * len(ids):])
+    at = raw.rfind(trailer)
+    v = ES.check({SKIN: raw[:at] + new + raw[at + len(trailer):]})
+    assert SKIN not in v.accepted and SKIN in v.reasons
 
 
 @needs_game

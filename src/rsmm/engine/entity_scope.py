@@ -52,8 +52,15 @@ the game. Regenerate the table after every game patch:
 ``python -m rsmm.engine.entity_scope --write`` (``--check`` when the game is
 present).
 
+The records compared must be the ones the game attaches: the entity's
+component vector (``entity_append.component_vector``) must name exactly the
+file's component records, as it does in every shipped hero entity. A record
+left out of it is never attached, so a file that drops a gameplay component
+from the vector would otherwise compare equal to the original.
+
 Fails closed: a file that cannot be parsed, a record with no shipped
-counterpart, or anything outside ``EntitySettings/Heroes/`` stays gameplay.
+counterpart, a file over ``MAX_BYTES``, or anything outside
+``EntitySettings/Heroes/`` stays gameplay.
 """
 
 from __future__ import annotations
@@ -68,10 +75,14 @@ from pathlib import Path
 
 from . import cooked
 from . import entity_graph as EG
+from .entity_append import component_vector
 from .paths import DATA_DIR
 
 TABLE_PATH = DATA_DIR / "entity_scope.json"
 TABLE_VERSION = 3
+#: Larger than any shipped hero entity (1.3 MB) by 3x; a bigger file is not
+#: read at all, which bounds the walk (``MAX_ENTITY_BYTES`` in the store).
+MAX_BYTES = 4 * 1024 * 1024
 
 #: Component classes that only draw, animate or play sound on this machine.
 PRESENTATION_CLASSES: frozenset[str] = frozenset({
@@ -147,6 +158,7 @@ class EntityFile:
                 self.components.append(c)
         self._comp = {c.index for c in self.components}
         self._memo: dict[int, bytes | None] = {}
+        self._event_memo: dict[int, bool] = {}
         self._loose: list[str] | None = None
         # Event-safe targets this file adds itself (its own sound/VFX).
         self.own_safe = {c.guid for c in self.components if c.cls in EVENT_SAFE_CLASSES}
@@ -160,6 +172,7 @@ class EntityFile:
         if event_safe is not None:
             self.event_safe = event_safe
         self._memo.clear()
+        self._event_memo.clear()
         self._loose = None
 
     def parents(self) -> list[str]:
@@ -185,6 +198,11 @@ class EntityFile:
         return None
 
     def _cosmetic_event(self, si: int) -> bool:
+        if si not in self._event_memo:
+            self._event_memo[si] = self._cosmetic_event_uncached(si)
+        return self._event_memo[si]
+
+    def _cosmetic_event_uncached(self, si: int) -> bool:
         p = self.cf.sections[si].payload
         cls = self._cls_of(p)
         if cls == _VFX_BLOC:
@@ -349,7 +367,13 @@ class EntityFile:
 
     def records(self) -> list[tuple[str, str]]:
         """``(key, digest)`` of every non-presentation record: the key is the
-        overridden component's GUID for an override, else the record's own."""
+        overridden component's GUID for an override, else the record's own.
+
+        Raises unless the component vector attaches exactly these records."""
+        _o, ids = component_vector(self.cf.sections[-1].payload)
+        active = {x + 1 for x in ids}
+        if len(active) != len(ids) or active != self._comp:
+            raise ValueError("component vector does not attach exactly the component records")
         return sorted(((c.override.guid if c.override else c.guid).hex(), self.digest(c))
                       for c in self.components if c.cls not in PRESENTATION_CLASSES)
 
@@ -562,6 +586,9 @@ def check(entity_files: dict[str, bytes], table: dict | None = None) -> EntityVe
     keys: dict[str, str] = {}
     twin: dict[str, str] = {}
     for p in sorted(entity_files):
+        if len(entity_files[p]) > MAX_BYTES:
+            v.reasons[p] = "is larger than any hero entity the check reads"
+            continue
         k = entity_key(p.removeprefix("EntitySettings/"))
         if k is None or not k.startswith(_HEROES):
             v.reasons[p] = "is not a hero entity"

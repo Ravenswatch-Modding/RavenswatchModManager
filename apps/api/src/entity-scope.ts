@@ -30,7 +30,7 @@ export interface EntityTable {
 const TABLE_VERSION = 3;
 const TABLE = tableJson as unknown as EntityTable;
 
-const PRESENTATION_CLASSES = new Set([
+export const PRESENTATION_CLASSES: ReadonlySet<string> = new Set([
   'oCEntityCpnt3dGraphicObjectSettings',
   'oCEntityCpntAnimSkeletonSettings',
   'oCEntityCpntPhysicSkeletonAnimSettings',
@@ -52,6 +52,9 @@ const GEN = '.ot.EntitySettingsResource.gen';
 const BEGIN = Buffer.from([0x11, 0x11, 0xbb, 0xaa]);
 const END = Buffer.from([0x22, 0x22, 0xbb, 0xaa]);
 const COOKED = Buffer.from('Cooked');
+/** Larger than any shipped hero entity (1.3 MB) by 3x; a bigger file is not
+ *  read at all, which bounds the walk (`MAX_BYTES` in the Python module). */
+export const MAX_ENTITY_BYTES = 4 * 1024 * 1024;
 
 /** `Heroes\Hero_X\Y.entity.ot` (or a mod's path to its cooked file) as
  *  `heroes/hero_x/y.entity`; null when it is not an entity path. */
@@ -194,6 +197,19 @@ function componentAt(
 
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
+/** The entity's component vector: the sub-object ids it attaches
+ *  (rsmm.engine.entity_append.component_vector). */
+function componentIds(trailer: Buffer): number[] {
+  const i = trailer.indexOf(BEGIN);
+  if (i < 0) throw new Error('entity trailer has no nested BEGIN');
+  const o = i + 8;
+  const count = u32(trailer, o);
+  if (o + 4 + 4 * count > trailer.length) throw new Error('component vector runs past');
+  const ids: number[] = [];
+  for (let k = 0; k < count; k++) ids.push(u32(trailer, o + 4 + 4 * k));
+  return ids;
+}
+
 /** The entity's parent references (rsmm.engine.entity_components.parents). */
 function parentPaths(trailer: Buffer): string[] {
   const i = trailer.indexOf(BEGIN);
@@ -254,6 +270,7 @@ export class EntityFile {
   private refmap: (k: string) => string = (k) => k;
   private readonly comp = new Set<number>();
   private readonly memo = new Map<number, string | null>();
+  private readonly eventMemo = new Map<number, boolean>();
   private readonly ownSafe: Set<string>;
   private looseCache: string[] | null = null;
 
@@ -308,6 +325,15 @@ export class EntityFile {
   }
 
   private cosmeticEvent(si: number): boolean {
+    let r = this.eventMemo.get(si);
+    if (r === undefined) {
+      r = this.cosmeticEventUncached(si);
+      this.eventMemo.set(si, r);
+    }
+    return r;
+  }
+
+  private cosmeticEventUncached(si: number): boolean {
     const p = this.sections[si] as Buffer;
     const cls = this.clsOf(p);
     if (cls === VFX_BLOC) return true;
@@ -390,12 +416,26 @@ export class EntityFile {
 
   private form(p: Buffer, emitFrom = 0): Buffer {
     const out: Buffer[] = [];
-    const lit = (s: string) => out.push(Buffer.from(s, 'utf8'));
+    // Raw bytes go out as one view per run, not one per byte.
+    let run = -1;
+    let runEnd = -1;
+    const flush = () => {
+      if (run >= 0) out.push(p.subarray(run, runEnd));
+      run = -1;
+    };
+    const lit = (s: string) => {
+      flush();
+      out.push(Buffer.from(s, 'utf8'));
+    };
     for (const tok of this.scan(p)) {
       if (tok[1] < emitFrom) continue;
       switch (tok[0]) {
         case 'byte':
-          out.push(p.subarray(tok[1], tok[1] + 1));
+          if (run < 0 || runEnd !== tok[1]) {
+            flush();
+            run = tok[1];
+          }
+          runEnd = tok[1] + 1;
           break;
         case 'begin':
           lit(`{${tok[2]}|`);
@@ -447,6 +487,7 @@ export class EntityFile {
         }
       }
     }
+    flush();
     return Buffer.concat(out);
   }
 
@@ -486,7 +527,24 @@ export class EntityFile {
     return this.looseCache;
   }
 
+  /** Throws unless the component vector attaches exactly this file's
+   *  component records: a record left out of it is never attached, so the
+   *  records compared would not be the ones the game uses. Every shipped hero
+   *  entity attaches all of its records. */
+  private checkVector(): void {
+    const ids = componentIds(this.sections[this.sections.length - 1] as Buffer);
+    const active = new Set(ids.map((x) => x + 1));
+    if (
+      active.size !== ids.length ||
+      active.size !== this.comp.size ||
+      [...active].some((si) => !this.comp.has(si))
+    ) {
+      throw new Error('component vector does not attach exactly the component records');
+    }
+  }
+
   records(): [string, string][] {
+    this.checkVector();
     const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
     return this.components
       .filter((c) => !PRESENTATION_CLASSES.has(c.cls))
@@ -543,6 +601,10 @@ export function checkEntities(
   const keys = new Map<string, string>();
   const twin = new Map<string, string>();
   for (const p of [...entityFiles.keys()].sort()) {
+    if ((entityFiles.get(p) as Buffer).length > MAX_ENTITY_BYTES) {
+      v.reasons.set(p, 'is larger than any hero entity the check reads');
+      continue;
+    }
     const k = entityKey(p.startsWith('EntitySettings/') ? p.slice('EntitySettings/'.length) : p);
     if (k === null || !k.startsWith(HEROES)) {
       v.reasons.set(p, 'is not a hero entity');
