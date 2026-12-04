@@ -83,6 +83,13 @@ def test_corpus_cache_escapes_the_bundle(monkeypatch, tmp_path):
     assert corpus_cache._cache_dir() == tmp_path / "userdata" / ".corpus_cache"
 
 
+def test_asset_cook_cache_escapes_the_bundle(monkeypatch, tmp_path):
+    monkeypatch.setenv("RSMM_DATA_DIR", str(tmp_path / "userdata"))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    from rsmm.engine import cook_cache
+    assert cook_cache._cache_dir() == tmp_path / "userdata" / "asset_cook_cache"
+
+
 def test_corpus_cache_walks_a_root_once_per_process(monkeypatch, tmp_path):
     from rsmm.engine import corpus_cache
     monkeypatch.setattr(corpus_cache, "_memo", {})
