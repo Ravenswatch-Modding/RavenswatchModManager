@@ -73,8 +73,11 @@ export function isClientOnlyAsset(decoded: string): boolean {
   if (name.endsWith('.Geometry.gen')) return true;
   // Skin data: how a hero looks and moves here. Timing and hitboxes are entity data.
   if (name.endsWith('.Material.gen') || name.endsWith('.Animation.gen')) return true;
+  // Particle effects: what is drawn. Damage and hit areas are entity data.
+  if (name.endsWith('.ScheduledVfxSettings.gen')) return true;
   if (p.startsWith('Audio/') && name.endsWith('.bank')) return true;
-  return p.startsWith('Text/') && name.endsWith('.LocalText.gen');
+  // A text bank ships one file per language: `.LocalText.gen.LangEN`, ...
+  return p.startsWith('Text/') && /\.LocalText\.gen(\.Lang[A-Za-z-]+)?$/.test(name);
 }
 
 /** Lua with comments removed; string literals kept (requires live in them). */
