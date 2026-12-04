@@ -66,6 +66,19 @@ async function purgeExpiredSharedLogs(): Promise<number> {
   return rows.length;
 }
 
+/**
+ * Session retention. Better Auth refuses an expired session but never deletes
+ * the row, so its IP address and user-agent would outlive the session forever —
+ * the privacy policy says they are deleted when the session expires.
+ */
+async function purgeExpiredSessions(): Promise<number> {
+  const rows = await getDb()
+    .delete(schema.sessions)
+    .where(lt(schema.sessions.expiresAt, new Date()))
+    .returning({ id: schema.sessions.id });
+  return rows.length;
+}
+
 // How many queue items one cron invocation drains. Each drainOnce holds the
 // VirusTotal budget for the length of a scan and bails on a 429, so a small
 // batch clears a backlog over successive ticks without blowing the free-tier
@@ -108,6 +121,12 @@ cronRouter.get('/scan-drain', async (c) => {
     if (purged.sharedLogs) log.info('cron shared-log purge', { deleted: purged.sharedLogs });
   } catch (err) {
     log.error('cron shared-log purge failed', { err: errString(err) });
+  }
+  try {
+    const sessions = await purgeExpiredSessions();
+    if (sessions) log.info('cron session purge', { deleted: sessions });
+  } catch (err) {
+    log.error('cron session purge failed', { err: errString(err) });
   }
 
   try {

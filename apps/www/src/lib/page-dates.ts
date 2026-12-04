@@ -11,17 +11,18 @@
  */
 export const PAGE_UPDATED: Record<string, { date: string; dir: string }> = {
   '': { date: '2026-11-30', dir: '.' },
-  '/download': { date: '2026-11-23', dir: 'download' },
-  '/registry': { date: '2026-11-19', dir: 'registry/(list)' },
-  '/c': { date: '2026-11-19', dir: 'c' },
+  '/download': { date: '2026-12-01', dir: 'download' },
+  '/registry': { date: '2026-12-03', dir: 'registry/(list)' },
+  '/c': { date: '2026-12-03', dir: 'c' },
   '/guides': { date: '2026-10-28', dir: 'guides' },
   '/modding': { date: '2026-11-24', dir: 'modding' },
   '/about': { date: '2026-11-23', dir: 'about' },
   '/changelog': { date: '2026-12-01', dir: 'changelog' },
   '/contact': { date: '2026-11-23', dir: 'contact' },
-  '/privacy': { date: '2026-11-25', dir: 'privacy' },
-  '/legal': { date: '2026-11-25', dir: 'legal' },
-  '/dmca': { date: '2026-11-23', dir: 'dmca' },
+  '/privacy': { date: '2026-12-04', dir: 'privacy' },
+  '/terms': { date: '2026-12-05', dir: 'terms' },
+  '/legal': { date: '2026-12-04', dir: 'legal' },
+  '/dmca': { date: '2026-12-04', dir: 'dmca' },
 };
 
 /** The later of `a` and every parseable date in `rest`; undefined-safe. */

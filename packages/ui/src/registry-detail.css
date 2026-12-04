@@ -902,8 +902,12 @@ a.mod-author-card-name:hover {
   padding-block: 12px;
   color: var(--mod-muted);
 }
-.mod-section-nav a:hover {
+.mod-section-nav a:hover,
+.mod-section-nav a[aria-current='page'] {
   color: hsl(var(--parchment));
+}
+.mod-section-nav a[aria-current='page'] {
+  box-shadow: inset 0 -2px 0 hsl(var(--crimson));
 }
 .mod-section-nav a:last-child {
   margin-left: auto;
