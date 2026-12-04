@@ -80,12 +80,12 @@ export function registryFilterHref(query: string, filters: RegistryFilters): Rou
   return registryHref(params);
 }
 
-export function registrySearchHref(query: string, value: string): Route {
+export function registrySearchParams(query: string, value: string) {
   const params = new URLSearchParams(query);
-  params.delete('page');
+  if (value.trim() !== (params.get('q') ?? '')) params.delete('page');
   if (value.trim()) params.set('q', value.trim());
   else params.delete('q');
-  return registryHref(params);
+  return params;
 }
 
 export function registryFilterCount(filters: RegistryFilters): number {

@@ -29,15 +29,6 @@
   padding: 24px 40px 16px;
   scroll-margin-top: calc(var(--site-header-height, 61px) + 8px);
 }
-.registry-browse-bar h1 {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 1.375rem;
-  font-weight: 700;
-  line-height: 1.3;
-}
 .registry-browse-bar .registry-search-slot {
   width: 100%;
 }
@@ -110,8 +101,14 @@
   .registry-results {
     padding: 24px 20px 12px;
   }
-  .registry-browse-bar h1 {
-    font-size: 1.125rem;
+}
+@media (max-width: 480px) {
+  .registry-browse-bar {
+    height: auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .registry-browse-bar > :last-child {
+    justify-self: start;
   }
 }
 @media (prefers-reduced-motion: reduce) {

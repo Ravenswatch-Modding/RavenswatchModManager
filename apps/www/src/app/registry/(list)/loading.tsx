@@ -1,5 +1,5 @@
 import { RegistryGridSkeleton } from '@rsmm/ui';
-import './registry.css';
+import '../../components/registry-browse.css';
 
 /**
  * Scoped to the `/registry` list by the `(list)` route group on purpose.

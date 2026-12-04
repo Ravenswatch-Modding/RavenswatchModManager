@@ -25,7 +25,7 @@ import {
 import { ListingCard } from '../../components/listing-card';
 import { RegistrySearch, RegistrySearchFallback } from '../../components/registry-search';
 import { type RegistryFacet, RegistryFilterDialog } from './registry-filters';
-import './registry.css';
+import '../../components/registry-browse.css';
 
 type View = 'grid' | 'list';
 const VIEW_KEY = 'rsmm:registry-view';
@@ -43,7 +43,7 @@ function RegistryFallback() {
   return (
     <main className="registry-explore">
       <div className="registry-browse-bar">
-        <h1>Explore mods</h1>
+        <h1 className="sr-only">Explore mods</h1>
         <RegistrySearchFallback />
         <div className="registry-toolbar-controls-placeholder" aria-hidden />
       </div>
@@ -145,7 +145,7 @@ function RegistryInner() {
   return (
     <main className="registry-explore">
       <header className="registry-browse-bar">
-        <h1 title={heading}>{heading}</h1>
+        <h1 className="sr-only">{heading}</h1>
         <RegistrySearch
           activeFilters={activeFilters}
           filtersOpen={filtersOpen}
