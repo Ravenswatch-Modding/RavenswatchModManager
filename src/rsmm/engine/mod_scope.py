@@ -133,9 +133,15 @@ def asset_is_client_only(decoded: str) -> bool:
     # entity's states (EntitySettings), which stay gameplay.
     if name.endswith((".Material.gen", ".Animation.gen")):
         return True
+    # Particle effects: colour, shape and timing of what is drawn. Damage and
+    # hit areas are entity data, so a recoloured VFX changes nothing in play.
+    if name.endswith(".ScheduledVfxSettings.gen"):
+        return True
     if p.startswith("Audio/") and name.endswith(".bank"):
         return True
-    return p.startswith("Text/") and name.endswith(".LocalText.gen")
+    # A text bank ships one file per language: `.LocalText.gen.LangEN`, ...
+    lang_bank = re.search(r"\.LocalText\.gen(\.Lang[A-Za-z-]+)?$", name)
+    return p.startswith("Text/") and lang_bank is not None
 
 
 # ---- Lua --------------------------------------------------------------------

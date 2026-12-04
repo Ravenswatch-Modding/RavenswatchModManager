@@ -239,6 +239,26 @@
     {
       "path": "3D/Characters/Heroes/X/Animations/X_Run.fbx.Animation.gen",
       "client_only": true
+    },
+    {
+      "path": "FX/Settings/Heroes/Hero_X_FX/X_Rose_01.vfx.ot.ScheduledVfxSettings.gen",
+      "client_only": true
+    },
+    {
+      "path": "Text/Hero_X_Common~GAM.xls.LocalText.gen.LangEN",
+      "client_only": true
+    },
+    {
+      "path": "Text/Hero_X_Common~GAM.xls.LocalText.gen.LangPT-BR",
+      "client_only": true
+    },
+    {
+      "path": "Text/Hero_X_Common~GAM.xls.LocalText.gen.Backup",
+      "client_only": false
+    },
+    {
+      "path": "EntitySettings/X.LocalText.gen.LangEN",
+      "client_only": false
     }
   ],
   "client_namespaces": [
