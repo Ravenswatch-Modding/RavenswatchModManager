@@ -206,7 +206,6 @@ const footerSections = [
       { href: '/download', label: 'Download' },
       { href: '/registry', label: 'Mod Registry' },
       { href: '/c', label: 'Collections' },
-      { href: '/guides', label: 'Guides' },
     ],
   },
   {
