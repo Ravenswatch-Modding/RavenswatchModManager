@@ -874,6 +874,15 @@ do
     check(about(R.shards.get(), 80), "shards.get reads +0x15e8")
     check(R.shards.add(5) == true and about(R.shards.get(), 85), "shards.add grants")
     check(R.shards.spend(5) == true and about(R.shards.get(), 80), "shards.spend takes")
+    -- Issue #483: a hero at run start holds 0 shards in both fields, and that
+    -- is a live hero, not a refusal.
+    I.write_f32(HERO + MAXHP_OFF, 0.0)
+    I.write_f32(HERO + HP_OFF, 0.0)
+    I.write_f32(MIRROR, 0.0)
+    check(R.shards.add(5) == true and about(R.shards.get(), 5), "shards.add works at 0 shards")
+    I.write_f32(HERO + MAXHP_OFF, 100.0)
+    I.write_f32(HERO + HP_OFF, 80.0)
+    I.write_f32(MIRROR, 80.0)
     check(count("deprecated") == 0, "the R.shards API logs no deprecation")
 
     check(about(R.entity.hp(), 80), "entity.hp still reads the same field")
@@ -1817,16 +1826,12 @@ do
     check(R.xp.grant(1) == false, "xp.grant must fail when va untrusted")
     va_trusted_val = true
 
-    -- (b) an implausible hero (garbage max-HP) is rejected: hero() goes nil, so
-    -- reads return nil and mutators refuse rather than deref a bad pointer.
+    -- (b) a hero whose second field reads exactly 0 is live: that field is the
+    -- HUD Dream Shard count (issue #483), and a hero starts a run at 0 shards.
     local saved = I.read_f32(HERO + MAXHP_OFF)
-    I.write_f32(HERO + MAXHP_OFF, 0.0)                 -- max HP 0 => implausible
-    check(R.entity.hero() == nil, "implausible hero must not be captured")
-    check(R.entity.hp() == nil, "hp() nil when no valid hero")
-    check(R.combat.heal(1) == false, "combat refuses without a plausible hero")
-    check(R.stat.set("attack_power", 1) == false, "stat.set refuses without a hero")
+    I.write_f32(HERO + MAXHP_OFF, 0.0)
+    check(R.entity.hero() ~= nil, "a hero at 0 shards must be captured")
     I.write_f32(HERO + MAXHP_OFF, saved)              -- restore
-    check(R.entity.hero() ~= nil, "hero recaptured after restore")
 
     -- (b2) the 2026-07-19 misfire shapes: a DENORMAL max-HP (1.6e-43, u32
     -- bits ~114 — passes a bare `> 0`) and a garbage current HP (7.6e+28)
@@ -10805,8 +10810,12 @@ do
           "the main menu does no capture at all, even of a live-HP preview hero")
     I.write_f32(CAND + 0x15e8, 0.0); I.write_f32(CAND + 0x15ec, 0.0)
     I.write_f32(MIRR, 0.0)
+    check(attempt(nil, nil) == CAND,
+          "an unreadable scene falls back to the HP gate, which 0/0 passes (0 shards is valid)")
+    -- Denormal bits fail the HP gate, so the identity-only negatives below stay meaningful.
+    I.write_u32(CAND + 0x15ec, 114)
     check(attempt(nil, nil) == nil,
-          "an unreadable scene falls back to the HP gate, which 0/0 fails")
+          "an unreadable scene falls back to the HP gate, which a denormal fails")
     local grant = I.is_grant_target
     I.is_grant_target = function() return false end
     ctrl_of = 0x68300000

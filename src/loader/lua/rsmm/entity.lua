@@ -233,7 +233,10 @@ local function _hero_plausible(e)
     -- positive bar size — that's the real garbage-pointer discriminator, and
     -- the floor is 0.5 rather than >0 because the 2026-07-19 misfire's "max"
     -- was the DENORMAL 1.6e-43, which a bare >0 accepts.
-    if not (type(mx) == "number" and mx >= 0.5 and mx < 1e6
+    -- Exactly 0 is valid: +ENTITY_MAXHP_OFF is the HUD-displayed Dream Shard
+    -- count (RE, issue #483), and a hero starts a run at 0 shards. 0 and the
+    -- denormals are distinct, so the 0.5 floor still rejects 1.6e-43.
+    if not (type(mx) == "number" and (mx == 0 or mx >= 0.5) and mx < 1e6
         and type(cur) == "number" and cur >= 0 and cur < 1e6) then
         return false
     end
