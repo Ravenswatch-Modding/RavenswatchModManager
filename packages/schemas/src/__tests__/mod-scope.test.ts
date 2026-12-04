@@ -114,4 +114,22 @@ describe('it fails closed on what it cannot follow', () => {
     expect(isClientOnlyAsset('Text/x.entity.ot.EntitySettingsResource.gen')).toBe(false);
     expect(isClientOnlyAsset('Audio/x.entity.ot')).toBe(false);
   });
+
+  it("takes the entity check's word on hero entity files, and only on those", () => {
+    const skin =
+      'EntitySettings/Heroes/Hero_Piper/Hero_Piper_Default.entity.ot.EntitySettingsResource.gen';
+    const rework =
+      'EntitySettings/Heroes/Hero_Piper/Hero_Piper.entity.ot.EntitySettingsResource.gen';
+    const files = [
+      { path: 'manifest.toml', text: '[mod]\nid = "x"\n' },
+      { path: `assets/${skin}` },
+      { path: `assets/${rework}` },
+    ];
+    expect(modScopeReasons(files)).toEqual([
+      `overrides game data (${rework})`,
+      `overrides game data (${skin})`,
+    ]);
+    const entities = { accepted: new Set([skin]), reasons: new Map([[rework, 'differs']]) };
+    expect(modScopeReasons(files, entities)).toEqual([`${rework} differs`]);
+  });
 });

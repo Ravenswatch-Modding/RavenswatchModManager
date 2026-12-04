@@ -319,9 +319,17 @@ export interface ModFile {
   text?: string | null;
 }
 
+/** A verdict on hero entity files, by path under `assets/` (the store's
+ *  entity check, `apps/api/src/entity-scope.ts`): the ones that only change
+ *  looks, and why each other one is gameplay. */
+export interface EntityScope {
+  accepted: ReadonlySet<string>;
+  reasons: ReadonlyMap<string, string>;
+}
+
 /** Why this mod changes the game; empty when it is client-only. Every reason
  *  is reported so an author can see what to change. */
-export function modScopeReasons(files: readonly ModFile[]): string[] {
+export function modScopeReasons(files: readonly ModFile[], entities?: EntityScope): string[] {
   const reasons = new Set<string>();
   const manifest = files.find((f) => f.path === 'manifest.toml');
   if (!manifest) reasons.add('has no manifest.toml at its root, so it cannot be checked');
@@ -338,7 +346,10 @@ export function modScopeReasons(files: readonly ModFile[]): string[] {
     if (p.startsWith('assets/')) {
       const rel = p.slice('assets/'.length);
       if (rel.startsWith('_root/')) reasons.add(`replaces a game-root file (${rel.slice(6)})`);
-      else if (rel && !isClientOnlyAsset(rel)) reasons.add(`overrides game data (${rel})`);
+      else if (entities?.reasons.has(rel)) reasons.add(`${rel} ${entities.reasons.get(rel)}`);
+      else if (rel && !isClientOnlyAsset(rel) && !entities?.accepted.has(rel)) {
+        reasons.add(`overrides game data (${rel})`);
+      }
     }
   }
   return [...reasons].sort();

@@ -362,6 +362,24 @@ def _load_manifest(mod_dir: Path) -> tuple[dict, list[str]]:
         return {}, [f"manifest.toml cannot be read ({e})"]
 
 
+def _cosmetic_entities(assets: Path, files: list[Path]) -> tuple[set[str], dict[str, str]]:
+    """Hero entity files that only change looks (a skin, or a summon copy that
+    differs only in meshes), per `entity_scope`; and why the others are not."""
+    from . import entity_scope
+    ents = {}
+    for f in files:
+        rel = f.relative_to(assets).as_posix()
+        if rel.startswith("EntitySettings/Heroes/") and rel.endswith(".EntitySettingsResource.gen"):
+            try:
+                ents[rel] = f.read_bytes()
+            except OSError:
+                continue
+    if not ents:
+        return set(), {}
+    v = entity_scope.check(ents)
+    return v.accepted, v.reasons
+
+
 def classify_mod_dir(mod_dir: Path) -> ScopeVerdict:
     """Classify a mod's source folder (what `rsmm lint` sees)."""
     mod_dir = Path(mod_dir)
@@ -380,11 +398,15 @@ def classify_mod_dir(mod_dir: Path) -> ScopeVerdict:
 
     assets = mod_dir / "assets"
     if assets.is_dir():
-        for f in sorted(p for p in assets.rglob("*") if p.is_file()):
+        files = sorted(p for p in assets.rglob("*") if p.is_file())
+        cosmetic, entity_reasons = _cosmetic_entities(assets, files)
+        for f in files:
             rel = f.relative_to(assets).as_posix()
             if rel.startswith("_root/"):
                 verdict.reasons.append(f"replaces a game-root file ({rel[6:]})")
-            elif not asset_is_client_only(rel):
+            elif rel in entity_reasons:
+                verdict.reasons.append(f"{rel} {entity_reasons[rel]}")
+            elif not asset_is_client_only(rel) and rel not in cosmetic:
                 verdict.reasons.append(f"overrides game data ({rel})")
     # `lang/` (the mod's own UI strings) is presentation; `_root/` replaces
     # files in the game folder itself, which is never presentation-only.
