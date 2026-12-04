@@ -203,7 +203,7 @@ _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "add_subob
         "replace_subobject", "switch_off", "override", "retarget", "retarget_targets", "event",
         "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip", "sound_volume",
         "add_selector", "unlink_reads", "add_physics", "set_physics", "remove_physics",
-        "add_effect", "set_effect",
+        "add_effect", "set_effect", "lend",
         "swap_ref", "scale_by_talent", "talent_number", "owner_read", "scale_with_level",
         "level_linear", "add_status", "read", "label_format",
         # building blocks (expanded by _expand before the loop)
@@ -541,6 +541,24 @@ def _effect(ef: EntityFile, op: str, step: dict, seed: str, own_cache: bool) -> 
         HA.set_fx(ef, part, vfx, old=old)
 
 
+def _lend(ef: EntityFile, step: dict, seed: str, read) -> None:
+    """A shipped hero's part and everything it reaches, copied into a hero
+    written from scratch as a button's template is (ability_template.lend),
+    started by nothing: a later step links it."""
+    from . import ability_template as AT
+    from . import hero_frame as HF
+    if not step.get("from"):
+        raise AbilityEditError("lend needs from = <the shipped hero> (Piper)")
+    if not any(c.name == HF.KIT_EVENT for c in ef.graph().components):
+        raise AbilityEditError("lend is for a hero made with frame and no base")
+    tpl = AT.Template(str(step["from"]).removeprefix("Hero_"), str(step["lend"]))
+    try:
+        AT.lend(ef, HF.common(read, "Hero_Common"), read, tpl, slot_ctl="",
+                seed=seed, sink=HF.KIT_EVENT, part=True)
+    except AT.TemplateError as e:
+        raise AbilityEditError(str(e)) from e
+
+
 def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
           read=None, aliases: dict[bytes, str] | None = None,
           refs: dict[str, str] | None = None,
@@ -670,6 +688,8 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                               float(step.get("base", 0.0)), f"{seed}:{n}")
             elif op in ("add_physics", "set_physics", "remove_physics"):
                 _physics(ef, op, step)
+            elif op == "lend":
+                _lend(ef, step, f"{seed}:{n}", read)
             elif op in ("add_effect", "set_effect"):
                 _effect(ef, op, step, f"{seed}:{n}", own_cache)
             elif op == "add_status":
