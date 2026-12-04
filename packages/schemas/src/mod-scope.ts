@@ -71,6 +71,8 @@ export function isClientOnlyAsset(decoded: string): boolean {
   if (name.endsWith('.Texture.dxt') || name.endsWith('.Texture.nrm')) return true;
   // A cooked mesh: same resource name, drawn on this machine only.
   if (name.endsWith('.Geometry.gen')) return true;
+  // Skin data: how a hero looks and moves here. Timing and hitboxes are entity data.
+  if (name.endsWith('.Material.gen') || name.endsWith('.Animation.gen')) return true;
   if (p.startsWith('Audio/') && name.endsWith('.bank')) return true;
   return p.startsWith('Text/') && name.endsWith('.LocalText.gen');
 }
@@ -241,8 +243,9 @@ export function luaReasons(src: string): string[] {
 }
 
 /** `[[content]]` kinds whose whole output is a presentation-only asset
- *  (engine: CLIENT_KINDS). `mesh` cooks one .Geometry.gen over a shipped mesh. */
-export const CLIENT_KINDS: ReadonlySet<string> = new Set(['mesh']);
+ *  (engine: CLIENT_KINDS). `mesh` / `animation` cook one .Geometry.gen /
+ *  .Animation.gen over a shipped one. */
+export const CLIENT_KINDS: ReadonlySet<string> = new Set(['mesh', 'animation']);
 
 /** Why a manifest.toml changes the game: `[[content]]` or `[[patch]]` blocks
  *  (or those keys written any other TOML way, at the top level). A

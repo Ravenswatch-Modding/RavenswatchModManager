@@ -195,6 +195,10 @@
       "gameplay": true
     },
     {
+      "src": "[mod]\nid = \"a\"\n\n[[content]]\nkind = \"animation\"\ntarget = \"X.fbx\"\n",
+      "gameplay": false
+    },
+    {
       "src": "[mod]\nid = \"a\"\n\n[[content]]\ntarget = \"X.fbx\"\n\n[content.transform]\nkind = \"mesh\"\n",
       "gameplay": true
     }
@@ -226,6 +230,14 @@
     },
     {
       "path": "3D/Characters/Heroes/X/X_GEO.fbx.Geometry.gen",
+      "client_only": true
+    },
+    {
+      "path": "3D/Characters/Heroes/X/Textures/M_X_Skin.mat.ot.Material.gen",
+      "client_only": true
+    },
+    {
+      "path": "3D/Characters/Heroes/X/Animations/X_Run.fbx.Animation.gen",
       "client_only": true
     }
   ],
