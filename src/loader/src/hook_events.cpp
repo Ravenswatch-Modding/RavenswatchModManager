@@ -819,7 +819,9 @@ bool hero_plausible(void* p1) {
     if (!committed_readable(addr + kHeroHpOff, 2 * sizeof(float))) return false;
     float hp = *reinterpret_cast<float*>(addr + kHeroHpOff);
     float mx = *reinterpret_cast<float*>(addr + kHeroMaxHpOff);
-    if (!(mx >= 0.5f && mx < 1.0e6f)) return false;
+    // Exactly 0 is valid: +kHeroMaxHpOff is the HUD-displayed Dream Shard count
+    // (issue #483) and a hero starts a run at 0 shards. Denormals still fail.
+    if (!((mx == 0.0f || mx >= 0.5f) && mx < 1.0e6f)) return false;
     if (!(hp >= 0.0f && hp < 1.0e6f)) return false;
     // (2) the HUD HP-mirror pointer at +0x1d80 is a valid, readable pointer.
     // This is the hero discriminator: Entity_ModifyHealth dereferences
