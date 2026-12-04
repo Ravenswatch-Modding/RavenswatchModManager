@@ -22,7 +22,7 @@ async function main() {
     // Long-running servers (local dev, self-hosting) drain the scan queue on a
     // timer. On Vercel every instance ran that timer — two DB queries a minute
     // per warm instance, keeping the database busy — while the queue is already driven
-    // by the publish/scan-status kicks and the 10-minute GitHub Actions drain.
+    // by the publish/scan-status kicks and the 10-minute Vercel cron drain.
     if (!process.env.VERCEL) startScanWorker();
   } catch (err) {
     log.error('failed to start server', { port, err: errString(err) });

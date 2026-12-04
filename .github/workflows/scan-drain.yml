@@ -1,3 +1,8 @@
+# DISABLED 2026-12-04: the API is on Vercel Pro now, and the Vercel cron in
+# apps/api/vercel.json drains the queue every 10 minutes itself. The schedule
+# below is commented out rather than the file deleted, so the old heartbeat can
+# come back with one edit, and a manual run (workflow_dispatch) still works.
+#
 # Heartbeat for the mod-scan queue.
 #
 # Why this exists rather than a Vercel cron: the Hobby plan allows exactly ONE
@@ -16,8 +21,8 @@
 name: Scan queue drain
 
 on:
-  schedule:
-    - cron: '*/10 * * * *'
+  # schedule:
+  #   - cron: '*/10 * * * *'
   workflow_dispatch:
 
 # A slow drain must not stack up behind itself: each run holds the VirusTotal

@@ -360,8 +360,8 @@ modsRouter.get('/', zValidator('query', listQuerySchema), async (c) => {
 
   // No scan-queue kick here any more: it ran DB queries on every uncached
   // browse and kept the instance busy (Fluid Active CPU). The queue advances
-  // from the publish + scan-status kicks below and the 10-minute GitHub
-  // Actions drain (.github/workflows, POST /api/cron/scan-drain).
+  // from the publish + scan-status kicks below and the 10-minute Vercel
+  // cron (apps/api/vercel.json, GET /api/cron/scan-drain).
 
   return c.json({
     facets: facetData,
