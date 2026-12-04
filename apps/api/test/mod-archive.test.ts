@@ -49,7 +49,10 @@ describe('the store reads an uploaded mod for itself', () => {
       }),
     );
     expect(reasons).toContain('adds or changes game content (1 [[content]] entries)');
-    expect(reasons.some((r) => r.startsWith('overrides game data (EntitySettings/'))).toBe(true);
+    // A hero entity file goes through the entity check, which cannot read this one.
+    expect(reasons).toContain(
+      'EntitySettings/Heroes/Hero_Common/X.entity.ot.EntitySettingsResource.gen cannot be read',
+    );
   });
 
   it('reads Lua, deflated or stored, at the root too', () => {

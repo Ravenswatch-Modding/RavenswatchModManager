@@ -4,19 +4,24 @@
  * already holds (scan-service), so the label never depends on what the
  * uploader's manifest says.
  *
- * Only the central directory and the members the check reads (manifest.toml
- * and Lua) are inflated, each capped on the inflated side. Nothing here is
+ * Only the central directory and the members the check reads (manifest.toml,
+ * Lua and hero entity files) are inflated, each capped on the inflated side. Nothing here is
  * trusted: zip64, encrypted or oversized members, and any archive the reader
  * cannot follow, come back as a reason, so the check fails closed.
  */
 import { inflateRawSync } from 'node:zlib';
 import { type ModFile, modScopeReasons } from '@rsmm/schemas';
+import { checkEntities } from './entity-scope.js';
 
 const EOCD_SIG = 0x06054b50;
 const CENTRAL_SIG = 0x02014b50;
 const LOCAL_SIG = 0x04034b50;
 const MAX_TEXT_BYTES = 2 * 1024 * 1024; // one manifest or Lua file
 const MAX_TEXT_TOTAL = 32 * 1024 * 1024; // all of them together
+const MAX_ENTITY_BYTES = 16 * 1024 * 1024; // one hero entity file
+const MAX_ENTITY_TOTAL = 64 * 1024 * 1024; // all of them together
+/** Hero entity files the entity check reads (path under `assets/`). */
+const HERO_ENTITY = /^EntitySettings\/Heroes\/.+\.EntitySettingsResource\.gen$/;
 
 interface Entry {
   name: string;
@@ -68,9 +73,9 @@ function entries(buf: Buffer): Entry[] | string {
 }
 
 /** A member's bytes, or a reason it cannot be read. */
-function read(buf: Buffer, e: Entry): Buffer | string {
+function read(buf: Buffer, e: Entry, max = MAX_TEXT_BYTES): Buffer | string {
   if (e.flags & 1) return 'is encrypted';
-  if (e.size > MAX_TEXT_BYTES || e.compressed > MAX_TEXT_BYTES) return 'is too large to check';
+  if (e.size > max || e.compressed > max) return 'is too large to check';
   const at = e.local;
   if (at + 30 > buf.length || buf.readUInt32LE(at) !== LOCAL_SIG) return 'cannot be found';
   const start = at + 30 + buf.readUInt16LE(at + 26) + buf.readUInt16LE(at + 28);
@@ -79,14 +84,17 @@ function read(buf: Buffer, e: Entry): Buffer | string {
   if (e.method === 0) return raw;
   if (e.method !== 8) return 'uses a compression the store cannot read';
   try {
-    return inflateRawSync(raw, { maxOutputLength: MAX_TEXT_BYTES });
+    return inflateRawSync(raw, { maxOutputLength: max });
   } catch {
     return 'cannot be inflated';
   }
 }
 
-/** The mod's files (paths inside its folder), with manifest and Lua text. */
-export function modArchiveFiles(buf: Buffer): ModFile[] | string {
+/** The mod's files (paths inside its folder), with manifest and Lua text.
+ *  With `entities`, the bytes of its hero entity files go there, keyed by
+ *  path under `assets/` (one that cannot be read is left out, so it stays
+ *  gameplay). */
+export function modArchiveFiles(buf: Buffer, entities?: Map<string, Buffer>): ModFile[] | string {
   const list = entries(buf);
   if (typeof list === 'string') return list;
   const names = list.filter((e) => !e.name.endsWith('/')).map((e) => e.name.replace(/\\/g, '/'));
@@ -98,6 +106,7 @@ export function modArchiveFiles(buf: Buffer): ModFile[] | string {
   const root = manifest ? manifest.slice(0, manifest.length - 'manifest.toml'.length) : '';
   const files: ModFile[] = [];
   let total = 0;
+  let entityTotal = 0;
   for (const e of list) {
     const name = e.name.replace(/\\/g, '/');
     if (name.endsWith('/')) continue;
@@ -114,6 +123,14 @@ export function modArchiveFiles(buf: Buffer): ModFile[] | string {
       files.push({ path, text: got.toString('utf8') });
     } else {
       files.push({ path });
+      const rel = path.startsWith('assets/') ? path.slice('assets/'.length) : '';
+      if (entities && HERO_ENTITY.test(rel)) {
+        const got = read(buf, e, MAX_ENTITY_BYTES);
+        if (typeof got !== 'string' && entityTotal + got.length <= MAX_ENTITY_TOTAL) {
+          entityTotal += got.length;
+          entities.set(rel, got);
+        }
+      }
     }
   }
   return files;
@@ -121,7 +138,9 @@ export function modArchiveFiles(buf: Buffer): ModFile[] | string {
 
 /** Why the archive's mod changes the game the party plays (empty: it does not). */
 export function modArchiveScopeReasons(buf: Buffer): string[] {
-  const files = modArchiveFiles(buf);
+  const entities = new Map<string, Buffer>();
+  const files = modArchiveFiles(buf, entities);
   if (typeof files === 'string') return [`the archive ${files}`];
-  return modScopeReasons(files);
+  // A skin ships hero entity files; they count as looks when they only change looks.
+  return modScopeReasons(files, entities.size ? checkEntities(entities) : undefined);
 }
