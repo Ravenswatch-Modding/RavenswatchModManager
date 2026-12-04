@@ -138,7 +138,7 @@ CONTENT_FIELD_DOCS: dict[str, dict[str, tuple[str | None, str]]] = {
         "talents": (None, "Rebuilds the clone's talent slots." + _CLONE),
         "skills": ("object", "Renames talent and ability cards and rewrites their text, "
                              "e.g. `[content.skills.\"Ability Power\"]` with `name` and "
-                             "`description`."),
+                             "`description`." + _CLONE),
         "borrow": ("array", "Shipped files the clone must preload when an `abilities` edit "
                             "reaches into another hero." + _CLONE),
         "placeholder": ("string", "One PNG painted over every piece of art the hero still "
