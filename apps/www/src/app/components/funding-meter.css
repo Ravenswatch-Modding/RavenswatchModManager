@@ -23,3 +23,7 @@
   border-radius: 999px;
   background: hsl(var(--gilt));
 }
+
+.funding-strip .funding-meter {
+  background: rgb(0 0 0 / 0.28);
+}

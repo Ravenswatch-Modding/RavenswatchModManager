@@ -50,6 +50,11 @@
     letter-spacing: 0.02em;
   }
 
+  body:has(.support-page) .font-fraktur {
+    font-family: var(--font-body), system-ui, sans-serif;
+    letter-spacing: normal;
+  }
+
   /* Headings. */
   .font-display {
     font-family: var(--font-display), Georgia, serif;

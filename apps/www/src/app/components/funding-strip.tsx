@@ -5,26 +5,23 @@ import { FundingMeter } from './funding-meter';
 export function FundingStrip({ snapshot }: { snapshot: FundingSnapshot | null }) {
   const goal = usd.format(annualHostingGoalCents / 100);
   return (
-    <aside className="border-b border-border bg-background" aria-label="Support RSMM">
+    <aside
+      className="funding-strip w-full bg-primary text-primary-foreground"
+      aria-label="Support RSMM"
+    >
       <Link
         href="/support"
-        className="mx-auto flex min-h-9 flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-1.5 text-center text-xs text-muted-foreground hover:text-foreground sm:text-sm"
+        className="grid min-h-9 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-1.5 text-xs hover:brightness-110 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:text-sm"
       >
-        <span className="font-semibold text-foreground">
-          {snapshot?.demo ? 'Demo hosting progress' : 'Support RSMM hosting'}
+        <span className="col-start-1 row-start-1 font-semibold">Support RSMM hosting</span>
+        <span className="col-span-2 col-start-1 row-start-2 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-1">
+          <FundingMeter snapshot={snapshot} />
         </span>
-        {snapshot ? (
-          <>
-            <span className="w-16 sm:w-24">
-              <FundingMeter snapshot={snapshot} />
-            </span>
-            <span className="tabular-nums">
-              {usd.format(snapshot.receivedCents / 100)} of {goal}
-            </span>
-          </>
-        ) : (
-          <span>{goal} annual goal</span>
-        )}
+        <span className="col-start-2 row-start-1 text-right tabular-nums sm:col-start-3">
+          {snapshot
+            ? `${usd.format(snapshot.receivedCents / 100)} of ${goal}`
+            : `${goal} annual goal`}
+        </span>
       </Link>
     </aside>
   );

@@ -34,7 +34,6 @@ export function stripeSupportConfig() {
       publishableKey,
       secretKey,
       origin: url.origin,
-      testMode: mode === 'test',
       cnyAmount: Number.isSafeInteger(fen) && fen > 0 && fen <= 99999999 ? fen : null,
       billingPortalUrl: stripeBillingPortalUrl(),
     };

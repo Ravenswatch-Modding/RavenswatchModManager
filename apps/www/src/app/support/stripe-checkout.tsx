@@ -24,16 +24,14 @@ export function StripeSupportCheckout({
   publishableKey,
   amounts,
   cnyLabel,
-  testMode,
 }: {
   publishableKey: string;
   amounts: number[];
   cnyLabel: string | null;
-  testMode: boolean;
 }) {
   const [ready, setReady] = useState(false);
   const [scriptError, setScriptError] = useState(false);
-  const [frequency, setFrequency] = useState<'once' | 'monthly'>('once');
+  const [frequency, setFrequency] = useState<'once' | 'monthly'>('monthly');
   const [wallet, setWallet] = useState(false);
   const [amount, setAmount] = useState(amounts[0]);
   const [status, setStatus] = useState<Status>('select');
@@ -114,22 +112,19 @@ export function StripeSupportCheckout({
         onReady={() => setReady(true)}
         onError={() => setScriptError(true)}
       />
-      {testMode ? (
-        <p className="text-sm text-muted-foreground">Test checkout. No real payments.</p>
-      ) : null}
       {status === 'select' ? (
         <form onSubmit={begin} className="space-y-4">
           <fieldset disabled={!ready}>
             <legend className="sr-only">Contribution frequency</legend>
             <div className="grid grid-cols-2 gap-1 rounded-lg bg-background/70 p-1">
-              {(['once', 'monthly'] as const).map((option) => (
+              {(['monthly', 'once'] as const).map((option) => (
                 <Button
                   key={option}
                   type="button"
                   variant={frequency === option ? 'outline' : 'ghost'}
                   aria-pressed={frequency === option}
                   onClick={() => setFrequency(option)}
-                  className="w-full"
+                  className="min-h-11 w-full aria-pressed:border-gilt/70 aria-pressed:bg-gilt/10"
                 >
                   {option === 'once' ? 'One time' : 'Monthly'}
                 </Button>
@@ -174,7 +169,7 @@ export function StripeSupportCheckout({
                     variant="outline"
                     aria-pressed={amount === value}
                     onClick={() => setAmount(value)}
-                    className="aria-pressed:border-gilt aria-pressed:bg-gilt/10"
+                    className="min-h-11 aria-pressed:border-gilt aria-pressed:bg-gilt/10"
                   >
                     ${value}
                   </Button>
@@ -182,7 +177,7 @@ export function StripeSupportCheckout({
               </div>
             </fieldset>
           )}
-          <Button type="submit" disabled={!ready} className="w-full">
+          <Button type="submit" disabled={!ready} className="min-h-11 w-full">
             Give {contributionLabel} {plan === 'monthly' ? 'monthly' : 'once'}
           </Button>
           {!ready && !scriptError ? <output>Preparing secure checkout…</output> : null}

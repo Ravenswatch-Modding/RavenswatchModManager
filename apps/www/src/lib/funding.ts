@@ -21,7 +21,6 @@ export const usd = new Intl.NumberFormat('en-US', {
 export type FundingSnapshot = {
   receivedCents: number;
   asOf: string;
-  demo: boolean;
 };
 
 /** Latest verified net receipts in USD for the calendar year of `asOf`. */
@@ -53,7 +52,6 @@ export function fundingSnapshot(): FundingSnapshot | null {
     return {
       receivedCents,
       asOf,
-      demo: process.env.RSMM_STRIPE_PUBLISHABLE_KEY?.trim().startsWith('pk_test_') ?? false,
     };
   } catch {
     return null;
