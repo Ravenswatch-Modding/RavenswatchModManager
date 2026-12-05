@@ -62,7 +62,11 @@ each piece is wired the way it is. NOT YET PROVEN IN GAME.
         the hero has animations of its own. ``mesh`` / ``material`` name its
         body (a ``materials`` repaint applies); ``slots`` overrides any slot's
         fill. Talent rows become empty cards of its own (text from ``skills``).
-        Not yet with ``kit``, ``abilities``, ``attacks`` or ``talents``.
+        Not with ``kit``, ``abilities``, ``attacks`` or ``talents`` on a
+        clone. Without ``base`` they live in ``frame``: ``kit`` as
+        ``frame.abilities`` (per button), ``frame.pets`` and ``frame.hooks``;
+        ``abilities`` as ``frame.edits`` and ``frame.entities``; ``attacks``
+        as ``frame.projectiles``; ``talents`` as ``frame.talents``.
         WITHOUT ``base`` (``_emit_scratch``): nothing of any hero is copied;
         its herodef (engine/herodef_frame.py), alias, text and preload lists
         are its own, and ``rig`` lends assets only. Then ``frame`` also takes
@@ -1297,7 +1301,30 @@ _SCRATCH_FIELDS = frozenset({"rig", "mesh", "material", "albedo", "materials", "
                              "talents", "sort", "portrait", "animations", "model",
                              "projectiles", "book", "new_hero", "skin_icon", "codex",
                              "banner", "effects", "sounds", "entities", "pets", "edits",
-                             "skeleton", "skins"})
+                             "skeleton", "skins", "hooks"})
+#: Where a clone's field lives on a hero written from scratch, for the error a
+#: scratch hero gets when it passes one (anything missing has no counterpart).
+_CLONE_TO_FRAME = {
+    "kit": "frame.abilities (per button: clip, steps), frame.pets, frame.hooks",
+    "abilities": "frame.edits and frame.entities",
+    "attacks": "frame.projectiles, fired by a step `fire = \"own:<id>\"`",
+    "talents": "frame.talents",
+    "values": "`set` steps in frame.edits (no command lists a frame hero's part names "
+              "before it is built)",
+    "skills": "the name and description of each frame.abilities button and frame.talents entry",
+    "effects": "has no frame counterpart yet for a tint (frame.effects defines new effects "
+               "from `layers`)",
+    "materials": "has no frame counterpart yet for retexturing a shipped material by stem "
+                 "(frame.materials defines new named materials, `mat:<Name>`)",
+    "model": "frame.model",
+    "albedo": "frame.albedo",
+    "mra": "frame.materials.<Name>.mra (a named material, not the body)",
+    "normal": "frame.materials.<Name>.normal (a named material, not the body)",
+    "portrait": "frame.portrait",
+    "animations": "frame.animations (a new clip) and a button's `clip`",
+    "weapons": "frame.weapon",
+    "own_entity": "nothing: a frame hero always has its own entities",
+}
 #: ``frame.skeleton``: the model's own armature in place of the rig's.
 _SKELETON_FIELDS = frozenset({"sockets", "split", "fallback"})
 #: Bones the shared hero parts name (their locators, the health bar, the
@@ -1363,6 +1390,20 @@ def _descends(skel, i: int, ancestor: int) -> bool:
     return False
 
 
+def _refuse_anim(hid: str, where: str, steps) -> None:
+    """A kit `anim` step swaps a clone's slot clip. A hero written from scratch
+    sets its button's clip with `clip`, so an `anim` step would be dropped."""
+    from ...engine import hero_kit as HK
+    try:
+        has_anim = any("anim" in b for _t, b in HK.timeline(steps))
+    except HK.KitError as e:
+        raise ContentError(f"hero {hid}: {where}: {e}") from e
+    if has_anim:
+        raise ContentError(f"hero {hid}: {where}: an `anim` step does nothing on a hero "
+                           "written from scratch; set the button's animation with "
+                           "frame.abilities.<slot>.clip (or clip = \"anim:<name>\")")
+
+
 def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     """A hero written from scratch (no ``base``): its own gameplay entities
     (engine/hero_frame.py), its own buttons (engine/hero_ability.py), its own
@@ -1388,8 +1429,12 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         raise ContentError(f"hero {hid}: frame is a table of {', '.join(sorted(_SCRATCH_FIELDS))}")
     unknown = sorted(set(f) - {"frame", "name", "description", "memoirs"})
     if unknown:
-        raise ContentError(f"hero {hid}: a hero written from scratch takes frame, name, "
-                           f"description, memoirs (not yet {', '.join(unknown)})")
+        raise ContentError(
+            f"hero {hid}: a hero written from scratch takes frame, name, description and "
+            "memoirs. " + "; ".join(
+                (f"{k} {_CLONE_TO_FRAME[k]}" if _CLONE_TO_FRAME[k].startswith("has no")
+                 else f"{k} to {_CLONE_TO_FRAME[k]}") if k in _CLONE_TO_FRAME
+                else f"{k} has no frame counterpart yet" for k in unknown))
     rig = str(frame.get("rig") or "")
     mesh, material = str(frame.get("mesh") or ""), str(frame.get("material") or "")
     if not (rig and mesh and material):
@@ -1944,6 +1989,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             effects[name] = fx_spec
         for na, act in enumerate(t.get("actions") or [], 1):
             if isinstance(act, dict) and act.get("steps"):
+                _refuse_anim(hid, f"frame.talents[{n}].actions[{na - 1}].steps", act["steps"])
                 # A talent action's kit timeline, on its own action state.
                 from ...engine import talent_add_stat as TA
                 hooks.append({"when": TA.action_state_name(name, na), "steps": act["steps"],
@@ -2056,10 +2102,18 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
 
     abilities = []
     button_steps: dict[str, list] = {}
+    off: list[str] = []                 # buttons set to "none"
     for slot, raw in (frame.get("abilities") or {}).items():
+        if raw == "none":
+            if slot not in HA.CONTROLLERS:
+                raise ContentError(f"hero {hid}: frame.abilities.{slot}: a button is one of "
+                                   f"{', '.join(HA.CONTROLLERS)}")
+            off.append(str(slot))
+            continue
         raw = dict(raw)
         word = HA.slot_word(str(slot))
         if raw.get("steps"):
+            _refuse_anim(hid, f"frame.abilities.{slot}.steps", raw["steps"])
             hooks.append({"when": f"State {word} Ability", "steps": raw["steps"],
                           "slot": str(slot)})
             button_steps[str(slot)] = raw["steps"]
@@ -2175,7 +2229,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             read, scope=scope, fx_ref=fx_ref, common_alias=aliases["Hero_Common"].guid,
             mesh=mesh, material=body_mat, slots=slots, talents=talents,
             abilities=abilities, effects=effects, seed=f"{mod_id}:{hid}", indicators=False,
-            ultimates=ultimates, weapon=weapon, sounds=sounds, rig=rig, bones=n_bones,
+            off=off, ultimates=ultimates, weapon=weapon, sounds=sounds, rig=rig, bones=n_bones,
             own_bones=([(b.name, b.parent) for b in own_skel.bones]
                        if skel_spec is not None else None),
             split=str((skel_spec or {}).get("split") or ""),
@@ -2346,6 +2400,19 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 st["steps"] = own_fire(st["steps"], slot)
             out.append(st)
         return out
+    free = frame.get("hooks")
+    if free is not None:
+        if not isinstance(free, list) or not free or not all(isinstance(h, dict) for h in free):
+            raise ContentError(f"hero {hid}: frame.hooks is a list of "
+                               "{ when = <state>, steps = [...] }")
+        for n, h in enumerate(free):
+            if (not isinstance(h.get("when"), str) or not h["when"].strip()
+                    or not isinstance(h.get("steps"), list) or not h["steps"]
+                    or set(h) - {"when", "steps"}):
+                raise ContentError(f"hero {hid}: frame.hooks[{n}] is {{ when = <state>, "
+                                   "steps = [...] }} (a state name and a non-empty list)")
+            _refuse_anim(hid, f"frame.hooks[{n}].steps", h["steps"])
+            hooks.append({"when": h["when"], "steps": h["steps"]})
     hooks = [{**{k: v for k, v in h.items() if k != "slot"},
               "steps": own_fire(h["steps"], h.get("slot", ""))} for h in hooks]
     # Pets of its own (the kit's `pets`: Hero_Pet_Model, so they follow the
@@ -2808,8 +2875,14 @@ def _frame_family(frame: dict, b, R, H, app: str, herodef: bytes, hero_alias: by
         # Buttons written from data (engine/hero_ability.py); their card text
         # appended to the base's bank as the hero's own keys.
         from ...engine import hero_ability as HA
-        abilities = []
+        abilities, off = [], []
         for slot, raw in (frame.get("abilities") or {}).items():
+            if raw == "none":
+                if slot not in HA.CONTROLLERS:
+                    raise ContentError(f"hero {hid}: frame.abilities.{slot}: a button is one "
+                                       f"of {', '.join(HA.CONTROLLERS)}")
+                off.append(str(slot))
+                continue
             raw = dict(raw)
             card = {k: raw.pop(k) for k in ("name", "description") if k in raw}
             word = HA.slot_word(str(slot))
@@ -2824,7 +2897,7 @@ def _frame_family(frame: dict, b, R, H, app: str, herodef: bytes, hero_alias: by
         main, fx, skin = HF.build_hero(
             read, scope=f"Hero_{hid}", fx_ref=R.entity_ref(fx_base), common_alias=common_alias,
             mesh=mesh, material=material, slots=slots, talents=talents,
-            abilities=abilities, seed=f"{mod_id}:{hid}")
+            abilities=abilities, off=off, seed=f"{mod_id}:{hid}")
     except HA.AbilityError as e:
         raise ContentError(f"hero {hid}: {e}") from e
     except HF.FrameError as e:

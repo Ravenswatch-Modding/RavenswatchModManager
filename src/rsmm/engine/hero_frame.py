@@ -1099,7 +1099,7 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
                sounds: dict[str, str] | None = None, level_up: str = "",
                rig: str | None = None, bones: int = 0,
                own_bones: list[tuple[str, int]] | None = None,
-               split: str = "") -> tuple[bytes, bytes, list[tuple]]:
+               split: str = "", off: list[str] | None = None) -> tuple[bytes, bytes, list[tuple]]:
     """A hero written from scratch: ``(main entity, FX entity, skin values)``.
 
     ``slots``: shared slot -> its fill (``fill_slot``'s ``clip``/``duration``/
@@ -1107,7 +1107,7 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
     ``(name, row GUID, card)`` per herodef row, the controller written with
     that GUID so the herodef's row reaches it (``card``: ``bank``,
     ``name_key``, ``desc_key``, ``icon``). The skin values are what a skin
-    overrides (``skin_frame``)."""
+    overrides (``skin_frame``). ``off``: button slots (``dash``) left empty."""
     hc, cc = common(read, "Hero_Common"), common(read, "Character_Common")
     fx = fx_frame(common_alias, guid(scope, "fx"))
     ef = EntityFile(main_frame(fx_ref, guid(scope, "main")), scope)
@@ -1148,6 +1148,12 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
     from . import hero_ability as HA
     for ab in abilities or []:
         HA.build(ef, hc, ab, seed=seed, with_indicator=indicators, read=read)
+    for slot in off or []:
+        # The controller as the base's empty slots are (`ref_2` = none): the
+        # button does nothing. Hero_Common's dash points at its dash state.
+        ctl = HA.CONTROLLERS[slot]
+        fill_slot(ef, hc, ctl, seed=seed)
+        ef.set_ref(ctl, "ref_2", None)
     for name, row, card in talents:
         ctl = add_talent(ef, hc, name, seed=seed, **card)
         c = ef.component(ctl)

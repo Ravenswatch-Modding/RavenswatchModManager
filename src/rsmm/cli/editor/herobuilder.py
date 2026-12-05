@@ -614,8 +614,10 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
         if slot not in HA.CONTROLLERS:
             say(f"{where}: no button {slot!r} ({', '.join(HA.CONTROLLERS)})")
             continue
+        if raw == "none":          # the button is switched off
+            continue
         if not isinstance(raw, dict):
-            say(f"{where}: a table")
+            say(f"{where}: a table, or \"none\"")
             continue
         if raw.get("add_stats") and not raw.get("passive"):
             say(f"{where}: add_stats needs passive = true")
