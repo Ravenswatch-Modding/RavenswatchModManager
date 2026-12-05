@@ -2180,14 +2180,16 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
             ref = f"Heroes\\{folder}\\Hero_{hid}_Lent{len(copies) + 1}.entity.ot"
             copies.append(Copy(ent, ref, reads))
         ef.set_value(c.name, "template[1]", ref)
-        _repoint_into_copy(ef, ent, ref, read)
+        _repoint_into_copy(ef, ent, ref, read, c.group)
     return ef.to_bytes()
 
 
-def _repoint_into_copy(ef, ent: str, ref: str, read) -> None:
+def _repoint_into_copy(ef, ent: str, ref: str, read, group: str = "") -> None:
     """Links of ``ef`` into shipped entity ``ent`` (a lent spawner value's
     target: Piper's zone duration and radius) re-pointed at ``ref``, its copy,
-    whose GUIDs the hero kind restamps from ``ref`` (prop_cook)."""
+    whose GUIDs the hero kind restamps from ``ref`` (prop_cook). Only parts in
+    ``group`` (the lent spawner's, or a subgroup) move: another lend's links
+    into ``ent`` stay for its own copy."""
     from . import ability_template as AT
     from . import hero_cook as H
     from . import prop_cook as PC
@@ -2200,14 +2202,17 @@ def _repoint_into_copy(ef, ent: str, ref: str, read) -> None:
     old = ent.rsplit("\\", 1)[-1].removesuffix(".entity.ot") + "\\"
     new = ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot") + "\\"
     head = AT._picker_head(ef)
+
+    def mine(c) -> bool:
+        return c.group == group or c.group.startswith(group + "\\")
     # a spawner value names the entity its target is in, too
     for c in list(ef.graph().components):
-        if c.cls == "oCEntityCpntSpawnerValueSettings" and ent in c.literals:
+        if c.cls == "oCEntityCpntSpawnerValueSettings" and ent in c.literals and mine(c):
             ef.set_value(c.name, "template[1]", ref)
     # An edit moves later spans in its own object, so scan again after each.
     while True:
         kids = AT._children(ef)
-        pk = next((pk for c in ef.graph().components
+        pk = next((pk for c in ef.graph().components if mine(c)
                    for pk in AT.deep_picks(ef, c, kids) if pk.guid in theirs), None)
         if pk is None:
             return

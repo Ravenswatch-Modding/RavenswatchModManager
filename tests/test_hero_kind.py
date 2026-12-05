@@ -2397,3 +2397,46 @@ def test_a_lent_buttons_spawned_entity_reads_the_hero_and_gets_its_spawner_value
     sv = ef.component("Secondary Ability Duration Spawn Value")
     assert [in_zone.get(pk.guid) for pk in AT.deep_picks(ef, sv, AT._children(ef))
             if pk.guid not in mine] == ["Duration"]
+
+
+@needs_corpus
+def test_a_lend_repoints_only_its_own_groups_links_into_the_shared_entity(tmp_path, monkeypatch):
+    """Lent spawners in different groups fire one shipped entity with different
+    reads, so each gets its own copy: a call for another group must leave this
+    group's spawner values and links on the shipped entity for its own call."""
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_kit as HK
+    from rsmm.engine.entity_graph_edit import EntityFile
+    seen = {}
+    real = HK.lent_reads
+
+    def spy(main, scope, **kw):
+        seen["main"], seen["read"] = main, kw["read"]
+        return real(main, scope, **kw)
+    monkeypatch.setattr(HK, "lent_reads", spy)
+    heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": {"special": {"template": "Piper: Secondary"}}}}), tmp_path)
+    ef = EntityFile(seen["main"], "Hero_Solo")
+    ent = "Heroes\\Hero_Piper\\Hero_Piper_Fortissimo_Zone.entity.ot"
+    a = "Heroes\\Hero_Common\\Hero_Solo_Lent1.entity.ot"
+    b = "Heroes\\Hero_Common\\Hero_Solo_Lent2.entity.ot"
+    theirs = {c.guid for c in EG.parse(seen["read"](ent)).components}
+
+    def state():
+        kids = AT._children(ef)
+        vals = {c.name: next(r for r in (ent, a, b) if r in c.literals)
+                for c in ef.graph().components
+                if c.cls == "oCEntityCpntSpawnerValueSettings"}
+        links = sum(pk.guid in theirs for c in ef.graph().components
+                    for pk in AT.deep_picks(ef, c, kids))
+        return vals, links
+    before, links = state()
+    assert set(before.values()) == {ent} and links
+    HK._repoint_into_copy(ef, ent, b, seen["read"], "Ability Other")
+    assert state() == (before, links)
+    HK._repoint_into_copy(ef, ent, a, seen["read"], "Ability Secondary")
+    vals, left = state()
+    assert set(vals.values()) == {a} and left == 0
