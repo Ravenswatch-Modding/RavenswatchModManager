@@ -728,7 +728,7 @@ export const ko: Record<string, string> = {
   Status: '상태',
   'Stop watching the log file': '로그 파일 감시 중지',
   'Not now': '지금은 안 함',
-  'Funding progress': '후원 달성 현황',
+  'pls with server costs 😭': '서버 비용 좀 도와주세요 😭',
   'Support RSMM': 'RSMM 후원',
   'Hosting and domain': '호스팅 및 도메인',
   'Could not open the support page.': '후원 페이지를 열 수 없습니다.',
