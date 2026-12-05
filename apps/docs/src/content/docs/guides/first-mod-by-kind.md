@@ -1638,7 +1638,13 @@ travel_until = 0.35     # seconds; default 55% of the clip
   donor's own numbers (Melusine's wave reads her wave width and length), the
   hero fires a copy of that entity, and the copy reads the hero's lent parts
   instead. Its reads of the donor's talents find nothing, as they would for a
-  hero without those talents.
+  hero without those talents. A button that waits for its own button (pressed
+  again, let go) waits for the slot's button instead. `release = "<one of its
+  states>"` starts that state when the button is let go: Merlin's Cataclysm
+  casts on a second press, and with `release = "State Ultimate 2 Primary Out"`
+  it casts on release.
+  The attack button's input value is inferred from shipped basic attacks. A lent button
+  that waits for a second press or a release hasn't been played on the attack slot.
 
   ```toml
   [content.frame.abilities.power]
