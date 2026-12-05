@@ -104,6 +104,10 @@ const nextConfig = {
                       "img-src 'self' https://*.stripe.com https://*.link.com",
                     ),
                 },
+                {
+                  key: 'Permissions-Policy',
+                  value: 'payment=(self "https://js.stripe.com" "https://checkout.stripe.com")',
+                },
               ],
             },
           ]

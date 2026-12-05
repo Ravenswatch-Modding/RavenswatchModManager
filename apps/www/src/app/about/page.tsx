@@ -77,9 +77,9 @@ export default function AboutPage() {
             <h2 className="text-lg font-semibold text-foreground">Support the project</h2>
             <p>
               RSMM is free and open source. You can{' '}
-              <Link href="/support" className="underline hover:text-foreground">
+              <a href="/support" className="underline hover:text-foreground">
                 help cover hosting and domain costs
-              </Link>{' '}
+              </a>{' '}
               with a voluntary contribution.
             </p>
           </section>

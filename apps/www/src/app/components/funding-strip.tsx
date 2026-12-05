@@ -1,7 +1,6 @@
 'use client';
 
 import { X } from 'lucide-react';
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { type FundingSnapshot, annualHostingGoalCents, usd } from '../../lib/funding';
 import { FundingMeter } from './funding-meter';
@@ -62,7 +61,7 @@ export function FundingStrip({ snapshot }: { snapshot: FundingSnapshot | null })
   return (
     <aside className="funding-strip bg-oxblood text-parchment" aria-label="Support RSMM">
       <div className="container mx-auto flex items-stretch px-6">
-        <Link
+        <a
           href="/support"
           className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-l-lg py-2 pl-3 pr-2 text-xs hover:text-gilt sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-4 sm:pl-4 sm:text-sm"
         >
@@ -75,7 +74,7 @@ export function FundingStrip({ snapshot }: { snapshot: FundingSnapshot | null })
               ? `${usd.format(snapshot.receivedCents / 100)} of ${goal}`
               : `${goal} annual goal`}
           </span>
-        </Link>
+        </a>
         <button
           type="button"
           aria-label="Dismiss support banner for 7 days"

@@ -326,10 +326,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 >
                   <GitHubIcon />
                 </a>
-                <Link href="/support" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+                {/* Load a fresh document so checkout gets its route-specific security headers. */}
+                <a href="/support" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
                   <Coffee className="mr-1.5 h-4 w-4" aria-hidden="true" />
                   Support
-                </Link>
+                </a>
               </div>
             </div>
 
@@ -341,11 +342,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <ul className="space-y-2">
                   {section.links.map((link) => (
                     <li key={link.href}>
-                      {link.href.startsWith('http') ? (
+                      {link.href === '/support' || link.href.startsWith('http') ? (
                         <a
                           href={link.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                          target={link.href === '/support' ? undefined : '_blank'}
+                          rel={link.href === '/support' ? undefined : 'noopener noreferrer'}
                           className="text-sm text-muted-foreground transition-colors hover:text-foreground"
                         >
                           {link.label}

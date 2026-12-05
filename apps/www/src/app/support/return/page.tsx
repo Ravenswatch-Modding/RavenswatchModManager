@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { stripeCheckoutRequest, stripeSupportConfig } from '../../../lib/support';
 
 async function confirmed(sessionId: string | undefined) {
@@ -36,9 +35,9 @@ export default async function SupportReturn({
           ? 'Your contribution helps keep the website and mod registry online.'
           : 'If your wallet shows a charge, check its receipt before trying again.'}
       </p>
-      <Link href="/support" className="underline underline-offset-2">
+      <a href="/support" className="underline underline-offset-2">
         Back to Support
-      </Link>
+      </a>
     </main>
   );
 }

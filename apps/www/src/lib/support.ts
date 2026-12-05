@@ -1,4 +1,4 @@
-import { hostingBudget } from './funding';
+import { maxSupportAmount } from './support-options';
 
 export function stripeSupportConfig() {
   const publishableKey = process.env.RSMM_STRIPE_PUBLISHABLE_KEY?.trim();
@@ -34,7 +34,8 @@ export function stripeSupportConfig() {
       publishableKey,
       secretKey,
       origin: url.origin,
-      cnyAmount: Number.isSafeInteger(fen) && fen > 0 && fen <= 99999999 ? fen : null,
+      cnyAmount: Number.isSafeInteger(fen) && fen > 0 && fen <= maxSupportAmount ? fen : null,
+      paypalEnabled: process.env.RSMM_STRIPE_PAYPAL === 'true',
       billingPortalUrl: stripeBillingPortalUrl(),
     };
   } catch {
@@ -48,8 +49,6 @@ function stripeBillingPortalUrl() {
     ? value
     : null;
 }
-
-export const supportAmounts = [hostingBudget.suggestedMonthly, 5, 10];
 
 export function stripeCheckoutRequest(
   secretKey: string,
