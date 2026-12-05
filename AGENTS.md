@@ -26,6 +26,16 @@ Every PR that impacts user experience, including a draft PR, **MUST include befo
 
 PRs with no UX impact do not require screenshots and should omit the screenshot section.
 
+## Preview deployments
+
+A PR gets Vercel previews of the sites it changes (www, api, docs) only when it has the `preview` label. Every push after that redeploys them, and a comment on the PR links each one. Each deployment costs Build CPU, so add the label only when the live site is needed:
+
+- The After screenshots of a UX PR on the website or the web editor.
+- Sign-in, OAuth, or cookies shared between `rsmm.me` and `api.rsmm.me`, which `pnpm dev` cannot reproduce.
+- A web editor change a reviewer should try (`docs.rsmm.me/editor/`).
+
+Add it with `gh pr edit <number> --add-label preview`, and remove it once the preview is no longer needed. A docs preview follows only `apps/docs` and `src/rsmm/cli/editor`. For an engine change the editor needs, run Actions > Deploy > Run workflow (docs, preview). Production deploys after merge, with or without the label.
+
 ## Review guidelines
 
 Reviews here look for bugs a player or a maintainer would hit, not style. Biome, ruff, `rsmm lint` and the `ci ok` check already cover formatting, lint and generated-file drift, so leave those to CI. Read [SECURITY.md](SECURITY.md) before reviewing; its "Review focus" section lists the security triggers, and any hit there is P0 or P1.
