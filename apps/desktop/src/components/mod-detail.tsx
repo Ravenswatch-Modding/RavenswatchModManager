@@ -186,7 +186,10 @@ export function ModDetail({ slug }: { slug: string }) {
   }
 
   const apiMod = data?.mod;
-  const latestVersion = data?.versions?.[0];
+  // The mod's team also receives hidden and in-review versions, so match the
+  // API's latest rather than taking the newest row.
+  const latestVersion =
+    data?.versions?.find((v) => v.version === data.mod.latestVersion) ?? data?.versions?.[0];
 
   if (!apiMod && !liveBySlug) {
     return (
