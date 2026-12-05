@@ -1422,6 +1422,10 @@ def build_template(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed
         lent = AT.lend(ef, hero_common, read or _corpus_read, ab.template, slot_ctl=ctl,
                        seed=seed, sink=HF.KIT_EVENT)
         ef.set_ref(ctl, "ref_2", lent.entry)
+        if ab.slot == "attack":
+            # the donor's switches came along; a spell lent as the attack
+            # (Merlin's Fireball) would not repeat while held
+            ef.set_value(ctl, "value_14", ATTACK_SWITCHES["value_14"])
         _button(ef, ab, ctl)
         if ab.release:
             if ab.release not in lent.parts:
