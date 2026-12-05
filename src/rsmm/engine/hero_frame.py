@@ -580,6 +580,46 @@ def fill_body(ef: EntityFile, character_common: EntityFile, *, mesh: str, materi
                               "value_16")):
         resource_value(ef, name, "3D", mat, group="Base", seed=seed)
         source_resource(ef, "Character Mesh", field, name)
+    n = mesh_slots(mesh)
+    if n is not None and n > _BASE_SLOTS:
+        _more_material_slots(ef, mesh, n)
+
+
+#: The base slot's material count (Scarlet's mesh: two submeshes).
+_BASE_SLOTS = 2
+
+
+def mesh_slots(mesh: str) -> int | None:
+    """How many materials a shipped ``mesh`` takes: one per submesh, as all 21
+    shipped hero body meshes are written (None if the game ships no such mesh)."""
+    from . import corpus
+    from .cooked_schemas import geometry as G
+    raw = corpus.read("3D/" + mesh.replace("\\", "/") + ".Geometry.gen")
+    if raw is None:
+        return None
+    secs = cooked.parse(raw).sections
+    return G.parse_payload(b"".join(s.payload for s in secs),
+                           [len(s.payload) for s in secs]).submesh_count
+
+
+def _more_material_slots(ef: EntityFile, mesh: str, n: int) -> None:
+    """Give ``Character Mesh`` ``n`` material slots, the extras reading the main
+    material as Merlin's third does. With the base's two, Merlin's mesh drew
+    its third submesh with no material: an unanimated dark head, coat and arms
+    behind the hero (Mix and Match, 0.0.1)."""
+    from . import entity_fields as EF
+    c = ef.component("Character Mesh")
+    fields = {f.name: f for f in EF.fields(c)}
+    main, acc = fields["value_15"], fields["value_16"]
+    p = ef.objects[c.index - 1]
+    head = len(p) - len(c.body)
+    at = bytes(p).find(P._lstr(mesh), head) + len(P._lstr(mesh))
+    if struct.unpack_from("<I", p, at)[0] != _BASE_SLOTS:
+        raise FrameError(f"Character Mesh: expected {_BASE_SLOTS} material slots after {mesh}")
+    extra = bytes(p[head + main.offset:head + main.offset + main.size]) * (n - _BASE_SLOTS)
+    end = head + acc.offset + acc.size
+    p[end:end] = extra
+    struct.pack_into("<I", p, at, n)
 
 
 #: The shared hero controller every shipped talent links: Hero_Common's ORIGINAL
