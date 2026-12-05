@@ -2580,3 +2580,55 @@ def test_a_lend_repoints_only_its_own_groups_links_into_the_shared_entity(tmp_pa
     HK._repoint_into_copy(ef, ent, a, seen["read"], "Ability Secondary")
     vals, left = state()
     assert set(vals.values()) == {a} and left == 0
+
+
+def _lent_copies(files, hid="Solo"):
+    from rsmm.engine import entity_graph as EG
+    return {p.name.split(".")[0]: EG.parse(p.read_bytes(), p.name.split(".")[0])
+            for p in files if f"Hero_{hid}_Lent" in p.name}
+
+
+@needs_corpus
+def test_two_donors_lent_parts_of_one_name_are_each_read_by_their_own_copy(tmp_path):
+    """Beowulf's and the Snow Queen's Ultimate 1 each have an `Ability Ultimate 1
+    Damage Multiplier`; the second is lent as `... (Snow_Queen)`, and her
+    spawned entity reads that one, not Beowulf's."""
+    from rsmm.engine.entity_graph_edit import EntityFile
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": {"ultimate": {"template": "Beowulf: Ultimate 1"},
+                      "special": {"template": "Snow_Queen: Ultimate 1"}}}}), tmp_path)
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    mine = {c.guid: c.name for c in EntityFile(main.read_bytes(), "Hero_Solo").graph().components}
+    seen = {}
+    for g in _lent_copies(files).values():
+        for c in g.components:
+            if c.cls == "oCEntityCpntGetValueSettings" and c.refs and c.refs[-1].guid in mine:
+                seen.setdefault(mine[c.refs[-1].guid], 0)
+                seen[mine[c.refs[-1].guid]] += 1
+    assert "Ability Ultimate 1 Damage Multiplier" in seen
+    assert "Ability Ultimate 1 Damage Multiplier (Snow_Queen)" in seen
+
+
+@needs_corpus
+def test_a_lent_copy_sends_a_shared_base_read_to_the_hero(tmp_path, monkeypatch):
+    """A lent spawner's entity can read parts every hero has through the donor's
+    own entity (Hero_Common's AP, Vitality); its copy has them read the hero,
+    as a pet's copy does."""
+    from rsmm.engine import hero_kit as HK
+    seen = []
+    real = HK.lent_reads
+
+    def spy(main, scope, **kw):
+        out = real(main, scope, **kw)
+        seen.extend(kw["copies"])
+        return out
+    monkeypatch.setattr(HK, "lent_reads", spy)
+    heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": {"power": {"template": "Geppetto: Ultimate 2"}}}}), tmp_path)
+    shared = [(c, r["part"]) for c in seen for r in HK.owner_reads(c.source) if not r["own"]]
+    assert shared
+    assert all(c.reads.get(part, "absent") is None for c, part in shared)
