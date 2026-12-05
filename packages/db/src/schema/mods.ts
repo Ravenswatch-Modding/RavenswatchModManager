@@ -89,6 +89,10 @@ export const modVersions = pgTable(
     manifestJson: jsonb('manifest_json').notNull(),
     assetUrl: text('asset_url').notNull(),
     changelog: text('changelog'),
+    // Author-hidden: left out of the public version list and never picked as
+    // the latest version. Still downloadable by exact version, so collections
+    // and installs pinned to it keep working.
+    hidden: boolean('hidden').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     // Malware-scan gate (VirusTotal). FAIL-CLOSED: the public gate serves a
     // version ONLY when scan_status is 'clean' or 'skipped' (see

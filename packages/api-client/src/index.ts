@@ -683,6 +683,13 @@ export function createApiClient(options: ApiClientOptions) {
         ),
       remove: (slug: string) =>
         request(`/api/mods/${encodeURIComponent(slug)}/delete`, { method: 'DELETE' }, okSchema),
+      /** Hide one version from the public version list (or show it again). Mod team only. */
+      setVersionHidden: (versionId: string, hidden: boolean) =>
+        request(
+          `/api/mods/versions/${encodeURIComponent(versionId)}/visibility`,
+          { method: 'PATCH', body: JSON.stringify({ hidden }) },
+          z.object({ ok: z.literal(true), hidden: z.boolean() }),
+        ),
       removeVersion: (versionId: string) =>
         request(
           `/api/mods/versions/${encodeURIComponent(versionId)}`,
