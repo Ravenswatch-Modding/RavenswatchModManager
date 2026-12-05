@@ -60,6 +60,8 @@ ALT_FORM = {
     "Physic Alt Form Layer": ("Character_Common", "Physic Layer"),
 }
 _CONTROLLER = "oCDtEntityCpntAbilityControllerSettings"
+_SPAWNER = "oCEntityCpntEntitySpawnerSettings"
+_GET_VALUE = "oCEntityCpntGetValueSettings"
 _ANIMATIC = "oCEntityCpntAnimaticSettings"
 _VALUE = "oCEntityCpntValueSettings"
 #: The donor controller's switches a lent button keeps (its kind of input:
@@ -207,19 +209,32 @@ class Family:
     """A donor hero's entity files, loaded as the walk reaches them: its main
     file and the files of its own family it links (``Hero_Red_FX`` holds the
     effects Scarlet's buttons play). Only files named ``Hero_<H>...`` in the
-    hero's folder count: anything else is a shared base or another entity."""
+    hero's folder count: anything else is a shared base or another entity.
+    An entity the hero spawns is not family either (Piper's zone,
+    ``Hero_Piper_Fortissimo_Zone``): it stays a file of its own, and a link
+    into it (a spawner value's target) keeps naming it (``spawned_guids``)."""
 
     def __init__(self, read, hero: str):
         self.read, self.hero = read, hero
         self.files: dict[str, EntityFile] = {}
         self.kids: dict[str, dict[int, list[int]]] = {}
         self.idx: dict[bytes, tuple[str, EG.Component]] = {}
+        self.spawned: set[str] = set()
+        self.spawned_guids: set[bytes] = set()
         self.main = self.load(f"Hero_{hero}")
+        if self.main is not None:
+            self.spawned = {e for c in self.main.graph().components if c.cls == _SPAWNER
+                            for e in [spawned_entity(c)] if e}
+            for ref in self.spawned:
+                raw = read(ref)
+                if raw is not None:
+                    self.spawned_guids |= {c.guid for c in EG.parse(raw).components}
 
     def load(self, scope: str) -> EntityFile | None:
         if scope in self.files:
             return self.files[scope]
-        if not scope.startswith(f"Hero_{self.hero}"):
+        if not scope.startswith(f"Hero_{self.hero}") or \
+                f"Heroes\\Hero_{self.hero}\\{scope}.entity.ot" in self.spawned:
             return None
         raw = self.read(f"Heroes\\Hero_{self.hero}\\{scope}.entity.ot")
         if raw is None:
@@ -264,6 +279,51 @@ def walk(fam: Family, entry: EG.Component) -> list[tuple[str, EG.Component]]:
             out.append(hit)
             todo.append(hit)
     return out
+
+
+def lendable(c: EG.Component) -> bool:
+    """A part a lend copies: not the donor's own system (``walk``)."""
+    return not (c.cls == _CONTROLLER or c.override is not None or BOUNDARY.match(c.group))
+
+
+def spawned_entity(c: EG.Component) -> str | None:
+    """The entity a spawner part spawns, as its literal names it."""
+    return next((x for x in c.literals if x.endswith(".entity.ot")), None)
+
+
+def owner_read_targets(read, ent: str, donor: EntityFile) -> list[tuple[str, EG.Component]]:
+    """``(get-value part, donor part)`` for each read of spawned entity
+    ``ent`` that names a part of ``donor`` (its hero's main file)."""
+    raw = read(ent)
+    if raw is None:
+        return []
+    own_ref = f"Heroes\\{donor.name}\\{donor.name}.entity.ot"
+    by_guid = donor.graph().by_guid()
+    out = []
+    for c in EG.parse(raw).components:
+        if c.cls != _GET_VALUE or not c.refs or own_ref not in c.literals:
+            continue
+        t = by_guid.get(c.refs[-1].guid)
+        if t is not None:
+            out.append((c.name, t))
+    return out
+
+
+def _with_read_targets(fam: Family, read, parts: list[tuple[str, EG.Component]]) -> None:
+    """Add to ``parts`` the donor's parts a lent spawner's entity reads from
+    its owner (Melusine's wave sizes its hit from her width and lengths), and
+    what they reach: the hero gets a copy of that entity whose reads name
+    these copies (hero_kit.lent_reads). Talent parts stay behind."""
+    seen = {c.guid for _, c in parts}
+    for _, c in list(parts):
+        ent = spawned_entity(c) if c.cls == _SPAWNER else None
+        for _, t in owner_read_targets(read, ent, fam.main) if ent else []:
+            if t.guid in seen or not lendable(t):
+                continue
+            for hit in walk(fam, t):
+                if hit[1].guid not in seen:
+                    seen.add(hit[1].guid)
+                    parts.append(hit)
 
 
 # ---- what the new hero can reach -----------------------------------------------
@@ -334,6 +394,7 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
         dctl = ctls[tpl.button]
         entry = _entry(dctl, d.graph().by_guid())
     parts = walk(fam, entry)
+    _with_read_targets(fam, read, parts)
     bases = _Bases.load(read, hc)
     tseed = f"{seed}:template:{tpl.hero}"
     mine = {c.guid for c in ef.graph().components}
@@ -366,7 +427,8 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
 
     def resolve(guid: bytes, path: str) -> tuple[bytes, str] | None:
         """Where a link the copy holds should point in the new hero, or None."""
-        if guid in copies or guid in bases.reach or guid in own_now:
+        if guid in copies or guid in bases.reach or guid in own_now \
+                or guid in fam.spawned_guids:
             return guid, path
         minted = _mint(tseed, guid)
         if minted in comps:
@@ -433,7 +495,7 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
             raise TemplateError(f"template {tpl.hero}: {tpl.button}: links never settled: "
                                 f"{c.name}: {todo[0].path} -> {todo[1]}")
     _drop_empty_combo_steps(ef, copies, head)
-    left = unresolved(ef, hc, read, only=copies, bases=bases)
+    left = unresolved(ef, hc, read, only=copies, bases=bases, spawned=fam.spawned_guids)
     if left:
         raise TemplateError(f"template {tpl.hero}: {tpl.button}: still links "
                             f"{len(left)} part(s) the hero cannot reach: {left[:3]}")
@@ -559,9 +621,10 @@ def _owners(ef: EntityFile, n0: int, by_obj: dict[int, EG.Component]) -> dict[in
 
 
 def unresolved(ef: EntityFile, hc: EntityFile, read, *, only: set[bytes] | None = None,
-               bases: _Bases | None = None) -> list[str]:
+               bases: _Bases | None = None, spawned: set[bytes] = frozenset()) -> list[str]:
     """Links of ``ef``'s parts (``only``: those GUIDs) that name a part the hero
-    can reach neither in itself nor in its shared bases."""
+    can reach neither in itself nor in its shared bases nor in an entity it
+    spawns (``spawned``: their GUIDs)."""
     bases = bases or _Bases.load(read, hc)
     g = ef.graph()
     own = {c.guid for c in g.components}
@@ -571,7 +634,7 @@ def unresolved(ef: EntityFile, hc: EntityFile, read, *, only: set[bytes] | None 
         if only is not None and c.guid not in only:
             continue
         for pk in deep_picks(ef, c, kids):
-            if pk.guid not in own and pk.guid not in bases.reach:
+            if pk.guid not in own and pk.guid not in bases.reach and pk.guid not in spawned:
                 out.append(f"{c.name} -> {pk.path}")
     return out
 

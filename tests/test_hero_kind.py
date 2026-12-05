@@ -2474,3 +2474,83 @@ def test_a_scratch_hero_lends_a_donors_part_with_what_it_reaches(tmp_path):
         emit([{"lend": "Event Defensive Ability Active"}], tmp_path / "b")
     with pytest.raises(ContentError, match="own system"):
         emit([{"lend": "Defensive Ability Controller", "from": "Piper"}], tmp_path / "c")
+
+
+@needs_corpus
+def test_a_lent_buttons_spawned_entity_reads_the_hero_and_gets_its_spawner_values(tmp_path):
+    """A lent spawner whose entity reads its donor's own button parts fires a
+    copy of the hero's own: Melusine's wave sizes its hit from her width and
+    lengths, which it now reads, live, from the hero's lent copies; her talent
+    reads are left alone. A lent spawner value (Piper's zone duration) sets its
+    number on that copy, not on a part of the hero."""
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine.entity_graph_edit import EntityFile
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": {"power": {"template": "Melusine: Secondary"},
+                      "special": {"template": "Piper: Secondary"}}}}), tmp_path)
+    main_ref = "Heroes\\Hero_Common\\Hero_Solo.entity.ot"
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    ef = EntityFile(main.read_bytes(), "Hero_Solo")
+    mine = {c.guid: c.name for c in ef.graph().components}
+    copies = {p.name.split(".")[0]: EG.parse(p.read_bytes(), p.name.split(".")[0])
+              for p in files if "_Lent" in p.name}
+    spawned = {c.name: AT.spawned_entity(c) for c in ef.graph().components
+               if c.cls == AT._SPAWNER}
+    wave = copies[spawned["Secondary Ability Spawner"].rsplit("\\", 1)[-1][:-10]]
+    reads = {c.name: c for c in wave.components if c.cls == AT._GET_VALUE}
+    for gv, part in (("Owner Width Get Value", "Secondary Ability Attack Width"),
+                     ("Owner Max Length Get Value", "Secondary Ability Attack Max Length")):
+        assert main_ref in reads[gv].literals
+        assert mine.get(reads[gv].refs[-1].guid) == part
+    assert "Heroes\\Hero_Melusine\\Hero_Melusine.entity.ot" in reads["Owner Skill Heal"].literals
+    zone = copies[spawned["Secondary Ability Zone Spawner Static"].rsplit("\\", 1)[-1][:-10]]
+    in_zone = {c.guid: c.name for c in zone.components}
+    sv = ef.component("Secondary Ability Duration Spawn Value")
+    assert [in_zone.get(pk.guid) for pk in AT.deep_picks(ef, sv, AT._children(ef))
+            if pk.guid not in mine] == ["Duration"]
+
+
+@needs_corpus
+def test_a_lend_repoints_only_its_own_groups_links_into_the_shared_entity(tmp_path, monkeypatch):
+    """Lent spawners in different groups fire one shipped entity with different
+    reads, so each gets its own copy: a call for another group must leave this
+    group's spawner values and links on the shipped entity for its own call."""
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_kit as HK
+    from rsmm.engine.entity_graph_edit import EntityFile
+    seen = {}
+    real = HK.lent_reads
+
+    def spy(main, scope, **kw):
+        seen["main"], seen["read"] = main, kw["read"]
+        return real(main, scope, **kw)
+    monkeypatch.setattr(HK, "lent_reads", spy)
+    heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": {"special": {"template": "Piper: Secondary"}}}}), tmp_path)
+    ef = EntityFile(seen["main"], "Hero_Solo")
+    ent = "Heroes\\Hero_Piper\\Hero_Piper_Fortissimo_Zone.entity.ot"
+    a = "Heroes\\Hero_Common\\Hero_Solo_Lent1.entity.ot"
+    b = "Heroes\\Hero_Common\\Hero_Solo_Lent2.entity.ot"
+    theirs = {c.guid for c in EG.parse(seen["read"](ent)).components}
+
+    def state():
+        kids = AT._children(ef)
+        vals = {c.name: next(r for r in (ent, a, b) if r in c.literals)
+                for c in ef.graph().components
+                if c.cls == "oCEntityCpntSpawnerValueSettings"}
+        links = sum(pk.guid in theirs for c in ef.graph().components
+                    for pk in AT.deep_picks(ef, c, kids))
+        return vals, links
+    before, links = state()
+    assert set(before.values()) == {ent} and links
+    HK._repoint_into_copy(ef, ent, b, seen["read"], "Ability Other")
+    assert state() == (before, links)
+    HK._repoint_into_copy(ef, ent, a, seen["read"], "Ability Secondary")
+    vals, left = state()
+    assert set(vals.values()) == {a} and left == 0

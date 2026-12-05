@@ -1634,7 +1634,11 @@ travel_until = 0.35     # seconds; default 55% of the clip
   `clips = { "<its clip>" = "<new clip>" }`; `frame.edits` can edit any of
   its parts by name afterwards. `cooldown`, `name`, `description` and `icon`
   still apply. `clip`, `hits` and the other keys below don't: a template's
-  behaviour is the donor's.
+  behaviour is the donor's. When the button spawns an entity that reads the
+  donor's own numbers (Melusine's wave reads her wave width and length), the
+  hero fires a copy of that entity, and the copy reads the hero's lent parts
+  instead. Its reads of the donor's talents find nothing, as they would for a
+  hero without those talents.
 
   ```toml
   [content.frame.abilities.power]
