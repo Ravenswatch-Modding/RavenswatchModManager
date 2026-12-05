@@ -28,13 +28,12 @@ PRs with no UX impact do not require screenshots and should omit the screenshot 
 
 ## Preview deployments
 
-A PR gets Vercel previews of the sites it changes (www, api, docs) only when it has the `preview` label. Every push after that redeploys them, and a comment on the PR links each one. Each deployment costs Build CPU, so add the label only when the live site is needed:
+A PR gets Vercel previews of the sites it changes (www, api, docs) only when it has the `preview` label. Every push after that redeploys them, and a comment on the PR links each one. Each deployment costs Build CPU, so work locally first:
 
-- The After screenshots of a UX PR on the website or the web editor.
-- Sign-in, OAuth, or cookies shared between `rsmm.me` and `api.rsmm.me`, which `pnpm dev` cannot reproduce.
-- A web editor change a reviewer should try (`docs.rsmm.me/editor/`).
+- Run the sites with `pnpm www:dev`, `pnpm api:dev` and `pnpm docs:dev`. The web editor runs locally at `/editor/` under `pnpm docs:dev`.
+- Take UX screenshots with Playwright against the local server, not a preview.
 
-Add it with `gh pr edit <number> --add-label preview`, and remove it once the preview is no longer needed. A docs preview follows only `apps/docs` and `src/rsmm/cli/editor`. For an engine change the editor needs, run Actions > Deploy > Run workflow (docs, preview). Production deploys after merge, with or without the label.
+Add the label only for what a local run cannot reproduce: sign-in, OAuth, or cookies shared between `rsmm.me` and `api.rsmm.me`. Add it with `gh pr edit <number> --add-label preview`, and remove it once the preview is no longer needed. A docs preview follows only `apps/docs` and `src/rsmm/cli/editor`. For an engine change the editor needs, run Actions > Deploy > Run workflow (docs, preview). Production deploys after merge, with or without the label.
 
 ## Review guidelines
 

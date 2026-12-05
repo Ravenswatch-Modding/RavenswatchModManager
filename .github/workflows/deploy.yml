@@ -33,9 +33,9 @@ on:
     # Previews are opt-in: only a PR with the `preview` label gets them, from
     # the moment the label is added and then on every push. Each deployment is
     # billed Build CPU, and most automatic previews were never opened (57 in
-    # 2026-11-30..12-04). Add the label when a reviewer or you need the live
-    # site: sign-in, cookies across rsmm.me/api.rsmm.me, the web editor, or the
-    # After screenshots of a UX PR. bot/* PRs (publish-loader / publish-cli
+    # 2026-11-30..12-04). Screenshots (Playwright) and the web editor work on a
+    # local dev server; add the label only for what needs the live domains:
+    # sign-in, OAuth, cookies across rsmm.me/api.rsmm.me. bot/* PRs (publish-loader / publish-cli
     # version stamps) never get one; production deploys after merge, as always.
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
