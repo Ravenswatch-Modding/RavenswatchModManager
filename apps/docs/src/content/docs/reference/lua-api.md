@@ -308,8 +308,8 @@ local id = R.audio.play("event:/GUI/MainBook/GUI_Generic_Validate", 0.8)
 An event plays only when its bank is loaded. A hero's sounds load with that
 hero, so another hero's events can be silent; the log names the path once. A
 muted path stays muted for sounds you play. A one-shot sound frees itself; a
-looping one plays until you stop it. To play a sound of your own, replace an
-event's sound with a [`sound` content block](/guides/first-mod-by-kind/#sound--replace-a-game-sound-with-your-own)
+looping one plays until you stop it. To play a sound of your own, add it to a
+free event with a [`sound` content block](/guides/first-mod-by-kind/#add-a-new-sound)
 and play that event.
 
 ## When a call returns `false`

@@ -38,7 +38,7 @@ Do not edit by hand, and do not restate a rating in prose — link here. Run `rs
 | `skin` | ✅ confirmed | `rsmm.sdk.kinds.skins` | Add skins to a shipped hero or a custom frame hero in the same mod. |
 | `ingredient` | ✅ confirmed | `rsmm.sdk.kinds.ingredients` | A NEW ingredient — the carried resource of a collect-and-deliver quest. |
 | `status` | ✅ confirmed | `rsmm.sdk.kinds.statuses` | ``kind = "status"`` — a status of the mod's own: a HUD icon, a buff or debuff |
-| `sound` | ⚠️ experimental | `rsmm.sdk.kinds.sounds` | **Sound** — replace what a game sound event plays with your own ``.ogg``. |
+| `sound` | ⚠️ experimental | `rsmm.sdk.kinds.sounds` | **Sound** — replace a game sound with your own ``.ogg``, or add a new one. |
 
 A block that sets one of these fields is rated as the field, whatever its kind's rating (`FIELD_CONFIDENCE`):
 

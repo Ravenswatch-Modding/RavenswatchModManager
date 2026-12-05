@@ -1,4 +1,4 @@
-"""**Sound** — replace what a game sound event plays with your own ``.ogg``.
+"""**Sound** — replace a game sound with your own ``.ogg``, or add a new one.
 
 The game's sounds live in FMOD banks (``Audio/<Name>.bank``). This kind
 rebuilds the bank that holds each named event with your file spliced in
@@ -7,11 +7,17 @@ included), and writes it into the mod at ``Audio/<Name>.bank`` so ``apply``
 installs it like any other override and ``restore`` puts the original back.
 Format work lives in :mod:`rsmm.engine.fmod_bank`.
 
-Fields:
-    ``sounds`` (table, required)  ``{ "event:/…" = "sounds/file.ogg" }``.
-                                  Keys are FMOD event paths (``rsmm sound
-                                  list <filter>`` prints them); values are
-                                  Ogg Vorbis files relative to the mod root.
+Fields (at least one):
+    ``sounds`` (table)  replace: ``{ "event:/…" = "sounds/file.ogg" }``.
+                        Keys are FMOD event paths (``rsmm sound list
+                        <filter>`` prints them); values are Ogg Vorbis files
+                        relative to the mod root.
+    ``adds``   (table)  new sounds: ``{ "<slot>" = "sounds/file.ogg" }``.
+                        FMOD banks cannot gain events, so a new sound takes
+                        one of the ``Master`` events the game never plays
+                        (``rsmm sound slots`` lists them). The event is
+                        switched to play only your file; play it from Lua
+                        with ``R.audio.play("<slot>")``.
 
 The ``.ogg`` must be encoded with settings the game's FMOD knows (libvorbis,
 32 / 44.1 / 48 kHz, mono or stereo); anything else fails the build with the
@@ -22,7 +28,10 @@ Traps:
 * 911 sounds have a copy in more than one bank. If FMOD plays the other copy,
   the replacement stays silent; the build logs which banks also hold it.
 * Two mods that change the same bank conflict like any two overrides of one
-  file: the later one wins.
+  file: the later one wins. Every mod that adds sounds changes ``Master``, so
+  only one such mod works at a time.
+* An added sound's HASH entry is the CRC32 of its data; what FMOD's own hash
+  is, is unknown.
 
 Confidence: ``experimental`` — every shipped sound round-trips byte-for-byte
 through ogg and back and an unchanged bank rebuilds byte-identical, but no
@@ -64,9 +73,10 @@ def _shared_elsewhere(ref: F.SoundRef) -> list[str]:
 
 
 def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
-    sounds = defn.fields.get("sounds")
-    if not isinstance(sounds, dict) or not sounds:
-        raise ContentError(f"sound {defn.id}: needs a `sounds` table "
+    sounds = defn.fields.get("sounds", {})
+    adds = defn.fields.get("adds", {})
+    if not isinstance(sounds, dict) or not isinstance(adds, dict) or not (sounds or adds):
+        raise ContentError(f"sound {defn.id}: needs `sounds` (replace) or `adds` (new) — a table "
                            '{ "event:/…" = "sounds/file.ogg" }')
     try:
         names = {p.lower(): g for g, p in F.strings().items()}
@@ -93,12 +103,30 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                     _log.warning("sound %s: %s sound %d is also in %s; if the game plays that "
                                  "copy the replacement will not be heard",
                                  defn.id, r.bank, r.index, ", ".join(also))
+        new_events: list[tuple[bytes, bytes]] = []
+        slots = {p.lower(): p for p in F.NEW_SOUND_SLOTS}
+        for path, rel in adds.items():
+            slot = slots.get(str(path).lower())
+            if slot is None:
+                raise ContentError(f"sound {defn.id}: {path!r} is not a free slot "
+                                   "(`rsmm sound slots` lists them)")
+            src = _source(out_dir, rel, defn.id)
+            try:
+                one = F.ogg_to_fsb5(src.read_bytes(), setups, name=src.stem)
+            except F.FmodBankError as e:
+                raise ContentError(f"sound {defn.id}: {rel}: {e}") from e
+            new_events.append((names[slot.lower()], one))
         written = []
-        for bank, new in sorted(plan.items()):
+        for bank in sorted(set(plan) | ({F.NEW_SOUND_BANK} if new_events else set())):
             dest = out_dir / Path(*F.bank_rel(bank).split("/"))
-            base = dest.read_bytes() if written_this_run(dest) else F.read_bank(bank)
+            data = dest.read_bytes() if written_this_run(dest) else F.read_bank(bank)
+            if bank in plan:
+                data = F.replace_sounds(data, plan[bank])
+            if bank == F.NEW_SOUND_BANK:
+                for guid, one in new_events:
+                    data = F.bank_add_sound_event(data, guid, one)[0]
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(F.replace_sounds(base, new))
+            dest.write_bytes(data)
             written.append(dest)
         return written
     except F.FmodBankError as e:

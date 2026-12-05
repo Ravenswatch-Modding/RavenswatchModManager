@@ -175,7 +175,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...] = (
         ("talents",  "",                           "browse the talent corpus"),
         ("templates", "[hero] [--button B]",       "shipped buttons a hero can lend"),
         ("poi",      "[list|kinds|show]",          "browse map tiles / POIs"),
-        ("sound",    "[list|show|export|check]",   "game sound events, export, check an .ogg"),
+        ("sound",    "[list|show|export|check|slots]", "sound events, .ogg check, slots"),
         ("editor",   "[--tab T] [--port N] [--call M R]", "edit items, talents, abilities, maps"),
         ("playtest", "<mod> [--launch] [--json]",
          "check in game that a map's pinned tiles each place once"),

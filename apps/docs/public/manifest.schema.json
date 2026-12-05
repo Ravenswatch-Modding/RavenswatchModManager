@@ -827,6 +827,7 @@
             },
             "then": {
               "properties": {
+                "adds": {},
                 "id": {},
                 "kind": {},
                 "schema_version": {},

@@ -4,6 +4,7 @@
     rsmm sound show <event>            the bank sounds an event can play
     rsmm sound export <event> [-o D]   those sounds as .ogg files (no re-encode)
     rsmm sound check <file.ogg>        can the game's FMOD play this file?
+    rsmm sound slots                   events free for a NEW sound (`adds`)
 
 A `kind = "sound"` content block takes the event paths printed here. See
 `rsmm.engine.fmod_bank` and `rsmm.sdk.kinds.sounds`.
@@ -76,6 +77,15 @@ def _check(args, st) -> int:
     return 0
 
 
+def _slots(args, st) -> int:
+    for p in F.NEW_SOUND_SLOTS:
+        print(p)
+    if sys.stdout.isatty():
+        print(st.dim(f"{len(F.NEW_SOUND_SLOTS)} slots in {F.NEW_SOUND_BANK}; "
+                     'use one as a key of `adds`, then R.audio.play("<slot>")'))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="rsmm sound",
                                  description="game sound events for a `sound` content block")
@@ -89,10 +99,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-o", "--out", default=".")
     p = sub.add_parser("check", help="can the game play this .ogg?")
     p.add_argument("file")
+    sub.add_parser("slots", help="events free for a new sound")
     args = ap.parse_args(argv)
     st = _term.Style()
     try:
-        run = {"list": _list, "show": _show, "export": _export, "check": _check}[args.cmd]
+        run = {"list": _list, "show": _show, "export": _export, "check": _check,
+               "slots": _slots}[args.cmd]
         return run(args, st)
     except (F.FmodBankError, OSError) as e:
         print(f"rsmm sound: {e}", file=sys.stderr)

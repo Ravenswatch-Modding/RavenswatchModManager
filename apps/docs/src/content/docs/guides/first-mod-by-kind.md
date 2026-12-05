@@ -986,6 +986,30 @@ copy in a second bank; when the game plays that copy, yours is not heard, and
 the build log names the other bank. The mod ships the whole rebuilt bank, so
 two mods that change sounds in the same bank conflict.
 
+### Add a new sound
+
+FMOD banks cannot gain events, so a new sound takes over one of the ten
+events the game never plays. `rsmm sound slots` lists them. Put a slot and
+your file in `adds`, then play the slot from Lua:
+
+```toml
+[[content]]
+kind = "sound"
+id   = "bell"
+adds = { "event:/GUI/MainBook/Settings/GUI_Settings_Hover" = "sounds/bell.ogg" }
+```
+
+```lua
+R.audio.play("event:/GUI/MainBook/Settings/GUI_Settings_Hover")
+```
+
+The build appends your file to `Master.bank` and points the slot at it; every
+other event still plays what it did. `sounds` and `adds` can sit in one block.
+
+**Trap.** Every mod that adds sounds changes `Master.bank`, so only one of
+them works at a time. A game update can change which events are free; run
+`rsmm sound slots` again after one.
+
 ---
 
 ## `challenge` — a new entry on the challenge screen

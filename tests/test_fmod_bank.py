@@ -133,3 +133,59 @@ def test_sound_kind_rejects_an_unknown_event(tmp_path):
     reg.defs.append(ContentDef("sound", "a", {"sounds": {"event:/nope": "x.ogg"}}))
     with pytest.raises(ContentError, match="not a game event"):
         reg.emit(tmp_path / "assets")
+
+
+def _master_plays(bank: bytes) -> dict:
+    m = F.parse_bank(F.bank_head(bank))
+    ix = {g: [F.NEW_SOUND_BANK] for g in m.events}
+    return m, {g: F.event_sounds(g, model=lambda _n: m, index=ix) for g in m.events}
+
+
+def test_every_slot_takes_a_new_sound_and_leaves_other_events_alone():
+    setups, piper = _need_game()
+    s, d = F.fsb5_subsounds(F.bank_fsb(piper, 0))[0]
+    one = F.ogg_to_fsb5(F.subsound_to_ogg(s, d, setups), setups, name="rsmm_new")
+    bank = F.read_bank(F.NEW_SOUND_BANK)
+    bm, before = _master_plays(bank)
+    nested = {F._starts(bm, i) for i in bm.instruments.values()} - {None}
+    count = len(F.fsb5_subsounds(F.bank_fsb(bank, 0)))
+    for path in F.NEW_SOUND_SLOTS:
+        g = F.guid_of(path)
+        assert F.event_index()[g] == [F.NEW_SOUND_BANK] and not F.plan_slot(bm, g).blocker
+        out, i = F.bank_add_sound_event(bank, g, one)
+        assert i == count
+        _, after = _master_plays(out)
+        assert after[g] and {r.index for r in after[g]} == {i}
+        roots = [e for e in bm.events if e not in nested and e != g]
+        others = set(roots) | {n for r in roots for n in F._reach(bm, r)[1]}
+        assert all(after[e] == before[e] for e in others), path
+        assert F.bank_add_sound_event(out, g, one) == (out, i)   # again: in place, stable
+
+
+def test_sound_kind_adds_two_new_sounds(tmp_path):
+    setups, piper = _need_game()
+    from rsmm.sdk.content import ContentDef, ContentRegistry
+
+    s, d = F.fsb5_subsounds(F.bank_fsb(piper, 0))[0]
+    (tmp_path / "sounds").mkdir()
+    (tmp_path / "sounds" / "x.ogg").write_bytes(F.subsound_to_ogg(s, d, setups))
+    a, b = F.NEW_SOUND_SLOTS[:2]
+    reg = ContentRegistry("t")
+    reg.defs.append(ContentDef("sound", "a", {"adds": {a: "sounds/x.ogg"}}))
+    reg.defs.append(ContentDef("sound", "b", {"adds": {b.upper(): "sounds/x.ogg"}}))
+    built = reg.emit(tmp_path / "assets")[-1].read_bytes()
+    _, plays = _master_plays(built)
+    n = len(F.fsb5_subsounds(F.bank_fsb(F.read_bank(F.NEW_SOUND_BANK), 0)))
+    assert {r.index for r in plays[F.guid_of(a)]} == {n}
+    assert {r.index for r in plays[F.guid_of(b)]} == {n + 1}
+
+
+def test_sound_kind_rejects_a_busy_event_as_a_slot(tmp_path):
+    _need_game()
+    from rsmm.sdk.content import ContentDef, ContentError, ContentRegistry
+
+    reg = ContentRegistry("t")
+    reg.defs.append(ContentDef("sound", "a", {
+        "adds": {"event:/GUI/MainBook/GUI_Generic_Validate": "x.ogg"}}))
+    with pytest.raises(ContentError, match="not a free slot"):
+        reg.emit(tmp_path / "assets")

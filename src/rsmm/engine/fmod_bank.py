@@ -50,24 +50,30 @@ class FmodBankError(ValueError):
 
 def _u16(b, o): return struct.unpack_from("<H", b, o)[0]
 def _u32(b, o): return struct.unpack_from("<I", b, o)[0]
+def _i32(b, o): return struct.unpack_from("<i", b, o)[0]
 
 
 # ---------------------------------------------------------------------------
 # RIFF + packed arrays
 
-def _arr(b: bytes, p: int) -> tuple[list[bytes], int]:
-    """Bank array at p: u16 (2n+1); if n > 0, u16 element size, then n elements."""
+def _arr_at(b: bytes, p: int) -> tuple[int, int, int, int]:
+    """Bank array at p: u16 (2n+1); if n > 0, u16 element size, then n elements.
+    -> (n, element size, start of elements, position after)."""
     h = _u16(b, p)
     if not h & 1:
         raise FmodBankError(f"unknown array header {h} at {p}")
     n = h >> 1
     if not n:
-        return [], p + 2
+        return 0, 0, p + 2, p + 2
     es = _u16(b, p + 2)
     if p + 4 + n * es > len(b):
         raise FmodBankError(f"array of {n} x {es} bytes runs past its chunk")
-    d = p + 4
-    return [b[d + es * i:d + es * (i + 1)] for i in range(n)], d + n * es
+    return n, es, p + 4, p + 4 + n * es
+
+
+def _arr(b: bytes, p: int) -> tuple[list[bytes], int]:
+    n, es, d, end = _arr_at(b, p)
+    return [b[d + es * i:d + es * (i + 1)] for i in range(n)], end
 
 
 @dataclass
@@ -250,6 +256,13 @@ class Instrument:
     event: bytes | None = None  # event / command: target event guid
     mode: int = -1              # command kind
     entries: list = field(default_factory=list)   # multi / scatterer: [instrument guid]
+    loop: int = 0               # INST i32 +24: 0 none, -1 endless, n repeats
+
+
+@dataclass
+class TimelineItem:
+    instrument: bytes
+    sync: bool                  # TLNB second array: region length = the sound's length
 
 
 @dataclass
@@ -271,7 +284,7 @@ class EventModel:
 class BankModel:
     name: str
     events: dict = field(default_factory=dict)
-    timelines: dict = field(default_factory=dict)       # guid -> [instrument guid]
+    timelines: dict = field(default_factory=dict)       # guid -> [TimelineItem]
     instruments: dict = field(default_factory=dict)
     waveforms: dict = field(default_factory=dict)
     sheets: dict = field(default_factory=dict)          # guid -> [instrument guid]
@@ -329,7 +342,8 @@ def parse_bank(data: bytes, name: str = "") -> BankModel:
         b = body(it.first("TLNB"))
         a, p = _arr(b, 16)
         s, _ = _arr(b, p)
-        bm.timelines[b[:16]] = [x[:16] for x in a + s]
+        bm.timelines[b[:16]] = ([TimelineItem(x[:16], False) for x in a]
+                                + [TimelineItem(x[:16], True) for x in s])
     for lname, (item, head, kind) in _INSTRUMENT_LISTS.items():
         lst = proj.first(lname)
         for it in lst.all(item) if lst else ():
@@ -341,6 +355,9 @@ def parse_bank(data: bytes, name: str = "") -> BankModel:
                 ins.event = hb[16:32]
             elif kind == "command" and len(hb) >= 36:
                 ins.mode, ins.event = _u32(hb, 16), hb[20:36]
+            inst = it.first("INST")
+            if inst is not None and inst.size >= 40:
+                ins.loop = _i32(data, inst.body + 24)
             pl = it.first("PLST")
             if pl is not None:                      # PLST: u32 mode | u32 | [guid + f32 weight]
                 ins.entries = [x[:16] for x in _arr(body(pl), 8)[0]]
@@ -428,7 +445,7 @@ def event_sounds(guid: bytes, model=bank_model, index=None) -> list[SoundRef]:
             continue
         bm = model(banks[0])
         ev = bm.events[g]
-        places = list(bm.timelines.get(ev.timeline, [])) + list(ev.action)
+        places = [t.instrument for t in bm.timelines.get(ev.timeline, [])] + list(ev.action)
         for sg in ev.sheets:
             places += bm.sheets.get(sg[:16], [])
         for ig in dict.fromkeys(places):
@@ -1078,6 +1095,345 @@ def ogg_to_fsb5(ogg: bytes, setups: dict[int, bytes], name: str = "sound",
     sub = Subsound(0, name, info.rate, info.channels, info.samples, 0, 0,
                    [(CHUNK_VORBIS, vorbis), (CHUNK_PEAK, struct.pack("<f", peak))])
     return fsb5_build([(sub, bytes(data))])
+
+
+# ---------------------------------------------------------------------------
+# a NEW sound: an unused event switched to play only it
+#
+# FMOD Studio banks cannot gain events (their GUIDs are compiled into the
+# project), so a new sound borrows an event the game never plays. The sound is
+# appended to the FSB5, gets its own WAV record, and the event's waveform
+# instruments are pointed at it. Objects the event shares with other events are
+# left alone: the event's reference to one is swapped for a new waveform
+# instrument instead, so every other event plays exactly what it did.
+
+# Events a new sound can take. All are in Master (always loaded) and in no
+# other bank, and plan_slot accepts them. Scanned 2026-12-05 (game build of
+# 2026-11-23): neither their GUID, path, file name nor GUID string occurs in
+# any cooked file or Ravenswatch.exe, so the game never starts them. Rescan
+# after a game update that changes Master.bank.
+NEW_SOUND_BANK = "Master"
+NEW_SOUND_SLOTS = (
+    "event:/Character_Common/Collectibles/Collected_Orb_Life",
+    "event:/Character_Common/MadHat_Warning/MadHat_Warning",
+    "event:/Character_Common/MadHat_Warning/MadHat_Warning_Damage",
+    "event:/GUI/MainBook/Book/GUI_Tuto_ChangePage",
+    "event:/GUI/MainBook/Miniature/GUI_MiniatureObject_Activate",
+    "event:/GUI/MainBook/Settings/GUI_Settings_Hover",
+    "event:/GUI/MainBook/StartPage/GUI_MapSelection_Activate",
+    "event:/GUI/MainBook/StartPage/GUI_MultiButton_Validate",
+    "event:/GUI/MainBook/StartPage/GUI_StartGame_Cancel",
+    "event:/Heroes/Common/Hcommon_Teleport_In",
+)
+
+
+class _Node:
+    """A RIFF chunk for editing: LIST/RIFF have a kind and children, a leaf a body."""
+    __slots__ = ("tag", "kind", "body", "children")
+
+    def __init__(self, tag: str, kind: str = "", body: bytes = b"", children=None):
+        self.tag, self.kind, self.body, self.children = tag, kind, body, children
+
+    def first(self, tag: str):
+        return next((c for c in self.children
+                     if c.tag == tag or (c.tag == "LIST" and c.kind == tag)), None)
+
+    def items(self) -> list:
+        return [c for c in self.children if c.tag != "LCNT"]
+
+
+def _tree(b: bytes, off: int, end: int) -> list[_Node]:
+    out = []
+    while off + 8 <= end:
+        tag = b[off:off + 4].decode("latin1")
+        n = _u32(b, off + 4)
+        if off + 8 + n > end:
+            raise FmodBankError(f"chunk {tag} at {off} runs past its parent")
+        if tag in ("RIFF", "LIST"):
+            out.append(_Node(tag, b[off + 8:off + 12].decode("latin1"),
+                             children=_tree(b, off + 12, off + 8 + n)))
+        else:
+            out.append(_Node(tag, body=b[off + 8:off + 8 + n]))
+        off += 8 + n + (n & 1)
+    return out
+
+
+def _serialize(nodes: list[_Node], out: bytearray) -> bytearray:
+    """Chunks back to bytes, sizes recomputed, odd bodies padded."""
+    for x in nodes:
+        out += x.tag.encode("latin1")
+        p = len(out)
+        out += bytes(4)
+        if x.tag in ("RIFF", "LIST"):
+            out += x.kind.encode("latin1")
+            _serialize(x.children, out)
+        else:
+            out += x.body
+        n = len(out) - p - 4
+        struct.pack_into("<I", out, p, n)
+        if n & 1:
+            out += b"\0"
+    return out
+
+
+def _node_key(x: _Node) -> bytes:
+    return (x.children[0].body if x.tag == "LIST" else x.body)[:16]
+
+
+def _insert_sorted(lst: _Node, item: _Node) -> None:
+    """Insert into a LIST xxxS (sorted by GUID) and bump its LCNT."""
+    n = len(lst.items())
+    key = _node_key(item)
+    pos = next((i for i, c in enumerate(lst.children)
+                if c.tag != "LCNT" and _node_key(c) > key), len(lst.children))
+    lst.children.insert(pos, item)
+    lc = lst.first("LCNT")
+    if lc is not None:
+        if _u32(lc.body, 0) != n:
+            raise FmodBankError(f"LCNT of {lst.kind} does not match its items")
+        lc.body = struct.pack("<I", n + 1)
+
+
+def _det_guid(*parts: bytes) -> bytes:
+    """GUID of a new object: the same inputs give the same GUID, so a rebuild is stable."""
+    import hashlib
+    return hashlib.md5(b"rsmm/fmod/" + b"/".join(parts)).digest()
+
+
+def _event_refs(bm: BankModel, eg: bytes):
+    """An event's references to instruments: [(ref, guid)], ref = ('tl', timeline,
+    sync, k) | ('act', event, j) | ('sheet', sheet, j)."""
+    ev = bm.events[eg]
+    out, k = [], {False: 0, True: 0}
+    for it in bm.timelines.get(ev.timeline, []):
+        out.append((("tl", ev.timeline, it.sync, k[it.sync]), it.instrument))
+        k[it.sync] += 1
+    out += [(("act", eg, j), g[:16]) for j, g in enumerate(ev.action)]
+    for sg in ev.sheets:
+        out += [(("sheet", sg[:16], j), g) for j, g in enumerate(bm.sheets.get(sg[:16], ()))]
+    return out
+
+
+def _starts(bm: BankModel, i: Instrument) -> bytes | None:
+    """The bank event an instrument starts (nested event or the start command)."""
+    if i.kind == "event" and i.event in bm.events:
+        return i.event
+    if i.kind == "command" and i.mode == CMD_START and i.event in bm.events:
+        return i.event
+    return None
+
+
+def _reach(bm: BankModel, eg: bytes) -> tuple[set, set]:
+    """(instrument GUIDs, nested event GUIDs) reachable from an event."""
+    ins_seen, ev_seen, stack = set(), {eg}, [g for _, g in _event_refs(bm, eg)]
+    while stack:
+        g = stack.pop()
+        if g in ins_seen or g not in bm.instruments:
+            continue
+        ins_seen.add(g)
+        i = bm.instruments[g]
+        stack += list(i.entries)
+        sub = _starts(bm, i)
+        if sub is not None and sub not in ev_seen:
+            ev_seen.add(sub)
+            stack += [c for _, c in _event_refs(bm, sub)]
+    return ins_seen, ev_seen - {eg}
+
+
+@dataclass
+class SlotPlan:
+    repoint: list = field(default_factory=list)      # own waveform instruments -> new WAV
+    substitute: dict = field(default_factory=dict)   # ref -> shared object it is given a copy of
+    resize: list = field(default_factory=list)       # sync timeline regions -> new sound's length
+    slots: int = 0                                   # places of the event that will play the sound
+    blocker: str = ""                                # why the event cannot take a new sound
+    loop: bool = False
+
+
+def plan_slot(bm: BankModel, eg: bytes) -> SlotPlan:
+    """How to make event ``eg`` play only a new sound without changing any other event."""
+    plan = SlotPlan()
+    nested_any = {e for e in (_starts(bm, i) for i in bm.instruments.values()) if e is not None}
+    if eg in nested_any:
+        plan.blocker = "it is played inside another event"
+        return plan
+    others_i, others_e = set(), set()
+    for e in bm.events:
+        if e != eg and e not in nested_any:
+            i, n = _reach(bm, e)
+            others_i |= i
+            others_e |= n | {e}
+    own_i, own_e = _reach(bm, eg)
+    shared_i, shared_e = own_i & others_i, own_e & others_e
+    plays: dict[bytes, bool] = {}
+
+    def visit(ref, g) -> bool:
+        ins = bm.instruments.get(g)
+        if ins is None:
+            return False
+        sub = _starts(bm, ins)
+        if g in shared_i or (sub is not None and sub in shared_e):
+            if ins.kind in ("waveform", "multi", "scatterer", "event") or sub is not None:
+                plan.substitute[ref] = g
+                return True
+            return False
+        if g in plays:
+            return plays[g]
+        plays[g] = False
+        r = False
+        if ins.kind == "waveform":
+            plan.repoint.append(g)
+            r = True
+        elif ins.kind in ("multi", "scatterer"):
+            for j, c in enumerate(ins.entries):
+                r = visit(("pl", g, j), c) or r
+        elif sub is not None:
+            r = visit_event(sub, False)
+        plan.loop |= bool(ins.loop) and r
+        plays[g] = r
+        return r
+
+    def visit_event(e: bytes, top: bool) -> bool:
+        any_r, counted = False, set()
+        for ref, g in _event_refs(bm, e):
+            r = visit(ref, g)
+            any_r |= r
+            if r and ref[0] == "tl" and ref[2]:
+                plan.resize.append(ref)
+            if r and top and g not in counted:
+                counted.add(g)
+                plan.slots += 1
+        return any_r
+
+    visit_event(eg, True)
+    if not plan.slots:
+        plan.blocker = "it plays no waveform"
+    return plan
+
+
+def _set_ref(nodes: dict, ref: tuple, guid: bytes) -> None:
+    kind = ref[0]
+    if kind == "tl":
+        node = nodes["TLNB"][ref[1]]
+        b = bytearray(node.body)
+        _, es, d, end = _arr_at(b, 16)
+        if ref[2]:
+            _, es, d, _ = _arr_at(b, end)
+        pos = d + es * ref[3]
+    elif kind == "act":
+        node = nodes["EVTB"][ref[1]]
+        b = bytearray(node.body)
+        p = _arr_at(b, 93)[3] + 20
+        p = _arr_at(b, _arr_at(b, p)[3])[3]
+        _, es, d, _ = _arr_at(b, p)
+        pos = d + es * ref[2]
+    else:
+        node = nodes["PMLB" if kind == "sheet" else "PLST"][ref[1]]
+        b = bytearray(node.body)
+        _, es, d, _ = _arr_at(b, 32 if kind == "sheet" else 8)
+        pos = d + es * ref[2]
+    b[pos:pos + 16] = guid
+    node.body = bytes(b)
+
+
+def _set_length(nodes: dict, ref: tuple, length: int) -> None:
+    node = nodes["TLNB"][ref[1]]
+    b = bytearray(node.body)
+    _, es, d, _ = _arr_at(b, _arr_at(b, 16)[3])
+    struct.pack_into("<I", b, d + es * ref[3] + 20, length)
+    node.body = bytes(b)
+
+
+def bank_add_sound_event(bank: bytes, event_guid: bytes, one_sound_fsb: bytes,
+                         table: int = 0) -> tuple[bytes, int]:
+    """Bank where ``event_guid`` plays only the sound in ``one_sound_fsb``
+    -> (bank, the sound's index in FSB5 ``table``).
+
+    The sound is appended to the FSB5 (existing indices keep their sounds);
+    a new WAV (GUID derived from the event) goes into WAVS and HASH (crc32 of
+    the sound data — what the game's own hash is, is unknown); the event's
+    waveform instruments point at it; references to objects shared with other
+    events get a new waveform instrument (its INST copied from the object it
+    replaces); sync timeline regions take the new sound's length. Running it
+    again for the same event replaces that sound in place."""
+    eg = bytes(event_guid)
+    root = _tree(bank, 0, len(bank))
+    if len(root) != 1 or root[0].tag != "RIFF" or root[0].kind != "FEV ":
+        raise FmodBankError("not an FMOD Studio bank (no RIFF FEV header)")
+    riff = root[0]
+    proj = riff.first("PROJ")
+    bm = parse_bank(bank_head(bank))
+    if eg not in bm.events:
+        raise FmodBankError("the bank has no such event")
+    plan = plan_slot(bm, eg)
+    if plan.blocker:
+        raise FmodBankError(f"this event cannot take a new sound: {plan.blocker}")
+    snd = [x for x in riff.children if x.tag == "SND "]
+    if not 0 <= table < len(snd) or len(snd) != len(bm.tables):
+        raise FmodBankError(f"the bank has no sound table {table}")
+    old_fsb = snd[table].body[len(snd[table].body) - bm.tables[table][1]:]
+    got = fsb5_subsounds(one_sound_fsb)
+    if len(got) != 1:
+        raise FmodBankError(f"the new FSB5 must hold one sound (it has {len(got)})")
+    wav = _det_guid(b"wav", eg)
+    if wav in bm.waveforms:
+        index = bm.waveforms[wav].index
+        new_fsb = fsb5_replace(old_fsb, {index: one_sound_fsb})
+    else:
+        subs = fsb5_subsounds(old_fsb)
+        index = len(subs)
+        new_fsb = fsb5_build(subs + got, old_fsb[:60])
+    s0 = got[0][0]
+    length = -(-s0.samples * 48000 // s0.rate) if s0.rate else 0   # timeline unit: 48 kHz samples
+    nodes: dict[str, dict] = {k: {} for k in ("TLNB", "EVTB", "PMLB", "PLST", "WAIB", "ITEM")}
+    for lst in proj.children:
+        if lst.tag != "LIST":
+            continue
+        for it in lst.items():
+            if it.tag != "LIST" or not it.children:
+                continue
+            g = it.children[0].body[:16]
+            nodes["ITEM"][g] = it
+            for c in it.children:
+                if c.tag in nodes:
+                    nodes[c.tag][g] = c
+    for g in plan.repoint:
+        n = nodes["WAIB"][g]
+        n.body = g + wav + n.body[32:]
+    clones: dict[bytes, bytes] = {}
+    for ref, orig in plan.substitute.items():
+        cg = clones.get(orig)
+        if cg is None:
+            cg = clones[orig] = _det_guid(b"inst", eg, orig)
+            if cg not in bm.instruments:
+                inst = nodes["ITEM"][orig].first("INST")
+                _insert_sorted(proj.first("WAIS"), _Node("LIST", "WAIT", children=[
+                    _Node("WAIB", body=cg + wav),
+                    _Node("INST", body=inst.body if inst else bytes(130)),
+                    _Node("LIST", "PRPS", children=[])]))
+        _set_ref(nodes, ref, cg)
+    for ref in plan.resize:
+        _set_length(nodes, ref, length)
+    if wav not in bm.waveforms:
+        wavs = proj.first("WAVS")
+        tmpl = next((c.body for c in wavs.items()), None)
+        body = bytearray(tmpl[:30] if tmpl and len(tmpl) >= 30 else bytes(30))
+        body[:16] = wav
+        struct.pack_into("<I", body, 16, _u32(tmpl, 16) if tmpl else 0x0C)
+        struct.pack_into("<HH", body, 20, table, index)
+        body[24:30] = bytes(6)
+        _insert_sorted(wavs, _Node("WAV ", body=bytes(body)))
+        hc = proj.first("HASH")
+        if hc is not None:
+            items, _ = _arr(hc.body, 0)
+            if items and len(items[0]) != 20:
+                raise FmodBankError(f"unknown HASH entry size {len(items[0])}")
+            items.append(wav + struct.pack("<I", zlib.crc32(got[0][1])))
+            items.sort(key=lambda x: x[:16])
+            if 2 * len(items) + 1 > 0xFFFF:
+                raise FmodBankError("too many objects for the HASH table")
+            hc.body = struct.pack("<HH", 2 * len(items) + 1, 20) + b"".join(items)
+    return bank_replace_fsb(bytes(_serialize(root, bytearray())), {table: new_fsb}), index
 
 
 # ---------------------------------------------------------------------------
