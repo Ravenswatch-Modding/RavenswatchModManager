@@ -1669,6 +1669,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     # with the glb armature's rest pose (engine/skeleton_codec.py), so mesh,
     # skeleton and the clips retargeted onto that armature agree.
     retarget_rest = None
+    own_submeshes: int | None = None
     # Its own skeleton (frame.skeleton): the model's armature replaces the
     # rig's outright, so none of the rig's clips or bone layers can play on it;
     # every clip is one of its own (frame.animations, cooked by
@@ -1725,6 +1726,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         put(PC.art_cooked_path(own_mesh), geo)
         art.append(f"3D|{own_mesh}|oCGeometry")
         mesh = own_mesh
+        own_submeshes = HF.geometry_submeshes(geo)
     elif frame.get("model"):
         from ...engine import skeleton_codec as SK
         glb = _mod_source(out_dir, frame["model"], hid, "frame.model").read_bytes()
@@ -1767,6 +1769,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         put(PC.art_cooked_path(own_mesh), geo)
         art.append(f"3D|{own_mesh}|oCGeometry")
         mesh = own_mesh
+        own_submeshes = HF.geometry_submeshes(geo)
 
     rig_dir = mesh.rsplit("\\", 1)[0] + "\\Animations"
     retargeted: dict[str, str] = {}
@@ -2179,7 +2182,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             own_bones=([(b.name, b.parent) for b in own_skel.bones]
                        if skel_spec is not None else None),
             split=str((skel_spec or {}).get("split") or ""),
-            level_up=_level_up(frame.get("level_up"), hid))
+            level_up=_level_up(frame.get("level_up"), hid),
+            submeshes=own_submeshes)
     except (HF.FrameError, HA.AbilityError) as e:
         raise ContentError(f"hero {hid}: {e}") from e
 

@@ -1563,6 +1563,32 @@ def test_a_scratch_heros_own_body_carries_its_own_skeleton(tmp_path):
     assert not [p for p in files if p.name.endswith(".Animation.gen")]
 
 
+@needs_corpus
+@needs_install
+def test_a_scratch_heros_own_mesh_gets_a_material_slot_per_submesh(tmp_path):
+    """The own mesh is cooked from `frame.model`, so the game files do not hold
+    it: its slot count comes from the cooked bytes. Juliet's rig has three
+    submeshes; the base body slot takes two, so the third drew with no material."""
+    from rsmm.cli.cmd_export_character import main as export
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    glb = tmp_path / "body.glb"
+    try:
+        export(["Juliet", "--clips", "", "-o", str(glb)])
+    except SystemExit:
+        pass
+    if not glb.exists():
+        pytest.skip("character export unavailable")
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Juliet", "mesh": "Characters\\Heroes\\Juliet\\Juliet_GEO.fbx",
+        "material": "Characters\\Heroes\\Juliet\\Textures\\M_Juliet.mat.ot",
+        "model": "body.glb"}}), tmp_path / "assets")
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    ef = EntityFile(main.read_bytes(), "Hero_Solo")
+    f = {x.name: x.text for x in EF.fields(ef.component("Character Mesh"))}
+    assert f["bytes_14"].split()[-4:] == ["03", "00", "00", "00"]
+
+
 _JACK_BODY = Path(__file__).resolve().parents[1] / "mods/jack-frame/art/jack_body.glb"
 
 

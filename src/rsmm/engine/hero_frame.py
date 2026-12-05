@@ -568,7 +568,8 @@ _BASE_MESH = "Characters\\Heroes\\RED\\RED_Human_GEO.fbx"
 
 
 def fill_body(ef: EntityFile, character_common: EntityFile, *, mesh: str, material: str,
-              acc_material: str | None = None, seed: str = "") -> None:
+              acc_material: str | None = None, seed: str = "",
+              submeshes: int | None = None) -> None:
     """The hero's body: ``Character Mesh`` and ``Mesh Skeleton`` (Character_Common
     slots) on ``mesh``, the mesh's materials read from two Value parts of the
     hero's own, as every shipped hero's are (its skins override those)."""
@@ -580,7 +581,7 @@ def fill_body(ef: EntityFile, character_common: EntityFile, *, mesh: str, materi
                               "value_16")):
         resource_value(ef, name, "3D", mat, group="Base", seed=seed)
         source_resource(ef, "Character Mesh", field, name)
-    n = mesh_slots(mesh)
+    n = submeshes if submeshes is not None else mesh_slots(mesh)
     if n is not None and n > _BASE_SLOTS:
         _more_material_slots(ef, mesh, n)
 
@@ -589,17 +590,20 @@ def fill_body(ef: EntityFile, character_common: EntityFile, *, mesh: str, materi
 _BASE_SLOTS = 2
 
 
+def geometry_submeshes(raw: bytes) -> int:
+    """The submesh count of cooked Geometry bytes."""
+    from .cooked_schemas import geometry as G
+    secs = cooked.parse(raw).sections
+    return G.parse_payload(b"".join(s.payload for s in secs),
+                           [len(s.payload) for s in secs]).submesh_count
+
+
 def mesh_slots(mesh: str) -> int | None:
     """How many materials a shipped ``mesh`` takes: one per submesh, as all 21
     shipped hero body meshes are written (None if the game ships no such mesh)."""
     from . import corpus
-    from .cooked_schemas import geometry as G
     raw = corpus.read("3D/" + mesh.replace("\\", "/") + ".Geometry.gen")
-    if raw is None:
-        return None
-    secs = cooked.parse(raw).sections
-    return G.parse_payload(b"".join(s.payload for s in secs),
-                           [len(s.payload) for s in secs]).submesh_count
+    return None if raw is None else geometry_submeshes(raw)
 
 
 def _more_material_slots(ef: EntityFile, mesh: str, n: int) -> None:
@@ -613,7 +617,10 @@ def _more_material_slots(ef: EntityFile, mesh: str, n: int) -> None:
     main, acc = fields["value_15"], fields["value_16"]
     p = ef.objects[c.index - 1]
     head = len(p) - len(c.body)
-    at = bytes(p).find(P._lstr(mesh), head) + len(P._lstr(mesh))
+    found = bytes(p).find(P._lstr(mesh), head)
+    if found < 0:
+        raise FrameError(f"Character Mesh does not name the mesh {mesh}")
+    at = found + len(P._lstr(mesh))
     if struct.unpack_from("<I", p, at)[0] != _BASE_SLOTS:
         raise FrameError(f"Character Mesh: expected {_BASE_SLOTS} material slots after {mesh}")
     extra = bytes(p[head + main.offset:head + main.offset + main.size]) * (n - _BASE_SLOTS)
@@ -1139,7 +1146,8 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
                sounds: dict[str, str] | None = None, level_up: str = "",
                rig: str | None = None, bones: int = 0,
                own_bones: list[tuple[str, int]] | None = None,
-               split: str = "") -> tuple[bytes, bytes, list[tuple]]:
+               split: str = "", submeshes: int | None = None
+               ) -> tuple[bytes, bytes, list[tuple]]:
     """A hero written from scratch: ``(main entity, FX entity, skin values)``.
 
     ``slots``: shared slot -> its fill (``fill_slot``'s ``clip``/``duration``/
@@ -1151,7 +1159,7 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
     hc, cc = common(read, "Hero_Common"), common(read, "Character_Common")
     fx = fx_frame(common_alias, guid(scope, "fx"))
     ef = EntityFile(main_frame(fx_ref, guid(scope, "main")), scope)
-    fill_body(ef, cc, mesh=mesh, material=material, seed=seed)
+    fill_body(ef, cc, mesh=mesh, material=material, seed=seed, submeshes=submeshes)
     for slot, fill in sorted(slots.items()):
         if slot in ("Mesh Skeleton", "Character Mesh"):
             continue
