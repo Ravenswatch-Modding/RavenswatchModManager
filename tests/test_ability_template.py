@@ -228,6 +228,20 @@ def test_a_lent_buttons_input_reads_follow_its_slot():
 
 
 @needs_corpus
+def test_a_spell_lent_as_the_attack_repeats_while_held():
+    """Merlin's Fireball is a spell: its controller's value_14 (the basic-attack
+    input, held = repeats) is False, and a lend copies it. On the attack slot
+    it stays True, or holding the attack fires once."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    ab = HA.Ability.parse("attack", {"template": "Merlin: Secondary Secondary", "cooldown": 0.5})
+    ef, hc = _hero(), HF.common(_read)
+    HA.build(ef, hc, ab, seed="t", read=_read)
+    f = next(x for x in EF.fields(ef.component(HA.CONTROLLERS["attack"])) if x.name == "value_14")
+    assert f.text == "bool True"
+
+
+@needs_corpus
 def test_a_lent_button_can_cast_on_release():
     """``release`` names the copied state letting the button go starts:
     Geppetto's release tester, on this slot's input, held by a flag the entry
