@@ -163,6 +163,7 @@
               "shop",
               "skill",
               "skin",
+              "sound",
               "status",
               "talent",
               "tilegen"
@@ -805,6 +806,31 @@
                 "kind": {},
                 "schema_version": {},
                 "skins": {},
+                "when": {}
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "sound"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "properties": {
+                "id": {},
+                "kind": {},
+                "schema_version": {},
+                "sounds": {},
                 "when": {}
               },
               "required": [

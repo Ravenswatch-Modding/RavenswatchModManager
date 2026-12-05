@@ -97,6 +97,7 @@ CONTENT_FIELDS: dict[str, frozenset[str]] = {
     "shop": frozenset({"prices", "price_scale", "offers", "slots", "config"}),
     "scenery": frozenset({"chapter", "level", "moves", "removes", "adds"}),
     "skin": frozenset({"hero", "skins"}),
+    "sound": frozenset({"sounds"}),
     "status": frozenset({"name", "look", "hidden", "icon", "value", "combine",
                          "hud_combine", "reapply", "max_stacks"}),
 }
