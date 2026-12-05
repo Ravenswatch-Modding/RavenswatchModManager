@@ -230,7 +230,8 @@ def test_a_lent_buttons_input_reads_follow_its_slot():
 @needs_corpus
 def test_a_lent_button_can_cast_on_release():
     """``release`` names the copied state letting the button go starts:
-    Geppetto's release tester, on this slot's input, held by the entry."""
+    Geppetto's release tester, on this slot's input, held by a flag the entry
+    arms; an event casts it and disarms the flag, so it fires once per cast."""
     from rsmm.engine import hero_ability as HA
     spec = {"template": "Merlin: Ultimate 2 Primary", "release": "State Ultimate 2 Primary Out"}
     ab = HA.Ability.parse("special", spec)
@@ -238,13 +239,24 @@ def test_a_lent_button_can_cast_on_release():
     entry = HA.build(ef, hc, ab, seed="t", read=_read)
     tester = ef.component("Special Lent Released Tester")
     assert tester.group == ef.component(entry).group
-    assert tester.guid in ef.component(entry).body
-    assert ef.component("State Ultimate 2 Primary Out").guid in tester.body
+    flag = ef.component("Flag Special Lent Release Armed")
+    event = ef.component("Event Special Lent Released")
+    assert tester.guid in flag.body and tester.guid not in ef.component(entry).body
+    assert flag.guid in ef.component(entry).body
+    assert event.guid in tester.body
+    assert ef.component("State Ultimate 2 Primary Out").guid in event.body
+    assert flag.guid in event.body
     assert _reads(ef, tester.group).count(HA.BUTTON_INPUT["special"]) >= 1
     with pytest.raises(HA.AbilityError, match="release is the name"):
         HA.Ability.parse("attack", {**spec, "template": "Merlin: Ultimate 2 Primary"})
     with pytest.raises(HA.AbilityError, match="no part"):
         HA.build(_hero(), hc, HA.Ability.parse("special", {**spec, "release": "Nope"}),
+                 seed="t", read=_read)
+    not_a_state = next(c.name for c in ef.graph().components
+                       if c.group == tester.group and c.cls != "oCEntityCpntStateSettings"
+                       and c.name not in ("Special Lent Released Tester",))
+    with pytest.raises(HA.AbilityError, match="not a state"):
+        HA.build(_hero(), hc, HA.Ability.parse("special", {**spec, "release": not_a_state}),
                  seed="t", read=_read)
 
 

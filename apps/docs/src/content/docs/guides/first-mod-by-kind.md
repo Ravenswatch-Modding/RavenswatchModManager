@@ -1643,6 +1643,8 @@ travel_until = 0.35     # seconds; default 55% of the clip
   states>"` starts that state when the button is let go: Merlin's Cataclysm
   casts on a second press, and with `release = "State Ultimate 2 Primary Out"`
   it casts on release.
+  The attack button's input value is inferred from shipped basic attacks. A lent button
+  that waits for a second press or a release hasn't been played on the attack slot.
 
   ```toml
   [content.frame.abilities.power]

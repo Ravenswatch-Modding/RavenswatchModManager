@@ -1427,11 +1427,20 @@ def build_template(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed
             if ab.release not in lent.parts:
                 raise AbilityError(f"ability {ab.slot}: release: the copy has no part "
                                    f"{ab.release!r}")
+            if ef.component(ab.release).cls != "oCEntityCpntStateSettings":
+                raise AbilityError(f"ability {ab.slot}: release: {ab.release!r} is not a state")
             group = ef.component(lent.entry).group
-            tester = release_tester(ef, ab.slot, tag=f"{slot_word(ab.slot)} Lent",
-                                    group=group)
-            ef.set_ref(tester, "on_true", ab.release)
-            ef.add_ref(lent.entry, "while_active", tester)
+            tag = f"{slot_word(ab.slot)} Lent"
+            tester = release_tester(ef, ab.slot, tag=tag, group=group)
+            # An armed flag holds the tester, so one cast fires `release` once.
+            w = TW.TalentWriter(ef, f"{seed}:{ab.slot}:lent-release", group)
+            flag = f"Flag {tag} Release Armed"
+            flag_link = w.state(flag, flags=TW.PERSISTENT)
+            w.state(f"Event {tag} Released", activates=[TW.link_to(ef, ab.release)],
+                    deactivates=[flag_link])
+            ef.set_ref(tester, "on_true", f"Event {tag} Released")
+            ef.add_ref(flag, "while_active", tester)
+            ef.add_ref(lent.entry, "activates", flag)
     except (AT.TemplateError, EntityEditError, HF.FrameError, P.PartError) as e:
         raise AbilityError(f"ability {ab.slot}: {e}") from e
     return lent.entry
