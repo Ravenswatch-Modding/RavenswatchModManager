@@ -22,7 +22,9 @@ button names one (``template = "Red: Wolf Primary"``) and gets the real thing:
    * any other override of a shared base part -> the base part's GUID;
    * Hero_Alt_Form_Common's parts (a two-form hero's) -> the plain
      Character_Common / Hero_Common part of the same role (``ALT_FORM``);
-   * a part another button of the SAME donor already lent -> that copy.
+   * a part another button of the SAME donor already lent -> that copy;
+   * a read of the donor button's input (let go, pressed again) -> the input
+     of the slot it is lent to (``_repoint_inputs``).
 
 3. **Cut.** Whatever is still the donor's own (a talent's state, its combo
    points, its FX file's effects) is cut the way the game reads an absent link:
@@ -503,6 +505,7 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
     _knobs(ef, tpl, names)
     if dctl is not None:
         _switches(ef, d, dctl, slot_ctl)
+        _repoint_inputs(ef, new_name[entry.guid], names, dctl, slot_ctl, tpl)
     return Lent(new_name[entry.guid], names, cut, dctl.name if dctl is not None else "")
 
 
@@ -689,6 +692,52 @@ def _switches(ef: EntityFile, d: EntityFile, dctl: EG.Component, slot_ctl: str) 
             ef.set_value(slot_ctl, f.name, conv(txt))
         except (EntityEditError, ValueError):
             continue
+
+
+_INPUT_READ = b"Hero Controller\\Hero Controller"
+
+
+def input_reads(ef: EntityFile, objs) -> list[tuple[int, int, int]]:
+    """``(object, offset, accessor)`` of every read of the Hero Controller's
+    per-button input in ``objs``: the accessor follows the read's path."""
+    out = []
+    for o in objs:
+        b = bytes(ef.objects[o])
+        at = b.find(_INPUT_READ)
+        while at >= 0:
+            end = b.find(_E, at)
+            if end >= 0 and end + 8 <= len(b):
+                out.append((o, end + 4, struct.unpack_from("<I", b, end + 4)[0]))
+            at = b.find(_INPUT_READ, at + 1)
+    return out
+
+
+def _repoint_inputs(ef: EntityFile, entry: str, names: list[str], dctl: EG.Component,
+                    slot_ctl: str, tpl: Template) -> None:
+    """The button's reads of the donor button's input follow the hero's own
+    button. Left alone they wait on a button the slot never uses: Merlin's
+    Cataclysm (his ultimate-form power) lent to a Special never saw the
+    Special pressed again, so it fired only when its 1.5 s clip ran out.
+    Only the button's own group is touched: a Merlin spell's walk copies his
+    other spells too, and their reads are theirs. The parts may have come
+    from an earlier lend of the same donor, so they are found by name."""
+    from .hero_ability import BUTTON_INPUT, CONTROLLERS
+    slot_of = {v: k for k, v in CONTROLLERS.items()}
+    base = dctl.override.path.rsplit("\\", 1)[-1] if dctl.override is not None else ""
+    old = BUTTON_INPUT.get(slot_of.get(base, ""))
+    new = BUTTON_INPUT.get(slot_of.get(slot_ctl, ""))
+    if old is None or old == new:
+        return
+    group = ef.component(entry).group
+    mine = {c.index - 1: c for c in (ef.component(n) for n in names)
+            if c.group == group or c.group.startswith(group + "/")}
+    objs = set(_owners(ef, 0, mine))
+    hits = [(o, at) for o, at, acc in input_reads(ef, sorted(objs)) if acc == old]
+    if hits and new is None:
+        raise TemplateError(f"template {tpl.hero}: {tpl.button}: reads its button's input "
+                            f"({len(hits)} part(s)), and this slot has none to read")
+    for o, at in hits:
+        ef.objects[o][at:at + 4] = struct.pack("<I", new)
 
 
 # ---- the catalog -----------------------------------------------------------------

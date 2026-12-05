@@ -231,6 +231,9 @@ class Ability:
     #: Held: the button ends as soon as it is let go (``duration`` is then the
     #: longest it can be held; ``loop`` keeps its clip going meanwhile).
     hold: bool = False
+    #: A lent button (``template``): the copied state its button's release
+    #: starts ("State Ultimate 2 Primary Out" casts Cataclysm on release).
+    release: str = ""
 
     @classmethod
     def parse(cls, slot: str, raw: dict) -> Ability:
@@ -372,6 +375,10 @@ ABILITY_KEYS = frozenset({"clip", "cooldown", "duration", "hits", "bank", "name_
 RELEASE_INPUT = {"power": 0x15E13A3D, "special": 0x15E13A3F, "defense": 0x15E13A41,
                  "trait": 0x15E13A43, "ultimate": 0x15E13A45, "ultimate2": 0x15E13A45,
                  "dash": 0x183A61A8}
+#: Every button's input, for re-pointing a lent button's reads: the basic
+#: attack's is the table's first entry, 0x15e13a3b (read by 3 shipped basic
+#: attacks' parts; its place in the table is inferred, not traced).
+BUTTON_INPUT = {**RELEASE_INPUT, "attack": 0x15E13A3B}
 #: Geppetto's power's release tester lends the layout: a SimpleBoolTest of the
 #: Hero Controller's power input, negated.
 RELEASE_DONOR = "Ability Primary\\Primary Ability Has Been Released Tester"
@@ -382,13 +389,23 @@ def add_release(ef: EntityFile, w, ab: Ability, *, tag: str, state: str,
     """``ab`` ends when its button is let go: Geppetto's release tester (its
     input read re-pointed at this button's) held by ``state``; when it passes,
     a one-frame event switches ``state`` off."""
+    tester = release_tester(ef, ab.slot, tag=tag, group=w.group)
+    w.state(f"Event {tag} Released", deactivates=[state_link])
+    ef.set_ref(tester, "on_true", f"Event {tag} Released")
+    ef.add_ref(state, "while_active", tester)
+
+
+def release_tester(ef: EntityFile, slot: str, *, tag: str, group: str) -> str:
+    """Geppetto's release tester copied into ``ef`` as ``<tag> Released
+    Tester`` (in ``group``), its input read re-pointed at ``slot``'s button.
+    It passes once the button is let go, while a state holds it."""
     donor = _cone_donor()
     first_new = len(ef.objects)
-    ef.clone([RELEASE_DONOR], rename={RELEASE_DONOR.rsplit("\\", 1)[-1]:
-                                      f"{tag} Released Tester"},
-             group={"Ability Primary": w.group}, seed=f"{tag}:release", source=donor)
+    name = f"{tag} Released Tester"
+    ef.clone([RELEASE_DONOR], rename={RELEASE_DONOR.rsplit("\\", 1)[-1]: name},
+             group={"Ability Primary": group}, seed=f"{tag}:release", source=donor)
     old = struct.pack("<I", RELEASE_INPUT["power"])
-    new = struct.pack("<I", RELEASE_INPUT[ab.slot])
+    new = struct.pack("<I", RELEASE_INPUT[slot])
     hits = 0
     for o in range(first_new, len(ef.objects)):
         p = ef.objects[o]
@@ -397,14 +414,12 @@ def add_release(ef: EntityFile, w, ab: Ability, *, tag: str, state: str,
             continue
         end = bytes(p).find(P._E, at)
         if end < 0 or bytes(p[end + 4:end + 8]) != old:
-            raise AbilityError(f"ability {ab.slot}: hold: the donor's input read moved")
+            raise AbilityError(f"ability {slot}: hold: the donor's input read moved")
         p[end + 4:end + 8] = new
         hits += 1
     if hits != 1:
-        raise AbilityError(f"ability {ab.slot}: hold: expected one input read, found {hits}")
-    w.state(f"Event {tag} Released", deactivates=[state_link])
-    ef.set_ref(f"{tag} Released Tester", "on_true", f"Event {tag} Released")
-    ef.add_ref(state, "while_active", f"{tag} Released Tester")
+        raise AbilityError(f"ability {slot}: hold: expected one input read, found {hits}")
+    return name
 
 
 def add_buffs(ef: EntityFile, w, ab: Ability, *, tag: str, state: str) -> None:
@@ -467,9 +482,10 @@ def set_charges(ef: EntityFile, hero_common: EntityFile, slot: str, n: int) -> N
 
 
 #: What a button lent from a shipped hero (``template``) may say besides its
-#: knobs: its card, icons and cooldown (default: the donor button's).
+#: knobs: its card, icons, cooldown (default: the donor button's) and the
+#: copied state letting the button go starts (``release``).
 TEMPLATE_KEYS = {"template", "clips", "values", "cooldown", "bank", "name_key", "desc_key",
-                 "icon", "icon_disabled"}
+                 "icon", "icon_disabled", "release"}
 
 
 def _parse_template(cls, slot: str, raw: dict) -> Ability:
@@ -493,9 +509,14 @@ def _parse_template(cls, slot: str, raw: dict) -> Ability:
     cd = raw.get("cooldown")
     if cd is not None and (isinstance(cd, bool) or not isinstance(cd, (int, float)) or cd < 0):
         raise AbilityError(f"ability {slot}: cooldown is a number of seconds")
+    rel = raw.get("release")
+    if rel is not None and (not isinstance(rel, str) or not rel or slot not in RELEASE_INPUT):
+        raise AbilityError(f"ability {slot}: release is the name of a copied state "
+                           f"(on a button of {', '.join(RELEASE_INPUT)})")
     return cls(slot, "", float(cd) if cd is not None else -1.0, None, [], None,
                str(raw.get("bank", "")), str(raw.get("name_key", "")),
-               str(raw.get("desc_key", "")), "", icons[0], icons[1], template=tpl)
+               str(raw.get("desc_key", "")), "", icons[0], icons[1], template=tpl,
+               release=rel or "")
 
 
 Ability._parse_template = classmethod(_parse_template)
@@ -1402,6 +1423,15 @@ def build_template(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed
                        seed=seed, sink=HF.KIT_EVENT)
         ef.set_ref(ctl, "ref_2", lent.entry)
         _button(ef, ab, ctl)
+        if ab.release:
+            if ab.release not in lent.parts:
+                raise AbilityError(f"ability {ab.slot}: release: the copy has no part "
+                                   f"{ab.release!r}")
+            group = ef.component(lent.entry).group
+            tester = release_tester(ef, ab.slot, tag=f"{slot_word(ab.slot)} Lent",
+                                    group=group)
+            ef.set_ref(tester, "on_true", ab.release)
+            ef.add_ref(lent.entry, "while_active", tester)
     except (AT.TemplateError, EntityEditError, HF.FrameError, P.PartError) as e:
         raise AbilityError(f"ability {ab.slot}: {e}") from e
     return lent.entry
