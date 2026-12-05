@@ -27,8 +27,8 @@ export default async function SupportReturn({
   const { session_id } = await searchParams;
   const paid = await confirmed(typeof session_id === 'string' ? session_id : undefined);
   return (
-    <main className="support-page container mx-auto max-w-xl space-y-4 px-5 py-16">
-      <h1 className="text-3xl font-bold tracking-tight">
+    <main className="container mx-auto max-w-xl space-y-4 px-5 py-16">
+      <h1 className="font-display text-3xl text-parchment sm:text-4xl">
         {paid ? 'Thank you for supporting RSMM' : 'Payment not confirmed'}
       </h1>
       <p className="text-muted-foreground">

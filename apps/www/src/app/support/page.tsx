@@ -24,12 +24,13 @@ export default function SupportPage() {
     : null;
 
   return (
-    <main className="support-page container mx-auto max-w-6xl px-5 py-10 sm:py-14">
+    <main className="container mx-auto max-w-6xl px-5 py-10 sm:py-14">
       <header className="mb-6 max-w-[65ch] space-y-2 sm:mb-8">
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Help keep RSMM online</h1>
-        <p className="text-muted-foreground">
-          Voluntary contributions cover the running costs of the website and mod registry.
-        </p>
+        <h1 className="font-display text-3xl text-parchment sm:text-4xl">Help keep RSMM online</h1>
+        <div className="user-prose">
+          <p>RSMM is free for everyone.</p>
+          <p>Voluntary contributions cover the running costs of the website and mod registry.</p>
+        </div>
       </header>
 
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] lg:gap-12">
@@ -94,9 +95,9 @@ export default function SupportPage() {
 
         <Card className="min-w-0 shadow-none">
           <CardHeader>
-            <h2 className="text-2xl font-bold tracking-tight">Make a contribution</h2>
+            <h2 className="font-display text-2xl text-parchment">Make a contribution</h2>
             <p className="text-sm text-muted-foreground">
-              Start at US${hostingBudget.suggestedMonthly}. RSMM is free for everyone.
+              Start at US${hostingBudget.suggestedMonthly}.
             </p>
           </CardHeader>
           <CardContent className="space-y-4">
