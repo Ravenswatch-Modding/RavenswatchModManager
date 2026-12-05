@@ -396,36 +396,112 @@
             },
             "then": {
               "properties": {
-                "abilities": {},
-                "albedo": {},
-                "animations": {},
-                "attacks": {},
-                "base": {},
-                "borrow": {},
-                "description": {},
-                "effects": {},
-                "frame": {},
-                "hide": {},
+                "abilities": {
+                  "description": "Copies, sets and relinks ability parts, using the names `rsmm entity-graph <Base>` prints. An edit that leaves a link bound to nothing is refused. Applies to a hero with `base`; a frame hero uses `frame` keys instead.",
+                  "type": "array"
+                },
+                "albedo": {
+                  "description": "PNG for the body material. A map left out keeps the base's.",
+                  "type": "string"
+                },
+                "animations": {
+                  "description": "Swaps a base clip for a glb; only this hero's entities point at it.",
+                  "type": "object"
+                },
+                "attacks": {
+                  "description": "Attacks of the hero's own, each replacing an ability slot.",
+                  "type": "array"
+                },
+                "base": {
+                  "description": "A shipped hero to clone, e.g. Piper. A paid DLC hero is refused.",
+                  "type": "string"
+                },
+                "borrow": {
+                  "description": "Shipped files the clone must preload when an `abilities` edit reaches into another hero. Applies to a hero with `base`; a frame hero uses `frame` keys instead.",
+                  "type": "array"
+                },
+                "description": {
+                  "description": "Description shown on the select screen.",
+                  "type": "string"
+                },
+                "effects": {
+                  "description": "Recolours the hero's particle effects with a tint.",
+                  "type": "object"
+                },
+                "frame": {
+                  "description": "Writes the hero from scratch: true or a table of rig, mesh, material, slots and more. Not yet with kit, abilities, attacks or talents on a hero with `base`."
+                },
+                "hide": {
+                  "description": "Meshes the hero does not have, by name or full path.",
+                  "type": "array"
+                },
                 "id": {},
                 "kind": {},
-                "kit": {},
-                "materials": {},
-                "memoirs": {},
-                "model": {},
-                "mra": {},
-                "name": {},
-                "normal": {},
-                "outfits": {},
-                "own_entity": {},
-                "placeholder": {},
-                "portrait": {},
-                "references": {},
+                "kit": {
+                  "description": "Builds abilities per slot (attack, power, special, defense, ultimate, ultimate2, trait, dash). A slot can fire an entity, be turned off, or run a new ability made of blocks. Applies to a hero with `base`; a frame hero uses `frame` keys instead.",
+                  "type": "object"
+                },
+                "materials": {
+                  "description": "Retextures any material the hero's own entities use, by file stem or full ref.",
+                  "type": "object"
+                },
+                "memoirs": {
+                  "description": "The book's story pages, each with title and text.",
+                  "type": "array"
+                },
+                "model": {
+                  "description": "A .glb rigged to the base's skeleton, cooked as the hero's body. Start from `rsmm export-character <Base>`.",
+                  "type": "string"
+                },
+                "mra": {
+                  "description": "PNG for the body material. A map left out keeps the base's.",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Name shown on the select screen.",
+                  "type": "string"
+                },
+                "normal": {
+                  "description": "PNG for the body material. A map left out keeps the base's.",
+                  "type": "string"
+                },
+                "outfits": {
+                  "description": "More skins, each with name, model and body maps, after Default.",
+                  "type": "array"
+                },
+                "own_entity": {
+                  "description": "Gives the hero its own gameplay entity.",
+                  "type": "boolean"
+                },
+                "placeholder": {
+                  "description": "One PNG painted over every piece of art the hero still borrows from the base.",
+                  "type": "string"
+                },
+                "portrait": {
+                  "description": "PNG for the select-screen and in-run portraits. A new-name UI texture once hung level load.",
+                  "type": "string"
+                },
+                "references": {
+                  "description": "Swaps any string the hero's entities name, in them only.",
+                  "type": "object"
+                },
                 "schema_version": {},
-                "skills": {},
-                "talents": {},
+                "skills": {
+                  "description": "Renames talent and ability cards and rewrites their text, e.g. `[content.skills.\"Ability Power\"]` with `name` and `description`. Applies to a hero with `base`; a frame hero uses `frame` keys instead.",
+                  "type": "object"
+                },
+                "talents": {
+                  "description": "Rebuilds the clone's talent slots. Applies to a hero with `base`; a frame hero uses `frame` keys instead."
+                },
                 "transform": {},
-                "values": {},
-                "weapons": {},
+                "values": {
+                  "description": "Sets the hero's numbers by the labels `rsmm export-character <Base> --list-values` prints. Applies to a hero with `base`; a frame hero uses `frame` keys instead.",
+                  "type": "object"
+                },
+                "weapons": {
+                  "description": "A weapon of the hero's own, by graphic object label, with model, albedo, mra and normal.",
+                  "type": "object"
+                },
                 "when": {}
               },
               "required": [
