@@ -28,14 +28,6 @@ export default function SupportPage() {
             costs of the website and mod registry.
           </p>
           <p>
-            It costs about US{usd.format(annualGoal)} a year to keep them running.
-            {snapshot
-              ? ` Our latest funding update shows US${usd.format(snapshot.receivedCents / 100)} received so far.`
-              : null}{' '}
-            If contributions still fall short by the end of December 2027, I’ll have to take the
-            website and mod registry offline.
-          </p>
-          <p>
             If you’ve found a mod you enjoy or shared one of your own here, a contribution of any
             size helps keep the registry available. Thank you for being part of this community.
           </p>
