@@ -304,21 +304,35 @@ class Lent:
 
 
 def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
-         seed: str, sink: str) -> Lent:
+         seed: str, sink: str, part: bool = False) -> Lent:
     """Copy ``tpl``'s button into ``ef`` and start it from the hero's
     controller ``slot_ctl`` (filled by the caller). ``sink`` is the hero's
     empty event state (``hero_frame.KIT_EVENT``): what a cut timeline event
-    fires. Raises TemplateError when anything copied cannot resolve."""
+    fires. ``part``: ``tpl.button`` names a part of the donor's main file
+    instead (Piper's "Event Defensive Ability Active"), copied with what it
+    reaches and started by nothing; the caller links it. Raises
+    TemplateError when anything copied cannot resolve."""
     fam = Family(read, tpl.hero)
     if fam.main is None:
         raise TemplateError(f"template: no hero {tpl.hero!r} in the game files")
     d = fam.main
-    ctls = controllers(d)
-    if tpl.button not in ctls:
-        raise TemplateError(f"template {tpl.hero}: no button {tpl.button!r}; it has "
-                            f"{', '.join(sorted(ctls))}")
-    dctl = ctls[tpl.button]
-    entry = _entry(dctl, d.graph().by_guid())
+    dctl: EG.Component | None = None
+    if part:
+        hits = [c for c in d.graph().components if c.name == tpl.button]
+        if len(hits) != 1:
+            raise TemplateError(f"lend: Hero_{tpl.hero} has {len(hits)} parts named "
+                                f"{tpl.button!r}")
+        entry = hits[0]
+        if entry.cls == _CONTROLLER or entry.override is not None or BOUNDARY.match(entry.group):
+            raise TemplateError(f"lend: {tpl.button!r} is Hero_{tpl.hero}'s own system "
+                                "(a controller, a talent or a shared part), not something to lend")
+    else:
+        ctls = controllers(d)
+        if tpl.button not in ctls:
+            raise TemplateError(f"template {tpl.hero}: no button {tpl.button!r}; it has "
+                                f"{', '.join(sorted(ctls))}")
+        dctl = ctls[tpl.button]
+        entry = _entry(dctl, d.graph().by_guid())
     parts = walk(fam, entry)
     bases = _Bases.load(read, hc)
     tseed = f"{seed}:template:{tpl.hero}"
@@ -362,7 +376,8 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
         if hit is not None:
             t = hit[1]
             if t.cls == _CONTROLLER:
-                base = _base_controller(hc, slot_ctl if t.guid == dctl.guid else t.name)
+                own_slot = dctl is not None and t.guid == dctl.guid
+                base = _base_controller(hc, slot_ctl if own_slot else t.name)
                 if base is not None:
                     return base.guid, f"{_kind(path)} {scope}\\Hero Controller\\{base.name}"
                 return None
@@ -424,8 +439,9 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
                             f"{len(left)} part(s) the hero cannot reach: {left[:3]}")
     names = [new_name[c.guid] for _, c in parts]
     _knobs(ef, tpl, names)
-    _switches(ef, d, dctl, slot_ctl)
-    return Lent(new_name[entry.guid], names, cut, dctl.name)
+    if dctl is not None:
+        _switches(ef, d, dctl, slot_ctl)
+    return Lent(new_name[entry.guid], names, cut, dctl.name if dctl is not None else "")
 
 
 def _drop_empty_combo_steps(ef: EntityFile, copies: set[bytes], head: bytes) -> None:

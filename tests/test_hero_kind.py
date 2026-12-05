@@ -2419,3 +2419,58 @@ def test_a_frame_clone_hero_takes_a_none_button(tmp_path):
                 "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
                 "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
                 "abilities": {"nope": "none"}}}), tmp_path / "b")
+
+
+@needs_corpus
+def test_a_scratch_heros_effect_edit_is_preloaded_by_its_own_cache(tmp_path):
+    """`set_effect` on a hero written from scratch: no shipped cache preloads
+    the hero, but the cache it writes lists the new look. A look no shipped
+    cache lists is still refused."""
+    from rsmm.engine import ability_edit as AE
+    from rsmm.engine.entity_graph_edit import EntityFile
+    flames = "Settings\\Avalon\\Ambient_Flames_Small_01.vfx.ot"   # a map's look
+
+    def emit(look, out):
+        return heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "abilities": {"special": {"template": "Piper: Secondary"}},
+            "edits": [{"set_effect": "Fx_Secondary_Channel", "value": look}]}}), out)
+    files = emit(flames, tmp_path / "a")
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    ef = EntityFile(main.read_bytes(), "Hero_Solo")
+    assert AE._looks(ef, "Ability Secondary\\Fx_Secondary_Channel") == {flames}
+    cache = next(p for p in files if p.name == "Solo.herodef.UsedRscCache.ot").read_bytes()
+    assert f"FX|{flames}|oCScheduledVfxSettings".encode() in cache
+    with pytest.raises(ContentError, match="no shipped preload cache lists"):
+        emit("Settings\\Nowhere\\Not_A_Look.vfx.ot", tmp_path / "b")
+
+
+@needs_corpus
+def test_a_scratch_hero_lends_a_donors_part_with_what_it_reaches(tmp_path):
+    """`lend` in frame.edits: Piper's Defense blast, copied from its event the
+    way a template copies a button (her FX file's parts included), started by
+    nothing until a step links it (Sforzando: the Special's activate fires it)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+
+    def emit(edits, out):
+        return heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "abilities": {"special": {"template": "Piper: Secondary"}},
+            "edits": edits}}), out)
+    files = emit([{"lend": "Event Defensive Ability Active", "from": "Piper"},
+                  {"add_link": "Event Secondary Ability Activate.activates",
+                   "to": "Event Defensive Ability Active"}], tmp_path / "a")
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    g = EG.parse(main.read_bytes(), "Hero_Solo")
+    names = {c.name for c in g.components if c.group == "Ability Defensive"}
+    assert {"Defensive Ability Attack", "Fx Defensive Ability Blast"} <= names
+    act = next(c for c in g.components if c.name == "Event Secondary Ability Activate")
+    assert any("Ability Defensive\\Event Defensive Ability Active" in f.text
+               for f in EF.fields(act))
+    with pytest.raises(ContentError, match="lend needs from"):
+        emit([{"lend": "Event Defensive Ability Active"}], tmp_path / "b")
+    with pytest.raises(ContentError, match="own system"):
+        emit([{"lend": "Defensive Ability Controller", "from": "Piper"}], tmp_path / "c")

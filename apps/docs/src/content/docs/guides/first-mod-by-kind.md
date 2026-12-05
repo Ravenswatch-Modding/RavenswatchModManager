@@ -196,8 +196,25 @@ remove_physics = "DEF.PHY.HatF"
 copies an effect part of the same file (same bone, same offset) under a new
 name, gives it a look and starts it from an animatic at `start` seconds. The
 look must be one the hero already loads, such as another of its own effects:
-anything else is refused, because it would load as nothing. The animatic
+anything else is refused, because it would load as nothing. A hero made with
+`frame` and no `base` writes its own preload list, so it can take any look a
+shipped preload list names, another hero's or a map's. The animatic
 needs at least one cine bloc of its own. Not yet seen in game.
+
+**Lending a part.** On a hero made with `frame` and no `base`,
+`{ lend = "<part>", from = "<Hero>" }` copies a shipped hero's part and
+everything it reaches, the way a button's `template` does, including its
+effects file. Nothing starts the copy until a later step links it:
+
+```toml
+edits = [
+  { lend = "Event Defensive Ability Active", from = "Piper" },
+  { add_link = "Event Secondary Ability Activate.activates", to = "Event Defensive Ability Active" },
+]
+```
+
+A controller, a talent part or a shared part cannot be lent. Not yet seen
+in game.
 
 ```toml
 [[content.abilities]]
