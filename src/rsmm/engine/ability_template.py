@@ -12,7 +12,8 @@ button names one (``template = "Red: Wolf Primary"``) and gets the real thing:
    sub-objects, so an animatic's timeline events count -- copied into the hero
    under the donor's own names and groups. The walk stops at the donor's own
    systems (``BOUNDARY``: its talents, HUD, body, controllers), which are not
-   the button's.
+   the button's. An always-on event listener of the button's group that
+   reaches it comes too, though nothing links to it (``_with_listeners``).
 2. **Re-point.** A link the copy keeps to something it did not copy is made to
    resolve in the new hero, as shipped files write such links:
 
@@ -223,6 +224,7 @@ class Family:
         self.idx: dict[bytes, tuple[str, EG.Component]] = {}
         self.spawned: set[str] = set()
         self.spawned_guids: set[bytes] = set()
+        self.held: set[bytes] | None = None   # main file parts something links
         self.main = self.load(f"Hero_{hero}")
         if self.main is not None:
             self.spawned = {e for c in self.main.graph().components if c.cls == _SPAWNER
@@ -328,6 +330,36 @@ def _with_read_targets(fam: Family, read, parts: list[tuple[str, EG.Component]])
                     parts.append(hit)
 
 
+_LISTENER = "oCEntityCpntNamedEventListenerSettings"
+
+
+def _with_listeners(fam: Family, entry: EG.Component,
+                    parts: list[tuple[str, EG.Component]]) -> None:
+    """Add to ``parts`` the always-on event listeners of the button's own group
+    that feed it, and what they reach. Nothing links to such a listener, so the
+    walk never finds it: Juliet's flask sends ULTIMATE_2_CAN_SHOT back, and her
+    "Can Shot" listener is what lets the second press shoot it (also Beowulf's
+    wyrm and Geppetto's explosion notices). Other unlinked parts that reach a
+    button (a few testers, one game-event listener) are not added."""
+    d = fam.main
+    top = entry.group.split("/")[0]
+    if fam.held is None:
+        kids = fam.kids[d.name]
+        fam.held = {pk.guid for c in d.graph().components
+                    for pk in deep_picks(d, c, kids) if pk.guid != c.guid}
+    seen = {c.guid for _, c in parts}
+    for c in d.graph().components:
+        if c.cls != _LISTENER or c.guid in seen or c.guid in fam.held or not lendable(c) \
+                or not (c.group == top or c.group.startswith(top + "/")):
+            continue
+        reach = walk(fam, c)
+        if any(t.guid in seen for _, t in reach[1:]):
+            for hit in reach:
+                if hit[1].guid not in seen:
+                    seen.add(hit[1].guid)
+                    parts.append(hit)
+
+
 # ---- what the new hero can reach -----------------------------------------------
 
 @dataclass
@@ -397,6 +429,7 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
         entry = _entry(dctl, d.graph().by_guid())
     parts = walk(fam, entry)
     _with_read_targets(fam, read, parts)
+    _with_listeners(fam, entry, parts)
     bases = _Bases.load(read, hc)
     tseed = f"{seed}:template:{tpl.hero}"
     mine = {c.guid for c in ef.graph().components}

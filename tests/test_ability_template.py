@@ -228,6 +228,33 @@ def test_a_lent_buttons_input_reads_follow_its_slot():
 
 
 @needs_corpus
+def test_a_lent_button_keeps_the_listener_its_spawn_reports_to():
+    """Juliet's flask sends ULTIMATE_2_CAN_SHOT back; her always-on "Can Shot"
+    listener arms the second press that shoots it. Nothing links to the
+    listener, so the walk alone dropped it and the press did nothing. Her basic
+    attack reaches her Ultimate 2 states too and must not take it."""
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine import entity_fields as EF
+    ef, hc = _hero(), HF.common(_read)
+    slot = "Basic Attack Controller"
+    HF.fill_slot(ef, hc, slot, seed="t")
+    AT.lend(ef, hc, _read, AT.Template.parse("Juliet: Basic Attack", {}), slot_ctl=slot,
+            seed="t", sink=HF.KIT_EVENT)
+    names = {c.name for c in ef.graph().components}
+    assert "Ultimate Power 2 Can Shot Event Listener" not in names
+    ef, slot = _hero(), "Ultimate Power 1 Controller"
+    HF.fill_slot(ef, hc, slot, seed="t")
+    AT.lend(ef, hc, _read, AT.Template.parse("Juliet: Ultimate Power 2", {}), slot_ctl=slot,
+            seed="t", sink=HF.KIT_EVENT)
+    tester = ef.component("Ultimate Power 2 Can Shoot Tester")
+    assert "ULTIMATE_2_CAN_SHOT" in ef.component("Ultimate Power 2 Can Shot Event Listener") \
+        .body.decode("latin-1")
+    on_true = next(x for x in EF.fields(tester) if x.name == "on_true")
+    assert "State Ultimate Power 2 Can Shoot" in on_true.text
+    ef.to_bytes()
+
+
+@needs_corpus
 def test_a_spell_lent_as_the_attack_repeats_while_held():
     """Merlin's Fireball is a spell: its controller's value_14 (the basic-attack
     input, held = repeats) is False, and a lend copies it. On the attack slot
