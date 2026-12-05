@@ -112,6 +112,25 @@ def _same(mine, shipped, names):
 
 
 @needs_corpus
+def test_a_body_gets_one_material_slot_per_submesh():
+    """Merlin's mesh has three submeshes. The base slot names two materials, so
+    his third drew with none: a dark, unanimated head, coat and arms. The body
+    takes as many slots as the mesh has submeshes, the extras on the main
+    material, as Merlin's own body is written."""
+    from rsmm.engine import entity_fields as EF
+    mesh = "Characters\\Heroes\\Merlin\\Merlin_GEO.fbx"
+    assert HF.mesh_slots(mesh) == 3
+    assert HF.mesh_slots("Characters\\Heroes\\RED\\RED_Human_GEO.fbx") == 2
+    ef = _hero("Hero_T")
+    HF.fill_body(ef, HF.common(_read, "Character_Common"), mesh=mesh,
+                 material="Characters\\Heroes\\Merlin\\Textures\\M_Merlin.mat.ot", seed="t")
+    f = {x.name: x.text for x in EF.fields(ef.component("Character Mesh"))}
+    assert f["bytes_14"].split()[-4:] == ["03", "00", "00", "00"]
+    assert f["value_17"].endswith("Hero_T\\Base\\Character Mesh Material Value")
+    ef.to_bytes()
+
+
+@needs_corpus
 @needs_install
 def test_body_and_talent_card_are_what_a_shipped_hero_writes():
     """Geppetto's own values through the writers come out as Geppetto's parts."""
