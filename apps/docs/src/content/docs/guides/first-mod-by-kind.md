@@ -1640,11 +1640,17 @@ travel_until = 0.35     # seconds; default 55% of the clip
   instead. Its reads of the donor's talents find nothing, as they would for a
   hero without those talents. A button that waits for its own button (pressed
   again, let go) waits for the slot's button instead. `release = "<one of its
-  states>"` starts that state when the button is let go: Merlin's Cataclysm
-  casts on a second press, and with `release = "State Ultimate 2 Primary Out"`
-  it casts on release.
+  states>"` starts that state when the button is let go, once per cast. It
+  must name a state of the copy, and the attack slot refuses it. For example,
+  Merlin's Cataclysm casts on a second press, and with
+  `release = "State Ultimate 2 Primary Out"` it would cast on release. Merlin
+  is a paid DLC hero, though, so the build refuses to lend his buttons: the
+  example shows the shape only. `release` hasn't been played in game yet.
   The attack button's input value is inferred from shipped basic attacks. A lent button
   that waits for a second press or a release hasn't been played on the attack slot.
+  Beowulf's Trait and first ultimate and Geppetto's Secondary also take the
+  always-on listeners that their spawned entities report to. Those lent
+  listeners haven't been played in game either.
 
   ```toml
   [content.frame.abilities.power]
@@ -1846,8 +1852,8 @@ dash = "none"
 ```
 
 Without a `dash` entry the hero keeps the shared base's dash. `"none"` points
-the button's controller at no state, as the base's empty slots are. It is not yet
-tested in game.
+the button's controller at no state, as the base's empty slots are. It has been
+seen in game: the dash does nothing.
 
 `[[content.frame.hooks]]` hangs steps on any state, free of the buttons. It is
 the `kit.talents` of a clone. `when` is a state name and `steps` is a
@@ -1926,7 +1932,9 @@ Keep `base` for a clone: it still works.
 | `portrait` | `frame.portrait` |
 | `animations` | `frame.animations` (a new clip) and a button's `clip` |
 | `weapons` | `frame.weapon` |
-| `transform`, `placeholder`, `borrow`, `hide`, `references`, `outfits` | no frame counterpart yet |
+| `own_entity` | nothing to set: a frame hero always has its own entities |
+| `outfits` | no frame counterpart yet. `frame.skins` adds the alternate skins of a shipped hero (`from`), not skins with a model of their own. |
+| `transform`, `placeholder`, `borrow`, `hide`, `references` | no frame counterpart yet |
 
 A `set` step names a part of the hero's own entity, such as
 `"Power Ability Hit 1 Damage"`. No command lists those names for a frame hero
