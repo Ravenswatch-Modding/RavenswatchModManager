@@ -53,4 +53,4 @@ version and the `rsmm doctor` output.
 ## Support the project
 
 RSMM is free and MIT-licensed; there is no paid tier and nothing is held back for
-donors. If you would rather chip in than file a PR: [ko-fi.com/ovilli](https://ko-fi.com/W7W41FW3YE).
+donors. You can [help cover hosting costs](https://rsmm.me/support).

@@ -735,10 +735,12 @@ export const ja: Record<string, string> = {
   'Sponsored content': 'スポンサーコンテンツ',
   Status: '状態',
   'Stop watching the log file': 'ログファイルの監視を停止',
-  'Support on Ko-fi': 'Ko-fiで支援',
   'Not now': '今はしない',
-  'RSMM is free and made by one person. If it saves you time, a coffee keeps it going.':
-    'RSMMは無料で、一人で作られています。時間の節約になったなら、コーヒー1杯が開発の支えになります。',
+  'Support RSMM': 'RSMMを支援',
+  'Hosting and domain': 'ホスティングとドメイン',
+  'Could not open the support page.': '支援ページを開けませんでした。',
+  'Help cover the costs of keeping the RSMM website and mod registry online.':
+    'RSMMのウェブサイトとMODカタログの運営費を支援できます。',
   'System sans': 'システムのゴシック体',
   Tags: 'タグ',
   'That email is already registered. Try signing in instead.':

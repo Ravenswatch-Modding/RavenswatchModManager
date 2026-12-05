@@ -1,0 +1,72 @@
+import { hostingBudget } from './funding';
+
+export function stripeSupportConfig() {
+  const publishableKey = process.env.RSMM_STRIPE_PUBLISHABLE_KEY?.trim();
+  const secretKey = process.env.RSMM_STRIPE_SECRET_KEY?.trim();
+  const mode = publishableKey?.match(/^pk_(test|live)_/)?.[1];
+  if (
+    !publishableKey ||
+    !secretKey ||
+    !mode ||
+    !(secretKey.startsWith(`sk_${mode}_`) || secretKey.startsWith(`rk_${mode}_`))
+  ) {
+    return null;
+  }
+
+  try {
+    const url = new URL(process.env.RSMM_STRIPE_ORIGIN ?? 'https://rsmm.me');
+    if (
+      (url.protocol !== 'https:' &&
+        !(
+          mode === 'test' &&
+          url.protocol === 'http:' &&
+          ['localhost', '127.0.0.1'].includes(url.hostname)
+        )) ||
+      url.username ||
+      url.password ||
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash
+    )
+      return null;
+    const fen = Number(process.env.RSMM_STRIPE_CNY_AMOUNT);
+    return {
+      publishableKey,
+      secretKey,
+      origin: url.origin,
+      testMode: mode === 'test',
+      cnyAmount: Number.isSafeInteger(fen) && fen > 0 && fen <= 99999999 ? fen : null,
+      billingPortalUrl: stripeBillingPortalUrl(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function stripeBillingPortalUrl() {
+  const value = process.env.RSMM_STRIPE_BILLING_PORTAL_URL?.trim();
+  return value && /^https:\/\/billing\.stripe\.com\/p\/login\/[a-zA-Z0-9_-]+$/.test(value)
+    ? value
+    : null;
+}
+
+export const supportAmounts = [hostingBudget.suggestedMonthly, 5, 10];
+
+export function stripeCheckoutRequest(
+  secretKey: string,
+  sessionId?: string,
+  body?: URLSearchParams,
+) {
+  const suffix = sessionId ? `/${encodeURIComponent(sessionId)}` : '';
+  return fetch(`https://api.stripe.com/v1/checkout/sessions${suffix}`, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      Authorization: `Bearer ${secretKey}`,
+      'Stripe-Version': '2025-09-30.clover',
+      ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+    },
+    body,
+    cache: 'no-store',
+    signal: AbortSignal.timeout(15_000),
+  });
+}

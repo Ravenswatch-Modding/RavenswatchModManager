@@ -720,10 +720,12 @@ export const zhCN: Record<string, string> = {
   'Sponsored content': '赞助内容',
   Status: '状态',
   'Stop watching the log file': '停止监视日志文件',
-  'Support on Ko-fi': '在 Ko-fi 上支持',
+  'Support RSMM': '支持 RSMM',
+  'Hosting and domain': '网站托管和域名',
+  'Could not open the support page.': '无法打开支持页面。',
   'Not now': '以后再说',
-  'RSMM is free and made by one person. If it saves you time, a coffee keeps it going.':
-    'RSMM 免费，由一个人开发。如果它为你节省了时间，请我喝杯咖啡让它继续下去。',
+  'Help cover the costs of keeping the RSMM website and mod registry online.':
+    '帮助分担 RSMM 网站和模组索引的运营费用。',
   'System sans': '系统无衬线体',
   Tags: '标签',
   'That email is already registered. Try signing in instead.': '该邮箱已注册，请改为登录。',

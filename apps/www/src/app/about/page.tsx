@@ -76,18 +76,11 @@ export default function AboutPage() {
           <section className="space-y-2">
             <h2 className="text-lg font-semibold text-foreground">Support the project</h2>
             <p>
-              RSMM is free and open source, and always will be. If it saved you an evening of
-              fiddling with file paths, you can chip in on{' '}
-              <a
-                href="https://ko-fi.com/W7W41FW3YE"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline hover:text-foreground"
-              >
-                Ko-fi
-              </a>
-              . It funds nothing but coffee and the hours of reverse-engineering behind each release
-              &mdash; there is no paid tier, and nothing is held back for donors.
+              RSMM is free and open source. You can{' '}
+              <Link href="/support" className="underline hover:text-foreground">
+                help cover hosting and domain costs
+              </Link>{' '}
+              with a voluntary contribution.
             </p>
           </section>
 

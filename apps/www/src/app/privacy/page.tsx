@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 // Bump whenever a section changes materially. Shown at the top so a returning
 // reader can tell at a glance whether anything moved since they last agreed.
-const LAST_UPDATED = '4 December 2026';
+const LAST_UPDATED = '5 December 2026';
 
 export default async function PrivacyPage() {
   const impressum = await getImpressum();
@@ -299,6 +299,16 @@ export default async function PrivacyPage() {
             not upload anything you would not want scanned.
           </li>
           <li>An SMTP provider — delivery of the email described in section 5</li>
+          <li>
+            Stripe — when contributions are enabled, the Support page loads Stripe's embedded
+            checkout. Stripe and the selected wallet handle payment. The recipient can see
+            contribution details such as your name, email address and payment amount. Card details
+            are entered with Stripe. See{' '}
+            <a href="https://stripe.com/privacy" className="underline underline-offset-2">
+              Stripe's privacy policy
+            </a>
+            .
+          </li>
           {ADS_ENABLED && <li>Google AdSense — advertising on this website only (section 9)</li>}
         </ul>
         <p>

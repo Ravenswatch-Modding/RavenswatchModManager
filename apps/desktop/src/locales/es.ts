@@ -740,10 +740,12 @@ export const es: Record<string, string> = {
   'Sponsored content': 'Contenido patrocinado',
   Status: 'Estado',
   'Stop watching the log file': 'Dejar de seguir el archivo de registro',
-  'Support on Ko-fi': 'Apoyar en Ko-fi',
   'Not now': 'Ahora no',
-  'RSMM is free and made by one person. If it saves you time, a coffee keeps it going.':
-    'RSMM es gratis y lo hace una sola persona. Si te ahorra tiempo, un café lo mantiene en marcha.',
+  'Support RSMM': 'Apoyar a RSMM',
+  'Hosting and domain': 'Alojamiento y dominio',
+  'Could not open the support page.': 'No se pudo abrir la página de apoyo.',
+  'Help cover the costs of keeping the RSMM website and mod registry online.':
+    'Ayuda a cubrir los costes de mantener disponibles el sitio web de RSMM y el catálogo de mods.',
   'System sans': 'Sans del sistema',
   Tags: 'Etiquetas',
   'That email is already registered. Try signing in instead.':

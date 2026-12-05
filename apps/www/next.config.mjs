@@ -24,11 +24,14 @@ const nextConfig = {
     minimumCacheTTL: 31 * 24 * 60 * 60,
   },
   async headers() {
-    // Mod pages embed YouTube / Vimeo videos (lib/video-embed.ts). Everything
-    // else third-party is AdSense: loader + creatives (googlesyndication /
+    // Mod pages embed YouTube / Vimeo videos (lib/video-embed.ts). The support
+    // page can additionally load Stripe Checkout. Other third-party frames are AdSense:
+    // loader + creatives (googlesyndication /
     // doubleclick), ad-quality beacons (adtrafficquality.google) and the Funding
     // Choices GDPR prompt. A missing directive shows as a blank ad slot or a
     // missing consent prompt, not an error.
+    const frameSources =
+      "frame-src 'self' https://www.youtube.com https://player.vimeo.com https://googleads.g.doubleclick.net https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.g.doubleclick.net https://www.google.com https://fundingchoicesmessages.google.com https://*.adtrafficquality.google";
     const csp =
       process.env.NODE_ENV === 'production'
         ? [
@@ -38,7 +41,7 @@ const nextConfig = {
             "connect-src 'self' https://api.rsmm.me https://cdn.rsmm.me https://s3-rsmm.me https://s3-ravenswatch.ovilli.de https://*.googleusercontent.com https://cdn.discordapp.com https://avatars.githubusercontent.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.g.doubleclick.net https://www.google.com https://fundingchoicesmessages.google.com https://*.adtrafficquality.google",
             "img-src 'self' data: blob: https://rsmm.me https://api.rsmm.me https://cdn.rsmm.me https://s3-rsmm.me https://s3-ravenswatch.ovilli.de https://*.googleusercontent.com https://cdn.discordapp.com https://avatars.githubusercontent.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.g.doubleclick.net https://www.google.com https://fundingchoicesmessages.google.com https://*.adtrafficquality.google",
             "font-src 'self' https://fonts.gstatic.com",
-            "frame-src 'self' https://www.youtube.com https://player.vimeo.com https://googleads.g.doubleclick.net https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.g.doubleclick.net https://www.google.com https://fundingchoicesmessages.google.com https://*.adtrafficquality.google",
+            frameSources,
             "object-src 'none'",
             "form-action 'none'",
             // Belt and braces for the markdown sanitizer: an injected <base> can't
@@ -75,6 +78,36 @@ const nextConfig = {
           },
         ],
       },
+      // A later matching header overrides the site-wide value in Next.js.
+      ...(csp
+        ? [
+            {
+              source: '/support',
+              headers: [
+                {
+                  key: 'Content-Security-Policy',
+                  value: csp
+                    .replace(
+                      "script-src 'self'",
+                      "script-src 'self' https://js.stripe.com https://*.js.stripe.com https://checkout.stripe.com",
+                    )
+                    .replace(
+                      "connect-src 'self'",
+                      "connect-src 'self' https://api.stripe.com https://checkout.stripe.com https://r.stripe.com https://link.com https://*.link.com",
+                    )
+                    .replace(
+                      "frame-src 'self'",
+                      "frame-src 'self' https://js.stripe.com https://*.js.stripe.com https://checkout.stripe.com https://hooks.stripe.com https://link.com https://*.link.com",
+                    )
+                    .replace(
+                      "img-src 'self'",
+                      "img-src 'self' https://*.stripe.com https://*.link.com",
+                    ),
+                },
+              ],
+            },
+          ]
+        : []),
     ];
   },
 };
