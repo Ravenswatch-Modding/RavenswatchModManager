@@ -2547,7 +2547,7 @@ def test_a_lend_repoints_only_its_own_groups_links_into_the_shared_entity(tmp_pa
     from rsmm.engine import ability_template as AT
     from rsmm.engine import entity_graph as EG
     from rsmm.engine import hero_kit as HK
-    from rsmm.engine.entity_graph_edit import EntityFile
+    from rsmm.engine.entity_graph_edit import EntityFile, _rewrite_header
     seen = {}
     real = HK.lent_reads
 
@@ -2577,6 +2577,12 @@ def test_a_lend_repoints_only_its_own_groups_links_into_the_shared_entity(tmp_pa
     assert set(before.values()) == {ent} and links
     HK._repoint_into_copy(ef, ent, b, seen["read"], "Ability Other")
     assert state() == (before, links)
+    # Groups nest with "/": parts in a subgroup belong to the lent group too.
+    for c in ef.graph().components:
+        if c.group == "Ability Secondary":
+            ef.objects[c.index - 1][:] = _rewrite_header(
+                bytes(ef.objects[c.index - 1]), c.name, "Ability Secondary/Sub")
+    assert {c.group for c in ef.graph().components} >= {"Ability Secondary/Sub"}
     HK._repoint_into_copy(ef, ent, a, seen["read"], "Ability Secondary")
     vals, left = state()
     assert set(vals.values()) == {a} and left == 0

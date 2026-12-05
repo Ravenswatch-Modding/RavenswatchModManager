@@ -2204,7 +2204,7 @@ def _repoint_into_copy(ef, ent: str, ref: str, read, group: str = "") -> None:
     head = AT._picker_head(ef)
 
     def mine(c) -> bool:
-        return c.group == group or c.group.startswith(group + "\\")
+        return c.group == group or c.group.startswith(group + "/")
     # a spawner value names the entity its target is in, too
     for c in list(ef.graph().components):
         if c.cls == "oCEntityCpntSpawnerValueSettings" and ent in c.literals and mine(c):
