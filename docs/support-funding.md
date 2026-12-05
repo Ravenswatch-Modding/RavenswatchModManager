@@ -23,7 +23,7 @@ For Apple Pay, register each HTTPS hostname that serves embedded checkout, inclu
 
 The current annual goal is **US$292.15**, or about **US$24.35 per month**. It includes website and API hosting, the domain, and estimated file storage electricity.
 
-Use Stripe records to reconcile RSMM's cleared net receipts for the calendar year of the reporting date. Deduct fees and refunds and use USD for the published total. Leave balances from other projects and test payments out. Set `RSMM_FUNDING_SNAPSHOT` to the resulting amount in cents and the date it covers, then build again. For example, `{"receivedCents":11850,"asOf":"2026-12-05"}` displays **$118.50**. That value is illustrative. The same snapshot drives the Support page and the compact strip above public browsing navigation. An omitted snapshot displays the hosting goal while funding data is pending. An explicit zero displays zero received.
+Use Stripe records to reconcile RSMM's cleared net receipts for the calendar year of the reporting date. Deduct fees and refunds and use USD for the published total. Leave balances from other projects and test payments out. Set `RSMM_FUNDING_SNAPSHOT` to the resulting amount in cents and the date it covers, then build again. The same snapshot drives the Support page and the funding banner. Until an updated snapshot is configured, the site shows the initial **US$2.00** reported on December 5, 2026. To publish zero receipts for a new year, set `receivedCents` to `0` with the new reporting date.
 
 Progress is updated manually from verified receipts.
 

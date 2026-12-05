@@ -25,16 +25,32 @@ export default function SupportPage() {
 
   return (
     <main className="container mx-auto max-w-6xl px-5 py-10 sm:py-14">
-      <header className="mb-6 max-w-[65ch] space-y-2 sm:mb-8">
+      <header className="mb-6 sm:mb-8">
         <h1 className="font-display text-3xl text-parchment sm:text-4xl">Help keep RSMM online</h1>
-        <div className="user-prose">
-          <p>RSMM is free for everyone.</p>
-          <p>Voluntary contributions cover the running costs of the website and mod registry.</p>
-        </div>
       </header>
 
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] lg:gap-12">
-        <div className="min-w-0 space-y-6 lg:pt-6">
+        <div className="min-w-0 space-y-6">
+          <div className="user-prose max-w-[65ch]">
+            <p>
+              I started Ravenswatch Mod Manager to make it easier for players to find, install, and
+              share mods. RSMM is free for everyone. Voluntary contributions help cover the running
+              costs of the website and mod registry.
+            </p>
+            <p>
+              It costs about US{usd.format(annualGoal)} a year to keep them running.
+              {snapshot
+                ? ` Our latest funding update shows US${usd.format(snapshot.receivedCents / 100)} received so far.`
+                : null}{' '}
+              If contributions still fall short by the end of December 2027, I’ll have to take the
+              website and mod registry offline.
+            </p>
+            <p>
+              If you’ve found a mod you enjoy or shared one of your own here, a contribution of any
+              size helps keep the registry available. Thank you for being part of this community.
+            </p>
+            <p className="font-serif-italic">Ovilli, creator of RSMM</p>
+          </div>
           <section aria-label="Funding progress" className="space-y-3">
             <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
               <div>

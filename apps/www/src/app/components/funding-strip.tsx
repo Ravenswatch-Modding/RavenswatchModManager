@@ -7,35 +7,61 @@ import { type FundingSnapshot, annualHostingGoalCents, usd } from '../../lib/fun
 import { FundingMeter } from './funding-meter';
 
 const dismissalKey = 'rsmm-funding-strip-dismissed';
+const dismissalDurationMs = 7 * 24 * 60 * 60 * 1000;
 
 export function FundingStrip({ snapshot }: { snapshot: FundingSnapshot | null }) {
-  const [visible, setVisible] = useState(false);
+  const [dismissedUntil, setDismissedUntil] = useState<number | null>(null);
 
   useEffect(() => {
-    try {
-      setVisible(localStorage.getItem(dismissalKey) !== 'true');
-    } catch {
-      setVisible(true);
+    function syncDismissal() {
+      let expiresAt = 0;
+      try {
+        const stored = localStorage.getItem(dismissalKey);
+        const now = Date.now();
+        const maxExpiry = now + dismissalDurationMs;
+        if (stored === 'true') {
+          expiresAt = maxExpiry;
+          localStorage.setItem(dismissalKey, String(expiresAt));
+        } else {
+          const expiry = Number(stored);
+          if (expiry > now && expiry <= maxExpiry) expiresAt = expiry;
+        }
+      } catch {
+        // Storage can be unavailable in some browsers.
+      }
+      setDismissedUntil(expiresAt);
     }
+
+    function handleStorage(event: StorageEvent) {
+      if (event.key === dismissalKey || event.key === null) syncDismissal();
+    }
+
+    syncDismissal();
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
   }, []);
 
+  useEffect(() => {
+    if (!dismissedUntil) return;
+    const timer = window.setTimeout(() => setDismissedUntil(0), dismissedUntil - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [dismissedUntil]);
+
   function dismiss() {
-    setVisible(false);
+    const expiresAt = Date.now() + dismissalDurationMs;
+    setDismissedUntil(expiresAt);
     try {
-      localStorage.setItem(dismissalKey, 'true');
+      localStorage.setItem(dismissalKey, String(expiresAt));
     } catch {
       // The banner can still be dismissed when browser storage is unavailable.
     }
   }
 
-  if (!visible) return null;
+  if (dismissedUntil !== 0) return null;
   const goal = usd.format(annualHostingGoalCents / 100);
   return (
-    <div className="container mx-auto px-6 pt-2">
-      <aside
-        className="funding-strip flex items-stretch rounded-lg bg-oxblood text-parchment"
-        aria-label="Support RSMM"
-      >
+    <aside className="funding-strip bg-oxblood text-parchment" aria-label="Support RSMM">
+      <div className="container mx-auto flex items-stretch px-6">
         <Link
           href="/support"
           className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-l-lg py-2 pl-3 pr-2 text-xs hover:text-gilt sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-4 sm:pl-4 sm:text-sm"
@@ -52,13 +78,13 @@ export function FundingStrip({ snapshot }: { snapshot: FundingSnapshot | null })
         </Link>
         <button
           type="button"
-          aria-label="Dismiss support banner"
+          aria-label="Dismiss support banner for 7 days"
           onClick={dismiss}
           className="grid min-h-11 w-11 shrink-0 place-items-center rounded-r-lg hover:bg-parchment/10"
         >
           <X size={16} aria-hidden="true" />
         </button>
-      </aside>
-    </div>
+      </div>
+    </aside>
   );
 }
