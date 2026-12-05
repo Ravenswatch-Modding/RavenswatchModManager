@@ -233,6 +233,32 @@ int lua_audio_targets(lua_State* L) {
     return 0;
 }
 
+// rsmm._internal.audio_play(path, volume, { [name] = value, ... }) -> id
+//   Queues an FMOD event to start on the game's thread (hook_audio.cpp).
+//   0 = playback unavailable or the queue is full.
+int lua_audio_play(lua_State* L) {
+    const char* path = luaL_checkstring(L, 1);
+    const float volume = static_cast<float>(luaL_optnumber(L, 2, 1.0));
+    std::vector<std::pair<std::string, float>> params;
+    if (lua_istable(L, 3)) {
+        lua_pushnil(L);
+        while (lua_next(L, 3) != 0) {
+            if (params.size() >= 32) { lua_pop(L, 2); break; }
+            if (lua_type(L, -2) == LUA_TSTRING && lua_isnumber(L, -1))
+                params.emplace_back(lua_tostring(L, -2), static_cast<float>(lua_tonumber(L, -1)));
+            lua_pop(L, 1);
+        }
+    }
+    lua_pushinteger(L, audio_play(path, volume, params));
+    return 1;
+}
+
+// rsmm._internal.audio_stop(id, immediate)   id 0 = every event R.audio started
+int lua_audio_stop(lua_State* L) {
+    audio_stop(static_cast<int>(luaL_optinteger(L, 1, 0)), lua_toboolean(L, 2) != 0);
+    return 0;
+}
+
 // rsmm._internal.input_armed() -> bool
 //   True once the Input_Poll detour is live (hook_input.cpp).
 int lua_input_armed(lua_State* L) {
@@ -388,7 +414,7 @@ int lua_camera_zoom_factor(lua_State* L) {
 
 int lua_audio_status(lua_State* L) {
     const AudioStatus st = audio_status();
-    lua_createtable(L, 0, 11);
+    lua_createtable(L, 0, 15);
     lua_pushboolean(L, st.hooked);          lua_setfield(L, -2, "hooked");
     lua_pushboolean(L, st.studio_hooked);   lua_setfield(L, -2, "studio_hooked");
     lua_pushboolean(L, st.muted);           lua_setfield(L, -2, "muted");
@@ -400,6 +426,10 @@ int lua_audio_status(lua_State* L) {
     lua_pushinteger(L, st.instances);       lua_setfield(L, -2, "instances");
     lua_pushinteger(L, st.instances_muted); lua_setfield(L, -2, "instances_muted");
     lua_pushinteger(L, st.last_error);      lua_setfield(L, -2, "last_error");
+    lua_pushboolean(L, st.can_play);        lua_setfield(L, -2, "can_play");
+    lua_pushinteger(L, st.playing);         lua_setfield(L, -2, "playing");
+    lua_pushinteger(L, static_cast<lua_Integer>(st.plays)); lua_setfield(L, -2, "plays");
+    lua_pushinteger(L, st.play_errors);     lua_setfield(L, -2, "play_errors");
     return 1;
 }
 
@@ -2581,6 +2611,8 @@ void register_api(lua_State* L) {
         { "mem_find_start",          lua_mem_find_start },
         { "mem_find_poll",           lua_mem_find_poll },
         { "audio_mute",              lua_audio_mute },
+        { "audio_play",              lua_audio_play },
+        { "audio_stop",              lua_audio_stop },
         { "audio_status",            lua_audio_status },
         { "audio_targets",           lua_audio_targets },
         { "input_armed",             lua_input_armed },
