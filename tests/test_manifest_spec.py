@@ -108,4 +108,4 @@ def test_json_schema_describes_hero_fields():
                 if b["if"]["properties"]["kind"]["const"] == "hero")
     for field in ("abilities", "kit", "talents", "skills", "borrow", "values"):
         assert hero["properties"][field]["description"]
-    assert set(S.CONTENT_FIELD_DOCS["hero"]) <= set(S.CONTENT_FIELDS["hero"])
+    assert set(S.CONTENT_FIELD_DOCS["hero"]) == set(S.CONTENT_FIELDS["hero"])
