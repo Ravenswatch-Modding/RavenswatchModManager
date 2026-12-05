@@ -1,5 +1,6 @@
 import { type ModListItem, jsonLd } from '@rsmm/schemas';
 import { buttonVariants } from '@rsmm/ui';
+import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { getApiUrl } from '../lib/api-url';
 import { type LatestRelease, getLatestRelease } from '../lib/releases';
@@ -9,6 +10,7 @@ import { ListingCard } from './components/listing-card';
 import { DownloadOptions } from './download/download-options';
 import { type FeaturedHeroMod, FeaturedModStack } from './featured-mod-stack';
 import { HeroBackground } from './hero-background';
+import { InsideTheApp } from './inside-the-app';
 
 export const revalidate = 300;
 
@@ -150,42 +152,6 @@ async function getHomeData(): Promise<HomeData> {
   }
 }
 
-const steps = [
-  {
-    title: 'Pick your mods',
-    body: 'Install mods from the registry inside the app, or drop a mod folder into your library.',
-  },
-  {
-    title: 'Apply',
-    body: 'One button writes the enabled mods into the game. Every file it replaces is backed up first.',
-  },
-  {
-    title: 'Play',
-    body: 'Launch Ravenswatch as usual. Restore puts the unmodded game back whenever you want it.',
-  },
-];
-
-const screens = [
-  {
-    src: '/screens/list.jpg?v=3',
-    alt: 'The library in list view, with each mod switched on or off and numbered in load order',
-    title: 'Your library, in order',
-    body: 'Every mod in the active profile with its switch, version and load position. Mods with a heads-up display can open it as an overlay while you play.',
-  },
-  {
-    src: '/screens/config.jpg?v=3',
-    alt: 'A mod settings dialog with effect strength, notifications and preset controls',
-    title: 'Settings without editing files',
-    body: 'Mods declare their own options. Change a number or flip a switch, save, and apply.',
-  },
-  {
-    src: '/screens/profiles.jpg?v=3',
-    alt: 'The Library profile picker with saved setups and actions to duplicate or export a profile',
-    title: 'A setup for every run',
-    body: 'Switch profiles from the Library for solo runs and co-op nights, and export one to share with a friend as a short code.',
-  },
-];
-
 function fmt(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 10_000) return `${Math.round(n / 1_000)}K`;
@@ -225,19 +191,24 @@ export default async function Home() {
 
       {/* Popular mods: the registry is the front page */}
       <section className="container mx-auto px-6 pb-16 lg:pb-24">
-        <div className="flex items-baseline justify-between gap-6">
-          <div>
-            <h2 className="font-display text-3xl text-parchment sm:text-4xl">Popular mods</h2>
-            {totalMods > 0 ? (
-              <p className="mt-2 text-base text-parchment/70">
-                {totalMods} community mods · {fmt(totalModDownloads)} downloads
-              </p>
-            ) : null}
-          </div>
-          <Link href="/registry" className="text-lg underline underline-offset-4 hover:text-gilt">
-            Browse all mods
+        <div className="flex items-center gap-3">
+          <h2 className="font-display text-3xl text-parchment sm:text-4xl">Popular mods</h2>
+          <Link
+            href="/registry"
+            aria-label="Browse all mods"
+            className="group inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-parchment/10 text-parchment/70 hover:bg-parchment/25 hover:text-parchment focus-visible:bg-parchment/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gilt motion-safe:transition-colors"
+          >
+            <ArrowRight
+              aria-hidden="true"
+              className="h-4 w-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5"
+            />
           </Link>
         </div>
+        {totalMods > 0 ? (
+          <p className="mt-2 text-base text-parchment/70">
+            {totalMods} community mods · {fmt(totalModDownloads)} downloads
+          </p>
+        ) : null}
         {popular.length > 0 ? (
           <div className="mt-8 grid gap-x-7 gap-y-[52px] sm:grid-cols-2 lg:grid-cols-4 lg:gap-x-10 lg:gap-y-[60px]">
             {popular.map((mod) => (
@@ -255,58 +226,7 @@ export default async function Home() {
         )}
       </section>
 
-      {/* How it works: a real sequence, so it is numbered */}
-      <section className="border-y border-border/60 bg-card/40">
-        <ol className="container mx-auto grid gap-10 px-6 py-14 md:grid-cols-3 md:gap-12">
-          {steps.map((s, i) => (
-            <li key={s.title} className="flex gap-5">
-              <span
-                className="font-display w-9 shrink-0 text-5xl leading-none text-gilt"
-                aria-hidden="true"
-              >
-                {i + 1}
-              </span>
-              <div>
-                <h2 className="font-display text-2xl text-parchment">{s.title}</h2>
-                <p className="mt-2 text-lg leading-relaxed text-parchment/70">{s.body}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      {/* The app: one large, readable screenshot, then what else it does */}
-      <section className="container mx-auto px-6 py-16 lg:py-24">
-        <h2 className="font-display text-3xl text-parchment sm:text-4xl">Inside the app</h2>
-        <figure className="gilt-frame mt-8">
-          <img
-            src="/screens/library.jpg?v=3"
-            alt="The RSMM Library with category groups, mod switches, search, filters and the profile picker"
-            width={2160}
-            height={1350}
-            className="block h-auto w-full"
-            loading="lazy"
-          />
-        </figure>
-        <div className="mt-12 grid gap-12 md:grid-cols-3 md:gap-8">
-          {screens.map((s) => (
-            <figure key={s.src}>
-              <img
-                src={s.src}
-                alt={s.alt}
-                width={2160}
-                height={1350}
-                loading="lazy"
-                className="block h-auto w-full rounded border border-border"
-              />
-              <figcaption className="mt-5">
-                <h3 className="font-display text-2xl text-parchment">{s.title}</h3>
-                <p className="mt-2 text-lg leading-relaxed text-parchment/70">{s.body}</p>
-              </figcaption>
-            </figure>
-          ))}
-        </div>
-      </section>
+      <InsideTheApp />
 
       {/* For mod authors */}
       <section className="border-y border-border/60 bg-card/40">

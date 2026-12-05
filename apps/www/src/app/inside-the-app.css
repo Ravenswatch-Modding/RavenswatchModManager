@@ -1,0 +1,66 @@
+.app-showcase {
+  scroll-margin-top: 4rem;
+  background: radial-gradient(
+    ellipse at 50% 66%,
+    #852c3b 0%,
+    #4b1c24 42%,
+    #291518 72%,
+    #1a1010 100%
+  );
+}
+
+.app-showcase-choice {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.app-showcase-choice span::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(242 177 142 / 32%) 28%,
+    #ffe6c4 50%,
+    rgb(242 177 142 / 32%) 72%,
+    transparent
+  );
+  opacity: 0;
+  transform: translateX(var(--glow-offset, 0px));
+  transition: transform 240ms ease-out, opacity 220ms ease-out;
+  pointer-events: none;
+  content: "";
+}
+
+.app-showcase-choice:hover span::after {
+  opacity: 0.5;
+}
+
+.app-showcase-choice input:checked + span::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-showcase-choice span::after {
+    transform: none;
+    transition: none;
+  }
+}
+
+.app-showcase-stage {
+  padding-top: clamp(0.5rem, 1vw, 1rem);
+  padding-bottom: clamp(1.25rem, 4vw, 4rem);
+}
+
+.app-showcase-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: center top;
+  border-radius: 0.5rem;
+}
