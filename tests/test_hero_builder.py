@@ -227,3 +227,23 @@ def test_a_none_button_passes_the_check_and_survives_a_save(mods):
     assert again["frame"]["abilities"]["dash"] == "none"
     nyx["frame"]["abilities"]["dash"] = 3
     assert any("dash" in p and "none" in p for p in HB.problems(nyx, mods / "m"))
+
+
+def test_the_check_refuses_anim_steps_and_a_release_on_the_attack(mods, monkeypatch):
+    """A scratch hero's build refuses `anim` steps and a lent attack's `release`,
+    so the check names both before Build check does."""
+    monkeypatch.setattr(HB, "_is_template", lambda spec: True)
+    nyx = _block(mods)
+    nyx["frame"]["abilities"]["power"]["steps"] = [{"anim": "anim:Chop"}]
+    nyx["frame"]["abilities"]["attack"] = {"template": "Piper: Attack", "release": "State X"}
+    nyx["frame"]["abilities"]["special"] = {"template": "Piper: Secondary", "nope": 1}
+    got = "\n".join(HB.problems(nyx, mods / "m"))
+    assert "frame.abilities.power.steps[0]: an anim step" in got
+    assert "ability attack: release" in got
+    assert "ability special: a template button takes" in got and "not nope" in got
+    nyx["frame"]["abilities"]["power"]["steps"] = [{"wait": 0.2}]
+    nyx["frame"]["abilities"]["attack"] = {"template": "Piper: Attack"}
+    nyx["frame"]["abilities"]["special"] = {"template": "Piper: Secondary",
+                                            "release": "State X", "cooldown": 4}
+    assert HB.problems(nyx, mods / "m") == []
+    assert "anim" not in HB.STEP_TYPES
