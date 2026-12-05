@@ -39,7 +39,7 @@ export function StripeSupportCheckout({
 }) {
   const [ready, setReady] = useState(false);
   const [scriptError, setScriptError] = useState(false);
-  const [frequency, setFrequency] = useState<'once' | 'monthly'>('monthly');
+  const [frequency, setFrequency] = useState<'once' | 'monthly'>('once');
   const [method, setMethod] = useState<SupportMethod>('card');
   const [preset, setPreset] = useState<number | null>(supportAmounts[0]);
   const [custom, setCustom] = useState('');
@@ -49,8 +49,8 @@ export function StripeSupportCheckout({
   const checkout = useRef<StripeCheckout | null>(null);
   const request = useRef<AbortController | null>(null);
   const methods: SupportMethod[] = ['card'];
-  if (paypalEnabled) methods.push('paypal');
-  if (cnyAmount) methods.push('alipay', 'wechat_pay');
+  if (frequency === 'once' && paypalEnabled) methods.push('paypal');
+  if (frequency === 'once' && cnyAmount) methods.push('alipay', 'wechat_pay');
   const isCny = method === 'alipay' || method === 'wechat_pay';
   const currency = isCny ? 'CNY' : 'USD';
   const minimum = isCny && cnyAmount ? cnyAmount : supportAmounts[0];
@@ -153,7 +153,7 @@ export function StripeSupportCheckout({
           <fieldset disabled={!ready}>
             <legend className="sr-only">Contribution frequency</legend>
             <div className="grid grid-cols-2 gap-1 rounded-lg bg-background/70 p-1">
-              {(['monthly', 'once'] as const).map((option) => (
+              {(['once', 'monthly'] as const).map((option) => (
                 <Button
                   key={option}
                   type="button"
@@ -223,20 +223,16 @@ export function StripeSupportCheckout({
             {methods.map((option) => (
               <label
                 key={option}
-                className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-border px-3 py-2 text-sm has-[:checked]:border-gilt/70 has-[:checked]:bg-gilt/10 has-[:disabled]:cursor-default has-[:disabled]:text-muted-foreground"
+                className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-border px-3 py-2 text-sm has-[:checked]:border-gilt/70 has-[:checked]:bg-gilt/10"
               >
                 <input
                   type="radio"
                   name="method"
                   checked={method === option}
-                  disabled={frequency === 'monthly' && option !== 'card'}
                   onChange={() => selectMethod(option)}
                   className="accent-gilt"
                 />
                 <span>{methodLabels[option]}</span>
-                {option !== 'card' && frequency === 'monthly' ? (
-                  <span className="ml-auto text-xs">One time</span>
-                ) : null}
               </label>
             ))}
             {method === 'card' ? (
@@ -248,11 +244,6 @@ export function StripeSupportCheckout({
                 You may need to authorize the payment in your wallet.
               </p>
             )}
-            {frequency === 'monthly' && methods.length > 1 ? (
-              <p className="text-sm text-muted-foreground">
-                Select One time to use the other payment methods.
-              </p>
-            ) : null}
           </fieldset>
           <Button type="submit" disabled={!ready || !validAmount} className="min-h-12 w-full">
             {validAmount
