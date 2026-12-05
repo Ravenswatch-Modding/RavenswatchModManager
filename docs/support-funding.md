@@ -28,4 +28,6 @@ Use Stripe records to reconcile RSMM's cleared net receipts for the calendar yea
 
 Progress is updated manually from verified receipts.
 
+The desktop sidebar reads the same public snapshot from `/support/progress`. The card appears in the expanded sidebar when the website returns valid progress. Deploy the website endpoint before distributing the desktop change.
+
 [Local supporter funding screenshots](pr-previews/supporter-funding/README.md)

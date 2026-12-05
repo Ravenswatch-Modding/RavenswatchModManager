@@ -739,6 +739,7 @@ export const ptBR: Record<string, string> = {
   Status: 'Status',
   'Stop watching the log file': 'Parar de acompanhar o arquivo de log',
   'Not now': 'Agora não',
+  'Funding progress': 'Progresso do financiamento',
   'Support RSMM': 'Apoiar o RSMM',
   'Hosting and domain': 'Hospedagem e domínio',
   'Could not open the support page.': 'Não foi possível abrir a página de apoio.',

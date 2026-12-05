@@ -3,7 +3,7 @@ import { useT } from '../lib/i18n-react';
 import { inTauri } from '../lib/platform';
 import { useToast } from './toast';
 
-const SUPPORT_URL = 'https://rsmm.me/support';
+export const SUPPORT_URL = 'https://rsmm.me/support';
 
 export function SupportLink({ onOpen }: { onOpen?: () => void }) {
   const t = useT();

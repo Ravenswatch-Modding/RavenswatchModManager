@@ -720,6 +720,7 @@ export const zhCN: Record<string, string> = {
   'Sponsored content': '赞助内容',
   Status: '状态',
   'Stop watching the log file': '停止监视日志文件',
+  'Funding progress': '筹款进度',
   'Support RSMM': '支持 RSMM',
   'Hosting and domain': '网站托管和域名',
   'Could not open the support page.': '无法打开支持页面。',

@@ -741,6 +741,7 @@ export const es: Record<string, string> = {
   Status: 'Estado',
   'Stop watching the log file': 'Dejar de seguir el archivo de registro',
   'Not now': 'Ahora no',
+  'Funding progress': 'Progreso de la financiación',
   'Support RSMM': 'Apoyar a RSMM',
   'Hosting and domain': 'Alojamiento y dominio',
   'Could not open the support page.': 'No se pudo abrir la página de apoyo.',
