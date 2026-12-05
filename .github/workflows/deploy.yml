@@ -119,6 +119,7 @@ jobs:
         env:
           BASE: ${{ steps.refs.outputs.base }}
           SHA: ${{ steps.refs.outputs.sha }}
+          TARGET: ${{ steps.refs.outputs.environment }}
           EVENT: ${{ github.event_name }}
           INPUT_PROJECT: ${{ inputs.project }}
           HAS_TOKEN: ${{ secrets.VERCEL_TOKEN != '' }}
@@ -156,7 +157,7 @@ jobs:
             fi
             # The same rules Vercel's Ignored Build Step used: exit 0 = no
             # input of this project changed.
-            if VERCEL_GIT_PREVIOUS_SHA="$BASE" VERCEL_GIT_COMMIT_SHA="$SHA" \
+            if VERCEL_GIT_PREVIOUS_SHA="$BASE" VERCEL_GIT_COMMIT_SHA="$SHA" VERCEL_ENV="$TARGET" \
                  sh scripts/vercel-ignore-build.sh "$p"; then
               echo "$p: unchanged"
             else
