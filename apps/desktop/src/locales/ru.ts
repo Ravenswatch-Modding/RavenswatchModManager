@@ -740,7 +740,7 @@ export const ru: Record<string, string> = {
   Status: 'Статус',
   'Stop watching the log file': 'Перестать следить за файлом журнала',
   'Not now': 'Не сейчас',
-  'pls with server costs 😭': 'Помогите с оплатой сервера, пожалуйста 😭',
+  'pls help pay for servers 😭': 'Помогите с оплатой сервера, пожалуйста 😭',
   'Support RSMM': 'Поддержать RSMM',
   'Hosting and domain': 'Хостинг и домен',
   'Could not open the support page.': 'Не удалось открыть страницу поддержки.',

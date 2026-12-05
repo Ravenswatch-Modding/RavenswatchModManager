@@ -745,7 +745,7 @@ export const de: Record<string, string> = {
   Status: 'Status',
   'Stop watching the log file': 'Protokolldatei nicht mehr beobachten',
   'Not now': 'Jetzt nicht',
-  'pls with server costs 😭': 'Bitte helft bei den Serverkosten 😭',
+  'pls help pay for servers 😭': 'Bitte helft bei den Serverkosten 😭',
   'Support RSMM': 'RSMM unterstützen',
   'Hosting and domain': 'Hosting und Domain',
   'Could not open the support page.': 'Die Support-Seite konnte nicht geöffnet werden.',
