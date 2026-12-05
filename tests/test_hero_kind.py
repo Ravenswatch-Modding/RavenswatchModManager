@@ -2376,6 +2376,22 @@ def test_a_scratch_button_set_to_none_is_cut_from_the_shared_base(tmp_path):
 
 @needs_corpus
 @needs_install
+@pytest.mark.parametrize("value", ["off", False, 3, ["clip"]])
+def test_a_button_that_is_not_a_table_or_none_is_refused(tmp_path, value):
+    """A typo such as `dash = "off"` is a ContentError, not a Python traceback,
+    on a scratch hero and on a clone with `frame` alike."""
+    with pytest.raises(ContentError, match=r"frame\.abilities\.dash: a button is a table"):
+        _solo(tmp_path / "a", abilities={"dash": value})
+    with pytest.raises(ContentError, match=r"frame\.abilities\.dash: a button is a table"):
+        heros.emit("m", ContentDef(kind="hero", id="Self", fields={
+            "base": "Kintaro", "frame": {
+                "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+                "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+                "abilities": {"dash": value}}}), tmp_path / "b")
+
+
+@needs_corpus
+@needs_install
 def test_a_scratch_anim_step_is_refused_not_dropped(tmp_path):
     """A kit `anim` step swaps a clone's clip; on a scratch hero nothing would
     swap it, so it is refused and points at the button's `clip`."""

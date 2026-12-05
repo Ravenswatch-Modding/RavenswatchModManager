@@ -2113,6 +2113,9 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                                    f"{', '.join(HA.CONTROLLERS)}")
             off.append(str(slot))
             continue
+        if not isinstance(raw, dict):
+            raise ContentError(f"hero {hid}: frame.abilities.{slot}: a button is a table "
+                               f"or \"none\", not {raw!r}")
         raw = dict(raw)
         word = HA.slot_word(str(slot))
         if raw.get("steps"):
@@ -2899,6 +2902,9 @@ def _frame_family(frame: dict, b, R, H, app: str, herodef: bytes, hero_alias: by
                                        f"of {', '.join(HA.CONTROLLERS)}")
                 off.append(str(slot))
                 continue
+            if not isinstance(raw, dict):
+                raise ContentError(f"hero {hid}: frame.abilities.{slot}: a button is a table "
+                                   f"or \"none\", not {raw!r}")
             raw = dict(raw)
             card = {k: raw.pop(k) for k in ("name", "description") if k in raw}
             word = HA.slot_word(str(slot))
