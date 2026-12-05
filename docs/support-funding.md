@@ -12,7 +12,7 @@ Ovilli should use the Stripe account that will receive RSMM's payouts. Confirm t
 | `RSMM_STRIPE_SECRET_KEY` | Stripe server key, or a restricted key with Checkout Sessions read and write access. |
 | `RSMM_STRIPE_ORIGIN` | Exact website origin. Set it for staging and local tests. Defaults to `https://rsmm.me`. |
 | `RSMM_STRIPE_BILLING_PORTAL_URL` | Stripe customer portal login link. Enable subscription cancellation in the portal before accepting monthly support. |
-| `RSMM_STRIPE_CNY_AMOUNT` | Optional minimum one-time amount in fen. Set it after Alipay and WeChat Pay are enabled in the corresponding Stripe account. |
+| `RSMM_STRIPE_CNY_ENABLED` | Set to `true` after enabling Alipay and WeChat Pay in Stripe. The minimum one-time contribution is ¥10. Existing `RSMM_STRIPE_CNY_AMOUNT` settings still enable these wallets at the new minimum. |
 | `RSMM_STRIPE_PAYPAL` | Set to `true` to offer one-time USD contributions after connecting and testing PayPal in an eligible Stripe account. |
 | `RSMM_FUNDING_SNAPSHOT` | Optional JSON object with net USD cents received and an ISO reporting date. |
 

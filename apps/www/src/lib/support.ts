@@ -1,4 +1,4 @@
-import { maxSupportAmount } from './support-options';
+import { maxSupportAmount, minimumCnySupport } from './support-options';
 
 export function stripeSupportConfig() {
   const publishableKey = process.env.RSMM_STRIPE_PUBLISHABLE_KEY?.trim();
@@ -29,12 +29,19 @@ export function stripeSupportConfig() {
       url.hash
     )
       return null;
-    const fen = Number(process.env.RSMM_STRIPE_CNY_AMOUNT);
+    const legacyCnyAmount = Number(process.env.RSMM_STRIPE_CNY_AMOUNT);
+    const cnySetting = process.env.RSMM_STRIPE_CNY_ENABLED;
+    const cnyEnabled =
+      cnySetting === undefined
+        ? Number.isSafeInteger(legacyCnyAmount) &&
+          legacyCnyAmount > 0 &&
+          legacyCnyAmount <= maxSupportAmount
+        : cnySetting === 'true';
     return {
       publishableKey,
       secretKey,
       origin: url.origin,
-      cnyAmount: Number.isSafeInteger(fen) && fen > 0 && fen <= maxSupportAmount ? fen : null,
+      cnyAmount: cnyEnabled ? minimumCnySupport : null,
       paypalEnabled: process.env.RSMM_STRIPE_PAYPAL === 'true',
       billingPortalUrl: stripeBillingPortalUrl(),
     };

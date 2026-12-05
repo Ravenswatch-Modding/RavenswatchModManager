@@ -248,6 +248,11 @@ export function StripeSupportCheckout({
                 You may need to authorize the payment in your wallet.
               </p>
             )}
+            {frequency === 'monthly' && methods.length > 1 ? (
+              <p className="text-sm text-muted-foreground">
+                Select One time to use the other payment methods.
+              </p>
+            ) : null}
           </fieldset>
           <Button type="submit" disabled={!ready || !validAmount} className="min-h-12 w-full">
             {validAmount
