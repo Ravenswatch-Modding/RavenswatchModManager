@@ -962,6 +962,73 @@ them, including the well's rising price.
 
 ---
 
+## `sound` — replace a game sound with your own
+
+**What the player sees.** Your sound plays wherever the game played the one
+you replaced: an attack, a pickup, a menu click.
+
+Find the event, hear what it plays now, and check your file:
+
+```sh
+rsmm sound list piper                       # event paths
+rsmm sound export "event:/Heroes/Piper/Voice/HP_Whistle_LaunchRats" -o out/
+rsmm sound check sounds/whistle.ogg
+```
+
+```toml
+[mod]
+id           = "NewWhistle"
+name         = "New Whistle"
+version      = "0.1.0"
+author       = "you"
+description  = "The Piper's rat whistle plays a different tune."
+experimental = true
+
+[[content]]
+kind   = "sound"
+id     = "whistle"
+sounds = { "event:/Heroes/Piper/Voice/HP_Whistle_LaunchRats" = "sounds/whistle.ogg" }
+```
+
+The file must be Ogg Vorbis at 32, 44.1 or 48 kHz, mono or stereo:
+`ffmpeg -i in.wav -c:a libvorbis -q:a 5 -ar 48000 sounds/whistle.ogg`. The
+game's FMOD only plays encodings it has a table entry for, and the build
+refuses any other.
+
+**Prove it.** After `rsmm apply`, trigger the event in game and listen.
+
+**Trap.** An event with random variants plays your file for every variant.
+A sound shared by several events changes in all of them. Some sounds have a
+copy in a second bank; when the game plays that copy, yours is not heard, and
+the build log names the other bank. The mod ships the whole rebuilt bank, so
+two mods that change sounds in the same bank conflict.
+
+### Add a new sound
+
+FMOD banks cannot gain events, so a new sound takes over one of the ten
+events the game never plays. `rsmm sound slots` lists them. Put a slot and
+your file in `adds`, then play the slot from Lua:
+
+```toml
+[[content]]
+kind = "sound"
+id   = "bell"
+adds = { "event:/GUI/MainBook/Settings/GUI_Settings_Hover" = "sounds/bell.ogg" }
+```
+
+```lua
+R.audio.play("event:/GUI/MainBook/Settings/GUI_Settings_Hover")
+```
+
+The build appends your file to `Master.bank` and points the slot at it; every
+other event still plays what it did. `sounds` and `adds` can sit in one block.
+
+**Trap.** Every mod that adds sounds changes `Master.bank`, so only one of
+them works at a time. A game update can change which events are free; run
+`rsmm sound slots` again after one.
+
+---
+
 ## `challenge` — a new entry on the challenge screen
 
 **What the player sees.** A new challenge beside DodgeIt and Rush Hour: a title

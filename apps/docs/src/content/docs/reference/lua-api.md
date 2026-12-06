@@ -281,6 +281,37 @@ events, then `ui:menus_close`. Nesting is limited to 8 pages: `open` returns
 `false` and "too deep (max 8)" beyond that. `R.ui.menus` needs the native menu
 (the Settings build hook); with it off or failed, `available()` is `false`.
 
+## Sound — `R.audio`
+
+Play the game's own sound events, and mute game sound. Event paths come from
+`rsmm sound list <filter>`. These calls change sound on this machine only:
+other players in a co-op game do not hear a sound you play.
+
+| Call | Does |
+|---|---|
+| `R.audio.play(path, opts)` | start an event; returns a handle, or `nil` and a reason |
+| `R.audio.stop(handle, immediate)` | fade out one sound you started (`immediate = true` cuts it) |
+| `R.audio.stop_all(immediate)` | stop every sound you started |
+| `R.audio.can_play()` | `false` on a loader without playback (`rsmm update-loader`) |
+| `R.audio.select{ "bus:/Music", "event:/GUI", "all" }` | mute these buses, events or event folders; `select{}` releases them |
+| `R.audio.mute(on)` / `unmute()` / `toggle()` / `muted()` | the master mute on its own |
+| `R.audio.status()` | counters, including `plays`, `playing` and `play_errors` |
+
+`opts` is a volume (`1` plays the event as the game authored it) or a table
+`{ volume = 0.5, params = { Distance = 3 } }`; params are the event's FMOD
+parameters, set before it starts.
+
+```lua
+local id = R.audio.play("event:/GUI/MainBook/GUI_Generic_Validate", 0.8)
+```
+
+An event plays only when its bank is loaded. A hero's sounds load with that
+hero, so another hero's events can be silent; the log names the path once. A
+muted path stays muted for sounds you play. A one-shot sound frees itself; a
+looping one plays until you stop it. To play a sound of your own, add it to a
+free event with a [`sound` content block](/guides/first-mod-by-kind/#add-a-new-sound)
+and play that event.
+
 ## When a call returns `false`
 
 The log line says why. The common ones:

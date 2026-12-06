@@ -15,10 +15,14 @@ R.api.require
 R.api.version
 R.audio
 R.audio.available
+R.audio.can_play
 R.audio.mute
 R.audio.muted
+R.audio.play
 R.audio.select
 R.audio.status
+R.audio.stop
+R.audio.stop_all
 R.audio.toggle
 R.audio.unmute
 R.camera

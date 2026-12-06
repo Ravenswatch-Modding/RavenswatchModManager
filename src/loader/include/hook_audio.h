@@ -27,12 +27,17 @@
 //     Studio handles are validated by FMOD, so a stale one just returns
 //     FMOD_ERR_INVALID_HANDLE and is pruned.
 //
+// PLAYBACK (R.audio.play): Studio System::getEvent + createInstance + start,
+// queued from Lua and drained in the same Studio update detour. Started
+// through the start/setVolume detours, so a selection mutes them too.
+//
 // All FMOD calls the loader makes run inside FMOD calls the game made, on the
 // game's own thread — never cross-thread from Lua.
 //
 // Mutes are RE-ASSERTED while selected (the game is free to toggle the same
 // flags); a release is applied once, then the flag is the game's again.
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace rsmm {
@@ -49,6 +54,21 @@ void audio_set_mute(bool on);
 // below it). Anything else is ignored. Any thread.
 void audio_set_targets(const std::vector<std::string>& paths);
 
+// PLAYBACK. Queue an event to start, e.g. "event:/GUI/MainBook/GUI_Generic_Validate", at `volume`
+// (1 = as authored) with event parameters set first. Any thread: the queue is
+// drained in the Studio System::update detour, so the FMOD calls happen on
+// the game's thread like everything else here. The event's bank must be
+// loaded (hero banks load with their hero); a miss is logged once per path.
+// Returns a handle id > 0, or 0 when playback is unavailable or the queue is
+// full. The instance is released right after start, so a one-shot frees
+// itself; a looping event plays until audio_stop.
+int audio_play(const std::string& path, float volume,
+               const std::vector<std::pair<std::string, float>>& params);
+
+// Stop one handle from audio_play (fade out, or `immediate`); id 0 stops
+// every event the loader started. Any thread; applies on the next update.
+void audio_stop(int id, bool immediate);
+
 struct AudioStatus {
     bool               hooked;        // Core master grain live
     bool               studio_hooked; // bus + event grains live
@@ -61,6 +81,10 @@ struct AudioStatus {
     int                instances;     // event instances currently tracked
     int                instances_muted;
     int                last_error;    // last non-zero FMOD_RESULT from our calls
+    bool               can_play;      // playback exports resolved
+    int                playing;       // audio_play handles still valid
+    unsigned long long plays;         // events started by audio_play
+    int                play_errors;   // audio_play requests FMOD refused
 };
 AudioStatus audio_status();
 
