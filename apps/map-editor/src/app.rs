@@ -155,6 +155,14 @@ struct TileSession {
     built: bool,
     /// A blank tile: nothing of its base kept; its kinds and ground height.
     blank: Option<(Vec<String>, f32)>,
+    /// The `pois/<folder>` of a mod this tile came from (File > Open): saves
+    /// go back into that poi.toml, its other lines left as written.
+    poi: Option<String>,
+    /// That POI's places / removes / moves, applied once the tile is built.
+    opened: Option<Value>,
+    /// The last `art` entries of `objects` are the POI's own models, drawn
+    /// locked: they stay in poi.toml as written and are never saved from here.
+    art: usize,
 }
 
 /// Tool::Place prefix for a saved prefab.
@@ -1439,7 +1447,8 @@ impl MapEditor {
         let n = self.open_seq;
         self.status = format!("Opening {id}…");
         self.spawn(ctx, move |be| {
-            let r = be.get_json(&format!("/map/api/mod?id={}", q(&id)));
+            // A map-editor mod, else a mod with pois/*/poi.toml.
+            let r = be.get_json(&format!("/map/api/mod?id={}", q(&id))).or_else(|e| be.get_json(&format!("/map/api/t3/mod?id={}", q(&id))).map_err(|e2| e.context(e2)));
             Ok(Event::Opened(id, n, r))
         });
     }
@@ -1577,6 +1586,13 @@ impl MapEditor {
                                     (o["entity"].as_str().unwrap_or_default().to_owned(), v3(&o["pos"]), Quat::from_xyzw(f(0, 0.0), f(1, 0.0), f(2, 0.0), f(3, 1.0)).normalize(), sc)
                                 })
                                 .collect();
+                            // An opened POI's own models stand last, locked.
+                            let art: Vec<Value> = ts.opened.as_ref().and_then(|p| p["art"].as_array().cloned()).unwrap_or_default();
+                            ts.art = art.len();
+                            for a in &art {
+                                let rel = a["model"].as_str().unwrap_or_default();
+                                ts.objects.push((format!("{}{rel}", crate::models::PREFIX), v3(&a["pos"]), crate::edit::read_rot(a), crate::edit::read_scale(&a["scale"])));
+                            }
                             let ents: BTreeSet<String> = ts.objects.iter().map(|o| o.0.clone()).collect();
                             for e in ents {
                                 self.ensure_template(ctx, &e);
@@ -1680,16 +1696,17 @@ impl MapEditor {
                         }
                         self.templates.insert(e, Some(t));
                         self.dirty = true;
-                        self.try_build_tile();
+                        self.try_build_tile(ctx);
                     }
                     Err(err) => {
                         // Draw nothing for it, but do not wait on it forever.
                         self.failed_assets.push(format!("{e}: {err:#}"));
                         self.templates.insert(e, Some(Vec::new()));
-                        self.try_build_tile();
+                        self.try_build_tile(ctx);
                     }
                 },
                 Event::Opened(id, n, r) if n == self.open_seq => match r {
+                    Ok(doc) if doc["pois"].is_array() => self.open_pois(ctx, id, doc),
                     Ok(doc) => {
                         let ch = doc["chapter"].as_str().unwrap_or_default().to_owned();
                         // A map mod applies to the map session, never a tile tab:
@@ -1733,7 +1750,7 @@ impl MapEditor {
             self.dirty = true;
         }
         if self.tile.as_ref().is_some_and(|t| !t.built) {
-            self.try_build_tile();
+            self.try_build_tile(ctx);
         }
         if self.look_pending {
             if let Some(r) = &mut self.renderer {
@@ -3254,7 +3271,7 @@ impl MapEditor {
             result: None,
             terrain: None,
             camera: Camera { pitch: 0.85, ..Camera::default() },
-            tile: Some(TileSession { tile: tile.clone(), origin: Vec3::ZERO, objects: Vec::new(), built: false, blank: None }),
+            tile: Some(TileSession { tile: tile.clone(), origin: Vec3::ZERO, objects: Vec::new(), built: false, blank: None, poi: None, opened: None, art: 0 }),
         });
         self.switch_tab(i);
         self.status = format!("Opening tile {name}…");
@@ -3273,7 +3290,7 @@ impl MapEditor {
     }
 
     /// Once every entity template is in: build the shown tile as a scene.
-    fn try_build_tile(&mut self) {
+    fn try_build_tile(&mut self, ctx: &egui::Context) {
         let Some(ts) = &self.tile else { return };
         if ts.built || ts.objects.is_empty() {
             return;
@@ -3350,6 +3367,7 @@ impl MapEditor {
         self.left_tab = LeftTab::Inspector;
         self.dirty = true;
         self.status = format!("Tile {}: {count} objects", tile_name(&tile_path));
+        self.apply_tile_opened(ctx);
         if fresh {
             // New tile: start it empty (blank: nothing of the base at all).
             let blank = self.new_tile_pending.take().and_then(|(_, b)| b);
@@ -3357,6 +3375,81 @@ impl MapEditor {
                 ts.blank = Some(b);
             }
             self.empty_tile();
+        }
+    }
+
+    /// File > Open of a mod's POIs: each in its own tile tab, saving back
+    /// into its own poi.toml.
+    fn open_pois(&mut self, ctx: &egui::Context, id: String, doc: Value) {
+        let pois = doc["pois"].as_array().cloned().unwrap_or_default();
+        if pois.is_empty() {
+            self.status = format!("{id} has no POIs to open");
+            return;
+        }
+        self.remember_recent(&id);
+        // The POIs' own models, drawn from the mod folder.
+        let folder = std::path::PathBuf::from(doc["folder"].as_str().unwrap_or_default());
+        let art: Vec<Value> = pois.iter().flat_map(|p| p["art"].as_array().cloned().unwrap_or_default()).collect();
+        self.register_mod_models(&Value::Array(art), &folder);
+        for p in &pois {
+            let Some(tile) = p["tile"].as_str().map(str::to_owned) else { continue };
+            self.enter_tile(ctx, tile, Vec3::ZERO);
+            self.mod_id = id.clone();
+            self.mod_name = doc["name"].as_str().unwrap_or_default().to_owned();
+            if let Some(ts) = self.tile.as_mut() {
+                ts.poi = p["poi"].as_str().map(str::to_owned);
+                ts.opened = Some(p.clone());
+            }
+            if let Some(name) = p["poi"].as_str() {
+                let i = self.active_tab;
+                self.tabs[i].title = format!("POI: {}", name.replace('_', " "));
+            }
+            self.apply_tile_opened(ctx);
+        }
+        let locked: u64 = pois.iter().filter_map(|p| p["locked"].as_u64()).sum();
+        self.status = format!("Opened {id}: {} POI(s)", pois.len());
+        if locked > 0 {
+            self.status += &format!("; {locked} place(s) of the mod's own (its art, ingredients) are not shown and stay as poi.toml has them");
+        }
+    }
+
+    /// The opened POI's edits onto its tile, once the tile is built.
+    fn apply_tile_opened(&mut self, ctx: &egui::Context) {
+        let Some(ts) = self.tile.as_mut().filter(|t| t.built) else { return };
+        let Some(p) = ts.opened.take() else { return };
+        if let Some(b) = p["blank"].as_object() {
+            let kinds = b.get("kinds").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+            ts.blank = Some((kinds, b.get("height").and_then(Value::as_f64).unwrap_or(0.0) as f32));
+        }
+        let (origin, objects) = (ts.origin, ts.objects.clone());
+        let mut e = Edits::default();
+        e.load_objects(&p["places"]);
+        for a in &mut e.adds {
+            a.pos += origin;
+        }
+        for i in p["removed"].as_array().into_iter().flatten().filter_map(Value::as_u64) {
+            if (i as usize) < objects.len() {
+                e.removed.insert(i as usize);
+            }
+        }
+        for m in p["moves"].as_array().into_iter().flatten() {
+            let Some((_, _, r0, s0)) = m["index"].as_u64().and_then(|i| objects.get(i as usize)) else { continue };
+            let Some(pos) = m["pos"].as_array().filter(|a| a.len() == 3) else { continue };
+            let f = |i: usize| pos[i].as_f64().unwrap_or(0.0) as f32;
+            let rot = if m["quat"].is_array() { crate::edit::read_rot(m) } else { *r0 };
+            let scale = if m["scale"].is_null() { *s0 } else { crate::edit::read_scale(&m["scale"]) };
+            e.moves.insert(m["index"].as_u64().unwrap_or(0) as usize, Xf { pos: Vec3::new(f(0), f(1), f(2)) + origin, rot, scale });
+        }
+        let ents: Vec<String> = e.adds.iter().map(|a| a.entity.clone()).collect();
+        for i in objects.len().saturating_sub(self.tile.as_ref().map_or(0, |t| t.art))..objects.len() {
+            self.locked.insert(Sel::Obj(i));
+        }
+        self.edits = e;
+        self.history.clear();
+        self.unsaved = false;
+        self.dirty = true;
+        for en in ents {
+            self.ensure_template(ctx, &en);
         }
     }
 
@@ -3379,7 +3472,7 @@ impl MapEditor {
         let gone: Vec<usize> = self
             .tile
             .as_ref()
-            .map(|ts| (0..ts.objects.len()).filter(|&i| ts.blank.is_some() || !TILE_CLEAR_KEEP.iter().any(|k| ts.objects[i].0.contains(k))).collect())
+            .map(|ts| (0..ts.objects.len() - ts.art).filter(|&i| ts.blank.is_some() || !TILE_CLEAR_KEEP.iter().any(|k| ts.objects[i].0.contains(k))).collect())
             .unwrap_or_default();
         let n = gone.len();
         self.change(|e, _| {
@@ -3430,7 +3523,9 @@ impl MapEditor {
             })
             .collect();
         let mut moves = Vec::new();
-        for (&i, xf) in &self.edits.moves {
+        // The POI's own models (the last `art` objects) are not the tile's.
+        let base = ts.objects.len() - ts.art;
+        for (&i, xf) in self.edits.moves.range(..base) {
             let (e, p0, r0, s0) = &ts.objects[i];
             let mut m = json!({"entity": e, "at": r3(*p0), "pos": r3(xf.pos - ts.origin)});
             // A turned or resized object carries its new rotation / scale too.
@@ -3446,12 +3541,12 @@ impl MapEditor {
             }
             moves.push(m);
         }
-        let removes: Vec<Value> = self.edits.removed.iter().map(|&i| json!({"entity": ts.objects[i].0, "at": r3(ts.objects[i].1)})).collect();
+        let removes: Vec<Value> = self.edits.removed.range(..base).map(|&i| json!({"entity": ts.objects[i].0, "at": r3(ts.objects[i].1)})).collect();
         // Everything but what `clear` keeps is gone: an empty tile, saved as
         // `clear`. Not when a kept kind is removed too: `clear` would keep it.
         let keep = |i: usize| TILE_CLEAR_KEEP.iter().any(|k| ts.objects[i].0.contains(k));
         let cleared = ts.objects.len() > 1
-            && (0..ts.objects.len()).all(|i| self.edits.removed.contains(&i) || keep(i))
+            && (0..base).all(|i| self.edits.removed.contains(&i) || keep(i))
             && !self.edits.removed.iter().any(|&i| keep(i));
         let own = !moves.is_empty() || !removes.is_empty();
         let mut b = json!({"tile": ts.tile, "places": places, "own": own});
@@ -3468,6 +3563,12 @@ impl MapEditor {
             b["clear"] = json!(cleared);
             b["remove"] = if cleared { json!([]) } else { Value::Array(removes) };
             b["move"] = Value::Array(moves);
+        }
+        if let Some(p) = &ts.poi {
+            // Another mod's POI: the backend edits that poi.toml in place
+            // (a check needs the file too).
+            b["poi"] = json!(p);
+            b["mod_id"] = json!(self.mod_id.trim().to_lowercase());
         }
         if with_id {
             b["mod_id"] = json!(self.mod_id.trim().to_lowercase());
@@ -5889,7 +5990,7 @@ let lights_now = self.lights_near(self.camera.target);
             for (i, t) in self.tabs.iter().enumerate() {
                 let on = i == self.active_tab;
                 let dirty = if on { self.unsaved } else { t.parked.as_ref().is_some_and(|p| p.unsaved) };
-                let label = format!("{}{}{}", if t.tile.is_some() { "Tile: " } else { "" }, t.title, if dirty { " •" } else { "" });
+                let label = format!("{}{}{}", if t.tile.is_some() && !t.title.starts_with("POI: ") { "Tile: " } else { "" }, t.title, if dirty { " •" } else { "" });
                 egui::Frame::new()
                     .fill(if on { ui.visuals().selection.bg_fill.gamma_multiply(0.5) } else { ui.visuals().faint_bg_color })
                     .corner_radius(4.0)
@@ -8533,15 +8634,24 @@ let lights_now = self.lights_near(self.camera.target);
                 if let Some(ts) = &self.tile {
                     let name = ts.tile.rsplit('\\').next().unwrap_or(&ts.tile).trim_end_matches(".tiledef.ot").to_owned();
                     let built = ts.built;
+                    let poi = ts.poi.clone();
                     let mut exit = false;
                     let mut empty_tile = false;
                     egui::Frame::group(ui.style()).fill(ui.visuals().selection.bg_fill.gamma_multiply(0.25)).show(ui, |ui| {
+                        if let Some(p) = &poi {
+                            ui.label(egui::RichText::new(format!("POI: {}", p.replace('_', " "))).strong());
+                            ui.label(egui::RichText::new(format!(
+                                "pois/{p}/poi.toml, built on the tile {}. Save changes only its places, removed and moved objects; its own models are locked and stay as written.",
+                                pretty_tile(&name)
+                            )).small());
+                        } else {
                         ui.label(egui::RichText::new(format!("Tile: {}", pretty_tile(&name))).strong());
                         ui.label(egui::RichText::new(if built {
                             "Added objects appear in every spawn of this tile. Moving or removing the game's own objects saves an own copy of the tile (the original still spawns)."
                         } else {
                             "Loading its objects…"
                         }).small());
+                        }
                         ui.horizontal(|ui| {
                             exit = ui.button("Close this tab").clicked();
                             let empty = ui.add_enabled(built, egui::Button::new("Empty this tile")).on_hover_text(
