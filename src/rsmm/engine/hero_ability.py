@@ -147,6 +147,7 @@ class Hit:
     sound: str = ""           # "<entity ref> | <FMod event part>" played on the hit
     arc: float = 0.0          # degrees of a cone ahead of the hero; 0 = all round
     impact: str = ""          # .vfx.ot played ON each enemy hit (default IMPACT_FX)
+    gain: dict = field(default_factory=dict)  # resource -> amount per enemy hit (#542)
 
 
 #: A range indicator: Kintaro's ultimate target ring (a ground decal, the
@@ -567,6 +568,13 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
         if hit.arc:
             _cone(ef, pre, group, seed=f"{seed}:hit{i}:cone", degrees=hit.arc)
         _impact(ef, pre, group, seed=f"{seed}:hit{i}:impact", vfx=hit.impact or IMPACT_FX)
+        if hit.gain:
+            from . import hero_resource as HR
+            for res, amount in sorted(hit.gain.items()):
+                try:
+                    HR.gain(ef, res, f"Event {pre} Character Impact", amount)
+                except HR.ResourceError as e:
+                    raise AbilityError(f"{pre}: {e}") from e
         ef.set_value(f"{pre} Damage", "value_28", hit.damage / 100.0)
         if kind in DAMAGE_TYPE:
             ef.set_value(f"{pre} Damage", _TYPE_FIELD, DAMAGE_TYPE[kind])
@@ -583,7 +591,7 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
 
 
 _HIT_KEYS = {"at", "radius", "damage", "status", "fx", "shake", "sound", "arc", "impact",
-             *HIT_FIELDS}
+             "gain", *HIT_FIELDS}
 #: What every hit plays on each enemy it hits: 53 of 62 shipped ability damage
 #: records link ``ref_32`` to an "Event On ... Character Impact" (an Fx on the
 #: enemy + a light camera shake + a sound); a hit copied from the explosion
@@ -748,6 +756,13 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
         a = float(h.get("arc", arc))
         if not 0.0 <= a < 360.0:
             raise AbilityError(f"{what}: hits[{n}].arc = {a}: degrees 0..359 (0 = all round)")
+        gain = h.get("gain") or {}
+        if not isinstance(gain, dict) or not all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= 10000
+                for v in gain.values()):
+            raise AbilityError(f"{what}: hits[{n}].gain = {gain!r}: {{ <resource> = <amount "
+                               "per enemy hit, above 0> }")
+        extra["gain"] = {str(k): float(v) for k, v in gain.items()}
         out.append(Hit(float(h["at"]), float(h.get("radius", 3.0)),
                        float(h.get("damage", 100.0)), status=status, fx=fx, shake=shake,
                        sound=sound, arc=a, impact=impact, **extra))
