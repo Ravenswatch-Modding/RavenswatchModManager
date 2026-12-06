@@ -106,7 +106,7 @@ def schema() -> dict:
             "step_hit": sorted(HK.HIT_VALUES),
         },
         "enums": {
-            "status": list(TS.STATUSES),
+            "status": list(TS.DONORS),
             "shake": list(HA.SHAKES),
             "stat": sorted({*STAT_KEYS, *_pseudo_stats()}, key=str.lower),
             "trigger": [*HA.CONTROLLERS, *TA.TRIGGERS],

@@ -141,7 +141,9 @@ class Hit:
     stun: float = 0.0         # seconds
     knockback: float = 0.0
     stagger: float = 0.0
-    status: str = ""          # talent_status.STATUSES: Chilled, Ignite, Bleed, ...
+    status: str = ""          # talent_status.STATUSES, Marked, or a mod's "<mod id>:<Name>"
+    status_duration: float | None = None   # seconds: Marked and a custom status need one
+    status_amount: float | None = None     # a custom status's amount (its value)
     fx: str = ""              # the burst's look: any shipped .vfx.ot (default Red's bomb)
     shake: str = "none"       # camera shake: none, light, medium, heavy
     sound: str = ""           # "<entity ref> | <FMod event part>" played on the hit
@@ -582,8 +584,8 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
     return timers
 
 
-_HIT_KEYS = {"at", "radius", "damage", "status", "fx", "shake", "sound", "arc", "impact",
-             *HIT_FIELDS}
+_HIT_KEYS = {"at", "radius", "damage", "status", "status_duration", "status_amount", "fx",
+             "shake", "sound", "arc", "impact", *HIT_FIELDS}
 #: What every hit plays on each enemy it hits: 53 of 62 shipped ability damage
 #: records link ``ref_32`` to an "Event On ... Character Impact" (an Fx on the
 #: enemy + a light camera shake + a sound); a hit copied from the explosion
@@ -715,7 +717,7 @@ def set_fx(ef: EntityFile, fx_part: str, vfx: str, *, old: str = "") -> None:
 
 
 def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
-    from .talent_status import STATUSES
+    from . import talent_status as TS
     out = []
     for n, h in enumerate(raw or [], 1):
         if not isinstance(h, dict) or "at" not in h or set(h) - _HIT_KEYS:
@@ -727,9 +729,30 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
                 raise AbilityError(f"{what}: hits[{n}].{key} = {v}: {lo}..{hi}")
             extra[key] = v
         status = str(h.get("status", ""))
-        if status and status not in STATUSES:
+        try:
+            custom = TS.custom_key(status) if status else None
+        except TS.StatusError as e:
+            raise AbilityError(f"{what}: hits[{n}].status: {e}") from e
+        if status and not custom and status not in TS.DONORS:
             raise AbilityError(f"{what}: hits[{n}].status = {status!r}: one of "
-                               f"{', '.join(STATUSES)}")
+                               f"{', '.join(TS.DONORS)}, or a status of a mod's own "
+                               "(\"<mod id>:<Name>\")")
+        # Marked and a custom status copy a donor whose duration reads outside
+        # it, so they need one of their own; the rest keep the donor's.
+        timed = bool(custom) or (status in TS.DONORS and TS.DONORS[status].own_duration)
+        dur, amt = h.get("status_duration"), h.get("status_amount")
+        if timed and dur is None:
+            raise AbilityError(f"{what}: hits[{n}].status = {status!r} needs "
+                               "status_duration (seconds)")
+        if not timed and dur is not None:
+            raise AbilityError(f"{what}: hits[{n}].status_duration is for Marked or a "
+                               "status of a mod's own; "
+                               + (f"{status} keeps its own" if status else "no status given"))
+        if amt is not None and not custom:
+            raise AbilityError(f"{what}: hits[{n}].status_amount is for a status of a "
+                               "mod's own (\"<mod id>:<Name>\")")
+        if dur is not None and not 0.0 < float(dur) <= 120.0:
+            raise AbilityError(f"{what}: hits[{n}].status_duration = {dur}: 0..120 s")
         fx = str(h.get("fx", ""))
         if fx and not fx.endswith(".vfx.ot"):
             raise AbilityError(f"{what}: hits[{n}].fx = {fx!r}: a shipped effect "
@@ -749,7 +772,9 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
         if not 0.0 <= a < 360.0:
             raise AbilityError(f"{what}: hits[{n}].arc = {a}: degrees 0..359 (0 = all round)")
         out.append(Hit(float(h["at"]), float(h.get("radius", 3.0)),
-                       float(h.get("damage", 100.0)), status=status, fx=fx, shake=shake,
+                       float(h.get("damage", 100.0)), status=status,
+                       status_duration=None if dur is None else float(dur),
+                       status_amount=None if amt is None else float(amt), fx=fx, shake=shake,
                        sound=sound, arc=a, impact=impact, **extra))
     return out
 
@@ -802,7 +827,8 @@ def statuses(ef: EntityFile, todo: list[Hit], *, tag: str, switch: str, seed: st
         try:
             TS.add_status(ef, donor, donor_raw, damage=f"{tag} Hit {i} Damage",
                           status=hit.status, switch=switch, talent=tag,
-                          seed=f"{seed}:status{i}")
+                          seed=f"{seed}:status{i}", duration=hit.status_duration,
+                          amount=hit.status_amount)
         except TS.StatusError as e:
             raise AbilityError(f"{tag} hit {i}: {e}") from e
 
