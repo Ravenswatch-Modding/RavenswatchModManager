@@ -112,6 +112,10 @@ CONTENT_FIELD_DOCS: dict[str, dict[str, tuple[str | None, str]]] = {
         "description": ("string", "Description shown on the select screen."),
         "model": ("string", "A .glb rigged to the base's skeleton, cooked as the hero's body. "
                             "Start from `rsmm export-character <Base>`."),
+        "transform": ("object", "How `model` is cooked, with the keys a mesh block's "
+                                "`transform` takes (skin, submeshes, fit, scale, bones). "
+                                "Defaults to { skin = \"gltf\", submeshes = \"map\" }."
+                                + _CLONE),
         "albedo": ("string", "PNG for the body material. A map left out keeps the base's."),
         "mra": ("string", "PNG for the body material. A map left out keeps the base's."),
         "normal": ("string", "PNG for the body material. A map left out keeps the base's."),
@@ -120,7 +124,7 @@ CONTENT_FIELD_DOCS: dict[str, dict[str, tuple[str | None, str]]] = {
         "weapons": ("object", "A weapon of the hero's own, by graphic object label, "
                               "with model, albedo, mra and normal."),
         "frame": (None, "Writes the hero from scratch: true or a table of rig, mesh, "
-                        "material, slots and more. Not yet with kit, abilities, attacks "
+                        "material, slots and more. Not with kit, abilities, attacks "
                         "or talents on a hero with `base`."),
         "materials": ("object", "Retextures any material the hero's own entities use, "
                                 "by file stem or full ref."),

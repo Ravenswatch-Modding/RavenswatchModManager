@@ -429,7 +429,7 @@
                   "type": "object"
                 },
                 "frame": {
-                  "description": "Writes the hero from scratch: true or a table of rig, mesh, material, slots and more. Not yet with kit, abilities, attacks or talents on a hero with `base`."
+                  "description": "Writes the hero from scratch: true or a table of rig, mesh, material, slots and more. Not with kit, abilities, attacks or talents on a hero with `base`."
                 },
                 "hide": {
                   "description": "Meshes the hero does not have, by name or full path.",
@@ -493,7 +493,10 @@
                 "talents": {
                   "description": "Rebuilds the clone's talent slots. Applies to a hero with `base`; a frame hero uses `frame` keys instead."
                 },
-                "transform": {},
+                "transform": {
+                  "description": "How `model` is cooked, with the keys a mesh block's `transform` takes (skin, submeshes, fit, scale, bones). Defaults to { skin = \"gltf\", submeshes = \"map\" }. Applies to a hero with `base`; a frame hero uses `frame` keys instead.",
+                  "type": "object"
+                },
                 "values": {
                   "description": "Sets the hero's numbers by the labels `rsmm export-character <Base> --list-values` prints. Applies to a hero with `base`; a frame hero uses `frame` keys instead.",
                   "type": "object"
