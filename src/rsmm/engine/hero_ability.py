@@ -1433,6 +1433,10 @@ def build_template(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed
                                    f"{ab.release!r}")
             if ef.component(ab.release).cls != "oCEntityCpntStateSettings":
                 raise AbilityError(f"ability {ab.slot}: release: {ab.release!r} is not a state")
+            if ef.component(lent.entry).cls != "oCEntityCpntStateSettings":
+                raise AbilityError(f"ability {ab.slot}: release: the lent button's entry "
+                                   f"{lent.entry!r} is not a state, so release cannot be used "
+                                   f"on {ab.template!r}")
             group = ef.component(lent.entry).group
             tag = f"{slot_word(ab.slot)} Lent"
             tester = release_tester(ef, ab.slot, tag=tag, group=group)
@@ -1444,7 +1448,9 @@ def build_template(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed
                     deactivates=[flag_link])
             ef.set_ref(tester, "on_true", f"Event {tag} Released")
             ef.add_ref(flag, "while_active", tester)
-            ef.add_ref(lent.entry, "activates", flag)
+            # while_active, not activates: the flag goes off when the entry ends
+            # (a timed-out clip, a stun), so a late release fires nothing
+            ef.add_ref(lent.entry, "while_active", flag)
     except (AT.TemplateError, EntityEditError, HF.FrameError, P.PartError) as e:
         raise AbilityError(f"ability {ab.slot}: {e}") from e
     return lent.entry

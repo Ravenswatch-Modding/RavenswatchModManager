@@ -302,6 +302,33 @@ def test_a_lent_button_can_cast_on_release():
 
 
 @needs_corpus
+def test_a_release_flag_goes_off_when_the_lent_entry_ends():
+    """The armed flag sits in the entry's ``while_active`` (off when the entry
+    state ends), not ``activates``: a clip that times out or a stun while the
+    button is held must not leave it armed for a later release."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    spec = {"template": "Merlin: Ultimate 2 Primary", "release": "State Ultimate 2 Primary Out"}
+    ef, hc = _hero(), HF.common(_read)
+    entry = HA.build(ef, hc, HA.Ability.parse("special", spec), seed="t", read=_read)
+    fields = {f.name: f.text for f in EF.fields(ef.component(entry))}
+    assert "Flag Special Lent Release Armed" in fields["while_active"]
+    assert "Flag Special Lent Release Armed" not in fields["activates"]
+
+
+@needs_corpus
+def test_release_is_refused_on_a_button_whose_entry_is_not_a_state():
+    """19 shipped buttons enter through a selector or combo, not a state."""
+    from rsmm.engine import hero_ability as HA
+    ef, hc, lent = _lend("Red: Primary", "Primary Ability Controller")
+    assert ef.component(lent.entry).cls != "oCEntityCpntStateSettings"
+    state = next(n for n in lent.parts if ef.component(n).cls == "oCEntityCpntStateSettings")
+    ab = HA.Ability.parse("power", {"template": "Red: Primary", "release": state})
+    with pytest.raises(HA.AbilityError, match="entry .* is not a state"):
+        HA.build(_hero(), hc, ab, seed="t", read=_read)
+
+
+@needs_corpus
 @pytest.mark.slow
 def test_every_shipped_button_can_be_lent():
     """The catalog's every button lends into a hero written from scratch and
