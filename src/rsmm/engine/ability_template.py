@@ -62,6 +62,15 @@ ALT_FORM = {
     "Character Alt Form Mesh": ("Character_Common", "Character Mesh"),
     "Physic Alt Form Layer": ("Character_Common", "Physic Layer"),
 }
+#: A two-form hero's controllers (Hero_Alt_Form_Common) -> the slot whose input
+#: their buttons read. Only Alt Ultimate Power Controller 1 is proven by reads
+#: (Red's Wolf Ultimate 1 reads the ultimate input); the rest follow the name.
+ALT_CONTROLLERS = {
+    "Alt Basic Attack Controller": "attack", "Alt Primary Ability Controller": "power",
+    "Alt Secondary Ability Controller": "special", "Alt Defensive Ability Controller": "defense",
+    "Alt Trait Ability Controller": "trait", "Alt Ultimate Power Controller 1": "ultimate",
+    "Alt Ultimate Power Controller 2": "ultimate2",
+}
 _CONTROLLER = "oCDtEntityCpntAbilityControllerSettings"
 _SPAWNER = "oCEntityCpntEntitySpawnerSettings"
 _GET_VALUE = "oCEntityCpntGetValueSettings"
@@ -757,7 +766,7 @@ def _repoint_inputs(ef: EntityFile, entry: str, names: list[str], dctl: EG.Compo
     from .hero_ability import BUTTON_INPUT, CONTROLLERS
     slot_of = {v: k for k, v in CONTROLLERS.items()}
     base = dctl.override.path.rsplit("\\", 1)[-1] if dctl.override is not None else ""
-    old = BUTTON_INPUT.get(slot_of.get(base, ""))
+    old = BUTTON_INPUT.get(slot_of.get(base) or ALT_CONTROLLERS.get(base, ""))
     new = BUTTON_INPUT.get(slot_of.get(slot_ctl, ""))
     if old is None or old == new:
         return

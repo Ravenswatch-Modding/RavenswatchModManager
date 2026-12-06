@@ -228,6 +228,18 @@ def test_a_lent_buttons_input_reads_follow_its_slot():
 
 
 @needs_corpus
+def test_an_alt_form_buttons_input_reads_follow_its_slot():
+    """Red's Wolf Ultimate 1 overrides an alt-form controller, which is not one
+    of the hero controllers: its "pressed again" and "let go" reads of the
+    ultimate input must follow it to the slot it is lent to."""
+    from rsmm.engine import hero_ability as HA
+    ef, _hc, lent = _lend("Red: Alt Ultimate Power 1", "Primary Ability Controller")
+    reads = _reads(ef, ef.component(lent.entry).group)
+    assert reads.count(HA.BUTTON_INPUT["power"]) == 2
+    assert HA.BUTTON_INPUT["ultimate"] not in reads
+
+
+@needs_corpus
 def test_a_lent_button_keeps_the_listener_its_spawn_reports_to():
     """Juliet's flask sends ULTIMATE_2_CAN_SHOT back; her always-on "Can Shot"
     listener arms the second press that shoots it. Nothing links to the
