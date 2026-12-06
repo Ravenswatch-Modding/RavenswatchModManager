@@ -377,3 +377,84 @@ def test_a_dropped_combo_step_passes_the_wiring_check():
     unowned = [i for i in CK._ownership(ef, None) if "owned by nothing" in i.message]
     assert unowned and not [i for i in unowned if i.error]
     assert all("oCDtAttackComboStepSettings" in i.message for i in unowned)
+
+
+@needs_corpus
+def test_lend_disambiguates_duplicate_names_within_one_donor_batch():
+    """Two parts in different groups of the same donor sharing a name do not
+    collide or overwrite each other's rename in ``AT.lend``."""
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine.entity_graph_edit import EntityFile, _rewrite_header
+
+    red_ref = "Heroes\\Hero_Red\\Hero_Red.entity.ot"
+    donor = EntityFile(_read(red_ref), "Hero_Red")
+    entry = donor.component("State Wolf Primary Ability")
+    parts = AT.walk(AT.Family(_read, "Red"), entry)
+    other = next(c for s, c in parts if s == "Hero_Red" and c.guid != entry.guid
+                 and c.group != entry.group and c.cls == "oCEntityCpntValueSettings")
+    dup_name = "Wolf Primary Ability Damage Multiplier Default"
+    target = donor.component(dup_name)
+    assert other.name != target.name and other.group != target.group
+    donor.objects[other.index - 1][:] = _rewrite_header(
+        bytes(donor.objects[other.index - 1]), dup_name, other.group)
+    patched = donor.to_bytes()
+
+    def fake_read(ref: str):
+        return patched if ref == red_ref else _read(ref)
+
+    for pre_taken in (False, True):
+        ef, hc = _hero(), HF.common(_read)
+        if pre_taken:
+            ef.clone([target.path], seed="pre", source=EntityFile(_read(red_ref), "Hero_Red"))
+        HF.fill_slot(ef, hc, "Primary Ability Controller", seed="t")
+        lent = AT.lend(ef, hc, fake_read, AT.Template.parse("Red: Wolf Primary", {}),
+                       slot_ctl="Primary Ability Controller", seed="t", sink=HF.KIT_EVENT)
+        assert len(lent.parts) == len(set(lent.parts))
+        names = [c.name for c in ef.graph().components]
+        assert len(names) == len(set(names))
+        ef.to_bytes()
+
+
+@needs_corpus
+def test_repoint_inputs_leaves_sibling_subgroups_untouched():
+    """Merlin places distinct spells in sibling subgroups under
+    ``Ability Ultimate 2/...``; lending ``Ultimate 2 Secondary`` to ``attack``
+    must not rewrite ``Ultimate 2 Primary``'s input reads."""
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine import hero_ability as HA
+    ef, hc = _hero(), HF.common(_read)
+    HF.fill_slot(ef, hc, "Basic Attack Controller", seed="t")
+    lent = AT.lend(ef, hc, _read, AT.Template.parse("Merlin: Ultimate 2 Secondary", {}),
+                   slot_ctl="Basic Attack Controller", seed="t", sink=HF.KIT_EVENT)
+    assert ef.component(lent.entry).group == "Ability Ultimate 2/Ultimate 2 Secondary"
+    pri_reads = _reads(ef, "Ability Ultimate 2/Ultimate 2 Primary")
+    assert HA.BUTTON_INPUT["power"] in pri_reads
+    assert HA.BUTTON_INPUT["attack"] not in pri_reads
+
+
+@needs_corpus
+def test_release_is_refused_when_two_slots_share_a_lent_entry():
+    """Sharing one ``lent.entry`` across two button slots with ``release`` on
+    either slot would arm both release testers at once."""
+    from rsmm.engine import hero_ability as HA
+
+    def build_both(first_spec: dict, second_spec: dict):
+        ef, hc = _hero(), HF.common(_read)
+        HA.build(ef, hc, HA.Ability.parse("power", first_spec), seed="t", read=_read)
+        HA.build(ef, hc, HA.Ability.parse("special", second_spec), seed="t", read=_read)
+
+    plain = {"template": "Merlin: Ultimate 2 Primary"}
+    with_rel = {**plain, "release": "State Ultimate 2 Primary Out"}
+    with pytest.raises(HA.AbilityError, match="already shares lent entry"):
+        build_both(plain, with_rel)
+    with pytest.raises(HA.AbilityError, match="uses release"):
+        build_both(with_rel, plain)
+    with pytest.raises(HA.AbilityError, match="already shares lent entry"):
+        build_both(with_rel, with_rel)
+
+    # Side-effect walk copies (Fireball copying Ultimate 2 Primary parts) do not
+    # claim the entry in a controller slot, so special+release still works.
+    ef, hc = _hero(), HF.common(_read)
+    HA.build(ef, hc, HA.Ability.parse("attack", {"template": "Merlin: Secondary Secondary"}),
+             seed="t", read=_read)
+    HA.build(ef, hc, HA.Ability.parse("special", with_rel), seed="t", read=_read)

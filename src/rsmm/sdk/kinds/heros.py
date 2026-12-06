@@ -1323,7 +1323,7 @@ _CLONE_TO_FRAME = {
     "portrait": "frame.portrait",
     "animations": "frame.animations (a new clip) and a button's `clip`",
     "weapons": "frame.weapon",
-    "own_entity": "nothing: a frame hero always has its own entities",
+    "own_entity": "has no frame counterpart: a frame hero always has its own entities",
 }
 #: ``frame.skeleton``: the model's own armature in place of the rig's.
 _SKELETON_FIELDS = frozenset({"sockets", "split", "fallback"})
@@ -2455,7 +2455,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     from ...engine import hero_kit as HK
     try:
         main = HK.lent_reads(main, scope, hid=hid, folder=_SCRATCH_FOLDER,
-                              copies=kit_copies, read=read)
+                              copies=kit_copies, read=read, seed=f"{mod_id}:{hid}")
     except HK.KitError as e:
         raise ContentError(f"hero {hid}: {e}") from e
     if hooks or pets is not None:
@@ -2561,7 +2561,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         # ones already pointed at a copy name no donor read, so are left.
         try:
             main = HK.lent_reads(main, scope, hid=hid, folder=_SCRATCH_FOLDER,
-                                 copies=kit_copies, read=read)
+                                 copies=kit_copies, read=read, seed=f"{mod_id}:{hid}")
         except HK.KitError as e:
             raise ContentError(f"hero {hid}: {e}") from e
     # Range discs last (hero_ability.add_indicator says why).
@@ -2652,6 +2652,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             _looks[id(c.look)] = sw
         c.data = _ES.replace_strings(c.data, _looks[id(c.look)], require_all=False)
     copy_blobs: dict[str, bytes] = {}
+    copy_origins: dict[str, bytes] = {}
     for c in kit_copies:
         if c.shipped:
             continue
@@ -2669,6 +2670,9 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             raise ContentError(f"hero {hid}: {e}") from e
         if c.data is None:
             blob = PC.restamp_entity_guids(blob, H.entity_rel(c.ref))
+            orig = src_own if src_own is not None else read(c.source)
+            if orig is not None:
+                copy_origins[c.ref] = PC.restamp_entity_guids(orig, H.entity_rel(c.ref))
         copy_blobs[c.ref] = _EA.group_class_runs(blob)
         put(H.entity_rel(c.ref), copy_blobs[c.ref])
         art.append(f"EntitySettings|{c.ref}|oCEntitySettingsResource")
@@ -2830,38 +2834,69 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     put(RC.cache_path_for(_rel(hid)), RC.render(sorted(lines)))
     for ref in (skin_ref, lowres_ref, *alternate_refs):
         put(RC.cache_path_for(H.entity_rel(ref)), RC.render(sorted(lines - {_self_line(hid)})))
-    _check_scratch(hid, entities, app, H.Alias(alias, scope, main_ref), lines, copy_blobs)
+    _check_scratch(hid, entities, app, H.Alias(alias, scope, main_ref), lines,
+                   copy_blobs, copy_origins)
     return written
 
 
 def _check_scratch(hid: str, entities: dict[str, bytes], app: str, own_alias,
-                   lines: set[str], copies: dict[str, bytes] | None = None) -> None:
+                   lines: set[str], copies: dict[str, bytes] | None = None,
+                   copy_origins: dict[str, bytes] | None = None) -> None:
     """Every file of a hero written from scratch, checked as a whole new file
     (engine/entity_check.py): it holds together, each link reaches a part it
     inherits (through parent paths AND aliases: its FX file reaches Hero_Common
     by alias) or one of its own files, each resource it names is preloaded.
     It has no original to vouch for its links, so nothing is waved through.
     Errors stop the build; warnings are printed. ``copies``: the entities of
-    its own it spawns, read for links into them, not checked here."""
+    its own it spawns, also checked here (against their restamped donor
+    baseline in ``copy_origins`` when present, plus unconditional preload and
+    owner-read checks)."""
     from ...engine import entity_check as CK
+    from ...engine import entity_graph as EG
     from ...engine import hero_cook as H
     aliases = {a.guid: a.stream for a in H.aliases(app)}
     aliases[own_alias.guid] = own_alias.stream
+    all_files = {**entities, **(copies or {})}
     by_stem = {ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot"): blob
-               for ref, blob in {**(copies or {}), **entities}.items()}
+               for ref, blob in all_files.items()}
 
     def read(ref: str):
         own = by_stem.get(ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot"))
         return own if own is not None else CK._corpus_reader(ref)
     cache = RC.render(sorted(lines))
+    own_guids: dict[str, set[bytes]] = {}
+
+    def target_guids(ref: str) -> set[bytes]:
+        if ref not in own_guids:
+            b = all_files[ref]
+            own_guids[ref] = ({c.guid for c in EG.parse(b).components}
+                              | set(CK._ancestors(b, read, aliases)))
+        return own_guids[ref]
+
     problems = []
-    for ref, blob in entities.items():
+    for ref, blob in all_files.items():
         stem = ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot")
-        for i in CK.check(blob, None, name=stem, read=read, cache_text=cache, aliases=aliases):
+        orig = (copy_origins or {}).get(ref)
+        issues = CK.check(blob, orig, name=stem, read=read, cache_text=cache, aliases=aliases)
+        if orig is not None:
+            issues += CK._resources(blob, None, read, cache, None)
+        for i in issues:
             if i.error:
                 problems.append(f"{stem}: {i.where}: {i.message}")
             else:
                 print(f"warning: hero {hid}: {stem}: {i.where}: {i.message}", file=sys.stderr)
+        for c in EG.parse(blob, stem).components:
+            if c.cls != "oCEntityCpntGetValueSettings" or not c.refs:
+                continue
+            targets = [lit for lit in c.literals if lit in all_files]
+            if not targets:
+                continue
+            valid = set().union(*(target_guids(t) for t in targets))
+            for r in c.refs:
+                if r.guid != CK._UNBOUND and r.guid not in valid:
+                    problems.append(
+                        f"{stem}: {c.name}: reads {r.path} from {targets[0]}, "
+                        "which has no such part")
     if problems:
         raise ContentError(f"hero {hid}: {len(problems)} wiring problem(s), first: "
                            + "; ".join(problems[:3]))

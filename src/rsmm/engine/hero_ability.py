@@ -25,6 +25,7 @@ chains for the basic attack (one swing per press), sounds.
 from __future__ import annotations
 
 import functools
+import math
 import struct
 from dataclasses import dataclass, field
 
@@ -724,6 +725,10 @@ def set_fx(ef: EntityFile, fx_part: str, vfx: str, *, old: str = "") -> None:
         raise AbilityError(f"{fx_part}: no {old_s} to replace")
 
 
+def _is_finite_num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
 def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
     from . import talent_status as TS
     out = []
@@ -759,8 +764,10 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
         if amt is not None and not custom:
             raise AbilityError(f"{what}: hits[{n}].status_amount is for a status of a "
                                "mod's own (\"<mod id>:<Name>\")")
-        if dur is not None and not 0.0 < float(dur) <= 120.0:
-            raise AbilityError(f"{what}: hits[{n}].status_duration = {dur}: 0..120 s")
+        if dur is not None and (not _is_finite_num(dur) or not 0.0 < float(dur) <= 120.0):
+            raise AbilityError(f"{what}: hits[{n}].status_duration = {dur!r}: 0..120 s")
+        if amt is not None and not _is_finite_num(amt):
+            raise AbilityError(f"{what}: hits[{n}].status_amount = {amt!r}: a finite number")
         fx = str(h.get("fx", ""))
         if fx and not fx.endswith(".vfx.ot"):
             raise AbilityError(f"{what}: hits[{n}].fx = {fx!r}: a shipped effect "
@@ -781,7 +788,7 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
             raise AbilityError(f"{what}: hits[{n}].arc = {a}: degrees 0..359 (0 = all round)")
         gain = h.get("gain") or {}
         if not isinstance(gain, dict) or not all(
-                isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= 10000
+                _is_finite_num(v) and 0 < v <= 10000
                 for v in gain.values()):
             raise AbilityError(f"{what}: hits[{n}].gain = {gain!r}: {{ <resource> = <amount "
                                "per enemy hit, above 0> }")
@@ -1451,6 +1458,28 @@ def _corpus_read(ref: str):
     return corpus.read("EntitySettings/" + ref.replace("\\", "/") + ".EntitySettingsResource.gen")
 
 
+def _slots_using_entry(ef: EntityFile, entry_name: str, *, exclude_ctl: str) -> list[str]:
+    """Other button slots whose controller already starts ``entry_name``."""
+    target = ef.component(entry_name).guid
+    by_ctl = {v: k for k, v in CONTROLLERS.items()}
+    out = []
+    for c in ef.graph().components:
+        if c.name == exclude_ctl or c.name not in by_ctl:
+            continue
+        f = next((x for x in EF.fields(c) if x.name == "ref_2"), None)
+        if f is not None and any(r.guid == target and (r.path in f.text or f.text.endswith(r.path))
+                                 for r in c.refs):
+            out.append(by_ctl[c.name])
+    return out
+
+
+def _has_release_flag(ef: EntityFile, entry_name: str) -> bool:
+    """Whether ``entry_name`` already arms a lent-button release flag."""
+    c = ef.component(entry_name)
+    f = next((x for x in EF.fields(c) if x.name == "while_active"), None)
+    return f is not None and " Release Armed" in f.text
+
+
 def build_template(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
                    read=None) -> str:
     """``ab``'s button lent from a shipped hero (``ability_template.lend``):
@@ -1462,6 +1491,15 @@ def build_template(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed
         HF.fill_slot(ef, hero_common, ctl, seed=seed)
         lent = AT.lend(ef, hero_common, read or _corpus_read, ab.template, slot_ctl=ctl,
                        seed=seed, sink=HF.KIT_EVENT)
+        shared = _slots_using_entry(ef, lent.entry, exclude_ctl=ctl)
+        if shared and ab.release:
+            raise AbilityError(
+                f"ability {ab.slot}: release cannot be used when slot "
+                f"{', '.join(shared)} already shares lent entry {lent.entry!r}")
+        if shared and _has_release_flag(ef, lent.entry):
+            raise AbilityError(
+                f"ability {ab.slot}: cannot share lent entry {lent.entry!r} with slot "
+                f"{', '.join(shared)} that uses release")
         ef.set_ref(ctl, "ref_2", lent.entry)
         if ab.slot == "attack":
             # the donor's switches came along; a spell lent as the attack

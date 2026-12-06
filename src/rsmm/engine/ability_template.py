@@ -451,21 +451,20 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
     fresh = [(s_, c) for s_, c in parts if _mint(tseed, c.guid) not in mine]
     taken = {c.name for c in ef.graph().components}
     n_before = len(ef.objects)
-    renamed: dict[bytes, str] = {}
     for scope_ in dict.fromkeys(s_ for s_, _ in fresh):
         batch = [c for s_, c in fresh if s_ == scope_]
-        rename = {}
+        rename: dict[str, str] = {}
         for c in batch:
-            if c.name in taken or c.name in rename:
+            if c.name in taken:
                 new = f"{c.name} ({scope_.removeprefix('Hero_')})"
                 k = 1
-                while new in taken or new in rename.values():
+                while new in taken:
                     k += 1
                     new = f"{c.name} ({scope_.removeprefix('Hero_')} {k})"
-                rename[c.name] = new
-            taken.add(rename.get(c.name, c.name))
-        for c in batch:
-            renamed[c.guid] = rename.get(c.name, c.name)
+                rename[c.path] = new
+                taken.add(new)
+            else:
+                taken.add(c.name)
         try:
             ef.clone([c.path for c in batch], rename=rename, seed=tseed,
                      source=fam.files[scope_])
@@ -773,9 +772,14 @@ def _repoint_inputs(ef: EntityFile, entry: str, names: list[str], dctl: EG.Compo
     button. Left alone they wait on a button the slot never uses: Merlin's
     Cataclysm (his ultimate-form power) lent to a Special never saw the
     Special pressed again, so it fired only when its 1.5 s clip ran out.
-    Only the button's own group is touched: a Merlin spell's walk copies his
-    other spells too, and their reads are theirs. The parts may have come
-    from an earlier lend of the same donor, so they are found by name."""
+    Only ``entry.group`` (and its subgroups) is touched — NOT its top-level
+    parent ``entry.group.split("/")[0]`` (unlike ``_with_listeners``): Merlin
+    places distinct spells in sibling subgroups under ``Ability Ultimate 2/...``
+    (and ``Ability Primary/...``, etc.), and ``Ultimate 2 Secondary`` /
+    ``Ultimate 2 Defense`` pull in Cataclysm's ``Ultimate 2 Primary`` release
+    testers, so widening to the top-level group would overwrite a sibling
+    spell's input reads. The parts may have come from an earlier lend of the
+    same donor, so they are found by name."""
     from .hero_ability import BUTTON_INPUT, CONTROLLERS
     slot_of = {v: k for k, v in CONTROLLERS.items()}
     base = dctl.override.path.rsplit("\\", 1)[-1] if dctl.override is not None else ""

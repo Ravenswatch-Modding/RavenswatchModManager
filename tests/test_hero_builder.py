@@ -247,3 +247,36 @@ def test_the_check_refuses_anim_steps_and_a_release_on_the_attack(mods, monkeypa
                                             "release": "State X", "cooldown": 4}
     assert HB.problems(nyx, mods / "m") == []
     assert "anim" not in HB.STEP_TYPES
+
+
+def test_the_check_validates_resources_hit_gains_and_hooks(mods):
+    nyx = _block(mods)
+    nyx["frame"]["resources"] = {" Energy ": {"max": True}}
+    nyx["frame"]["abilities"]["power"]["hits"][0]["gain"] = {"Rage": 2}
+    nyx["frame"]["hooks"] = [{"when": "", "steps": []}]
+    got = "\n".join(HB.problems(nyx, mods / "m"))
+    assert "frame.resource" in got
+    assert "no resource 'Rage'" in got
+    assert "frame.hooks[0]" in got
+
+    nyx["frame"]["resources"] = {"Energy": {"max": 30}}
+    nyx["frame"]["abilities"]["power"]["hits"][0]["gain"] = {"Energy": 2}
+    nyx["frame"]["abilities"]["attack"] = {"combo": [
+        {"clip": "anim:Chop", "hits": [{"gain": {"Missing": 1}}]},
+        {"clip": "anim:Chop", "hits": [{"gain": {"Energy": 1}}]},
+    ]}
+    nyx["frame"]["talents"] = [{"name": "Attack Surge", "actions": [
+        {"on": "power", "hits": [{"at": 0.1, "gain": {"Ghost": 1}}]}]}]
+    nyx["frame"]["ultimates"] = {"Ultimate Power 1": {"actions": [
+        {"on": "power", "hits": [{"at": 0.1, "gain": {"Energy": 3}}]}]}}
+    nyx["frame"]["hooks"] = [{"when": "State Power Ability", "steps": [{"anim": "anim:Chop"}]}]
+    got = "\n".join(HB.problems(nyx, mods / "m"))
+    assert "frame.abilities.attack.combo[1]: hits[1].gain: no resource 'Missing'" in got
+    assert "frame.talents[0].actions[0]: hits[1].gain: no resource 'Ghost'" in got
+    assert "frame.hooks[0].steps[0]: an anim step" in got
+    assert "Energy" not in got
+
+    nyx["frame"]["abilities"]["attack"]["combo"][0]["hits"][0]["gain"] = {"Energy": 1}
+    nyx["frame"]["talents"][0]["actions"][0]["hits"][0]["gain"] = {"Energy": 1}
+    nyx["frame"]["hooks"] = [{"when": "State Power Ability", "steps": [{"wait": 0.2}]}]
+    assert HB.problems(nyx, mods / "m") == []

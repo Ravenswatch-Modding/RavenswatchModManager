@@ -509,6 +509,7 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
     """What ``rsmm apply`` would refuse about ``hero``, found without building."""
     from rsmm.engine import hero_ability as HA
     from rsmm.engine import hero_kit as HK
+    from rsmm.engine import hero_resource as HR
     from rsmm.sdk.content import ContentError
     from rsmm.sdk.kinds import heros
     out: list[str] = []
@@ -539,6 +540,12 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             say(f"frame.{k}: needed (pick a rig to fill the body in)")
     if f.get("rig") and f["rig"] not in sch["rigs"]:
         say(f"frame.rig: {f['rig']!r} is not a shipped hero")
+    raw_res = f.get("resources")
+    try:
+        declared_resources = set(HR.parse(raw_res))
+    except HR.ResourceError as e:
+        say(f"frame.{e}")
+        declared_resources = set(raw_res) if isinstance(raw_res, dict) else set()
 
     named = {"anim": set(f.get("animations") or {}), "fx": set(f.get("effects") or {}),
              "own": set(f.get("projectiles") or {}) | set(f.get("entities") or {})}
@@ -588,6 +595,13 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             if isinstance(vals, list) and len(vals) != 4:
                 say(f"{where}[{n}]: values are 4, one per rarity (or one number for all)")
 
+    def check_hit_gains(hits_list, where: str) -> None:
+        for n, hit in enumerate(hits_list, 1):
+            for res in sorted(hit.gain):
+                if res not in declared_resources:
+                    say(f"{where}: hits[{n}].gain: no resource {res!r}; "
+                        "declare it in frame.resources")
+
     def check_actions(actions, where: str) -> None:
         for n, a in enumerate(actions or []):
             if not isinstance(a, dict) or not a.get("on"):
@@ -596,9 +610,11 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             if extra := sorted(set(a) - set(ACTION_KEYS)):
                 say(f"{where}[{n}]: no {', '.join(extra)}")
             try:
-                HA.parse_hits(placeholder(a.get("hits")), f"{where}[{n}]")
+                parsed_hits = HA.parse_hits(placeholder(a.get("hits")), f"{where}[{n}]")
             except HA.AbilityError as e:
                 say(str(e))
+            else:
+                check_hit_gains(parsed_hits, f"{where}[{n}]")
             check_steps(a.get("steps"), f"{where}[{n}].steps")
 
     def placeholder(v):
@@ -633,9 +649,28 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             say(f"{where}.template: no shipped button {parsed['template']!r}")
             continue
         try:
-            HA.Ability.parse(slot, parsed)
+            ab = HA.Ability.parse(slot, parsed)
         except HA.AbilityError as e:
             say(str(e))
+        else:
+            check_hit_gains(ab.hits, where)
+            for sn, st in enumerate(ab.combo, 1):
+                check_hit_gains(HA._step_hits(st, f"{where}.combo[{sn}]"),
+                                f"{where}.combo[{sn}]")
+    free = f.get("hooks")
+    if free is not None:
+        if not isinstance(free, list) or not free or not all(isinstance(h, dict) for h in free):
+            say("frame.hooks: a list of { when = <state>, steps = [...] }")
+        else:
+            for n, h in enumerate(free):
+                hwhere = f"frame.hooks[{n}]"
+                if (not isinstance(h.get("when"), str) or not h["when"].strip()
+                        or not isinstance(h.get("steps"), list) or not h["steps"]
+                        or set(h) - {"when", "steps"}):
+                    say(f"{hwhere}: {{ when = <state>, steps = [...] }} "
+                        "(a state name and a non-empty list)")
+                else:
+                    check_steps(h["steps"], f"{hwhere}.steps")
 
     names: set[str] = set()
     for n, t in enumerate(f.get("talents") or []):

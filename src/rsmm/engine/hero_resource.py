@@ -24,6 +24,7 @@ through an override of Hero_Common's ``Life Bar Entity to spawn``
 
 from __future__ import annotations
 
+import math
 import struct
 
 from . import entity_graph_edit as GE
@@ -66,7 +67,8 @@ def event(res: str) -> str:
 
 
 def _check_name(res: str) -> None:
-    if not isinstance(res, str) or not res.replace(" ", "").replace("_", "").isalnum():
+    if not isinstance(res, str) or res != res.strip() or "  " in res \
+            or not res.replace(" ", "").replace("_", "").isalnum():
         raise ResourceError(f"resource {res!r}: a name of letters, digits, spaces and _")
 
 
@@ -81,7 +83,12 @@ def parse(raw) -> dict[str, float]:
         _check_name(name)
         if not isinstance(spec, dict) or set(spec) - {"max"} or "max" not in spec:
             raise ResourceError(f"resources.{name}: {{ max = <number> }}")
-        m = float(spec["max"])
+        raw_max = spec["max"]
+        if not isinstance(raw_max, (int, float)) or isinstance(raw_max, bool) \
+                or not math.isfinite(raw_max):
+            raise ResourceError(f"resources.{name}.max = {raw_max!r}: a finite number above 0, "
+                                f"at most {MAX_LIMIT:g}")
+        m = float(raw_max)
         if not 0 < m <= MAX_LIMIT:
             raise ResourceError(f"resources.{name}.max = {m:g}: above 0, at most {MAX_LIMIT:g}")
         out[name] = m

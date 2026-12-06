@@ -263,7 +263,7 @@ const SPEC = {
     status_amount: num("", "a mod's own status: its amount"),
     fx: FX, impact: { ...FX, hint: "played ON each enemy hit" }, shake: ENUM("shake", "camera shake"),
     sound: SOUND, arc: num("°", "a cone ahead of the hero; 0 = all round"),
-    gain: { t: "json", hint: '{ "Energy": 2 }: fills a frame.resources gauge by this much per enemy hit' } },
+    gain: { t: "json", hint: '{ "Energy": 2 }: fills a gauge declared in Everything else → resources (or frame.resources in manifest.toml) per enemy hit' } },
   indicator: { radius: num("m", "0.2..30"), forward: num("m", "how far ahead (-30..30)"), color: { t: "color" } },
   buff: { stat: { t: "text", list: "dl-stat" }, value: txt('as a talent writes it: "+20%", "+10"'), seconds: num("s", "0..120") },
   strike: { clip: CLIP, duration: num("s", "0..10"), after: num("s", "an enemy already in reach is struck this long in (default 0.25)") },
@@ -858,7 +858,7 @@ function draw() {
     memoirs: () => [card("Memoirs", "The pages of your hero's book, in order.",
       list(S.hero.memoirs ||= [], { add: "+ page", title: (m, n) => `${n + 1}. ${m.title || "untitled"}`,
         body: (m) => record(m, S.schema.keys.memoir, SPEC.memoir, { always: ["title", "text"] }), make: () => ({ title: "", text: "" }) }))],
-    advanced: () => [card("Everything else", "Frame keys with no form of their own (sounds, entities, pets, edits, book, codex …), as JSON. They are saved exactly as written here.",
+    advanced: () => [card("Everything else", "Frame keys with no form of their own (resources, hooks, sounds, entities, pets, edits, book, codex …), as JSON. They are saved exactly as written here.",
       record(f, S.schema.keys.frame.filter(k => !OWNED.has(k)),
         Object.fromEntries(S.schema.keys.frame.map(k => [k, { t: "json" }])), { skip: [...OWNED] }))],
   }[S.section]();

@@ -1111,3 +1111,50 @@ def test_moving_or_loop_ability_sound_sets_event_flag():
         e2 = EntityFile(ef.to_bytes(), "Hero_T")
         tag = slot.capitalize() if slot != "ultimate2" else "Ultimate2"
         assert e2.component(f"{tag} Ability Sound").flags & EG.EVENT_FLAG, slot
+
+
+def test_resource_and_hit_status_validation_rejects_bad_types_and_non_finite():
+    """``hero_resource.parse`` / ``_check_name`` and ``hero_ability.parse_hits``
+    raise ``ResourceError`` / ``AbilityError`` on bools, strings, non-finite
+    floats, and stray spaces in resource names."""
+    from rsmm.engine import hero_ability as HA
+    from rsmm.engine import hero_resource as HR
+
+    for bad_name in (" Energy ", " Energy", "Energy ", "Blood  Gauge", "", "   ", 123):
+        with pytest.raises(HR.ResourceError, match="resource"):
+            HR._check_name(bad_name)
+    assert HR.parse({"Blood Gauge": {"max": 100}}) == {"Blood Gauge": 100.0}
+    assert HR.parse({"Energy_2": {"max": 50}}) == {"Energy_2": 50.0}
+
+    for bad_max in (True, False, "30", None, [], float("nan"), float("inf"), float("-inf"),
+                    0, -5, 10001):
+        with pytest.raises(HR.ResourceError, match="max"):
+            HR.parse({"Energy": {"max": bad_max}})
+
+    for bad_dur in (True, False, "4", float("nan"), float("inf"), float("-inf"), 0, -1, 121):
+        with pytest.raises(HA.AbilityError, match="status_duration"):
+            HA.parse_hits([{"at": 0, "status": "mymod:M", "status_duration": bad_dur}], "x")
+
+    for bad_amt in (True, False, "0.25", [], float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(HA.AbilityError, match="status_amount"):
+            HA.parse_hits([{"at": 0, "status": "mymod:M", "status_duration": 3,
+                            "status_amount": bad_amt}], "x")
+
+    ok = HA.parse_hits([{"at": 0, "status": "mymod:M", "status_duration": 3,
+                         "status_amount": -0.5}], "x")
+    assert ok[0].status_amount == -0.5
+
+
+@needs_corpus
+def test_build_hero_calls_use_life_bar_once_for_multiple_resources():
+    """``use_life_bar`` runs once after adding all resources, not inside the
+    resource loop (where a second resource would fail trying to find the
+    already-replaced default life bar)."""
+    main, _fx, _skin = HF.build_hero(
+        _read, scope="Hero_T", fx_ref="Heroes\\Hero_T\\Hero_T_FX.entity.ot",
+        common_alias=bytes(range(16)),
+        mesh="Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        material="Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        slots={}, talents=[], abilities=[], seed="t",
+        resources={"Energy": 30.0, "Fury": 50.0})
+    assert b"Life_Bar_Hero_T.entity.ot" in main

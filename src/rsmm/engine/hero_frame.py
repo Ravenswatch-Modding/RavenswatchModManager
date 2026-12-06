@@ -1198,9 +1198,10 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
         fill_sound(ef, base, slot, donors[ref], part, seed=seed)
     from . import hero_ability as HA
     from . import hero_resource as HR
-    for res, maximum in sorted((resources or {}).items()):
+    if resources:
         try:
-            HR.add(ef, res, maximum, seed=seed)
+            for res, maximum in sorted(resources.items()):
+                HR.add(ef, res, maximum, seed=seed)
             HR.use_life_bar(ef, hc, scope, seed=seed)    # its gauge (HR.life_bar)
         except HR.ResourceError as e:
             raise FrameError(str(e)) from e

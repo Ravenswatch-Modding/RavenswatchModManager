@@ -2140,7 +2140,7 @@ def reader(copies: list[Copy]):
 
 
 def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[Copy],
-               read) -> bytes:
+               read, seed: str = "") -> bytes:
     """``main`` (a hero written from scratch) with each lent spawner whose
     shipped entity reads its donor's own button parts pointed at a copy of the
     hero's own (``copies``), whose reads name the parts the lend copied
@@ -2149,10 +2149,12 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
     and the wave hit no one (play test 2026-12-04). Reads of the donor's
     talents are left to find nothing, as for a hero without those talents."""
     from . import ability_template as AT
-    from .entity_graph_edit import EntityFile
+    from .entity_graph_edit import EntityFile, _mint
     ef = EntityFile(main, scope)
-    have = {c.name for c in ef.graph().components}
-    for c in list(ef.graph().components):
+    comps = ef.graph().components
+    have = {c.name for c in comps}
+    by_guid = {c.guid: c.name for c in comps}
+    for c in list(comps):
         ent = AT.spawned_entity(c) if c.cls == AT._SPAWNER else None
         rds = owner_reads(ent) if ent else []
         common = "Heroes\\Hero_Common\\Hero_Common.entity.ot"
@@ -2164,13 +2166,23 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
         raw = read(dref)
         if raw is None:
             continue
+        donor = dstem.removeprefix("Hero_")
         reads: dict[str, str | None] = {}
         for gv, t in AT.owner_read_targets(read, ent, EntityFile(raw, dstem)):
             if not AT.lendable(t):
                 continue
-            # a second donor's part of the same name was renamed with its donor
-            name = next((n for n in (f"{t.name} ({dstem.removeprefix('Hero_')})", t.name)
-                         if n in have), None)
+            # Prefer the minted GUID from lend(); fall back to matching donor
+            # disambiguation suffixes ("... (<Donor>)" or "... (<Donor> k)")
+            # when called without a seed.
+            name = by_guid.get(_mint(f"{seed}:template:{donor}", t.guid)) if seed else None
+            if name is None:
+                pat = re.compile(rf"^{re.escape(t.name)} \({re.escape(donor)}(?: (\d+))?\)$")
+                suffixed = sorted(
+                    (int(m.group(1)) if m.group(1) is not None else 1, n)
+                    for n in have
+                    if (m := pat.match(n)) and (m.group(1) is None or int(m.group(1)) >= 2)
+                )
+                name = suffixed[-1][1] if suffixed else (t.name if t.name in have else None)
             if name is None:
                 raise KitError(f"{c.name} spawns {ent}, which reads {dstem}'s {t.name!r}; "
                                "the lend did not copy it")

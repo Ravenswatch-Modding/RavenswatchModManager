@@ -2468,11 +2468,12 @@ def test_a_scratch_hero_refusal_names_the_frame_counterpart(tmp_path):
     with pytest.raises(ContentError) as e:
         heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
             "frame": dict(_SOLO_FRAME), "kit": {}, "attacks": {}, "talents": {},
-            "transform": {}}), tmp_path)
+            "transform": {}, "own_entity": True}), tmp_path)
     msg = str(e.value)
     assert "kit to frame.abilities" in msg and "frame.hooks" in msg
     assert "attacks to frame.projectiles" in msg and "talents to frame.talents" in msg
     assert "transform has no frame counterpart yet" in msg
+    assert "own_entity has no frame counterpart: a frame hero always has its own entities" in msg
     assert "effects" not in msg and "albedo" not in msg      # only what was passed
 
 
@@ -2740,3 +2741,104 @@ def test_two_edit_lends_from_one_donor_build(tmp_path):
     main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
     names = [c.name for c in EG.parse(main.read_bytes(), "Hero_Solo").components]
     assert len(names) == len(set(names))
+
+
+@needs_corpus
+def test_lent_reads_resolves_numeric_suffix_disambiguated_donor_parts():
+    """``lent_reads`` resolves donor parts disambiguated with ``(<Donor> 2)``
+    both via minted GUID when ``seed`` is passed and via numeric suffix when
+    ``seed`` is omitted."""
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine import hero_frame as HF
+    from rsmm.engine import hero_kit as HK
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    def read(ref: str):
+        return corpus.read(
+            "EntitySettings/" + ref.replace("\\", "/") + ".EntitySettingsResource.gen")
+
+    hc = HF.common(read)
+    scope = "Hero_T"
+    from rsmm.engine import talent_writer as TW
+    ef = EntityFile(HF.main_frame(f"Heroes\\{scope}\\{scope}_FX.entity.ot",
+                                  HF.guid(scope, "main")), scope)
+    TW.TalentWriter(ef, "k", "Kit").state(HF.KIT_EVENT, flags=TW.EVENT)
+    # Pre-seed the un-suffixed and first-suffix names so Melusine's lent part
+    # gets the numeric suffix "(Melusine 2)".
+    ef.clone(["Secondary Ability Attack Width"], seed="pre1",
+             source=EntityFile(read("Heroes\\Hero_Melusine\\Hero_Melusine.entity.ot"),
+                               "Hero_Melusine"))
+    ef.clone(["Secondary Ability Attack Width"],
+             rename={"Secondary Ability Attack Width": "Secondary Ability Attack Width (Melusine)"},
+             seed="pre2",
+             source=EntityFile(read("Heroes\\Hero_Melusine\\Hero_Melusine.entity.ot"),
+                               "Hero_Melusine"))
+    HF.fill_slot(ef, hc, "Primary Ability Controller", seed="s")
+    AT.lend(ef, hc, read, AT.Template.parse("Melusine: Secondary", {}),
+            slot_ctl="Primary Ability Controller", seed="s", sink=HF.KIT_EVENT)
+    assert any(c.name == "Secondary Ability Attack Width (Melusine 2)"
+               for c in ef.graph().components)
+    raw = ef.to_bytes()
+
+    copies_seeded: list[HK.Copy] = []
+    HK.lent_reads(raw, scope, hid="T", folder="Hero_Common", copies=copies_seeded,
+                  read=read, seed="s")
+    want = "Secondary Ability Attack Width (Melusine 2)"
+    assert any(cp.reads.get("Owner Width Get Value") == want for cp in copies_seeded)
+
+    copies_unseeded: list[HK.Copy] = []
+    HK.lent_reads(raw, scope, hid="T", folder="Hero_Common", copies=copies_unseeded, read=read)
+    assert any(cp.reads.get("Owner Width Get Value") == want for cp in copies_unseeded)
+
+
+@needs_corpus
+@needs_install
+def test_check_scratch_catches_broken_owner_reads_and_missing_preloads_in_copies(tmp_path):
+    """``_check_scratch`` validates ``copy_blobs`` directly: a broken
+    owner-read GUID or an unpreloaded resource inside a ``_Lent`` copy fails
+    the build."""
+    from rsmm.engine import hero_cook as H
+    from rsmm.engine import hero_kit as HK
+    from rsmm.engine import rsc_cache as RC
+    from rsmm.engine.entity_graph_edit import EntityFile
+    from rsmm.sdk.kinds import heros as HMod
+
+    files = HMod.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": {"power": {"template": "Melusine: Secondary"}}}}), tmp_path)
+    app = H.pristine_app_settings(HMod._game_dir())
+    main_ref = "Heroes\\Hero_Common\\Hero_Solo.entity.ot"
+    fx_ref = "Heroes\\Hero_Common\\Hero_Solo_FX.entity.ot"
+    main_b = next(p for p in files
+                  if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    fx_b = next(p for p in files
+                if p.name == "Hero_Solo_FX.entity.ot.EntitySettingsResource.gen").read_bytes()
+    lent_p = next(p for p in files if "Hero_Solo_Lent" in p.name)
+    lent_ref = f"Heroes\\Hero_Common\\{lent_p.name.removesuffix('.EntitySettingsResource.gen')}"
+    lent_b = lent_p.read_bytes()
+    cache = next(p for p in files if p.name == "Solo.herodef.UsedRscCache.ot").read_bytes()
+    lines = set(RC.parse(cache))
+    alias = H.Alias(H.alias_guid("m", "Solo"), "Hero_Solo", main_ref)
+    entities = {main_ref: main_b, fx_ref: fx_b}
+
+    # Baseline passes
+    HMod._check_scratch("Solo", entities, app, alias, lines, {lent_ref: lent_b})
+
+    # 1. Broken owner read inside the _Lent copy
+    lef = EntityFile(lent_b, "Hero_Solo_Lent1")
+    HK.point(lef, "Owner Width Get Value", "value", b"\xab" * 16, "[Value] Hero_Solo\\Broken")
+    with pytest.raises(ContentError, match="wiring problem.*which has no such part"):
+        HMod._check_scratch("Solo", entities, app, alias, lines, {lent_ref: lef.to_bytes()})
+
+    # 2. Missing preload resource inside the _Lent copy (both without and with
+    # a restamped donor baseline)
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_strings as ES
+    weak = next(p for p in sorted(CK.resource_paths(lent_b)) if p != main_ref)
+    bad_rsc = ES.replace_strings(lent_b, {weak: "Heroes\\Nowhere\\Unpreloaded.entity.ot"})
+    with pytest.raises(ContentError, match="wiring problem.*Unpreloaded"):
+        HMod._check_scratch("Solo", entities, app, alias, lines, {lent_ref: bad_rsc})
+    with pytest.raises(ContentError, match="wiring problem.*Unpreloaded"):
+        HMod._check_scratch("Solo", entities, app, alias, lines, {lent_ref: bad_rsc},
+                            {lent_ref: lent_b})

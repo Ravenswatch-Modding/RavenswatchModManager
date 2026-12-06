@@ -332,3 +332,26 @@ def test_get_value_reads_an_object_literal_by_index():
     assert ef.get_value(spawner, "transform[8]") == 1.0
     with pytest.raises(EE.EntityEditError, match="no index 11"):
         ef.get_value(spawner, "transform[11]")
+
+
+@needs
+def test_clone_renames_duplicate_names_by_path():
+    """Two components in different groups can share a name; path-keyed
+    ``rename`` renames each independently without overwriting the other."""
+    src = _piper()
+    c1 = src.component("Primary Ability Shots Delay")
+    c2 = next(c for c in src.graph().components
+              if c.group and c.group != c1.group and c.cls == c1.cls)
+    assert c1.group != c2.group
+    src.objects[c2.index - 1][:] = EE._rewrite_header(
+        bytes(src.objects[c2.index - 1]), c1.name, c2.group)
+    src = EE.EntityFile(src.to_bytes(), "Hero_Piper")
+    p1 = f"{c1.group}\\{c1.name}"
+    p2 = f"{c2.group}\\{c1.name}"
+
+    dst = _piper()
+    paths = dst.clone([p1, p2], rename={p1: "Dup A", p2: "Dup B"}, seed="dup", source=src)
+    assert paths == {p1: f"{c1.group}\\Dup A", p2: f"{c2.group}\\Dup B"}
+    back = EE.EntityFile(dst.to_bytes(), "Hero_Piper")
+    assert back.component("Dup A").group == c1.group
+    assert back.component("Dup B").group == c2.group
