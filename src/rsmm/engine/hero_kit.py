@@ -2154,7 +2154,9 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
     have = {c.name for c in ef.graph().components}
     for c in list(ef.graph().components):
         ent = AT.spawned_entity(c) if c.cls == AT._SPAWNER else None
-        heroes = {r["hero"] for r in owner_reads(ent) if r["own"]} if ent else set()
+        rds = owner_reads(ent) if ent else []
+        common = "Heroes\\Hero_Common\\Hero_Common.entity.ot"
+        heroes = {r["hero"] for r in rds if r["own"] and r["hero"] != common}
         if len(heroes) != 1:
             continue
         dref = heroes.pop()
@@ -2162,11 +2164,12 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
         raw = read(dref)
         if raw is None:
             continue
-        reads: dict[str, str] = {}
+        reads: dict[str, str | None] = {}
         for gv, t in AT.owner_read_targets(read, ent, EntityFile(raw, dstem)):
             if not AT.lendable(t):
                 continue
-            name = next((n for n in (t.name, f"{t.name} ({dstem.removeprefix('Hero_')})")
+            # a second donor's part of the same name was renamed with its donor
+            name = next((n for n in (f"{t.name} ({dstem.removeprefix('Hero_')})", t.name)
                          if n in have), None)
             if name is None:
                 raise KitError(f"{c.name} spawns {ent}, which reads {dstem}'s {t.name!r}; "
@@ -2174,6 +2177,10 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
             reads[gv] = name
         if not reads:
             continue
+        # a part every hero has: the same link, read from this hero (_pet_copy)
+        for r in rds:
+            if not r["own"] or r["hero"] == common:
+                reads.setdefault(r["part"], None)
         # spawners of one entity (Piper's basic attack has five) share a copy
         ref = next((k.ref for k in copies if k.source == ent and k.reads == reads), None)
         if ref is None:
