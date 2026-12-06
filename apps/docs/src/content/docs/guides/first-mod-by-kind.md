@@ -1688,6 +1688,9 @@ travel_until = 0.35     # seconds; default 55% of the clip
   it only for the first that many seconds.
 - `loop = true` loops `clip` for the button's whole `duration` instead of
   playing it once (not on a combo).
+- A `duration` longer than the clip keeps the button running after the clip
+  ends, so later `hits` still apply their `status`. Without `duration` the
+  button ends with its clip.
 - `passive = true` makes the slot a passive trait: no clip, no cooldown, a
   state that is on from the moment the hero spawns. Its `add_stats` (the same
   list a talent takes) hang off that state, so they always apply.
