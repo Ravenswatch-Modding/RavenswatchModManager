@@ -39,9 +39,35 @@ pub fn level_label(path: &str) -> String {
     // Drop the "Map_<Chapter words>" prefix: keep from the first part after
     // the chapter name that names the level's role.
     let roles = ["Gameplay", "Scenery", "Terrain", "Render", "Audio", "Props", "Decor", "Fx", "Lights"];
-    match parts.iter().position(|p| roles.iter().any(|r| p.starts_with(r))) {
+    let raw = match parts.iter().position(|p| roles.iter().any(|r| p.starts_with(r))) {
         Some(i) => parts[i..].join(" "),
         None => stem.replace('_', " "),
+    };
+    plain(&raw)
+}
+
+/// The game's level names in words an author reads: "Scenery 02 Floor" →
+/// "Scenery, floor 2", "SceneryObjects Avalon" → "Avalon props".
+pub fn plain(raw: &str) -> String {
+    let split_camel = |w: &str| {
+        let mut o = String::new();
+        for (i, c) in w.chars().enumerate() {
+            if i > 0 && c.is_uppercase() {
+                o.push(' ');
+            }
+            o.push(c);
+        }
+        o
+    };
+    let w: Vec<&str> = raw.split(' ').collect();
+    match w.as_slice() {
+        ["Gameplay", rest @ ..] if rest.is_empty() => "Gameplay".into(),
+        ["Gameplay", rest @ ..] => format!("Gameplay, {}", rest.join(" ").replace("Update", "update ").replace("  ", " ").trim().to_lowercase()),
+        ["Scenery"] => "Scenery (base)".into(),
+        ["Scenery", n, "Floor"] if n.parse::<u32>().is_ok() => format!("Scenery, floor {}", n.parse::<u32>().unwrap_or(0)),
+        ["SceneryObjects", rest @ ..] if !rest.is_empty() => format!("{} props", rest.join(" ")),
+        ["Scenery", rest @ ..] => format!("Scenery, {}", split_camel(&rest.join(" ")).to_lowercase()),
+        _ => raw.to_owned(),
     }
 }
 
@@ -51,7 +77,12 @@ fn split_entity(e: &str) -> (String, String) {
     let parts: Vec<&str> = e.split('\\').collect();
     let name = parts.last().copied().unwrap_or(e).trim_end_matches(".entity.ot").to_owned();
     let folder = if parts.len() >= 3 {
-        parts[parts.len() - 2].replace('_', " ")
+        let f = parts[parts.len() - 2].replace('_', " ");
+        // "SceneryObjects Avalon" is the chapter's props.
+        match f.strip_prefix("SceneryObjects ") {
+            Some(c) => format!("{c} props"),
+            None => f,
+        }
     } else if parts.len() == 2 {
         parts[0].replace('_', " ")
     } else {
@@ -100,4 +131,19 @@ pub fn build(s: &Scenery) -> Vec<Node> {
 /// Does `node` (or anything under it) match a lower-case filter?
 pub fn matches(node: &Node, f: &str) -> bool {
     f.is_empty() || node.label.to_lowercase().contains(f) || node.children.iter().any(|c| matches(c, f))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn level_names_read_plainly() {
+        assert_eq!(plain("Scenery 02 Floor"), "Scenery, floor 2");
+        assert_eq!(plain("SceneryObjects Avalon"), "Avalon props");
+        assert_eq!(plain("Scenery"), "Scenery (base)");
+        assert_eq!(plain("Gameplay Update3"), "Gameplay, update 3");
+        assert_eq!(plain("Scenery NorthEast"), "Scenery, north east");
+        assert_eq!(plain("Weird Thing"), "Weird Thing");
+    }
 }
