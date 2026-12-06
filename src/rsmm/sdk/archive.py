@@ -36,9 +36,12 @@ Stdlib only: the CLI ships frozen with no runtime dependencies.
 from __future__ import annotations
 
 import os
+import posixpath
 import zipfile
 from collections.abc import Iterable
 from pathlib import Path
+
+from rsmm.engine.paths import USEDRSCLIST_REL
 
 from .repo import RepoError
 
@@ -152,6 +155,12 @@ def windows_name(component: str) -> str:
     return component.split(":", 1)[0].rstrip(". ")
 
 
+def protected_game_path(rel: str) -> bool:
+    """Whether a game-root relative path belongs to saves or resource registration."""
+    parts = tuple(windows_name(p).lower() for p in _norm(rel).split("/"))
+    return parts[0] == "_save" or parts == tuple(p.lower() for p in USEDRSCLIST_REL.parts)
+
+
 def contained_path(root: Path, rel: str) -> Path:
     """Resolve `rel` under `root`, raising if it escapes.
 
@@ -239,7 +248,9 @@ def require_same_mod(dest: str, **ids: str | None) -> None:
                                f"replaces {dest!r}; refusing")
 
 
-def classify_members(names: Iterable[str]) -> tuple[list[str], list[str]]:
+def classify_members(
+    names: Iterable[str], *, strip_prefix: str = "",
+) -> tuple[list[str], list[str]]:
     """Split archive member names into ``(blocked, root_overlays)``.
 
     Pure and zip-free so the *producer* (``rsmm pack``) can apply exactly the
@@ -247,8 +258,7 @@ def classify_members(names: Iterable[str]) -> tuple[list[str], list[str]]:
     publish a mod that every user's ``rsmm install`` then refuses, and would
     only learn about it from bug reports.
 
-    The extension test runs on the path *inside* the mod dir, so a mod whose
-    id happens to end in ``.sh`` is not self-blocking.
+    ``strip_prefix`` removes the archive's wrapping mod folder, if present.
     """
     blocked: list[str] = []
     overlays: list[str] = []
@@ -256,22 +266,27 @@ def classify_members(names: Iterable[str]) -> tuple[list[str], list[str]]:
         name = _norm(raw)
         if not name or name.endswith("/"):
             continue
-        parts = name.split("/", 1)
-        inner = parts[1] if len(parts) > 1 else parts[0]
-        if Path(windows_name(inner.rsplit("/", 1)[-1])).suffix.lower() in DANGEROUS_EXTENSIONS:
+        inner = posixpath.normpath(name.removeprefix(strip_prefix))
+        basename = windows_name(inner.rsplit("/", 1)[-1])
+        if Path(basename).suffix.lower() in DANGEROUS_EXTENSIONS:
             blocked.append(raw)
-        if inner.startswith(ROOT_OVERLAY_PREFIX):
-            overlays.append(inner[len(ROOT_OVERLAY_PREFIX):])
+        elif inner.lower().startswith(ROOT_OVERLAY_PREFIX):
+            overlay = inner[len(ROOT_OVERLAY_PREFIX):]
+            if protected_game_path(overlay):
+                blocked.append(raw)
+            else:
+                overlays.append(overlay)
     return blocked, overlays
 
 
 def blocked_message(label: str, blocked: list[str]) -> str:
-    """The one wording every command uses when refusing executable payloads."""
-    return f"{label} contains blocked file type(s):\n  " + "\n  ".join(blocked[:20])
+    """The message shared by pack and install for blocked archive members."""
+    return (f"{label} contains blocked file type(s) or protected game path(s):\n  "
+            + "\n  ".join(blocked[:20]))
 
 
 def scan_dangerous(zf: zipfile.ZipFile, label: str) -> list[str]:
-    """Reject blocked file types; return the ``_root/`` overlay paths.
+    """Reject blocked members and return the permitted ``_root/`` overlay paths.
 
     Raises :class:`ArchiveError` listing every blocked member.
 
@@ -283,8 +298,10 @@ def scan_dangerous(zf: zipfile.ZipFile, label: str) -> list[str]:
     warning could never fire and implied a leniency for ``_root/`` binaries
     that does not exist.
     """
+    top = single_top_dir(zf)
     blocked, overlays = classify_members(
-        e.filename for e in zf.infolist() if not e.is_dir()
+        (e.filename for e in zf.infolist() if not e.is_dir()),
+        strip_prefix=f"{top}/" if top else "",
     )
     if blocked:
         raise ArchiveError(blocked_message(label, blocked))
