@@ -20,11 +20,13 @@ Clone heroes (``base = ...``) are the Abilities tab's.
 
 from __future__ import annotations
 
+import os
 import re
 from functools import cache
 from pathlib import Path
 
 from rsmm.cli.editor.app import Request
+from rsmm.sdk.archive import safe_dir_name
 
 MOUNT = "hero"
 PAGE = "hero.html"
@@ -393,28 +395,51 @@ def _mod_root(req: Request, mod_id: str) -> Path:
         raise ValueError(str(e)) from None
 
 
-def _files(req: Request) -> dict:
-    """The mod's own source files a frame can name (``art/x.png``, a ``.glb``)
-    (the page's draft folder's before there is a mod; listing makes none)."""
-    if not req.arg("mod"):
+def _source_root(req: Request) -> Path:
+    mod = req.arg("mod") or str(req.body.get("mod") or "")
+    mods_dir = req.ctx.mods_dir
+    if mod:
+        root = _mod_root(req, mod)
+    else:
         from rsmm.cli.editor import herostarter as HS
         try:
-            root = HS.draft_dir(req.ctx.mods_dir, req.arg("draft"))
+            draft = req.arg("draft") or str(req.body.get("draft") or "")
+            root = HS.draft_dir(mods_dir, draft)
         except HS.StarterError as e:
             raise ValueError(str(e)) from None
-        if not root.is_dir():
-            return {"files": []}
-    else:
-        root = _mod_root(req, req.arg("mod"))
-    out = []
-    for p in sorted(root.rglob("*")):
-        rel = p.relative_to(root)
-        if not p.is_file() or rel.parts[0] in ("assets",) or any(
-                s.startswith(".") for s in rel.parts):
-            continue
-        if p.suffix.lower() in FILE_TYPES:
-            out.append(rel.as_posix())
-    return {"files": out, "sizes": {f: (root / f).stat().st_size for f in out}}
+    try:
+        expected = mods_dir.resolve() / root.relative_to(mods_dir)
+        if root.resolve() == expected:
+            return expected
+    except (OSError, RuntimeError) as e:
+        raise ValueError("cannot resolve the mod or draft folder") from e
+    raise ValueError("cannot use a linked mod or draft folder")
+
+
+def _files(req: Request) -> dict:
+    """The mod or draft source files a frame can name. Listing makes no draft."""
+    root = _source_root(req)
+    if not root.is_dir():
+        return {"files": []}
+    sizes = {}
+    for folder, dirs, names in os.walk(root):
+        here = Path(folder)
+        # Windows junctions can be traversed even when os.walk skips symlinks.
+        for name in dirs[:]:
+            try:
+                _source_path(root, (here / name).relative_to(root).as_posix(), directory=True)
+            except ValueError:
+                dirs.remove(name)
+        for name in names:
+            rel = (here / name).relative_to(root).as_posix()
+            try:
+                f = _source_path(root, rel)
+                if f.is_file():
+                    sizes[rel] = f.stat().st_size
+            except (OSError, ValueError):
+                continue
+    files = sorted(sizes, key=Path)
+    return {"files": files, "sizes": {f: sizes[f] for f in files}}
 
 
 #: What the Files panel lists and serves, by extension.
@@ -422,23 +447,25 @@ FILE_TYPES = {".png": "image/png", ".glb": "model/gltf-binary", ".gltf": "model/
               ".fbx": "application/octet-stream", ".blend": "application/octet-stream"}
 
 
-def _file_path(req: Request, rel: str) -> Path:
-    """``rel`` inside the mod (or the page's draft): never outside it, never
-    the manifest or the cooked ``assets/``."""
-    if not req.arg("mod") and not req.body.get("mod"):
-        from rsmm.cli.editor import herostarter as HS
-        try:
-            draft = req.arg("draft") or str(req.body.get("draft") or "")
-            root = HS.draft_dir(req.ctx.mods_dir, draft)
-        except HS.StarterError as e:
-            raise ValueError(str(e)) from None
-    else:
-        root = _mod_root(req, req.arg("mod") or str(req.body.get("mod") or ""))
+def _source_path(root: Path, rel: str, *, directory: bool = False) -> Path:
+    """Check a source path relative to a resolved mod or draft folder."""
     parts = rel.replace("\\", "/").split("/")
-    if not rel or any(x in ("", ".", "..") or x.startswith(".") for x in parts) \
-            or parts[0] == "assets" or Path(rel).suffix.lower() not in FILE_TYPES:
+    if (any(part.startswith(".") for part in parts) or parts[0].lower() == "assets"
+            or (not directory and Path(parts[-1]).suffix.lower() not in FILE_TYPES)):
         raise ValueError(f"not a file of the mod: {rel!r}")
-    return root.joinpath(*parts)
+    for part in parts:
+        safe_dir_name(part, what="source path component")
+    f = root.joinpath(*parts)
+    try:
+        if f.resolve() == f:
+            return f
+    except (OSError, RuntimeError) as e:
+        raise ValueError(f"cannot resolve source file: {rel!r}") from e
+    raise ValueError(f"cannot use a linked source file: {rel!r}")
+
+
+def _file_path(req: Request, rel: str) -> Path:
+    return _source_path(_source_root(req), rel)
 
 
 def _file(req: Request):
