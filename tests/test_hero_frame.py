@@ -355,6 +355,7 @@ def test_a_hit_can_apply_a_status_of_a_mods_own():
             HA.parse_hits([{"at": 0, **bad}], "x")
 
 
+@needs_corpus
 def test_a_hit_fills_a_resource_of_the_heros_own():
     """``frame.resources`` + a hit's ``gain`` (#542): each enemy the hit reaches
     runs its impact event, which picks the hit's amount in the gain selector
