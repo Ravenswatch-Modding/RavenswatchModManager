@@ -324,6 +324,32 @@ def test_a_hit_can_stun_knock_back_stagger_and_apply_a_status():
 
 
 @needs_corpus
+def test_a_duration_past_the_clip_keeps_the_button_on():
+    """#523: a 0.2 s jump clip with ``duration = 1.3``. The clip ending the
+    state cut the button at 0.2 s, so later hits' statuses found their switch
+    off. Past its clip, only the end timer ends the state; a button that lasts
+    its clip is still ended by it."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    jump = "Characters\\Heroes\\Carmilla\\Animation\\Carmilla_Special_JumpToTarget.fbx"
+    assert HF.clip_length(jump) < 1.3
+
+    def ends(spec):
+        ef = _hero("Hero_T")
+        HA.build(ef, HF.common(_read), HA.Ability.parse("power", spec), seed="t")
+        g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+        f = {x.name: x.text for x in EF.fields(g["Power Ability Clip"])}
+        timer = {x.name: x.text for x in EF.fields(g["Power Ability End Timer"])}
+        assert timer["state"].endswith("\\State Power Ability")
+        return f["ref_11"]
+
+    hits = [{"at": 0.42, "radius": 4, "damage": 100, "status": "Bleed"}]
+    assert ends({"clip": jump, "duration": 1.3, "cooldown": 5, "hits": hits}) == "(none)"
+    assert ends({"clip": jump, "cooldown": 5}).endswith("\\State Power Ability")
+
+
+@needs_corpus
 def test_a_hit_can_apply_a_status_of_a_mods_own():
     """A hit's ``status`` takes a custom ``"<mod id>:<Name>"`` (#541): a copy of
     the Marked donor with the key's id, its own duration and amount."""

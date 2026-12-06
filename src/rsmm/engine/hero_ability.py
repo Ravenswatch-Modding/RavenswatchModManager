@@ -1050,6 +1050,18 @@ def own_timeline(ef: EntityFile, anim: str, length: float, *, sound: str = "",
                                                             not_before)))
 
 
+def _clip_ends(ef: EntityFile, clip: str, state: str, length: float,
+               clip_len: float | None) -> None:
+    """Whether ``clip``, when it finishes, ends ``state`` (``ref_11``, as the
+    dash's clip ends the dash). Only when it lasts the whole ``length``: a
+    ``duration`` longer than the clip (a 0.2 s jump, then hits until 1.3 s)
+    leaves the end timer to end the state. Ended by the clip, the state went
+    off at 0.2 s, every later hit's status found its switch off and the hero
+    walked away mid-button (#523). 59 shipped clips link no state here."""
+    held = bool(clip_len) and length > clip_len + 1e-3
+    ef.set_ref(clip, "ref_11", None if held else state)
+
+
 def _bisect_state(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, ctl: str,
                   state: str, tag: str, group: str, timers: list[str], seed: str) -> None:
     """TEMPORARY playtest bisection (2026-11-08): the ability's own state dies
@@ -1437,7 +1449,7 @@ def _build_strike(ef: EntityFile, hero_common: EntityFile, w: TW.TalentWriter, a
     _hold_in_range(ef, hero_common, strike)
     if ab.intangible:
         _hold_intangible(strike, ef, w, stag, ab.intangible)
-    ef.set_ref(f"{stag} Clip", "ref_11", strike)
+    _clip_ends(ef, f"{stag} Clip", strike, length, HF.clip_length(clip))
     window = f"State {stag} Window"
     window_link = w.state(window, flags=TW.PERSISTENT)
     w.state(f"Event {stag}", activates=[strike_link],
@@ -1691,7 +1703,10 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
         if mi is not None:
             ef.add_external_ref(state, "activates", mi.guid,
                                 f"[{HF.kind_label(mi.cls)}] {hero_common.name}\\{mi.path}")
-        ef.set_ref(f"{tag} Clip", "ref_11", state)
+        if ab.loop:
+            ef.set_ref(f"{tag} Clip", "ref_11", state)
+        else:
+            _clip_ends(ef, f"{tag} Clip", state, length, clip_len)
         # The button: the base's controller slot, pointed at this state.
         ctl = CONTROLLERS[ab.slot]
         HF.fill_slot(ef, hero_common, ctl, seed=seed)
