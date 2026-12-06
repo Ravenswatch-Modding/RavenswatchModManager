@@ -98,7 +98,7 @@ CONTENT_FIELDS: dict[str, frozenset[str]] = {
     "scenery": frozenset({"chapter", "level", "moves", "removes", "adds"}),
     "skin": frozenset({"hero", "skins"}),
     "status": frozenset({"name", "look", "hidden", "icon", "value", "combine",
-                         "hud_combine", "reapply", "max_stacks"}),
+                         "hud_combine", "reapply", "max_stacks", "effects", "fx"}),
 }
 
 #: `[[patch]]` kinds: required and optional top-level keys (besides `kind`).
