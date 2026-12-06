@@ -1622,6 +1622,22 @@ travel_until = 0.35     # seconds; default 55% of the clip
   named `"<mod id>:<Name>"`, also needs `status_duration` (seconds); a status of
   your own takes an optional `status_amount`:
   `{ at = 0.3, radius = 4, damage = 100, status = "mymod:Marked", status_duration = 4 }`.
+- `gain` fills a gauge of the hero's own by an amount for each enemy the hit
+  reaches, up to the gauge's `max`. Declare the gauge under `frame.resources`
+  (one per hero for now):
+
+  ```toml
+  [content.frame.resources.Energy]
+  max = 30
+
+  [content.frame.abilities.power]
+  hits = [ { at = 0.3, radius = 4, damage = 100, gain = { Energy = 2 } } ]
+  ```
+
+  The gauge shows on the hero's life bar, drawn like Carmilla's blood gauge,
+  and starts empty each run. Other buttons can't read or spend it yet, and a
+  critical hit gives no extra. Built from the game's data; not yet tried in
+  game.
 - Every hit counts as its button's damage, so the hero's per-ability talents
   (`Crit chance basic`, `Attack power secondary`, `Increase trait damage for
   each debuff` ...) apply to it.

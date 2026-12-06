@@ -1301,7 +1301,7 @@ _SCRATCH_FIELDS = frozenset({"rig", "mesh", "material", "albedo", "materials", "
                              "talents", "sort", "portrait", "animations", "model",
                              "projectiles", "book", "new_hero", "skin_icon", "codex",
                              "banner", "effects", "sounds", "entities", "pets", "edits",
-                             "skeleton", "skins", "hooks"})
+                             "skeleton", "skins", "hooks", "resources"})
 #: Where a clone's field lives on a hero written from scratch, for the error a
 #: scratch hero gets when it passes one (anything missing has no counterpart).
 _CLONE_TO_FRAME = {
@@ -2183,6 +2183,11 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                     "wait, lengthen `duration`, or give the delay to what it fires "
                     "(an entity of its own with its own timer)")
 
+    from ...engine import hero_resource as HR
+    try:
+        resources = HR.parse(frame.get("resources"))
+    except HR.ResourceError as e:
+        raise ContentError(f"hero {hid}: frame.{e}") from e
     try:
         slots = HF.rig_slots(read, rig)
         if skel_spec is not None:
@@ -2240,7 +2245,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                        if skel_spec is not None else None),
             split=str((skel_spec or {}).get("split") or ""),
             level_up=_level_up(frame.get("level_up"), hid),
-            submeshes=own_submeshes)
+            submeshes=own_submeshes, resources=resources)
     except (HF.FrameError, HA.AbilityError) as e:
         raise ContentError(f"hero {hid}: {e}") from e
 
@@ -2587,6 +2592,15 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     from ...engine import entity_append as _EA
     alias = H.alias_guid(mod_id, hid)
     entities = {main_ref: main, fx_ref: fx}
+    # its resource's gauge: a life bar of its own reading the hero's parts
+    life_bar_refs: set[str] = set()
+    for res in resources:
+        try:
+            ref = HR.life_bar_ref(scope)
+            entities[ref] = HR.life_bar(read, scope, main_ref, main, res)
+        except HR.ResourceError as e:
+            raise ContentError(f"hero {hid}: frame.resources.{res}: {e}") from e
+        life_bar_refs.add(ref)
     for ref, blob in own_projectiles.items():
         put(H.entity_rel(ref), _EA.group_class_runs(blob))
         art.append(f"EntitySettings|{ref}|oCEntitySettingsResource")
@@ -2769,7 +2783,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     # Its preload lists: its own files, and the closure of every shipped asset
     # its files name (the rig's mesh and clips, the shared hero base, UI art),
     # taken from the game's own caches.
-    own = {main_ref, fx_ref, skin_ref, lowres_ref, *alternate_refs, *own_projectiles} | \
+    own = {main_ref, fx_ref, skin_ref, lowres_ref, *alternate_refs, *own_projectiles,
+           *life_bar_refs} | \
         {c.ref for c in kit_copies if not c.shipped}
     # its own projectiles preload the shared hero projectile they are written
     # on (and what it preloads) and their trail and impact effects

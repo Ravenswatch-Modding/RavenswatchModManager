@@ -355,6 +355,50 @@ def test_a_hit_can_apply_a_status_of_a_mods_own():
             HA.parse_hits([{"at": 0, **bad}], "x")
 
 
+def test_a_hit_fills_a_resource_of_the_heros_own():
+    """``frame.resources`` + a hit's ``gain`` (#542): each enemy the hit reaches
+    runs its impact event, which picks the hit's amount in the gain selector
+    and runs ``Event <R> Gain``: Current = min(Max, Current + amount)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    from rsmm.engine import hero_resource as HR
+    ef = _hero("Hero_T")
+    HR.add(ef, "Energy", 30, seed="t")
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "cooldown": 6,
+        "hits": [{"at": 0.3, "radius": 4, "damage": 100, "gain": {"Energy": 2}},
+                 {"at": 0.6, "radius": 4, "damage": 100}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+
+    def f(name):
+        return {x.name: x for x in EF.fields(g[name])}
+    imp = f("Event Power Ability Hit 1 Character Impact")["activates"]
+    assert any(it.text.endswith("\\Event Energy Gain") for it in imp.items)
+    assert not any("Energy" in it.text
+                   for it in f("Event Power Ability Hit 2 Character Impact")["activates"].items)
+    entries = f("Energy Gain Selector")["entries"].items
+    assert len(entries) == 2                         # this hit's amount, else 0
+    assert "f32 2" in entries[0].text and "Hit 1 Character Impact" in entries[0].text
+    gain = [it.text.rsplit("\\", 1)[-1] for it in f("Event Energy Gain")["activates"].items]
+    assert gain == ["Energy Gain Selector", "Energy Gain Sum", "Energy Gain Store",
+                    "Energy Current"]
+    assert g["Energy Current"].flags == HR.SNAPSHOT and g["Energy Ratio"].flags == HR.LIVE
+    assert ef.get_value("Energy Max", "value") == 30
+    with pytest.raises(HA.AbilityError, match="no resource 'Rage'"):
+        HA.build(_hero("Hero_T"), HF.common(_read), HA.Ability.parse("power", {
+            "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+            "duration": 0.9, "hits": [{"at": 0.3, "gain": {"Rage": 1}}]}), seed="t")
+    with pytest.raises(HA.AbilityError, match="gain"):
+        HA.parse_hits([{"at": 0, "gain": {"Energy": -1}}], "x")
+    with pytest.raises(HR.ResourceError, match="max"):
+        HR.parse({"Energy": {"max": 0}})
+    with pytest.raises(HR.ResourceError, match="one per hero"):
+        HR.parse({"A": {"max": 1}, "B": {"max": 1}})
+
+
 @needs_corpus
 def test_a_hit_counts_as_its_buttons_damage():
     """Per-ability stats key on the damage record's type (value_35): a button's

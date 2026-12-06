@@ -1671,6 +1671,38 @@ def test_a_scratch_hero_keeps_each_class_in_one_run(tmp_path):
 
 @needs_corpus
 @needs_install
+def test_a_scratch_heros_resource_gets_a_life_bar_gauge(tmp_path):
+    """``frame.resources`` (#542): the hero spawns a life bar of its own (a
+    copy of Carmilla's blood gauge) whose get-values read the hero's resource
+    parts, and preloads it; a hit's ``gain`` fills it."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
+        "frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "talents": [{"name": "Attack One", "starter": True}, {"name": "Power Two"}],
+            "resources": {"Energy": {"max": 30}},
+            "abilities": {"power": {
+                "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+                "duration": 0.9, "hits": [{"at": 0.3, "gain": {"Energy": 2}}]}}}}),
+        tmp_path / "assets")
+    by = {p.name: p for p in files}
+    bar = next(p for n, p in by.items() if n.startswith("Life_Bar_Hero_Solo.entity.ot"))
+    getters = {c.name: {f.name: f.text for f in EF.fields(c)}
+               for c in EG.parse(bar.read_bytes(), "Life_Bar_Hero_Solo").components
+               if c.cls.endswith("GetValueSettings")}
+    assert getters["Blood Current Store Get Value"]["value"].endswith(
+        "Hero_Solo\\Resource Energy\\Energy Current")
+    assert all("Hero_Solo.entity.ot" in g["template"] for g in getters.values())
+    main = next(p for n, p in by.items() if n.startswith("Hero_Solo.entity.ot"))
+    assert b"Life_Bar_Hero_Solo.entity.ot" in main.read_bytes()
+    caches = [p for p in files if "Cache" in p.name]
+    assert caches and all(b"Life_Bar_Hero_Solo.entity.ot" in p.read_bytes() for p in caches)
+
+
+@needs_corpus
+@needs_install
 def test_a_scratch_heros_fan_turns_each_shot_through_a_yaw_value(tmp_path):
     """A fan (`angles`) turns each shot through a VALUE its aim node reads, the
     way Piper fans her notes: an inline yaw is ignored by the game (Jack's six
