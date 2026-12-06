@@ -240,6 +240,9 @@ def _references(ef: EntityFile, g: EG.EntityGraph, before: EG.EntityGraph,
     old = {(c.guid, r.guid) for c in before.components for r in c.refs}
     old |= {(c.guid, c.override.guid) for c in before.components if c.override}
     own = g.by_guid()
+    # The engine knows an override record only by the GUID it overrides, so a
+    # link to the record's own GUID binds to nothing (0 such links shipped).
+    shadowed = {x.guid: x for x in g.components if x.override and any(x.override.guid)}
     inherited: dict[bytes, str] | None = None
     reached: set[str] | None = None
     templates: dict[str | None, set[bytes]] = {}
@@ -264,6 +267,13 @@ def _references(ef: EntityFile, g: EG.EntityGraph, before: EG.EntityGraph,
         for r in links:
             if r.guid == _UNBOUND:
                 continue        # an empty link, as the game leaves 2481 of them
+            if r.guid in shadowed and (c.guid, r.guid) not in old:
+                out.append(Issue(True, c.name,
+                    f"links to {r.path} by its own GUID, but it overrides an inherited "
+                    f"part and the engine registers it only under that part's GUID: "
+                    f"the link binds to nothing. Link to "
+                    f"{shadowed[r.guid].override.guid.hex()} instead"))
+                continue
             if (c.guid, r.guid) in old or r.guid in own or r.guid in spawned:
                 continue
             if inherited is None:

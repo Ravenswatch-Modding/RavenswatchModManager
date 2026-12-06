@@ -1616,7 +1616,13 @@ class EntityFile:
         # (Melusine's caster reads `...Power_Caster_Model\Owner Skill ...`), not
         # `Scope\\Name`, which is what its empty-group path would give.
         path = t.path if t.group else t.name
-        return head + t.guid + _lstr(f"[{self._label(t.cls)}] {self._scope()}\\{path}") + _E
+        # The engine registers an override part only under the GUID it
+        # overrides (load sets the part's identity to the override GUID when
+        # non-zero), so a link to the record's own GUID resolves to NULL with
+        # no error: a scratch hero's physics found no Mesh Skeleton and never
+        # simulated. Shipped files never link to an override record's own GUID.
+        guid = t.override.guid if t.override is not None and any(t.override.guid) else t.guid
+        return head + guid + _lstr(f"[{self._label(t.cls)}] {self._scope()}\\{path}") + _E
 
     def _label(self, cls: str) -> str:
         """The ``[Kind]`` label for ``cls``: from this file's own references
