@@ -2449,12 +2449,18 @@ def test_a_scratch_hero_refusal_names_the_frame_counterpart(tmp_path):
 def test_a_frame_clone_hero_takes_a_none_button(tmp_path):
     """`_frame_family` (a clone with `frame`) reads each button as a table;
     `"none"` is skipped there and cuts the slot, as on a scratch hero."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
     files = heros.emit("m", ContentDef(kind="hero", id="Self", fields={
         "base": "Kintaro", "frame": {
             "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
             "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
             "abilities": {"dash": "none"}}}), tmp_path / "assets")
-    assert any(p.name == "Hero_Self.entity.ot.EntitySettingsResource.gen" for p in files)
+    main = next(p for p in files if p.name == "Hero_Self.entity.ot.EntitySettingsResource.gen")
+    ef = EntityFile(main.read_bytes(), "Hero_Self")
+    dash = next(f.text for f in EF.fields(ef.component("Dash Ability Controller"))
+                if f.name == "ref_2")
+    assert "(none)" in dash
     with pytest.raises(ContentError, match="a button is one of"):
         heros.emit("m", ContentDef(kind="hero", id="Self", fields={
             "base": "Kintaro", "frame": {
