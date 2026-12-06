@@ -324,6 +324,38 @@ def test_a_hit_can_stun_knock_back_stagger_and_apply_a_status():
 
 
 @needs_corpus
+def test_a_hit_can_apply_a_status_of_a_mods_own():
+    """A hit's ``status`` takes a custom ``"<mod id>:<Name>"`` (#541): a copy of
+    the Marked donor with the key's id, its own duration and amount."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    from rsmm.engine import named_id
+    ef = _hero("Hero_T")
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "cooldown": 6,
+        "hits": [{"at": 0.3, "radius": 4, "damage": 100, "status": "mymod:Marked",
+                  "status_duration": 4, "status_amount": 0.25}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    name = "Skill Power Ability Marked On Power Ability Hit 1 Damage"
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+    mod = {x.name: x.text for x in EF.fields(g[name])}
+    assert mod["duration"] == "f32 4"
+    assert mod["amount"] == "f32 0.25"
+    assert ef.get_value(name, "modifier_id") == named_id.of("mymod:Marked")
+    # shipped Marked takes a duration too, the others none
+    assert HA.parse_hits([{"at": 0, "status": "Marked", "status_duration": 3}], "x")
+    for bad, match in (({"status": "mymod:Marked"}, "status_duration"),
+                       ({"status": "Rooted", "status_duration": 3}, "status_duration"),
+                       ({"status": "Rooted", "status_amount": 1}, "status_amount"),
+                       ({"status": ":Marked", "status_duration": 3}, "mod id"),
+                       ({"status": "mymod:M", "status_duration": 500}, "0..120")):
+        with pytest.raises(HA.AbilityError, match=match):
+            HA.parse_hits([{"at": 0, **bad}], "x")
+
+
+@needs_corpus
 def test_a_hit_counts_as_its_buttons_damage():
     """Per-ability stats key on the damage record's type (value_35): a button's
     hits carry its ability's, not the donor explosion's -1 (none)."""

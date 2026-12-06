@@ -1618,7 +1618,10 @@ travel_until = 0.35     # seconds; default 55% of the clip
 - `stun` (seconds), `knockback` and `stagger` are fields of the hit's damage
   record; `status` puts `Rooted`, `Weak`, `Vulnerable`, `Bleed`, `Chilled` or
   `Ignite` on whoever it hits (a copy of a shipped debuff, on only while the
-  button runs).
+  button runs). `Marked`, or a [status of your own](#status--a-status-of-your-own-with-a-hud-icon)
+  named `"<mod id>:<Name>"`, also needs `status_duration` (seconds); a status of
+  your own takes an optional `status_amount`:
+  `{ at = 0.3, radius = 4, damage = 100, status = "mymod:Marked", status_duration = 4 }`.
 - Every hit counts as its button's damage, so the hero's per-ability talents
   (`Crit chance basic`, `Attack power secondary`, `Increase trait damage for
   each debuff` ...) apply to it.
@@ -1986,7 +1989,9 @@ which registers the status at boot.
 **Apply it.** A talent's hits put the status on enemies through
 [`on_hit`](/guides/talent-tutorial-advanced/#make-hits-put-a-status-on-enemies-on_hit),
 naming it as `status = "frost:Frostbite"` with a `duration` and an optional
-`amount`.
+`amount`. A hero built with `frame` puts it on from a button's hit instead:
+`status = "frost:Frostbite"` with `status_duration` and an optional
+`status_amount` (see `hits` above).
 
 **Prove it.** The loader log names each registered status. In game, a hit
 from the talent shows the status's icon on the enemy until the duration ends.

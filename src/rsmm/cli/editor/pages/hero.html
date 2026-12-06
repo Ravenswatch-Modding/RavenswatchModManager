@@ -147,6 +147,7 @@ dialog pre { white-space: pre-wrap; font-size: 12px; max-height: 60vh; overflow:
 <datalist id="dl-rigclip"></datalist>
 <datalist id="dl-slot"></datalist>
 <datalist id="dl-stat"></datalist>
+<datalist id="dl-status"></datalist>
 <datalist id="dl-template"></datalist>
 <datalist id="dl-ui"></datalist>
 <datalist id="dl-enemy"></datalist>
@@ -257,7 +258,9 @@ const ENUM = (e, hint) => ({ t: "enum", e, hint });
 const SPEC = {
   hit: { at: num("s", "seconds after the press"), radius: num("m"), damage: num("%", "% of a hit"),
     stun: num("s", "seconds the enemy is stunned (0..10)"), knockback: num("", "push strength (0..200)"),
-    stagger: num("", "stagger power (0..100)"), status: ENUM("status", "a status put on whoever it hits"),
+    stagger: num("", "stagger power (0..100)"), status: { t: "text", list: "dl-status", hint: 'a status put on whoever it hits, or one of a mod\'s own: "mymod:Marked"' },
+    status_duration: num("s", "Marked or a mod's own status: how long it lasts"),
+    status_amount: num("", "a mod's own status: its amount"),
     fx: FX, impact: { ...FX, hint: "played ON each enemy hit" }, shake: ENUM("shake", "camera shake"),
     sound: SOUND, arc: num("°", "a cone ahead of the hero; 0 = all round") },
   indicator: { radius: num("m", "0.2..30"), forward: num("m", "how far ahead (-30..30)"), color: { t: "color" } },
@@ -1547,6 +1550,7 @@ $("remove").addEventListener("click", async () => {
     if (!SECTIONS.some(([id]) => id === S.section)) S.section = "hero";
     S.schema = await api("api/schema");
     opts("dl-stat", S.schema.enums.stat);
+    opts("dl-status", S.schema.enums.status);
     try { S.mod = localStorage.getItem("hb-mod") || NEW; } catch (e) {}
     await loadMods();
     await loadHeroes();
