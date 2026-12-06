@@ -17,6 +17,8 @@ name: Deploy
 # - pull requests (from this repository; forks get no secrets): a preview of
 #   each project the PR changes, linked in a PR comment, only once the PR has
 #   the `preview` label (drafts included).
+# - main, too: src/rsmm is packed into the `editor-bundle` branch, which the
+#   production web editor downloads, so a Python change needs no docs deploy.
 # - Actions > Deploy > Run workflow: deploy one project or all of them by hand
 #   (also the way back after a failed run).
 #
@@ -257,3 +259,51 @@ jobs:
           else
             gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" >/dev/null
           fi
+
+  # The web editor's engine. docs.rsmm.me/editor/ downloads src/rsmm from the
+  # `editor-bundle` branch (raw.githubusercontent.com, CORS *) instead of the
+  # copy packed into the docs build, so a Python change reaches the editor
+  # without a docs deploy. One orphan commit, force-pushed: the branch never
+  # grows. Same gate as production: green CI on a push to main.
+  editor-bundle:
+    name: publish the web editor's engine
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+
+      - name: Pack src/rsmm and push it to editor-bundle
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          # Deterministic, like apps/docs/src/pages/editor/rsmm.bundle.ts: an
+          # unchanged engine gives the same bytes and nothing is pushed.
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+              --exclude=__pycache__ --exclude='*.pyc' -C src -cf - rsmm | gzip -9n > "$RUNNER_TEMP/rsmm.bundle"
+          if git fetch --quiet origin editor-bundle 2>/dev/null; then
+            # Runs finish in CI order, not commit order: never put an older
+            # engine over a newer one. The commit subject names its source.
+            last=$(git log -1 --format=%s FETCH_HEAD); last=${last##* }
+            if git merge-base --is-ancestor "$SHA" "$last" 2>/dev/null; then
+              echo "$SHA is not newer than the published $last; skipping."; exit 0
+            fi
+            if git show FETCH_HEAD:rsmm.bundle | cmp -s - "$RUNNER_TEMP/rsmm.bundle"; then
+              echo "src/rsmm unchanged; nothing to publish."; exit 0
+            fi
+          fi
+          blob=$(git hash-object -w "$RUNNER_TEMP/rsmm.bundle")
+          tree=$(printf '100644 blob %s\trsmm.bundle\n' "$blob" | git mktree)
+          commit=$(git commit-tree "$tree" -m "rsmm.bundle from $SHA")
+          git push --force origin "$commit:refs/heads/editor-bundle"
+          echo "### editor engine: rsmm.bundle from \`${SHA:0:7}\`" >> "$GITHUB_STEP_SUMMARY"
