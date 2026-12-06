@@ -3507,14 +3507,15 @@ def _ensure_asset_map() -> bool:
 
 
 def _protect_save_items(game_dir: Path, dry_run: bool) -> None:
-    """Put back the item records the game wrote out of the profile while an
-    item was out of the catalog (see `rsmm.engine.save_item_ledger`). Runs
-    under the install lock with the game closed, after apply AND restore."""
-    from rsmm.engine import save_item_ledger
+    """Put back the profile records (items, heroes and their talents) the game
+    wrote out of the profile while their content was not loaded (see
+    `rsmm.engine.save_ledger`). Runs under the install lock with the game
+    closed, after apply AND restore."""
+    from rsmm.engine import save_ledger
     try:
-        save_item_ledger.sync(game_dir, dry_run)
+        save_ledger.sync(game_dir, dry_run)
     except Exception as e:  # noqa: BLE001 - never fail an apply over the save guard
-        print(f"  [warn] save: item records not checked ({e})", file=sys.stderr)
+        print(f"  [warn] save: profile records not checked ({e})", file=sys.stderr)
 
 
 def main() -> int:
