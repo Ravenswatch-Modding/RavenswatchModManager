@@ -2538,6 +2538,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             steps = [own_values(e) for e in AE.expand_numbered_steps(edits)]
             res = AE.apply(edit_files, steps, main=scope,
                            seed=f"{mod_id}:{hid}:edits", read=edit_read,
+                           lend_seed=f"{mod_id}:{hid}",
                            aliases={a.guid: a.stream for a in H.aliases(app)},
                            refs=edit_refs,
                            clip_lengths=dict(own_clips.values()), own_cache=True)
@@ -2551,6 +2552,13 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         kit_resources |= set(res.resources)
         for w in res.warnings:
             print(f"warning: hero {hid}: edits: {w}", file=sys.stderr)
+        # A spawner a `lend` step brought in fires a copy of its own too; the
+        # ones already pointed at a copy name no donor read, so are left.
+        try:
+            main = HK.lent_reads(main, scope, hid=hid, folder=_SCRATCH_FOLDER,
+                                 copies=kit_copies, read=read)
+        except HK.KitError as e:
+            raise ContentError(f"hero {hid}: {e}") from e
     # Range discs last (hero_ability.add_indicator says why).
     if any(ab.indicator for ab in abilities):
         from ...engine.entity_graph_edit import EntityFile as _EF

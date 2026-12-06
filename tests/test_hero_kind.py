@@ -2660,3 +2660,42 @@ def test_a_lent_copy_sends_a_shared_base_read_to_the_hero(tmp_path, monkeypatch)
     shared = [(c, r["part"]) for c in seen for r in HK.owner_reads(c.source) if not r["own"]]
     assert shared
     assert all(c.reads.get(part, "absent") is None for c, part in shared)
+
+
+def _solo_edits(tmp_path, abilities, edits):
+    b = chr(92)
+    return heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": f"Characters{b}Heroes{b}Kintaro{b}Kintaro_GEO.fbx",
+        "material": f"Characters{b}Heroes{b}Kintaro{b}Textures{b}M_Kintaro.mat.ot",
+        "abilities": abilities, "edits": edits}}), tmp_path)
+
+
+@needs_corpus
+def test_a_spawner_lent_by_an_edit_fires_a_copy_of_the_heros_own(tmp_path):
+    """`lend` in frame.edits reaches Melusine's wave spawner: like a template
+    button's, it fires a `_Lent` copy that reads the hero, not her."""
+    files = _solo_edits(tmp_path, {}, [{"lend": "State Secondary Ability", "from": "Melusine"}])
+    assert any("_Lent" in p.name for p in files)
+
+
+@needs_corpus
+def test_an_edit_lend_reuses_the_parts_a_template_button_of_that_donor_copied(tmp_path):
+    from rsmm.engine import entity_graph as EG
+    files = _solo_edits(
+        tmp_path, {"special": {"template": "Piper: Secondary"}},
+        [{"lend": "Event Secondary Ability Activate", "from": "Piper"}])
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    names = [c.name for c in EG.parse(main.read_bytes(), "Hero_Solo").components]
+    assert not [n for n in names if "(Piper" in n]
+
+
+@needs_corpus
+def test_two_edit_lends_from_one_donor_build(tmp_path):
+    from rsmm.engine import entity_graph as EG
+    files = _solo_edits(
+        tmp_path, {"special": {"template": "Piper: Secondary"}},
+        [{"lend": "Event Secondary Ability Activate", "from": "Piper"},
+         {"lend": "State Secondary Ability", "from": "Piper"}])
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    names = [c.name for c in EG.parse(main.read_bytes(), "Hero_Solo").components]
+    assert len(names) == len(set(names))

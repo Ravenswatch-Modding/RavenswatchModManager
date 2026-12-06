@@ -563,7 +563,7 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
           read=None, aliases: dict[bytes, str] | None = None,
           refs: dict[str, str] | None = None,
           clip_lengths: dict[str, float] | None = None,
-          own_cache: bool = False) -> Result:
+          own_cache: bool = False, lend_seed: str | None = None) -> Result:
     """Apply ``steps`` to ``files`` (entity stem -> bytes, the base family).
     ``aliases`` (alias GUID -> entity ref) lets an override reach an ancestor
     the entity inherits by alias (a hero written from scratch reaches
@@ -571,7 +571,10 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
     ref) names the files edited together, so the check reads each one's
     EDITED bytes when another of them links to it. ``own_cache``: the files
     get a preload cache written for them (a hero written from scratch), which
-    lists any look an effect step brings in, so no shipped cache must."""
+    lists any look an effect step brings in, so no shipped cache must.
+    ``lend_seed``: the seed a ``lend`` step copies under (a button's template
+    lends under the hero's own), so parts a template button or an earlier
+    lend of the same donor copied are reused."""
     read = read or CK._corpus_reader
     edits: dict[str, EntityFile] = {}
     #: (step, stem, part, {GUID: label}): links an override copied from a
@@ -689,7 +692,7 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
             elif op in ("add_physics", "set_physics", "remove_physics"):
                 _physics(ef, op, step)
             elif op == "lend":
-                _lend(ef, step, f"{seed}:{n}", read)
+                _lend(ef, step, lend_seed or f"{seed}:{n}", read)
             elif op in ("add_effect", "set_effect"):
                 _effect(ef, op, step, f"{seed}:{n}", own_cache)
             elif op == "add_status":
