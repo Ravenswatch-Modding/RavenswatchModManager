@@ -355,3 +355,14 @@ def test_clone_renames_duplicate_names_by_path():
     back = EE.EntityFile(dst.to_bytes(), "Hero_Piper")
     assert back.component("Dup A").group == c1.group
     assert back.component("Dup B").group == c2.group
+
+
+@needs
+def test_a_link_to_an_override_part_carries_the_guid_it_overrides():
+    """Piper's Base\\Mesh Skeleton overrides Character_Common's; the engine
+    registers it only under that GUID, so a link must use it. Re-pointing the
+    physics skeleton at it rewrites the shipped bytes exactly."""
+    raw = corpus.read(PIPER)
+    ef = EE.EntityFile(raw, "Hero_Piper")
+    ef.set_ref("Piper PHYSIC", "ref_5", "Mesh Skeleton")
+    assert ef.to_bytes() == raw

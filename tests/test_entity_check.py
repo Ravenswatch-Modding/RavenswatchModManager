@@ -112,3 +112,14 @@ def test_an_unbound_link_is_not_a_link():
     """The game leaves thousands of links with an all-zero target (a picker kept
     for its label); they bind nothing and are never reported."""
     assert CK._UNBOUND == bytes(16)
+
+
+@needs
+def test_a_link_to_an_override_records_own_guid_is_an_error():
+    ef = EE.EntityFile(corpus.read(PIPER), "Hero_Piper")
+    t, c = ef.component("Mesh Skeleton"), ef.component("Piper PHYSIC")
+    obj = ef.objects[c.index - 1]
+    obj[:] = bytes(obj).replace(t.override.guid, t.guid)
+    issues = CK.errors(_check(ef))
+    assert [i.where for i in issues] == ["Piper PHYSIC"]
+    assert "own GUID" in issues[0].message

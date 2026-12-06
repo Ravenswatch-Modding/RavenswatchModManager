@@ -6,8 +6,10 @@
 // The editor page runs the real CLI code in the browser (Pyodide), so it needs
 // the package source. This packs `src/rsmm` from the checkout at build time,
 // which keeps the page and the engine on the same commit with nothing
-// generated committed. Only the package is packed: no `data/`, nothing
-// game-derived. The page rebuilds the asset map from the player's own install.
+// generated committed. Production prefers the `editor-bundle` branch (packed
+// by the Deploy workflow after every green main, see editor/index.astro) and
+// keeps this copy as its fallback; previews and `astro dev` use only this.
+// Only the package is packed: no `data/`, nothing game-derived. The page rebuilds the asset map from the player's own install.
 //
 // The archive is deterministic (sorted paths, zero mtimes) so an unchanged
 // engine gives a byte-identical file and stays cached.

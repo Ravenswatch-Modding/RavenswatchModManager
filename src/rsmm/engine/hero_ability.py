@@ -1129,6 +1129,8 @@ def _combo_controller_by_base_guid(ef: EntityFile, hero_common: EntityFile, comb
     repeats a single claw swipe")."""
     own = ef.component(ctl).guid
     base = hero_common.component(ctl).guid
+    if any(r.guid == base for r in ef.component(combo).refs):
+        return                  # set_ref already links an override by its base GUID
     label = next((r.path for r in ef.component(combo).refs if r.guid == own), None)
     if label is None:
         raise AbilityError(f"the combo does not link its controller {ctl!r}")
