@@ -2448,6 +2448,15 @@ def test_a_frame_clone_hero_takes_a_none_button(tmp_path):
 
 
 @needs_corpus
+def test_a_frame_clone_hero_refuses_a_paid_heros_button(tmp_path):
+    """A clone with `frame` checks what its lent buttons bring in, as a hero
+    written from scratch does: Merlin's Fireball is paid DLC."""
+    with pytest.raises(ContentError, match="paid DLC hero"):
+        _emit(tmp_path, id="Self", frame={"abilities": {"power": {
+            "template": "Merlin: Secondary Secondary"}}})
+
+
+@needs_corpus
 def test_a_scratch_heros_effect_edit_is_preloaded_by_its_own_cache(tmp_path):
     """`set_effect` on a hero written from scratch: no shipped cache preloads
     the hero, but the cache it writes lists the new look. A look no shipped
