@@ -443,7 +443,12 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
         rename = {}
         for c in batch:
             if c.name in taken or c.name in rename:
-                rename[c.name] = f"{c.name} ({scope_.removeprefix('Hero_')})"
+                new = f"{c.name} ({scope_.removeprefix('Hero_')})"
+                k = 1
+                while new in taken or new in rename.values():
+                    k += 1
+                    new = f"{c.name} ({scope_.removeprefix('Hero_')} {k})"
+                rename[c.name] = new
             taken.add(rename.get(c.name, c.name))
         for c in batch:
             renamed[c.guid] = rename.get(c.name, c.name)
@@ -530,7 +535,10 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
             raise TemplateError(f"template {tpl.hero}: {tpl.button}: links never settled: "
                                 f"{c.name}: {todo[0].path} -> {todo[1]}")
     _drop_empty_combo_steps(ef, copies, head)
-    left = unresolved(ef, hc, read, only=copies, bases=bases, spawned=fam.spawned_guids)
+    # a reused part passed this when it was copied (and a spawner of it may
+    # since point into its own entity's copy: hero_kit.lent_reads)
+    left = unresolved(ef, hc, read, only={_mint(tseed, c.guid) for _, c in fresh},
+                      bases=bases, spawned=fam.spawned_guids)
     if left:
         raise TemplateError(f"template {tpl.hero}: {tpl.button}: still links "
                             f"{len(left)} part(s) the hero cannot reach: {left[:3]}")
