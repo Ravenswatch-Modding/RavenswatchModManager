@@ -428,8 +428,13 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
         dctl = ctls[tpl.button]
         entry = _entry(dctl, d.graph().by_guid())
     parts = walk(fam, entry)
-    _with_read_targets(fam, read, parts)
-    _with_listeners(fam, entry, parts)
+    # each can pull in what the other needs (a listener reaching a spawner)
+    while True:
+        before = len(parts)
+        _with_read_targets(fam, read, parts)
+        _with_listeners(fam, entry, parts)
+        if len(parts) == before:
+            break
     bases = _Bases.load(read, hc)
     tseed = f"{seed}:template:{tpl.hero}"
     mine = {c.guid for c in ef.graph().components}
