@@ -2880,6 +2880,7 @@ def _frame_family(frame: dict, b, R, H, app: str, herodef: bytes, hero_alias: by
     if not mesh or not material:
         raise ContentError(f"hero {hid}: frame needs mesh and material (the base names none)")
     material = swaps.get(material, material)       # a `materials` repaint applies
+    _refuse_paid(hid, (rig, mesh, material))
     try:
         slots = HF.rig_slots(read, rig)
         for slot, fill in (frame.get("slots") or {}).items():
@@ -2940,6 +2941,9 @@ def _frame_family(frame: dict, b, R, H, app: str, herodef: bytes, hero_alias: by
             name = R.entity_ref(ref)
             out[H.entity_rel(name)] = HF.skin_frame(hero_alias, HF.guid(f"Hero_{hid}", name),
                                                     skin, seed=f"{mod_id}:{hid}:{name}")
+    # what the lent buttons brought in, as a scratch hero's closure is checked
+    _refuse_paid(hid, {m.group(0).decode() for blob in out.values() for m in
+                       re.finditer(rb"[ -~]+?\.(?:fbx|png|mat\.ot|entity\.ot|vfx\.ot)", blob)})
     return out
 
 
