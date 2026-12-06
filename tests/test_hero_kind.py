@@ -1563,6 +1563,32 @@ def test_a_scratch_heros_own_body_carries_its_own_skeleton(tmp_path):
     assert not [p for p in files if p.name.endswith(".Animation.gen")]
 
 
+@needs_corpus
+@needs_install
+def test_a_scratch_heros_own_mesh_gets_a_material_slot_per_submesh(tmp_path):
+    """The own mesh is cooked from `frame.model`, so the game files do not hold
+    it: its slot count comes from the cooked bytes. Juliet's rig has three
+    submeshes; the base body slot takes two, so the third drew with no material."""
+    from rsmm.cli.cmd_export_character import main as export
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    glb = tmp_path / "body.glb"
+    try:
+        export(["Juliet", "--clips", "", "-o", str(glb)])
+    except SystemExit:
+        pass
+    if not glb.exists():
+        pytest.skip("character export unavailable")
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Juliet", "mesh": "Characters\\Heroes\\Juliet\\Juliet_GEO.fbx",
+        "material": "Characters\\Heroes\\Juliet\\Textures\\M_Juliet.mat.ot",
+        "model": "body.glb"}}), tmp_path / "assets")
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    ef = EntityFile(main.read_bytes(), "Hero_Solo")
+    f = {x.name: x.text for x in EF.fields(ef.component("Character Mesh"))}
+    assert f["bytes_14"].split()[-4:] == ["03", "00", "00", "00"]
+
+
 _JACK_BODY = Path(__file__).resolve().parents[1] / "mods/jack-frame/art/jack_body.glb"
 
 
@@ -1641,6 +1667,38 @@ def test_a_scratch_hero_keeps_each_class_in_one_run(tmp_path):
     assert ents
     assert {p.name: EA.class_runs_split(p.read_bytes()) for p in ents} == \
         {p.name: [] for p in ents}
+
+
+@needs_corpus
+@needs_install
+def test_a_scratch_heros_resource_gets_a_life_bar_gauge(tmp_path):
+    """``frame.resources`` (#542): the hero spawns a life bar of its own (a
+    copy of Carmilla's blood gauge) whose get-values read the hero's resource
+    parts, and preloads it; a hit's ``gain`` fills it."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
+        "frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "talents": [{"name": "Attack One", "starter": True}, {"name": "Power Two"}],
+            "resources": {"Energy": {"max": 30}},
+            "abilities": {"power": {
+                "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+                "duration": 0.9, "hits": [{"at": 0.3, "gain": {"Energy": 2}}]}}}}),
+        tmp_path / "assets")
+    by = {p.name: p for p in files}
+    bar = next(p for n, p in by.items() if n.startswith("Life_Bar_Hero_Solo.entity.ot"))
+    getters = {c.name: {f.name: f.text for f in EF.fields(c)}
+               for c in EG.parse(bar.read_bytes(), "Life_Bar_Hero_Solo").components
+               if c.cls.endswith("GetValueSettings")}
+    assert getters["Blood Current Store Get Value"]["value"].endswith(
+        "Hero_Solo\\Resource Energy\\Energy Current")
+    assert all("Hero_Solo.entity.ot" in g["template"] for g in getters.values())
+    main = next(p for n, p in by.items() if n.startswith("Hero_Solo.entity.ot"))
+    assert b"Life_Bar_Hero_Solo.entity.ot" in main.read_bytes()
+    caches = [p for p in files if "Cache" in p.name]
+    assert caches and all(b"Life_Bar_Hero_Solo.entity.ot" in p.read_bytes() for p in caches)
 
 
 @needs_corpus
@@ -2305,3 +2363,482 @@ def test_a_skin_wears_its_own_body_and_staff(tmp_path):
                  skins=[{"id": "Bad", "name": "Bad", "model": "art/body.glb"}])
     with pytest.raises(Exception, match="body of its own"):
         bad.emit(tmp_path / "bad")
+
+
+_SOLO_FRAME = {"rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+               "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot"}
+_SOLO_CLIP = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+_SPIKE = "Heroes/Hero_Red/Hero_Red_Projectile_Spike"
+
+
+def _solo(tmp_path, **frame):
+    return heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
+        "frame": {**_SOLO_FRAME, **frame}}), tmp_path)
+
+
+def _solo_main(files):
+    from rsmm.engine import entity_graph as EG
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    return EG.parse(main.read_bytes(), "Hero_Solo")
+
+
+@needs_corpus
+@needs_install
+def test_a_scratch_button_set_to_none_is_cut_from_the_shared_base(tmp_path):
+    """`frame.abilities.dash = "none"`: the hero's dash controller points at no
+    state, as the base's empty slots do. Left out, Hero_Common's dash stays."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    def dash_state(files):
+        main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+        ef = EntityFile(main.read_bytes(), "Hero_Solo")
+        names = [c.name for c in ef.graph().components]
+        if "Dash Ability Controller" not in names:
+            return None
+        return next(f.text for f in EF.fields(ef.component("Dash Ability Controller"))
+                    if f.name == "ref_2")
+
+    assert dash_state(_solo(tmp_path / "a")) is None            # inherited, not written
+    off = dash_state(_solo(tmp_path / "b", abilities={"dash": "none"}))
+    assert off is not None and "(none)" in off
+    with pytest.raises(ContentError, match="a button is one of"):
+        _solo(tmp_path / "c", abilities={"nope": "none"})
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("value", ["off", False, 3, ["clip"]])
+def test_a_button_that_is_not_a_table_or_none_is_refused(tmp_path, value):
+    """A typo such as `dash = "off"` is a ContentError, not a Python traceback,
+    on a scratch hero and on a clone with `frame` alike."""
+    with pytest.raises(ContentError, match=r"frame\.abilities\.dash: a button is a table"):
+        _solo(tmp_path / "a", abilities={"dash": value})
+    with pytest.raises(ContentError, match=r"frame\.abilities\.dash: a button is a table"):
+        heros.emit("m", ContentDef(kind="hero", id="Self", fields={
+            "base": "Kintaro", "frame": {
+                "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+                "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+                "abilities": {"dash": value}}}), tmp_path / "b")
+
+
+@needs_corpus
+@needs_install
+def test_a_scratch_anim_step_is_refused_not_dropped(tmp_path):
+    """A kit `anim` step swaps a clone's clip; on a scratch hero nothing would
+    swap it, so it is refused and points at the button's `clip`."""
+    ok = {"clip": _SOLO_CLIP, "duration": 0.9}
+    with pytest.raises(ContentError, match=r"frame\.abilities\.<slot>\.clip"):
+        _solo(tmp_path / "a", abilities={"power": {**ok, "steps": [{"anim": _SOLO_CLIP}]}})
+    with pytest.raises(ContentError, match=r"frame\.hooks\[0\]\.steps.*clip"):
+        _solo(tmp_path / "b", abilities={"power": ok}, hooks=[{
+            "when": "State Power Ability",
+            "steps": [{"repeat": 2, "steps": [{"anim": _SOLO_CLIP}]}]}])
+
+
+@needs_corpus
+@needs_install
+def test_frame_hooks_build_a_timeline_on_their_state(tmp_path):
+    files = _solo(tmp_path / "a", abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9}},
+                  hooks=[{"when": "State Power Ability", "steps": [{"fire": _SPIKE}]}])
+    g = _solo_main(files)
+    shots = [c.name for c in g.components if " Shot " in c.name and c.name.startswith("Kit ")]
+    assert shots, "the hook built no shot"
+    plain = _solo(tmp_path / "b", abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9}})
+    assert not [c for c in _solo_main(plain).components if c.name.startswith("Kit Talent")]
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("hooks,msg", [
+    ("State X", "list of"), ([], "list of"), (["State X"], "list of"),
+    ([{"steps": [{"wait": 1}]}], r"hooks\[0\]"),
+    ([{"when": "", "steps": [{"wait": 1}]}], r"hooks\[0\]"),
+    ([{"when": "State X", "steps": []}], r"hooks\[0\]"),
+    ([{"when": "State X", "steps": [{"wait": 1}], "replace": True}], r"hooks\[0\]"),
+])
+def test_bad_frame_hooks_are_refused(tmp_path, hooks, msg):
+    with pytest.raises(ContentError, match=msg):
+        _solo(tmp_path, hooks=hooks)
+
+
+@needs_corpus
+@needs_install
+def test_a_scratch_hero_refusal_names_the_frame_counterpart(tmp_path):
+    with pytest.raises(ContentError) as e:
+        heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
+            "frame": dict(_SOLO_FRAME), "kit": {}, "attacks": {}, "talents": {},
+            "transform": {}, "own_entity": True}), tmp_path)
+    msg = str(e.value)
+    assert "kit to frame.abilities" in msg and "frame.hooks" in msg
+    assert "attacks to frame.projectiles" in msg and "talents to frame.talents" in msg
+    assert "transform has no frame counterpart yet" in msg
+    assert "own_entity has no frame counterpart: a frame hero always has its own entities" in msg
+    assert "effects" not in msg and "albedo" not in msg      # only what was passed
+
+
+@needs_corpus
+@needs_install
+def test_a_frame_clone_hero_takes_a_none_button(tmp_path):
+    """`_frame_family` (a clone with `frame`) reads each button as a table;
+    `"none"` is skipped there and cuts the slot, as on a scratch hero."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    files = heros.emit("m", ContentDef(kind="hero", id="Self", fields={
+        "base": "Kintaro", "frame": {
+            "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "abilities": {"dash": "none"}}}), tmp_path / "assets")
+    main = next(p for p in files if p.name == "Hero_Self.entity.ot.EntitySettingsResource.gen")
+    ef = EntityFile(main.read_bytes(), "Hero_Self")
+    dash = next(f.text for f in EF.fields(ef.component("Dash Ability Controller"))
+                if f.name == "ref_2")
+    assert "(none)" in dash
+    with pytest.raises(ContentError, match="a button is one of"):
+        heros.emit("m", ContentDef(kind="hero", id="Self", fields={
+            "base": "Kintaro", "frame": {
+                "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+                "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+                "abilities": {"nope": "none"}}}), tmp_path / "b")
+
+
+@needs_corpus
+def test_a_frame_clone_hero_refuses_a_paid_heros_button(tmp_path):
+    """A clone with `frame` checks what its lent buttons bring in, as a hero
+    written from scratch does: Merlin's Fireball is paid DLC."""
+    with pytest.raises(ContentError, match="paid DLC hero"):
+        _emit(tmp_path, id="Self", frame={"abilities": {"power": {
+            "template": "Merlin: Secondary Secondary"}}})
+
+
+@needs_corpus
+def test_a_scratch_heros_effect_edit_is_preloaded_by_its_own_cache(tmp_path):
+    """`set_effect` on a hero written from scratch: no shipped cache preloads
+    the hero, but the cache it writes lists the new look. A look no shipped
+    cache lists is still refused."""
+    from rsmm.engine import ability_edit as AE
+    from rsmm.engine.entity_graph_edit import EntityFile
+    flames = "Settings\\Avalon\\Ambient_Flames_Small_01.vfx.ot"   # a map's look
+
+    def emit(look, out):
+        return heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "abilities": {"special": {"template": "Piper: Secondary"}},
+            "edits": [{"set_effect": "Fx_Secondary_Channel", "value": look}]}}), out)
+    files = emit(flames, tmp_path / "a")
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    ef = EntityFile(main.read_bytes(), "Hero_Solo")
+    assert AE._looks(ef, "Ability Secondary\\Fx_Secondary_Channel") == {flames}
+    cache = next(p for p in files if p.name == "Solo.herodef.UsedRscCache.ot").read_bytes()
+    assert f"FX|{flames}|oCScheduledVfxSettings".encode() in cache
+    with pytest.raises(ContentError, match="no shipped preload cache lists"):
+        emit("Settings\\Nowhere\\Not_A_Look.vfx.ot", tmp_path / "b")
+
+
+@needs_corpus
+def test_a_scratch_hero_lends_a_donors_part_with_what_it_reaches(tmp_path):
+    """`lend` in frame.edits: Piper's Defense blast, copied from its event the
+    way a template copies a button (her FX file's parts included), started by
+    nothing until a step links it (Sforzando: the Special's activate fires it)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+
+    def emit(edits, out):
+        return heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "abilities": {"special": {"template": "Piper: Secondary"}},
+            "edits": edits}}), out)
+    files = emit([{"lend": "Event Defensive Ability Active", "from": "Piper"},
+                  {"add_link": "Event Secondary Ability Activate.activates",
+                   "to": "Event Defensive Ability Active"}], tmp_path / "a")
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    g = EG.parse(main.read_bytes(), "Hero_Solo")
+    names = {c.name for c in g.components if c.group == "Ability Defensive"}
+    assert {"Defensive Ability Attack", "Fx Defensive Ability Blast"} <= names
+    act = next(c for c in g.components if c.name == "Event Secondary Ability Activate")
+    assert any("Ability Defensive\\Event Defensive Ability Active" in f.text
+               for f in EF.fields(act))
+    with pytest.raises(ContentError, match="lend needs from"):
+        emit([{"lend": "Event Defensive Ability Active"}], tmp_path / "b")
+    with pytest.raises(ContentError, match="own system"):
+        emit([{"lend": "Defensive Ability Controller", "from": "Piper"}], tmp_path / "c")
+
+
+@needs_corpus
+def test_a_lent_buttons_spawned_entity_reads_the_hero_and_gets_its_spawner_values(tmp_path):
+    """A lent spawner whose entity reads its donor's own button parts fires a
+    copy of the hero's own: Melusine's wave sizes its hit from her width and
+    lengths, which it now reads, live, from the hero's lent copies; her talent
+    reads are left alone. A lent spawner value (Piper's zone duration) sets its
+    number on that copy, not on a part of the hero."""
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine.entity_graph_edit import EntityFile
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": {"power": {"template": "Melusine: Secondary"},
+                      "special": {"template": "Piper: Secondary"}}}}), tmp_path)
+    main_ref = "Heroes\\Hero_Common\\Hero_Solo.entity.ot"
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    ef = EntityFile(main.read_bytes(), "Hero_Solo")
+    mine = {c.guid: c.name for c in ef.graph().components}
+    copies = {p.name.split(".")[0]: EG.parse(p.read_bytes(), p.name.split(".")[0])
+              for p in files if "_Lent" in p.name}
+    spawned = {c.name: AT.spawned_entity(c) for c in ef.graph().components
+               if c.cls == AT._SPAWNER}
+    wave = copies[spawned["Secondary Ability Spawner"].rsplit("\\", 1)[-1][:-10]]
+    reads = {c.name: c for c in wave.components if c.cls == AT._GET_VALUE}
+    for gv, part in (("Owner Width Get Value", "Secondary Ability Attack Width"),
+                     ("Owner Max Length Get Value", "Secondary Ability Attack Max Length")):
+        assert main_ref in reads[gv].literals
+        assert mine.get(reads[gv].refs[-1].guid) == part
+    assert "Heroes\\Hero_Melusine\\Hero_Melusine.entity.ot" in reads["Owner Skill Heal"].literals
+    zone = copies[spawned["Secondary Ability Zone Spawner Static"].rsplit("\\", 1)[-1][:-10]]
+    in_zone = {c.guid: c.name for c in zone.components}
+    sv = ef.component("Secondary Ability Duration Spawn Value")
+    assert [in_zone.get(pk.guid) for pk in AT.deep_picks(ef, sv, AT._children(ef))
+            if pk.guid not in mine] == ["Duration"]
+
+
+@needs_corpus
+def test_a_lend_repoints_only_its_own_groups_links_into_the_shared_entity(tmp_path, monkeypatch):
+    """Lent spawners in different groups fire one shipped entity with different
+    reads, so each gets its own copy: a call for another group must leave this
+    group's spawner values and links on the shipped entity for its own call."""
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_kit as HK
+    from rsmm.engine.entity_graph_edit import EntityFile, _rewrite_header
+    seen = {}
+    real = HK.lent_reads
+
+    def spy(main, scope, **kw):
+        seen["main"], seen["read"] = main, kw["read"]
+        return real(main, scope, **kw)
+    monkeypatch.setattr(HK, "lent_reads", spy)
+    heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": {"special": {"template": "Piper: Secondary"}}}}), tmp_path)
+    ef = EntityFile(seen["main"], "Hero_Solo")
+    ent = "Heroes\\Hero_Piper\\Hero_Piper_Fortissimo_Zone.entity.ot"
+    a = "Heroes\\Hero_Common\\Hero_Solo_Lent1.entity.ot"
+    b = "Heroes\\Hero_Common\\Hero_Solo_Lent2.entity.ot"
+    theirs = {c.guid for c in EG.parse(seen["read"](ent)).components}
+
+    def state():
+        kids = AT._children(ef)
+        vals = {c.name: next(r for r in (ent, a, b) if r in c.literals)
+                for c in ef.graph().components
+                if c.cls == "oCEntityCpntSpawnerValueSettings"}
+        links = sum(pk.guid in theirs for c in ef.graph().components
+                    for pk in AT.deep_picks(ef, c, kids))
+        return vals, links
+    before, links = state()
+    assert set(before.values()) == {ent} and links
+    HK._repoint_into_copy(ef, ent, b, seen["read"], "Ability Other")
+    assert state() == (before, links)
+    # Groups nest with "/": parts in a subgroup belong to the lent group too.
+    for c in ef.graph().components:
+        if c.group == "Ability Secondary":
+            ef.objects[c.index - 1][:] = _rewrite_header(
+                bytes(ef.objects[c.index - 1]), c.name, "Ability Secondary/Sub")
+    assert {c.group for c in ef.graph().components} >= {"Ability Secondary/Sub"}
+    HK._repoint_into_copy(ef, ent, a, seen["read"], "Ability Secondary")
+    vals, left = state()
+    assert set(vals.values()) == {a} and left == 0
+
+
+def _lent_copies(files, hid="Solo"):
+    from rsmm.engine import entity_graph as EG
+    return {p.name.split(".")[0]: EG.parse(p.read_bytes(), p.name.split(".")[0])
+            for p in files if f"Hero_{hid}_Lent" in p.name}
+
+
+@needs_corpus
+def test_two_donors_lent_parts_of_one_name_are_each_read_by_their_own_copy(tmp_path):
+    """Beowulf's and the Snow Queen's Ultimate 1 each have an `Ability Ultimate 1
+    Damage Multiplier`; the second is lent as `... (Snow_Queen)`, and her
+    spawned entity reads that one, not Beowulf's."""
+    from rsmm.engine.entity_graph_edit import EntityFile
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": {"ultimate": {"template": "Beowulf: Ultimate 1"},
+                      "special": {"template": "Snow_Queen: Ultimate 1"}}}}), tmp_path)
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    mine = {c.guid: c.name for c in EntityFile(main.read_bytes(), "Hero_Solo").graph().components}
+    seen = {}
+    for g in _lent_copies(files).values():
+        for c in g.components:
+            if c.cls == "oCEntityCpntGetValueSettings" and c.refs and c.refs[-1].guid in mine:
+                seen.setdefault(mine[c.refs[-1].guid], 0)
+                seen[mine[c.refs[-1].guid]] += 1
+    assert "Ability Ultimate 1 Damage Multiplier" in seen
+    assert "Ability Ultimate 1 Damage Multiplier (Snow_Queen)" in seen
+
+
+@needs_corpus
+def test_a_lent_copy_sends_a_shared_base_read_to_the_hero(tmp_path, monkeypatch):
+    """A lent spawner's entity can read parts every hero has through the donor's
+    own entity (Hero_Common's AP, Vitality); its copy has them read the hero,
+    as a pet's copy does."""
+    from rsmm.engine import hero_kit as HK
+    seen = []
+    real = HK.lent_reads
+
+    def spy(main, scope, **kw):
+        out = real(main, scope, **kw)
+        seen.extend(kw["copies"])
+        return out
+    monkeypatch.setattr(HK, "lent_reads", spy)
+    heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": {"power": {"template": "Geppetto: Ultimate 2"}}}}), tmp_path)
+    shared = [(c, r["part"]) for c in seen for r in HK.owner_reads(c.source) if not r["own"]]
+    assert shared
+    assert all(c.reads.get(part, "absent") is None for c, part in shared)
+
+
+def _solo_edits(tmp_path, abilities, edits):
+    b = chr(92)
+    return heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": f"Characters{b}Heroes{b}Kintaro{b}Kintaro_GEO.fbx",
+        "material": f"Characters{b}Heroes{b}Kintaro{b}Textures{b}M_Kintaro.mat.ot",
+        "abilities": abilities, "edits": edits}}), tmp_path)
+
+
+@needs_corpus
+def test_a_spawner_lent_by_an_edit_fires_a_copy_of_the_heros_own(tmp_path):
+    """`lend` in frame.edits reaches Melusine's wave spawner: like a template
+    button's, it fires a `_Lent` copy that reads the hero, not her."""
+    files = _solo_edits(tmp_path, {}, [{"lend": "State Secondary Ability", "from": "Melusine"}])
+    assert any("_Lent" in p.name for p in files)
+
+
+@needs_corpus
+def test_an_edit_lend_reuses_the_parts_a_template_button_of_that_donor_copied(tmp_path):
+    from rsmm.engine import entity_graph as EG
+    files = _solo_edits(
+        tmp_path, {"special": {"template": "Piper: Secondary"}},
+        [{"lend": "Event Secondary Ability Activate", "from": "Piper"}])
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    names = [c.name for c in EG.parse(main.read_bytes(), "Hero_Solo").components]
+    assert not [n for n in names if "(Piper" in n]
+
+
+@needs_corpus
+def test_two_edit_lends_from_one_donor_build(tmp_path):
+    from rsmm.engine import entity_graph as EG
+    files = _solo_edits(
+        tmp_path, {"special": {"template": "Piper: Secondary"}},
+        [{"lend": "Event Secondary Ability Activate", "from": "Piper"},
+         {"lend": "State Secondary Ability", "from": "Piper"}])
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    names = [c.name for c in EG.parse(main.read_bytes(), "Hero_Solo").components]
+    assert len(names) == len(set(names))
+
+
+@needs_corpus
+def test_lent_reads_resolves_numeric_suffix_disambiguated_donor_parts():
+    """``lent_reads`` resolves donor parts disambiguated with ``(<Donor> 2)``
+    both via minted GUID when ``seed`` is passed and via numeric suffix when
+    ``seed`` is omitted."""
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine import hero_frame as HF
+    from rsmm.engine import hero_kit as HK
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    def read(ref: str):
+        return corpus.read(
+            "EntitySettings/" + ref.replace("\\", "/") + ".EntitySettingsResource.gen")
+
+    hc = HF.common(read)
+    scope = "Hero_T"
+    from rsmm.engine import talent_writer as TW
+    ef = EntityFile(HF.main_frame(f"Heroes\\{scope}\\{scope}_FX.entity.ot",
+                                  HF.guid(scope, "main")), scope)
+    TW.TalentWriter(ef, "k", "Kit").state(HF.KIT_EVENT, flags=TW.EVENT)
+    # Pre-seed the un-suffixed and first-suffix names so Melusine's lent part
+    # gets the numeric suffix "(Melusine 2)".
+    ef.clone(["Secondary Ability Attack Width"], seed="pre1",
+             source=EntityFile(read("Heroes\\Hero_Melusine\\Hero_Melusine.entity.ot"),
+                               "Hero_Melusine"))
+    ef.clone(["Secondary Ability Attack Width"],
+             rename={"Secondary Ability Attack Width": "Secondary Ability Attack Width (Melusine)"},
+             seed="pre2",
+             source=EntityFile(read("Heroes\\Hero_Melusine\\Hero_Melusine.entity.ot"),
+                               "Hero_Melusine"))
+    HF.fill_slot(ef, hc, "Primary Ability Controller", seed="s")
+    AT.lend(ef, hc, read, AT.Template.parse("Melusine: Secondary", {}),
+            slot_ctl="Primary Ability Controller", seed="s", sink=HF.KIT_EVENT)
+    assert any(c.name == "Secondary Ability Attack Width (Melusine 2)"
+               for c in ef.graph().components)
+    raw = ef.to_bytes()
+
+    copies_seeded: list[HK.Copy] = []
+    HK.lent_reads(raw, scope, hid="T", folder="Hero_Common", copies=copies_seeded,
+                  read=read, seed="s")
+    want = "Secondary Ability Attack Width (Melusine 2)"
+    assert any(cp.reads.get("Owner Width Get Value") == want for cp in copies_seeded)
+
+    copies_unseeded: list[HK.Copy] = []
+    HK.lent_reads(raw, scope, hid="T", folder="Hero_Common", copies=copies_unseeded, read=read)
+    assert any(cp.reads.get("Owner Width Get Value") == want for cp in copies_unseeded)
+
+
+@needs_corpus
+@needs_install
+def test_check_scratch_catches_broken_owner_reads_and_missing_preloads_in_copies(tmp_path):
+    """``_check_scratch`` validates ``copy_blobs`` directly: a broken
+    owner-read GUID or an unpreloaded resource inside a ``_Lent`` copy fails
+    the build."""
+    from rsmm.engine import hero_cook as H
+    from rsmm.engine import hero_kit as HK
+    from rsmm.engine import rsc_cache as RC
+    from rsmm.engine.entity_graph_edit import EntityFile
+    from rsmm.sdk.kinds import heros as HMod
+
+    files = HMod.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": {"power": {"template": "Melusine: Secondary"}}}}), tmp_path)
+    app = H.pristine_app_settings(HMod._game_dir())
+    main_ref = "Heroes\\Hero_Common\\Hero_Solo.entity.ot"
+    fx_ref = "Heroes\\Hero_Common\\Hero_Solo_FX.entity.ot"
+    main_b = next(p for p in files
+                  if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    fx_b = next(p for p in files
+                if p.name == "Hero_Solo_FX.entity.ot.EntitySettingsResource.gen").read_bytes()
+    lent_p = next(p for p in files if "Hero_Solo_Lent" in p.name)
+    lent_ref = f"Heroes\\Hero_Common\\{lent_p.name.removesuffix('.EntitySettingsResource.gen')}"
+    lent_b = lent_p.read_bytes()
+    cache = next(p for p in files if p.name == "Solo.herodef.UsedRscCache.ot").read_bytes()
+    lines = set(RC.parse(cache))
+    alias = H.Alias(H.alias_guid("m", "Solo"), "Hero_Solo", main_ref)
+    entities = {main_ref: main_b, fx_ref: fx_b}
+
+    # Baseline passes
+    HMod._check_scratch("Solo", entities, app, alias, lines, {lent_ref: lent_b})
+
+    # 1. Broken owner read inside the _Lent copy
+    lef = EntityFile(lent_b, "Hero_Solo_Lent1")
+    HK.point(lef, "Owner Width Get Value", "value", b"\xab" * 16, "[Value] Hero_Solo\\Broken")
+    with pytest.raises(ContentError, match="wiring problem.*which has no such part"):
+        HMod._check_scratch("Solo", entities, app, alias, lines, {lent_ref: lef.to_bytes()})
+
+    # 2. Missing preload resource inside the _Lent copy (both without and with
+    # a restamped donor baseline)
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_strings as ES
+    weak = next(p for p in sorted(CK.resource_paths(lent_b)) if p != main_ref)
+    bad_rsc = ES.replace_strings(lent_b, {weak: "Heroes\\Nowhere\\Unpreloaded.entity.ot"})
+    with pytest.raises(ContentError, match="wiring problem.*Unpreloaded"):
+        HMod._check_scratch("Solo", entities, app, alias, lines, {lent_ref: bad_rsc})
+    with pytest.raises(ContentError, match="wiring problem.*Unpreloaded"):
+        HMod._check_scratch("Solo", entities, app, alias, lines, {lent_ref: bad_rsc},
+                            {lent_ref: lent_b})

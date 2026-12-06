@@ -101,6 +101,61 @@ CONTENT_FIELDS: dict[str, frozenset[str]] = {
                          "hud_combine", "reapply", "max_stacks"}),
 }
 
+#: Editor hints for `[[content]]` fields: kind -> field -> (JSON type or None,
+#: description). Fields not listed render as `{}`. Taken from each kind's
+#: module docstring; only the `hero` kind is filled so far.
+_CLONE = " Applies to a hero with `base`; a frame hero uses `frame` keys instead."
+CONTENT_FIELD_DOCS: dict[str, dict[str, tuple[str | None, str]]] = {
+    "hero": {
+        "base": ("string", "A shipped hero to clone, e.g. Piper. A paid DLC hero is refused."),
+        "name": ("string", "Name shown on the select screen."),
+        "description": ("string", "Description shown on the select screen."),
+        "model": ("string", "A .glb rigged to the base's skeleton, cooked as the hero's body. "
+                            "Start from `rsmm export-character <Base>`."),
+        "transform": ("object", "How `model` is cooked, with the keys a mesh block's "
+                                "`transform` takes (skin, submeshes, fit, scale, bones). "
+                                "Defaults to { skin = \"gltf\", submeshes = \"map\" }."
+                                + _CLONE),
+        "albedo": ("string", "PNG for the body material. A map left out keeps the base's."),
+        "mra": ("string", "PNG for the body material. A map left out keeps the base's."),
+        "normal": ("string", "PNG for the body material. A map left out keeps the base's."),
+        "portrait": ("string", "PNG for the select-screen and in-run portraits. "
+                               "A new-name UI texture once hung level load."),
+        "weapons": ("object", "A weapon of the hero's own, by graphic object label, "
+                              "with model, albedo, mra and normal."),
+        "frame": (None, "Writes the hero from scratch: true or a table of rig, mesh, "
+                        "material, slots and more. Not with kit, abilities, attacks "
+                        "or talents on a hero with `base`."),
+        "materials": ("object", "Retextures any material the hero's own entities use, "
+                                "by file stem or full ref."),
+        "animations": ("object", "Swaps a base clip for a glb; only this hero's entities "
+                                 "point at it."),
+        "outfits": ("array", "More skins, each with name, model and body maps, after Default."),
+        "values": ("object", "Sets the hero's numbers by the labels "
+                             "`rsmm export-character <Base> --list-values` prints." + _CLONE),
+        "abilities": ("array", "Copies, sets and relinks ability parts, using the names "
+                               "`rsmm entity-graph <Base>` prints. An edit that leaves a "
+                               "link bound to nothing is refused." + _CLONE),
+        "kit": ("object", "Builds abilities per slot (attack, power, special, defense, "
+                          "ultimate, ultimate2, trait, dash). A slot can fire an entity, "
+                          "be turned off, or run a new ability made of blocks." + _CLONE),
+        "talents": (None, "Rebuilds the clone's talent slots." + _CLONE),
+        "skills": ("object", "Renames talent and ability cards and rewrites their text, "
+                             "e.g. `[content.skills.\"Ability Power\"]` with `name` and "
+                             "`description`." + _CLONE),
+        "borrow": ("array", "Shipped files the clone must preload when an `abilities` edit "
+                            "reaches into another hero." + _CLONE),
+        "placeholder": ("string", "One PNG painted over every piece of art the hero still "
+                                  "borrows from the base."),
+        "memoirs": ("array", "The book's story pages, each with title and text."),
+        "attacks": ("array", "Attacks of the hero's own, each replacing an ability slot."),
+        "effects": ("object", "Recolours the hero's particle effects with a tint."),
+        "hide": ("array", "Meshes the hero does not have, by name or full path."),
+        "references": ("object", "Swaps any string the hero's entities name, in them only."),
+        "own_entity": ("boolean", "Gives the hero its own gameplay entity."),
+    },
+}
+
 #: `[[patch]]` kinds: required and optional top-level keys (besides `kind`).
 #: A `stat` patch's settable fields depend on the value it names — `value` for
 #: globals and modifiers, `min`/`max` for camp difficulty bands — so lint
@@ -197,12 +252,19 @@ def json_schema() -> dict:
     def keys(names) -> dict:
         return {k: {} for k in sorted(names)}
 
+    def content_props(kind: str) -> dict:
+        docs = CONTENT_FIELD_DOCS.get(kind, {})
+        out = keys(content_fields(kind))
+        for name, (typ, desc) in docs.items():
+            out[name] = {"description": desc, **({"type": typ} if typ else {})}
+        return out
+
     content_branches = []
     for kind in sorted(CONTENT_FIELDS):
         # A `status` is declared by `name`; every other kind by `id`.
         content_branches.append({
             "if": {"properties": {"kind": {"const": kind}}, "required": ["kind"]},
-            "then": {"properties": keys(content_fields(kind)),
+            "then": {"properties": content_props(kind),
                      "required": ["name"] if kind == "status" else ["id"],
                      "additionalProperties": False},
         })

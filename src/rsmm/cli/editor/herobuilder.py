@@ -55,8 +55,9 @@ ULTIMATE_CARDS = ("Ultimate Power 1", "Ultimate 1 Upgrade 1", "Ultimate 1 Upgrad
 COLUMNS = ("Attack", "Power", "Special", "Defense", "Trait", "Dash", "Passive")
 _ID = re.compile(r"[A-Za-z][A-Za-z0-9]*\Z")
 _REF = re.compile(r"^(anim|fx|own):(.+)$")
-#: A `steps` entry is named by the first of these it has.
-STEP_TYPES = ("fire", "hit", "heal", "summon", "anim", "wait", "repeat")
+#: A `steps` entry is named by the first of these it has. No `anim`: a hero
+#: written from scratch sets a button's clip with `clip` (heros._refuse_anim).
+STEP_TYPES = ("fire", "hit", "heal", "summon", "wait", "repeat")
 
 
 # --- what the page picks from ------------------------------------------------------
@@ -105,7 +106,7 @@ def schema() -> dict:
             "step_hit": sorted(HK.HIT_VALUES),
         },
         "enums": {
-            "status": list(TS.STATUSES),
+            "status": list(TS.DONORS),
             "shake": list(HA.SHAKES),
             "stat": sorted({*STAT_KEYS, *_pseudo_stats()}, key=str.lower),
             "trigger": [*HA.CONTROLLERS, *TA.TRIGGERS],
@@ -508,6 +509,7 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
     """What ``rsmm apply`` would refuse about ``hero``, found without building."""
     from rsmm.engine import hero_ability as HA
     from rsmm.engine import hero_kit as HK
+    from rsmm.engine import hero_resource as HR
     from rsmm.sdk.content import ContentError
     from rsmm.sdk.kinds import heros
     out: list[str] = []
@@ -538,6 +540,12 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             say(f"frame.{k}: needed (pick a rig to fill the body in)")
     if f.get("rig") and f["rig"] not in sch["rigs"]:
         say(f"frame.rig: {f['rig']!r} is not a shipped hero")
+    raw_res = f.get("resources")
+    try:
+        declared_resources = set(HR.parse(raw_res))
+    except HR.ResourceError as e:
+        say(f"frame.{e}")
+        declared_resources = set(raw_res) if isinstance(raw_res, dict) else set()
 
     named = {"anim": set(f.get("animations") or {}), "fx": set(f.get("effects") or {}),
              "own": set(f.get("projectiles") or {}) | set(f.get("entities") or {})}
@@ -556,6 +564,10 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             say(f"{where}: a list of steps")
             return
         for n, st in enumerate(steps):
+            if isinstance(st, dict) and "anim" in st:
+                say(f"{where}[{n}]: an anim step does nothing on a hero written from "
+                    "scratch; set the button's clip instead")
+                continue
             kind = next((t for t in STEP_TYPES if isinstance(st, dict) and t in st), None)
             if kind is None:
                 say(f"{where}[{n}]: one of {', '.join(STEP_TYPES)}")
@@ -583,6 +595,13 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             if isinstance(vals, list) and len(vals) != 4:
                 say(f"{where}[{n}]: values are 4, one per rarity (or one number for all)")
 
+    def check_hit_gains(hits_list, where: str) -> None:
+        for n, hit in enumerate(hits_list, 1):
+            for res in sorted(hit.gain):
+                if res not in declared_resources:
+                    say(f"{where}: hits[{n}].gain: no resource {res!r}; "
+                        "declare it in frame.resources")
+
     def check_actions(actions, where: str) -> None:
         for n, a in enumerate(actions or []):
             if not isinstance(a, dict) or not a.get("on"):
@@ -591,9 +610,11 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             if extra := sorted(set(a) - set(ACTION_KEYS)):
                 say(f"{where}[{n}]: no {', '.join(extra)}")
             try:
-                HA.parse_hits(placeholder(a.get("hits")), f"{where}[{n}]")
+                parsed_hits = HA.parse_hits(placeholder(a.get("hits")), f"{where}[{n}]")
             except HA.AbilityError as e:
                 say(str(e))
+            else:
+                check_hit_gains(parsed_hits, f"{where}[{n}]")
             check_steps(a.get("steps"), f"{where}[{n}].steps")
 
     def placeholder(v):
@@ -614,22 +635,42 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
         if slot not in HA.CONTROLLERS:
             say(f"{where}: no button {slot!r} ({', '.join(HA.CONTROLLERS)})")
             continue
+        if raw == "none":          # the button is switched off
+            continue
         if not isinstance(raw, dict):
-            say(f"{where}: a table")
+            say(f"{where}: a table, or \"none\"")
             continue
         if raw.get("add_stats") and not raw.get("passive"):
             say(f"{where}: add_stats needs passive = true")
         check_stats(raw.get("add_stats"), f"{where}.add_stats")
         check_steps(raw.get("steps"), f"{where}.steps")
         parsed = placeholder({k: v for k, v in raw.items() if k not in BUTTON_EXTRA})
-        if parsed.get("template") is not None:
-            if not _is_template(parsed["template"]):
-                say(f"{where}.template: no shipped button {parsed['template']!r}")
+        if parsed.get("template") is not None and not _is_template(parsed["template"]):
+            say(f"{where}.template: no shipped button {parsed['template']!r}")
             continue
         try:
-            HA.Ability.parse(slot, parsed)
+            ab = HA.Ability.parse(slot, parsed)
         except HA.AbilityError as e:
             say(str(e))
+        else:
+            check_hit_gains(ab.hits, where)
+            for sn, st in enumerate(ab.combo, 1):
+                check_hit_gains(HA._step_hits(st, f"{where}.combo[{sn}]"),
+                                f"{where}.combo[{sn}]")
+    free = f.get("hooks")
+    if free is not None:
+        if not isinstance(free, list) or not free or not all(isinstance(h, dict) for h in free):
+            say("frame.hooks: a list of { when = <state>, steps = [...] }")
+        else:
+            for n, h in enumerate(free):
+                hwhere = f"frame.hooks[{n}]"
+                if (not isinstance(h.get("when"), str) or not h["when"].strip()
+                        or not isinstance(h.get("steps"), list) or not h["steps"]
+                        or set(h) - {"when", "steps"}):
+                    say(f"{hwhere}: {{ when = <state>, steps = [...] }} "
+                        "(a state name and a non-empty list)")
+                else:
+                    check_steps(h["steps"], f"{hwhere}.steps")
 
     names: set[str] = set()
     for n, t in enumerate(f.get("talents") or []):
