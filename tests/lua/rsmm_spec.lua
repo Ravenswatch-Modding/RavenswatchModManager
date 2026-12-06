@@ -2242,6 +2242,33 @@ do
     R.audio.select{}
     check(native.muted == false and #sent == 0, "an empty selection releases everything")
     I.audio_mute, I.audio_status, I.audio_targets = nil, nil, nil
+
+    -- play / stop: queue through the loader, refuse cleanly without it.
+    local id, why = R.audio.play("event:/GUI/MainBook/GUI_Generic_Validate")
+    check(id == nil and why:find("update%-loader"), "play on an old loader says how to fix it")
+    check(not R.audio.can_play() and not R.audio.stop(1) and not R.audio.stop_all(),
+          "stop and can_play are false without the bindings")
+    local queued, stops, next_id = {}, {}, 0
+    I.audio_play = function(path, vol, params)
+        next_id = next_id + 1
+        queued[#queued + 1] = { path = path, vol = vol, params = params }
+        return next_id
+    end
+    I.audio_stop = function(i, imm) stops[#stops + 1] = { i, imm } end
+    I.audio_status = function() return { can_play = true } end
+    check(R.audio.can_play(), "can_play once playback is hooked")
+    check(R.audio.play() == nil, "play needs a path")
+    check(R.audio.play("event:/GUI/MainBook/GUI_Generic_Validate") == 1 and queued[1].vol == 1.0 and queued[1].params == nil,
+          "a bare play queues at volume 1")
+    check(R.audio.play("event:/A", 0.25) == 2 and queued[2].vol == 0.25, "a number is the volume")
+    check(R.audio.play("event:/B", { volume = 0.5, params = { Distance = 3 } }) == 3
+          and queued[3].vol == 0.5 and queued[3].params.Distance == 3, "opts carry volume and params")
+    check(R.audio.stop(2, true) and stops[1][1] == 2 and stops[1][2] == true, "stop passes id + mode")
+    check(not R.audio.stop(0) and not R.audio.stop("x"), "stop refuses a non-handle")
+    check(R.audio.stop_all() and stops[2][1] == 0 and stops[2][2] == false, "stop_all is id 0")
+    I.audio_play = function() return 0 end
+    check(R.audio.play("event:/GUI/MainBook/GUI_Generic_Validate") == nil, "a full queue (0) is reported as a failure")
+    I.audio_play, I.audio_stop, I.audio_status = nil, nil, nil
 end
 
 -- 17. R.api crosses the (mocked) state boundary -----------------------------
