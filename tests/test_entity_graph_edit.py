@@ -332,3 +332,14 @@ def test_get_value_reads_an_object_literal_by_index():
     assert ef.get_value(spawner, "transform[8]") == 1.0
     with pytest.raises(EE.EntityEditError, match="no index 11"):
         ef.get_value(spawner, "transform[11]")
+
+
+@needs
+def test_a_link_to_an_override_part_carries_the_guid_it_overrides():
+    """Piper's Base\\Mesh Skeleton overrides Character_Common's; the engine
+    registers it only under that GUID, so a link must use it. Re-pointing the
+    physics skeleton at it rewrites the shipped bytes exactly."""
+    raw = corpus.read(PIPER)
+    ef = EE.EntityFile(raw, "Hero_Piper")
+    ef.set_ref("Piper PHYSIC", "ref_5", "Mesh Skeleton")
+    assert ef.to_bytes() == raw
