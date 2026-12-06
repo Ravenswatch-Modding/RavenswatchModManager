@@ -203,7 +203,7 @@ _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "add_subob
         "replace_subobject", "switch_off", "override", "retarget", "retarget_targets", "event",
         "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip", "sound_volume",
         "add_selector", "unlink_reads", "add_physics", "set_physics", "remove_physics",
-        "add_effect", "set_effect",
+        "add_effect", "set_effect", "lend",
         "swap_ref", "scale_by_talent", "talent_number", "owner_read", "scale_with_level",
         "level_linear", "add_status", "read", "label_format",
         # building blocks (expanded by _expand before the loop)
@@ -521,12 +521,13 @@ def _preloaded(stem: str, vfx: str) -> None:
                                "pick a look the hero's own effects use")
 
 
-def _effect(ef: EntityFile, op: str, step: dict, seed: str) -> None:
+def _effect(ef: EntityFile, op: str, step: dict, seed: str, own_cache: bool) -> None:
     from . import hero_ability as HA
     vfx = str(step.get("value") or "")
     if not vfx.lower().endswith(".vfx.ot"):
         raise AbilityEditError(f"{op} needs value = <Settings\\...\\name.vfx.ot>")
-    _preloaded(ef.name, vfx)
+    if not own_cache:
+        _preloaded(ef.name, vfx)
     part = str(step[op])
     if op == "add_effect":
         if not step.get("donor") or not step.get("to"):
@@ -540,16 +541,40 @@ def _effect(ef: EntityFile, op: str, step: dict, seed: str) -> None:
         HA.set_fx(ef, part, vfx, old=old)
 
 
+def _lend(ef: EntityFile, step: dict, seed: str, read) -> None:
+    """A shipped hero's part and everything it reaches, copied into a hero
+    written from scratch as a button's template is (ability_template.lend),
+    started by nothing: a later step links it."""
+    from . import ability_template as AT
+    from . import hero_frame as HF
+    if not step.get("from"):
+        raise AbilityEditError("lend needs from = <the shipped hero> (Piper)")
+    if not any(c.name == HF.KIT_EVENT for c in ef.graph().components):
+        raise AbilityEditError("lend is for a hero made with frame and no base")
+    tpl = AT.Template(str(step["from"]).removeprefix("Hero_"), str(step["lend"]))
+    try:
+        AT.lend(ef, HF.common(read, "Hero_Common"), read, tpl, slot_ctl="",
+                seed=seed, sink=HF.KIT_EVENT, part=True)
+    except AT.TemplateError as e:
+        raise AbilityEditError(str(e)) from e
+
+
 def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
           read=None, aliases: dict[bytes, str] | None = None,
           refs: dict[str, str] | None = None,
-          clip_lengths: dict[str, float] | None = None) -> Result:
+          clip_lengths: dict[str, float] | None = None,
+          own_cache: bool = False, lend_seed: str | None = None) -> Result:
     """Apply ``steps`` to ``files`` (entity stem -> bytes, the base family).
     ``aliases`` (alias GUID -> entity ref) lets an override reach an ancestor
     the entity inherits by alias (a hero written from scratch reaches
     Hero_Common and Character_Common only that way). ``refs`` (stem -> entity
     ref) names the files edited together, so the check reads each one's
-    EDITED bytes when another of them links to it."""
+    EDITED bytes when another of them links to it. ``own_cache``: the files
+    get a preload cache written for them (a hero written from scratch), which
+    lists any look an effect step brings in, so no shipped cache must.
+    ``lend_seed``: the seed a ``lend`` step copies under (a button's template
+    lends under the hero's own), so parts a template button or an earlier
+    lend of the same donor copied are reused."""
     read = read or CK._corpus_reader
     edits: dict[str, EntityFile] = {}
     #: (step, stem, part, {GUID: label}): links an override copied from a
@@ -666,8 +691,10 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                               float(step.get("base", 0.0)), f"{seed}:{n}")
             elif op in ("add_physics", "set_physics", "remove_physics"):
                 _physics(ef, op, step)
+            elif op == "lend":
+                _lend(ef, step, lend_seed or f"{seed}:{n}", read)
             elif op in ("add_effect", "set_effect"):
-                _effect(ef, op, step, f"{seed}:{n}")
+                _effect(ef, op, step, f"{seed}:{n}", own_cache)
             elif op == "add_status":
                 _add_status(ef, step, f"{seed}:{n}")
             elif op == "read":

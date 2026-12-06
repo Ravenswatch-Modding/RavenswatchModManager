@@ -12,7 +12,8 @@ button names one (``template = "Red: Wolf Primary"``) and gets the real thing:
    sub-objects, so an animatic's timeline events count -- copied into the hero
    under the donor's own names and groups. The walk stops at the donor's own
    systems (``BOUNDARY``: its talents, HUD, body, controllers), which are not
-   the button's.
+   the button's. An always-on event listener of the button's group that
+   reaches it comes too, though nothing links to it (``_with_listeners``).
 2. **Re-point.** A link the copy keeps to something it did not copy is made to
    resolve in the new hero, as shipped files write such links:
 
@@ -22,7 +23,9 @@ button names one (``template = "Red: Wolf Primary"``) and gets the real thing:
    * any other override of a shared base part -> the base part's GUID;
    * Hero_Alt_Form_Common's parts (a two-form hero's) -> the plain
      Character_Common / Hero_Common part of the same role (``ALT_FORM``);
-   * a part another button of the SAME donor already lent -> that copy.
+   * a part another button of the SAME donor already lent -> that copy;
+   * a read of the donor button's input (let go, pressed again) -> the input
+     of the slot it is lent to (``_repoint_inputs``).
 
 3. **Cut.** Whatever is still the donor's own (a talent's state, its combo
    points, its FX file's effects) is cut the way the game reads an absent link:
@@ -59,7 +62,18 @@ ALT_FORM = {
     "Character Alt Form Mesh": ("Character_Common", "Character Mesh"),
     "Physic Alt Form Layer": ("Character_Common", "Physic Layer"),
 }
+#: A two-form hero's controllers (Hero_Alt_Form_Common) -> the slot whose input
+#: their buttons read. Only Alt Ultimate Power Controller 1 is proven by reads
+#: (Red's Wolf Ultimate 1 reads the ultimate input); the rest follow the name.
+ALT_CONTROLLERS = {
+    "Alt Basic Attack Controller": "attack", "Alt Primary Ability Controller": "power",
+    "Alt Secondary Ability Controller": "special", "Alt Defensive Ability Controller": "defense",
+    "Alt Trait Ability Controller": "trait", "Alt Ultimate Power Controller 1": "ultimate",
+    "Alt Ultimate Power Controller 2": "ultimate2",
+}
 _CONTROLLER = "oCDtEntityCpntAbilityControllerSettings"
+_SPAWNER = "oCEntityCpntEntitySpawnerSettings"
+_GET_VALUE = "oCEntityCpntGetValueSettings"
 _ANIMATIC = "oCEntityCpntAnimaticSettings"
 _VALUE = "oCEntityCpntValueSettings"
 #: The donor controller's switches a lent button keeps (its kind of input:
@@ -207,19 +221,33 @@ class Family:
     """A donor hero's entity files, loaded as the walk reaches them: its main
     file and the files of its own family it links (``Hero_Red_FX`` holds the
     effects Scarlet's buttons play). Only files named ``Hero_<H>...`` in the
-    hero's folder count: anything else is a shared base or another entity."""
+    hero's folder count: anything else is a shared base or another entity.
+    An entity the hero spawns is not family either (Piper's zone,
+    ``Hero_Piper_Fortissimo_Zone``): it stays a file of its own, and a link
+    into it (a spawner value's target) keeps naming it (``spawned_guids``)."""
 
     def __init__(self, read, hero: str):
         self.read, self.hero = read, hero
         self.files: dict[str, EntityFile] = {}
         self.kids: dict[str, dict[int, list[int]]] = {}
         self.idx: dict[bytes, tuple[str, EG.Component]] = {}
+        self.spawned: set[str] = set()
+        self.spawned_guids: set[bytes] = set()
+        self.held: set[bytes] | None = None   # main file parts something links
         self.main = self.load(f"Hero_{hero}")
+        if self.main is not None:
+            self.spawned = {e for c in self.main.graph().components if c.cls == _SPAWNER
+                            for e in [spawned_entity(c)] if e}
+            for ref in self.spawned:
+                raw = read(ref)
+                if raw is not None:
+                    self.spawned_guids |= {c.guid for c in EG.parse(raw).components}
 
     def load(self, scope: str) -> EntityFile | None:
         if scope in self.files:
             return self.files[scope]
-        if not scope.startswith(f"Hero_{self.hero}"):
+        if not scope.startswith(f"Hero_{self.hero}") or \
+                f"Heroes\\Hero_{self.hero}\\{scope}.entity.ot" in self.spawned:
             return None
         raw = self.read(f"Heroes\\Hero_{self.hero}\\{scope}.entity.ot")
         if raw is None:
@@ -266,6 +294,81 @@ def walk(fam: Family, entry: EG.Component) -> list[tuple[str, EG.Component]]:
     return out
 
 
+def lendable(c: EG.Component) -> bool:
+    """A part a lend copies: not the donor's own system (``walk``)."""
+    return not (c.cls == _CONTROLLER or c.override is not None or BOUNDARY.match(c.group))
+
+
+def spawned_entity(c: EG.Component) -> str | None:
+    """The entity a spawner part spawns, as its literal names it."""
+    return next((x for x in c.literals if x.endswith(".entity.ot")), None)
+
+
+def owner_read_targets(read, ent: str, donor: EntityFile) -> list[tuple[str, EG.Component]]:
+    """``(get-value part, donor part)`` for each read of spawned entity
+    ``ent`` that names a part of ``donor`` (its hero's main file)."""
+    raw = read(ent)
+    if raw is None:
+        return []
+    own_ref = f"Heroes\\{donor.name}\\{donor.name}.entity.ot"
+    by_guid = donor.graph().by_guid()
+    out = []
+    for c in EG.parse(raw).components:
+        if c.cls != _GET_VALUE or not c.refs or own_ref not in c.literals:
+            continue
+        t = by_guid.get(c.refs[-1].guid)
+        if t is not None:
+            out.append((c.name, t))
+    return out
+
+
+def _with_read_targets(fam: Family, read, parts: list[tuple[str, EG.Component]]) -> None:
+    """Add to ``parts`` the donor's parts a lent spawner's entity reads from
+    its owner (Melusine's wave sizes its hit from her width and lengths), and
+    what they reach: the hero gets a copy of that entity whose reads name
+    these copies (hero_kit.lent_reads). Talent parts stay behind."""
+    seen = {c.guid for _, c in parts}
+    for _, c in list(parts):
+        ent = spawned_entity(c) if c.cls == _SPAWNER else None
+        for _, t in owner_read_targets(read, ent, fam.main) if ent else []:
+            if t.guid in seen or not lendable(t):
+                continue
+            for hit in walk(fam, t):
+                if hit[1].guid not in seen:
+                    seen.add(hit[1].guid)
+                    parts.append(hit)
+
+
+_LISTENER = "oCEntityCpntNamedEventListenerSettings"
+
+
+def _with_listeners(fam: Family, entry: EG.Component,
+                    parts: list[tuple[str, EG.Component]]) -> None:
+    """Add to ``parts`` the always-on event listeners of the button's own group
+    that feed it, and what they reach. Nothing links to such a listener, so the
+    walk never finds it: Juliet's flask sends ULTIMATE_2_CAN_SHOT back, and her
+    "Can Shot" listener is what lets the second press shoot it (also Beowulf's
+    wyrm and Geppetto's explosion notices). Other unlinked parts that reach a
+    button (a few testers, one game-event listener) are not added."""
+    d = fam.main
+    top = entry.group.split("/")[0]
+    if fam.held is None:
+        kids = fam.kids[d.name]
+        fam.held = {pk.guid for c in d.graph().components
+                    for pk in deep_picks(d, c, kids) if pk.guid != c.guid}
+    seen = {c.guid for _, c in parts}
+    for c in d.graph().components:
+        if c.cls != _LISTENER or c.guid in seen or c.guid in fam.held or not lendable(c) \
+                or not (c.group == top or c.group.startswith(top + "/")):
+            continue
+        reach = walk(fam, c)
+        if any(t.guid in seen for _, t in reach[1:]):
+            for hit in reach:
+                if hit[1].guid not in seen:
+                    seen.add(hit[1].guid)
+                    parts.append(hit)
+
+
 # ---- what the new hero can reach -----------------------------------------------
 
 @dataclass
@@ -304,22 +407,43 @@ class Lent:
 
 
 def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
-         seed: str, sink: str) -> Lent:
+         seed: str, sink: str, part: bool = False) -> Lent:
     """Copy ``tpl``'s button into ``ef`` and start it from the hero's
     controller ``slot_ctl`` (filled by the caller). ``sink`` is the hero's
     empty event state (``hero_frame.KIT_EVENT``): what a cut timeline event
-    fires. Raises TemplateError when anything copied cannot resolve."""
+    fires. ``part``: ``tpl.button`` names a part of the donor's main file
+    instead (Piper's "Event Defensive Ability Active"), copied with what it
+    reaches and started by nothing; the caller links it. Raises
+    TemplateError when anything copied cannot resolve."""
     fam = Family(read, tpl.hero)
     if fam.main is None:
         raise TemplateError(f"template: no hero {tpl.hero!r} in the game files")
     d = fam.main
-    ctls = controllers(d)
-    if tpl.button not in ctls:
-        raise TemplateError(f"template {tpl.hero}: no button {tpl.button!r}; it has "
-                            f"{', '.join(sorted(ctls))}")
-    dctl = ctls[tpl.button]
-    entry = _entry(dctl, d.graph().by_guid())
+    dctl: EG.Component | None = None
+    if part:
+        hits = [c for c in d.graph().components if c.name == tpl.button]
+        if len(hits) != 1:
+            raise TemplateError(f"lend: Hero_{tpl.hero} has {len(hits)} parts named "
+                                f"{tpl.button!r}")
+        entry = hits[0]
+        if entry.cls == _CONTROLLER or entry.override is not None or BOUNDARY.match(entry.group):
+            raise TemplateError(f"lend: {tpl.button!r} is Hero_{tpl.hero}'s own system "
+                                "(a controller, a talent or a shared part), not something to lend")
+    else:
+        ctls = controllers(d)
+        if tpl.button not in ctls:
+            raise TemplateError(f"template {tpl.hero}: no button {tpl.button!r}; it has "
+                                f"{', '.join(sorted(ctls))}")
+        dctl = ctls[tpl.button]
+        entry = _entry(dctl, d.graph().by_guid())
     parts = walk(fam, entry)
+    # each can pull in what the other needs (a listener reaching a spawner)
+    while True:
+        before = len(parts)
+        _with_read_targets(fam, read, parts)
+        _with_listeners(fam, entry, parts)
+        if len(parts) == before:
+            break
     bases = _Bases.load(read, hc)
     tseed = f"{seed}:template:{tpl.hero}"
     mine = {c.guid for c in ef.graph().components}
@@ -333,7 +457,12 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
         rename = {}
         for c in batch:
             if c.name in taken or c.name in rename:
-                rename[c.name] = f"{c.name} ({scope_.removeprefix('Hero_')})"
+                new = f"{c.name} ({scope_.removeprefix('Hero_')})"
+                k = 1
+                while new in taken or new in rename.values():
+                    k += 1
+                    new = f"{c.name} ({scope_.removeprefix('Hero_')} {k})"
+                rename[c.name] = new
             taken.add(rename.get(c.name, c.name))
         for c in batch:
             renamed[c.guid] = rename.get(c.name, c.name)
@@ -352,7 +481,8 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
 
     def resolve(guid: bytes, path: str) -> tuple[bytes, str] | None:
         """Where a link the copy holds should point in the new hero, or None."""
-        if guid in copies or guid in bases.reach or guid in own_now:
+        if guid in copies or guid in bases.reach or guid in own_now \
+                or guid in fam.spawned_guids:
             return guid, path
         minted = _mint(tseed, guid)
         if minted in comps:
@@ -362,7 +492,8 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
         if hit is not None:
             t = hit[1]
             if t.cls == _CONTROLLER:
-                base = _base_controller(hc, slot_ctl if t.guid == dctl.guid else t.name)
+                own_slot = dctl is not None and t.guid == dctl.guid
+                base = _base_controller(hc, slot_ctl if own_slot else t.name)
                 if base is not None:
                     return base.guid, f"{_kind(path)} {scope}\\Hero Controller\\{base.name}"
                 return None
@@ -418,14 +549,19 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
             raise TemplateError(f"template {tpl.hero}: {tpl.button}: links never settled: "
                                 f"{c.name}: {todo[0].path} -> {todo[1]}")
     _drop_empty_combo_steps(ef, copies, head)
-    left = unresolved(ef, hc, read, only=copies, bases=bases)
+    # a reused part passed this when it was copied (and a spawner of it may
+    # since point into its own entity's copy: hero_kit.lent_reads)
+    left = unresolved(ef, hc, read, only={_mint(tseed, c.guid) for _, c in fresh},
+                      bases=bases, spawned=fam.spawned_guids)
     if left:
         raise TemplateError(f"template {tpl.hero}: {tpl.button}: still links "
                             f"{len(left)} part(s) the hero cannot reach: {left[:3]}")
     names = [new_name[c.guid] for _, c in parts]
     _knobs(ef, tpl, names)
-    _switches(ef, d, dctl, slot_ctl)
-    return Lent(new_name[entry.guid], names, cut, dctl.name)
+    if dctl is not None:
+        _switches(ef, d, dctl, slot_ctl)
+        _repoint_inputs(ef, new_name[entry.guid], names, dctl, slot_ctl, tpl)
+    return Lent(new_name[entry.guid], names, cut, dctl.name if dctl is not None else "")
 
 
 def _drop_empty_combo_steps(ef: EntityFile, copies: set[bytes], head: bytes) -> None:
@@ -543,9 +679,10 @@ def _owners(ef: EntityFile, n0: int, by_obj: dict[int, EG.Component]) -> dict[in
 
 
 def unresolved(ef: EntityFile, hc: EntityFile, read, *, only: set[bytes] | None = None,
-               bases: _Bases | None = None) -> list[str]:
+               bases: _Bases | None = None, spawned: set[bytes] = frozenset()) -> list[str]:
     """Links of ``ef``'s parts (``only``: those GUIDs) that name a part the hero
-    can reach neither in itself nor in its shared bases."""
+    can reach neither in itself nor in its shared bases nor in an entity it
+    spawns (``spawned``: their GUIDs)."""
     bases = bases or _Bases.load(read, hc)
     g = ef.graph()
     own = {c.guid for c in g.components}
@@ -555,7 +692,7 @@ def unresolved(ef: EntityFile, hc: EntityFile, read, *, only: set[bytes] | None 
         if only is not None and c.guid not in only:
             continue
         for pk in deep_picks(ef, c, kids):
-            if pk.guid not in own and pk.guid not in bases.reach:
+            if pk.guid not in own and pk.guid not in bases.reach and pk.guid not in spawned:
                 out.append(f"{c.name} -> {pk.path}")
     return out
 
@@ -610,6 +747,52 @@ def _switches(ef: EntityFile, d: EntityFile, dctl: EG.Component, slot_ctl: str) 
             ef.set_value(slot_ctl, f.name, conv(txt))
         except (EntityEditError, ValueError):
             continue
+
+
+_INPUT_READ = b"Hero Controller\\Hero Controller"
+
+
+def input_reads(ef: EntityFile, objs) -> list[tuple[int, int, int]]:
+    """``(object, offset, accessor)`` of every read of the Hero Controller's
+    per-button input in ``objs``: the accessor follows the read's path."""
+    out = []
+    for o in objs:
+        b = bytes(ef.objects[o])
+        at = b.find(_INPUT_READ)
+        while at >= 0:
+            end = b.find(_E, at)
+            if end >= 0 and end + 8 <= len(b):
+                out.append((o, end + 4, struct.unpack_from("<I", b, end + 4)[0]))
+            at = b.find(_INPUT_READ, at + 1)
+    return out
+
+
+def _repoint_inputs(ef: EntityFile, entry: str, names: list[str], dctl: EG.Component,
+                    slot_ctl: str, tpl: Template) -> None:
+    """The button's reads of the donor button's input follow the hero's own
+    button. Left alone they wait on a button the slot never uses: Merlin's
+    Cataclysm (his ultimate-form power) lent to a Special never saw the
+    Special pressed again, so it fired only when its 1.5 s clip ran out.
+    Only the button's own group is touched: a Merlin spell's walk copies his
+    other spells too, and their reads are theirs. The parts may have come
+    from an earlier lend of the same donor, so they are found by name."""
+    from .hero_ability import BUTTON_INPUT, CONTROLLERS
+    slot_of = {v: k for k, v in CONTROLLERS.items()}
+    base = dctl.override.path.rsplit("\\", 1)[-1] if dctl.override is not None else ""
+    old = BUTTON_INPUT.get(slot_of.get(base) or ALT_CONTROLLERS.get(base, ""))
+    new = BUTTON_INPUT.get(slot_of.get(slot_ctl, ""))
+    if old is None or old == new:
+        return
+    group = ef.component(entry).group
+    mine = {c.index - 1: c for c in (ef.component(n) for n in names)
+            if c.group == group or c.group.startswith(group + "/")}
+    objs = set(_owners(ef, 0, mine))
+    hits = [(o, at) for o, at, acc in input_reads(ef, sorted(objs)) if acc == old]
+    if hits and new is None:
+        raise TemplateError(f"template {tpl.hero}: {tpl.button}: reads its button's input "
+                            f"({len(hits)} part(s)), and this slot has none to read")
+    for o, at in hits:
+        ef.objects[o][at:at + 4] = struct.pack("<I", new)
 
 
 # ---- the catalog -----------------------------------------------------------------

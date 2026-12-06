@@ -215,3 +215,35 @@ def test_a_saved_hero_is_handed_to_the_web_editor_as_a_download(mods):
     got = HB._save(_req(mods, {"mod": "m", "block": "Nyx", "hero": _block(mods)}))
     assert got["mod"] == "m"
     assert got["saved"] == str(mods / "m" / "manifest.toml")    # <mods>/<id>/manifest.toml
+
+
+def test_a_none_button_passes_the_check_and_survives_a_save(mods):
+    nyx = _block(mods)
+    nyx["frame"]["abilities"]["dash"] = "none"
+    assert HB.problems(nyx, mods / "m") == []
+    HB._save(_req(mods, {"mod": "m", "block": "Nyx", "hero": nyx}))
+    assert _block(mods)["frame"]["abilities"]["dash"] == "none"
+    again = HB._heroes(_req(mods, mod="m"))["heroes"][0]
+    assert again["frame"]["abilities"]["dash"] == "none"
+    nyx["frame"]["abilities"]["dash"] = 3
+    assert any("dash" in p and "none" in p for p in HB.problems(nyx, mods / "m"))
+
+
+def test_the_check_refuses_anim_steps_and_a_release_on_the_attack(mods, monkeypatch):
+    """A scratch hero's build refuses `anim` steps and a lent attack's `release`,
+    so the check names both before Build check does."""
+    monkeypatch.setattr(HB, "_is_template", lambda spec: True)
+    nyx = _block(mods)
+    nyx["frame"]["abilities"]["power"]["steps"] = [{"anim": "anim:Chop"}]
+    nyx["frame"]["abilities"]["attack"] = {"template": "Piper: Attack", "release": "State X"}
+    nyx["frame"]["abilities"]["special"] = {"template": "Piper: Secondary", "nope": 1}
+    got = "\n".join(HB.problems(nyx, mods / "m"))
+    assert "frame.abilities.power.steps[0]: an anim step" in got
+    assert "ability attack: release" in got
+    assert "ability special: a template button takes" in got and "not nope" in got
+    nyx["frame"]["abilities"]["power"]["steps"] = [{"wait": 0.2}]
+    nyx["frame"]["abilities"]["attack"] = {"template": "Piper: Attack"}
+    nyx["frame"]["abilities"]["special"] = {"template": "Piper: Secondary",
+                                            "release": "State X", "cooldown": 4}
+    assert HB.problems(nyx, mods / "m") == []
+    assert "anim" not in HB.STEP_TYPES

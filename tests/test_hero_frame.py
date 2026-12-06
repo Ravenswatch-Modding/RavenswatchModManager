@@ -112,6 +112,25 @@ def _same(mine, shipped, names):
 
 
 @needs_corpus
+def test_a_body_gets_one_material_slot_per_submesh():
+    """Merlin's mesh has three submeshes. The base slot names two materials, so
+    his third drew with none: a dark, unanimated head, coat and arms. The body
+    takes as many slots as the mesh has submeshes, the extras on the main
+    material, as Merlin's own body is written."""
+    from rsmm.engine import entity_fields as EF
+    mesh = "Characters\\Heroes\\Merlin\\Merlin_GEO.fbx"
+    assert HF.mesh_slots(mesh) == 3
+    assert HF.mesh_slots("Characters\\Heroes\\RED\\RED_Human_GEO.fbx") == 2
+    ef = _hero("Hero_T")
+    HF.fill_body(ef, HF.common(_read, "Character_Common"), mesh=mesh,
+                 material="Characters\\Heroes\\Merlin\\Textures\\M_Merlin.mat.ot", seed="t")
+    f = {x.name: x.text for x in EF.fields(ef.component("Character Mesh"))}
+    assert f["bytes_14"].split()[-4:] == ["03", "00", "00", "00"]
+    assert f["value_17"].endswith("Hero_T\\Base\\Character Mesh Material Value")
+    ef.to_bytes()
+
+
+@needs_corpus
 @needs_install
 def test_body_and_talent_card_are_what_a_shipped_hero_writes():
     """Geppetto's own values through the writers come out as Geppetto's parts."""
@@ -302,6 +321,83 @@ def test_a_hit_can_stun_knock_back_stagger_and_apply_a_status():
         HA.parse_hits([{"at": 0.1, "status": "Sleepy"}], "x")
     with pytest.raises(HA.AbilityError, match="stun"):
         HA.parse_hits([{"at": 0.1, "stun": 99}], "x")
+
+
+@needs_corpus
+def test_a_hit_can_apply_a_status_of_a_mods_own():
+    """A hit's ``status`` takes a custom ``"<mod id>:<Name>"`` (#541): a copy of
+    the Marked donor with the key's id, its own duration and amount."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    from rsmm.engine import named_id
+    ef = _hero("Hero_T")
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "cooldown": 6,
+        "hits": [{"at": 0.3, "radius": 4, "damage": 100, "status": "mymod:Marked",
+                  "status_duration": 4, "status_amount": 0.25}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    name = "Skill Power Ability Marked On Power Ability Hit 1 Damage"
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+    mod = {x.name: x.text for x in EF.fields(g[name])}
+    assert mod["duration"] == "f32 4"
+    assert mod["amount"] == "f32 0.25"
+    assert ef.get_value(name, "modifier_id") == named_id.of("mymod:Marked")
+    # shipped Marked takes a duration too, the others none
+    assert HA.parse_hits([{"at": 0, "status": "Marked", "status_duration": 3}], "x")
+    for bad, match in (({"status": "mymod:Marked"}, "status_duration"),
+                       ({"status": "Rooted", "status_duration": 3}, "status_duration"),
+                       ({"status": "Rooted", "status_amount": 1}, "status_amount"),
+                       ({"status": ":Marked", "status_duration": 3}, "mod id"),
+                       ({"status": "mymod:M", "status_duration": 500}, "0..120")):
+        with pytest.raises(HA.AbilityError, match=match):
+            HA.parse_hits([{"at": 0, **bad}], "x")
+
+
+@needs_corpus
+def test_a_hit_fills_a_resource_of_the_heros_own():
+    """``frame.resources`` + a hit's ``gain`` (#542): each enemy the hit reaches
+    runs its impact event, which picks the hit's amount in the gain selector
+    and runs ``Event <R> Gain``: Current = min(Max, Current + amount)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    from rsmm.engine import hero_resource as HR
+    ef = _hero("Hero_T")
+    HR.add(ef, "Energy", 30, seed="t")
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "cooldown": 6,
+        "hits": [{"at": 0.3, "radius": 4, "damage": 100, "gain": {"Energy": 2}},
+                 {"at": 0.6, "radius": 4, "damage": 100}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+
+    def f(name):
+        return {x.name: x for x in EF.fields(g[name])}
+    imp = f("Event Power Ability Hit 1 Character Impact")["activates"]
+    assert any(it.text.endswith("\\Event Energy Gain") for it in imp.items)
+    assert not any("Energy" in it.text
+                   for it in f("Event Power Ability Hit 2 Character Impact")["activates"].items)
+    entries = f("Energy Gain Selector")["entries"].items
+    assert len(entries) == 2                         # this hit's amount, else 0
+    assert "f32 2" in entries[0].text and "Hit 1 Character Impact" in entries[0].text
+    gain = [it.text.rsplit("\\", 1)[-1] for it in f("Event Energy Gain")["activates"].items]
+    assert gain == ["Energy Gain Selector", "Energy Gain Sum", "Energy Gain Store",
+                    "Energy Current"]
+    assert g["Energy Current"].flags == HR.SNAPSHOT and g["Energy Ratio"].flags == HR.LIVE
+    assert ef.get_value("Energy Max", "value") == 30
+    with pytest.raises(HA.AbilityError, match="no resource 'Rage'"):
+        HA.build(_hero("Hero_T"), HF.common(_read), HA.Ability.parse("power", {
+            "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+            "duration": 0.9, "hits": [{"at": 0.3, "gain": {"Rage": 1}}]}), seed="t")
+    with pytest.raises(HA.AbilityError, match="gain"):
+        HA.parse_hits([{"at": 0, "gain": {"Energy": -1}}], "x")
+    with pytest.raises(HR.ResourceError, match="max"):
+        HR.parse({"Energy": {"max": 0}})
+    with pytest.raises(HR.ResourceError, match="one per hero"):
+        HR.parse({"A": {"max": 1}, "B": {"max": 1}})
 
 
 @needs_corpus

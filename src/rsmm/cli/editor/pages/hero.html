@@ -147,6 +147,7 @@ dialog pre { white-space: pre-wrap; font-size: 12px; max-height: 60vh; overflow:
 <datalist id="dl-rigclip"></datalist>
 <datalist id="dl-slot"></datalist>
 <datalist id="dl-stat"></datalist>
+<datalist id="dl-status"></datalist>
 <datalist id="dl-template"></datalist>
 <datalist id="dl-ui"></datalist>
 <datalist id="dl-enemy"></datalist>
@@ -257,9 +258,12 @@ const ENUM = (e, hint) => ({ t: "enum", e, hint });
 const SPEC = {
   hit: { at: num("s", "seconds after the press"), radius: num("m"), damage: num("%", "% of a hit"),
     stun: num("s", "seconds the enemy is stunned (0..10)"), knockback: num("", "push strength (0..200)"),
-    stagger: num("", "stagger power (0..100)"), status: ENUM("status", "a status put on whoever it hits"),
+    stagger: num("", "stagger power (0..100)"), status: { t: "text", list: "dl-status", hint: 'a status put on whoever it hits, or one of a mod\'s own: "mymod:Marked"' },
+    status_duration: num("s", "Marked or a mod's own status: how long it lasts"),
+    status_amount: num("", "a mod's own status: its amount"),
     fx: FX, impact: { ...FX, hint: "played ON each enemy hit" }, shake: ENUM("shake", "camera shake"),
-    sound: SOUND, arc: num("°", "a cone ahead of the hero; 0 = all round") },
+    sound: SOUND, arc: num("°", "a cone ahead of the hero; 0 = all round"),
+    gain: { t: "json", hint: '{ "Energy": 2 }: fills a frame.resources gauge by this much per enemy hit' } },
   indicator: { radius: num("m", "0.2..30"), forward: num("m", "how far ahead (-30..30)"), color: { t: "color" } },
   buff: { stat: { t: "text", list: "dl-stat" }, value: txt('as a talent writes it: "+20%", "+10"'), seconds: num("s", "0..120") },
   strike: { clip: CLIP, duration: num("s", "0..10"), after: num("s", "an enemy already in reach is struck this long in (default 0.25)") },
@@ -281,6 +285,7 @@ const SPEC = {
     hits: { t: "hits" }, indicator: { t: "rec", spec: "indicator" }, buffs: { t: "list", of: "buff", title: (b) => b.stat || "buff" },
     strike: { t: "rec", spec: "strike" }, combo: { t: "combo" }, steps: { t: "steps" },
     add_stats: { t: "stats" }, template: { t: "text", list: "dl-template", hint: '"<Hero>: <button>", a shipped button lent whole' },
+    release: { t: "text", hint: "a copied state that letting the button go starts (not on the attack)" },
     values: { t: "map", vt: "num", kph: "a part of the template", hint: "a number of the lent button to change: its name, then the new value" },
     clips: { t: "map", klist: "dl-tclip", vlist: "dl-anim", kph: "the template's clip", vph: "the clip to play instead",
       hint: "swap a clip of the lent button: pick the template's clip, then the one to play" } },
@@ -331,12 +336,11 @@ const STEP_SPEC = {
   hit: { hit: { t: "rec", spec: "stephit" }, forward: num("m", "metres ahead it lands") },
   heal: { heal: num("", "in the hero's own heal units") },
   summon: { summon: txt("an enemy (Enemies/Wolves/Standard_Wolf_Timber)", "dl-enemy") },
-  anim: { anim: CLIP },
   wait: { wait: num("s") },
   repeat: { repeat: { t: "int", hint: "how many times" }, every: num("s"), steps: { t: "steps" } },
 };
 SPEC.stephit = { radius: num("m"), damage: num("%"), delay: num("s") };
-const STEP_DEFAULT = { fire: "", hit: { radius: 3, damage: 100 }, heal: 10, summon: "", anim: "", wait: 0.2, repeat: 2 };
+const STEP_DEFAULT = { fire: "", hit: { radius: 3, damage: 100 }, heal: 10, summon: "", wait: 0.2, repeat: 2 };
 
 // ---- generic editors ---------------------------------------------------------------------
 // Each edits `obj[key]` in place; an emptied field deletes the key, so the
@@ -707,7 +711,7 @@ function named(obj, o) {
   draw();
   return wrap;
 }
-// `steps`: a timeline of blocks (fire, hit, heal, summon, anim, wait, repeat).
+// `steps`: a timeline of blocks (fire, hit, heal, summon, wait, repeat).
 function stepsEditor(arr) {
   const types = Object.keys(STEP_SPEC);
   const kindOf = (st) => types.find(t => st && t in st) || "wait";
@@ -747,7 +751,7 @@ const F = () => S.hero.frame;
 
 function count(sec) {
   const f = F(); if (!f) return "";
-  const n = { buttons: Object.keys(f.abilities || {}).length, talents: (f.talents || []).length,
+  const n = { buttons: Object.values(f.abilities || {}).filter(b => b && b !== "none").length, talents: (f.talents || []).length,
     ultimates: Object.keys(f.ultimates || {}).length, projectiles: Object.keys(f.projectiles || {}).length,
     effects: Object.keys(f.effects || {}).length, animations: Object.keys(f.animations || {}).length,
     slots: Object.keys(f.slots || {}).length, memoirs: (S.hero.memoirs || []).length,
@@ -1263,13 +1267,15 @@ function buttonsCard() {
   const f = F(); const ab = f.abilities ||= {};
   const slots = S.schema.slots;
   if (!slots.includes(S.slot)) S.slot = slots[0];
+  const on = (s) => ab[s] && ab[s] !== "none";
   const tabs = el("div", { class: "tabs", role: "tablist" }, ...slots.map(s => el("button", { type: "button",
-    class: (S.slot === s ? "on" : "") + (s in ab ? "" : " off"), title: s in ab ? "" : "Not written: the shared base's empty slot",
+    class: (S.slot === s ? "on" : "") + (on(s) ? "" : " off"),
+    title: on(s) ? "" : ab[s] === "none" ? 'Set to "none": the button does nothing' : "Not written: the shared base's empty slot",
     text: SLOT_LABEL[s] || s, onclick: () => { S.slot = s; draw(); } })));
   const slot = S.slot, b = ab[slot];
   const kids = [tabs];
-  if (!b) {
-    kids.push(el("p", { class: "lead", text: `${SLOT_LABEL[slot] || slot} is not written: the button does nothing. Write it from data (a clip, hits at set times, steps), or lend a shipped hero's button whole.` }),
+  if (!b || b === "none") {
+    kids.push(el("p", { class: "lead", text: `${SLOT_LABEL[slot] || slot} ${b ? 'is set to "none"' : "is not written"}: the button does nothing. Write it from data (a clip, hits at set times, steps), or lend a shipped hero's button whole.` }),
       el("div", { class: "add" },
         el("button", { type: "button", class: "primary", text: "Write it from data", onclick: () => {
           ab[slot] = slot === "attack"
@@ -1283,7 +1289,7 @@ function buttonsCard() {
   const isTpl = b.template !== undefined;
   let keys = isTpl ? S.schema.keys.template : S.schema.keys.button;
   const hide = [];
-  if (!S.schema.hold_slots.includes(slot)) hide.push("hold");
+  if (!S.schema.hold_slots.includes(slot)) hide.push("hold", "release");
   if (!S.schema.charge_slots.includes(slot)) hide.push("charges");
   if (slot !== "attack") hide.push("combo");
   keys = keys.filter(k => !hide.includes(k) || k in b);
@@ -1545,6 +1551,7 @@ $("remove").addEventListener("click", async () => {
     if (!SECTIONS.some(([id]) => id === S.section)) S.section = "hero";
     S.schema = await api("api/schema");
     opts("dl-stat", S.schema.enums.stat);
+    opts("dl-status", S.schema.enums.status);
     try { S.mod = localStorage.getItem("hb-mod") || NEW; } catch (e) {}
     await loadMods();
     await loadHeroes();

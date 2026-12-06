@@ -199,6 +199,147 @@ def test_a_manifest_button_names_a_template():
     assert HA.build(ef, hc, ab, seed="t", read=_read) == "State Wolf Primary Ability"
 
 
+def _reads(ef, group: str) -> list[int]:
+    """The button inputs read by ``group``'s parts (and their sub-objects)."""
+    from rsmm.engine import ability_template as AT
+    mine = {c.index - 1: c for c in ef.graph().components if c.group == group}
+    return [acc for _o, _at, acc in AT.input_reads(ef, sorted(AT._owners(ef, 0, mine)))]
+
+
+@needs_corpus
+def test_a_lent_buttons_input_reads_follow_its_slot():
+    """Cataclysm is Merlin's ultimate-form power: its "pressed again" and
+    "let go" testers read the power button. Lent to a Special they read the
+    Special's, or it fires only when its clip runs out. Fireball, lent first to
+    the attack, copies Cataclysm's parts too and must leave their reads alone."""
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine import hero_ability as HA
+    ef, hc = _hero(), HF.common(_read)
+    for spec, slot in (("Merlin: Secondary Secondary", "Basic Attack Controller"),
+                       ("Merlin: Ultimate 2 Primary", "Secondary Ability Controller")):
+        HF.fill_slot(ef, hc, slot, seed="t")
+        lent = AT.lend(ef, hc, _read, AT.Template.parse(spec, {}), slot_ctl=slot, seed="t",
+                       sink=HF.KIT_EVENT)
+        ef.set_ref(slot, "ref_2", lent.entry)
+    reads = _reads(ef, "Ability Ultimate 2/Ultimate 2 Primary")
+    assert HA.BUTTON_INPUT["special"] in reads
+    assert HA.BUTTON_INPUT["power"] not in reads and HA.BUTTON_INPUT["attack"] not in reads
+    ef.to_bytes()
+
+
+@needs_corpus
+def test_an_alt_form_buttons_input_reads_follow_its_slot():
+    """Red's Wolf Ultimate 1 overrides an alt-form controller, which is not one
+    of the hero controllers: its "pressed again" and "let go" reads of the
+    ultimate input must follow it to the slot it is lent to."""
+    from rsmm.engine import hero_ability as HA
+    ef, _hc, lent = _lend("Red: Alt Ultimate Power 1", "Primary Ability Controller")
+    reads = _reads(ef, ef.component(lent.entry).group)
+    assert reads.count(HA.BUTTON_INPUT["power"]) == 2
+    assert HA.BUTTON_INPUT["ultimate"] not in reads
+
+
+@needs_corpus
+def test_a_lent_button_keeps_the_listener_its_spawn_reports_to():
+    """Juliet's flask sends ULTIMATE_2_CAN_SHOT back; her always-on "Can Shot"
+    listener arms the second press that shoots it. Nothing links to the
+    listener, so the walk alone dropped it and the press did nothing. Her basic
+    attack reaches her Ultimate 2 states too and must not take it."""
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine import entity_fields as EF
+    ef, hc = _hero(), HF.common(_read)
+    slot = "Basic Attack Controller"
+    HF.fill_slot(ef, hc, slot, seed="t")
+    AT.lend(ef, hc, _read, AT.Template.parse("Juliet: Basic Attack", {}), slot_ctl=slot,
+            seed="t", sink=HF.KIT_EVENT)
+    names = {c.name for c in ef.graph().components}
+    assert "Ultimate Power 2 Can Shot Event Listener" not in names
+    ef, slot = _hero(), "Ultimate Power 1 Controller"
+    HF.fill_slot(ef, hc, slot, seed="t")
+    AT.lend(ef, hc, _read, AT.Template.parse("Juliet: Ultimate Power 2", {}), slot_ctl=slot,
+            seed="t", sink=HF.KIT_EVENT)
+    tester = ef.component("Ultimate Power 2 Can Shoot Tester")
+    assert "ULTIMATE_2_CAN_SHOT" in ef.component("Ultimate Power 2 Can Shot Event Listener") \
+        .body.decode("latin-1")
+    on_true = next(x for x in EF.fields(tester) if x.name == "on_true")
+    assert "State Ultimate Power 2 Can Shoot" in on_true.text
+    ef.to_bytes()
+
+
+@needs_corpus
+def test_a_spell_lent_as_the_attack_repeats_while_held():
+    """Merlin's Fireball is a spell: its controller's value_14 (the basic-attack
+    input, held = repeats) is False, and a lend copies it. On the attack slot
+    it stays True, or holding the attack fires once."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    ab = HA.Ability.parse("attack", {"template": "Merlin: Secondary Secondary", "cooldown": 0.5})
+    ef, hc = _hero(), HF.common(_read)
+    HA.build(ef, hc, ab, seed="t", read=_read)
+    f = next(x for x in EF.fields(ef.component(HA.CONTROLLERS["attack"])) if x.name == "value_14")
+    assert f.text == "bool True"
+
+
+@needs_corpus
+def test_a_lent_button_can_cast_on_release():
+    """``release`` names the copied state letting the button go starts:
+    Geppetto's release tester, on this slot's input, held by a flag the entry
+    arms; an event casts it and disarms the flag, so it fires once per cast."""
+    from rsmm.engine import hero_ability as HA
+    spec = {"template": "Merlin: Ultimate 2 Primary", "release": "State Ultimate 2 Primary Out"}
+    ab = HA.Ability.parse("special", spec)
+    ef, hc = _hero(), HF.common(_read)
+    entry = HA.build(ef, hc, ab, seed="t", read=_read)
+    tester = ef.component("Special Lent Released Tester")
+    assert tester.group == ef.component(entry).group
+    flag = ef.component("Flag Special Lent Release Armed")
+    event = ef.component("Event Special Lent Released")
+    assert tester.guid in flag.body and tester.guid not in ef.component(entry).body
+    assert flag.guid in ef.component(entry).body
+    assert event.guid in tester.body
+    assert ef.component("State Ultimate 2 Primary Out").guid in event.body
+    assert flag.guid in event.body
+    assert _reads(ef, tester.group).count(HA.BUTTON_INPUT["special"]) >= 1
+    with pytest.raises(HA.AbilityError, match="release is the name"):
+        HA.Ability.parse("attack", {**spec, "template": "Merlin: Ultimate 2 Primary"})
+    with pytest.raises(HA.AbilityError, match="no part"):
+        HA.build(_hero(), hc, HA.Ability.parse("special", {**spec, "release": "Nope"}),
+                 seed="t", read=_read)
+    not_a_state = next(c.name for c in ef.graph().components
+                       if c.group == tester.group and c.cls != "oCEntityCpntStateSettings"
+                       and c.name not in ("Special Lent Released Tester",))
+    with pytest.raises(HA.AbilityError, match="not a state"):
+        HA.build(_hero(), hc, HA.Ability.parse("special", {**spec, "release": not_a_state}),
+                 seed="t", read=_read)
+
+
+@needs_corpus
+def test_a_release_flag_goes_off_when_the_lent_entry_ends():
+    """The armed flag sits in the entry's ``while_active`` (off when the entry
+    state ends), not ``activates``: a clip that times out or a stun while the
+    button is held must not leave it armed for a later release."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    spec = {"template": "Merlin: Ultimate 2 Primary", "release": "State Ultimate 2 Primary Out"}
+    ef, hc = _hero(), HF.common(_read)
+    entry = HA.build(ef, hc, HA.Ability.parse("special", spec), seed="t", read=_read)
+    fields = {f.name: f.text for f in EF.fields(ef.component(entry))}
+    assert "Flag Special Lent Release Armed" in fields["while_active"]
+    assert "Flag Special Lent Release Armed" not in fields["activates"]
+
+
+@needs_corpus
+def test_release_is_refused_on_a_button_whose_entry_is_not_a_state():
+    """19 shipped buttons enter through a selector or combo, not a state."""
+    from rsmm.engine import hero_ability as HA
+    ef, hc, lent = _lend("Red: Primary", "Primary Ability Controller")
+    assert ef.component(lent.entry).cls != "oCEntityCpntStateSettings"
+    state = next(n for n in lent.parts if ef.component(n).cls == "oCEntityCpntStateSettings")
+    ab = HA.Ability.parse("power", {"template": "Red: Primary", "release": state})
+    with pytest.raises(HA.AbilityError, match="entry .* is not a state"):
+        HA.build(_hero(), hc, ab, seed="t", read=_read)
+
+
 @needs_corpus
 @pytest.mark.slow
 def test_every_shipped_button_can_be_lent():

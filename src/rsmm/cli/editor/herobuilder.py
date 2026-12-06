@@ -55,8 +55,9 @@ ULTIMATE_CARDS = ("Ultimate Power 1", "Ultimate 1 Upgrade 1", "Ultimate 1 Upgrad
 COLUMNS = ("Attack", "Power", "Special", "Defense", "Trait", "Dash", "Passive")
 _ID = re.compile(r"[A-Za-z][A-Za-z0-9]*\Z")
 _REF = re.compile(r"^(anim|fx|own):(.+)$")
-#: A `steps` entry is named by the first of these it has.
-STEP_TYPES = ("fire", "hit", "heal", "summon", "anim", "wait", "repeat")
+#: A `steps` entry is named by the first of these it has. No `anim`: a hero
+#: written from scratch sets a button's clip with `clip` (heros._refuse_anim).
+STEP_TYPES = ("fire", "hit", "heal", "summon", "wait", "repeat")
 
 
 # --- what the page picks from ------------------------------------------------------
@@ -105,7 +106,7 @@ def schema() -> dict:
             "step_hit": sorted(HK.HIT_VALUES),
         },
         "enums": {
-            "status": list(TS.STATUSES),
+            "status": list(TS.DONORS),
             "shake": list(HA.SHAKES),
             "stat": sorted({*STAT_KEYS, *_pseudo_stats()}, key=str.lower),
             "trigger": [*HA.CONTROLLERS, *TA.TRIGGERS],
@@ -556,6 +557,10 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             say(f"{where}: a list of steps")
             return
         for n, st in enumerate(steps):
+            if isinstance(st, dict) and "anim" in st:
+                say(f"{where}[{n}]: an anim step does nothing on a hero written from "
+                    "scratch; set the button's clip instead")
+                continue
             kind = next((t for t in STEP_TYPES if isinstance(st, dict) and t in st), None)
             if kind is None:
                 say(f"{where}[{n}]: one of {', '.join(STEP_TYPES)}")
@@ -614,17 +619,18 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
         if slot not in HA.CONTROLLERS:
             say(f"{where}: no button {slot!r} ({', '.join(HA.CONTROLLERS)})")
             continue
+        if raw == "none":          # the button is switched off
+            continue
         if not isinstance(raw, dict):
-            say(f"{where}: a table")
+            say(f"{where}: a table, or \"none\"")
             continue
         if raw.get("add_stats") and not raw.get("passive"):
             say(f"{where}: add_stats needs passive = true")
         check_stats(raw.get("add_stats"), f"{where}.add_stats")
         check_steps(raw.get("steps"), f"{where}.steps")
         parsed = placeholder({k: v for k, v in raw.items() if k not in BUTTON_EXTRA})
-        if parsed.get("template") is not None:
-            if not _is_template(parsed["template"]):
-                say(f"{where}.template: no shipped button {parsed['template']!r}")
+        if parsed.get("template") is not None and not _is_template(parsed["template"]):
+            say(f"{where}.template: no shipped button {parsed['template']!r}")
             continue
         try:
             HA.Ability.parse(slot, parsed)

@@ -11,6 +11,7 @@ ability:append_operand
 ability:clone
 ability:event
 ability:label_format
+ability:lend
 ability:level_linear
 ability:link
 ability:no_damage
