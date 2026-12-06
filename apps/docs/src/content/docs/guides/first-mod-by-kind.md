@@ -1889,6 +1889,20 @@ how several stacks fold into one value; `hud_combine` (same names, default
 `replace`, `replace_shortest`) says what a second hit does; `max_stacks` caps
 the live stacks, 0 for no cap.
 
+On its own a status of yours shows an icon and does nothing. Two optional keys
+give it an effect:
+
+- `effects = ["Weak", "Increase damage taken"]` names stats from
+  `data/stat_keys.json`. While a character has the status, each stat moves by
+  the status's value, the same way the shipped status of that name works.
+  `Weak` with `amount = 0.25` takes 25% off the damage the enemy deals.
+- `fx = "Settings\\FX\\Common_FX\\Character_Chill.vfx.ot"` is an effect the game
+  ships, drawn on the character's torso for as long as the status lasts.
+
+`rsmm apply` adds a listener for each such status to `Character_Common`, the
+file every character inherits. Damage over time (bleed, ignite, poison) is not
+covered: those tick from native code keyed to the shipped status ids.
+
 `rsmm apply` adds one row per status to the game's status table, merged across
 every enabled mod, and writes `statuses.json` beside the mod for the loader,
 which registers the status at boot.

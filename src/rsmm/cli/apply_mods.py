@@ -2980,6 +2980,17 @@ def cmd_apply(args, repo: Path, cooking: Path, game_dir: Path) -> int:
         owner=(state.active.get(stream_enc, {}).get("mod")
                or next((m for e, _s, _d, m in additions if e == stream_enc), None))
         if stream_enc else None)
+    # ... and what they do on the body: their chains go into Character_Common
+    # (see engine.status_fx).
+    from rsmm.engine.status_fx import DECODED as CC_DECODED
+    from rsmm.engine.status_fx import sync_status_fx
+    cc_enc = dec2enc.get(CC_DECODED)
+    versiondef_changes += sync_status_fx(
+        encoded_to_dest(cc_enc, cooking, game_dir) if cc_enc else None,
+        args.dry_run, mods,
+        owner=(state.active.get(cc_enc, {}).get("mod")
+               or next((m for e, _s, _d, m in additions if e == cc_enc), None))
+        if cc_enc else None)
 
     # Sync manifests so game knows which mods are enabled
     manifest_syncs = _sync_mod_manifests(mods, game_dir, args.dry_run)
