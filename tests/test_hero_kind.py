@@ -2842,3 +2842,73 @@ def test_check_scratch_catches_broken_owner_reads_and_missing_preloads_in_copies
     with pytest.raises(ContentError, match="wiring problem.*Unpreloaded"):
         HMod._check_scratch("Solo", entities, app, alias, lines, {lent_ref: bad_rsc},
                             {lent_ref: lent_b})
+
+
+@needs_corpus
+@needs_install
+def test_frame_skins_matches_beowulf_irregular_body_slot(tmp_path):
+    """Beowulf's Default skin names its body slot ``Chatacter Mesh Beowulf
+    Material Value`` (#577); ``frame.skins`` matches it instead of failing on
+    the two weapon ``Mesh Material Value`` slots."""
+    from rsmm.engine import hero_cook as H
+    from rsmm.engine import herodef_skins as HS
+    from rsmm.sdk.kinds import heros as HMod
+    from rsmm.sdk.kinds.skins import frame_materials
+
+    HMod.emit("m", ContentDef(kind="hero", id="BeoFrame", fields={"frame": {
+        "rig": "Hero_Beowulf",
+        "mesh": r"Characters\Heroes\Beowulf\Beowulf_GEO.fbx",
+        "material": r"Characters\Heroes\Beowulf\Textures\M_Beowulf.mat.ot",
+        "skins": [{"from": "Yggdrasil"}],
+    }}), tmp_path)
+    hero = tmp_path / HMod._rel("BeoFrame")
+    skins = HS.skins(hero.read_bytes())
+    assert [s.entity.rsplit("\\", 1)[-1] for s in skins] == [
+        "Hero_BeoFrame_Default.entity.ot",
+        "Hero_BeoFrame_Yggdrasil.entity.ot",
+    ]
+    ygg = tmp_path / H.entity_rel(skins[1].entity)
+    mats = frame_materials(ygg.read_bytes())
+    assert "M_BeowulfYggdrasil" in mats["Base\\Character Mesh Material Value"]
+
+
+@needs_corpus
+@needs_install
+def test_frame_fire_step_sets_moment_count_root_id_and_juliet_damage(tmp_path):
+    """Frame ``steps`` set ``count = 1`` on moment timers, set ``Root ID Value = 1``
+    when ``root`` is used, and forward ``damage``/``stagger`` to
+    ``Hero_Juliet_Spawned_Attack_Base`` for Juliet's projectiles (#523)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    from rsmm.sdk.kinds import heros as HMod
+
+    files = HMod.emit("m", ContentDef(kind="hero", id="ProjFix", fields={"frame": {
+        "rig": "Hero_Kintaro",
+        "mesh": r"Characters\Heroes\Kintaro\Kintaro_GEO.fbx",
+        "material": r"Characters\Heroes\Kintaro\Textures\M_Kintaro.mat.ot",
+        "abilities": {
+            "defense": {
+                "clip": r"Characters\Heroes\Kintaro\Animations\Kintaro_Defense.fbx",
+                "duration": 0.8,
+                "steps": [
+                    {"wait": 0.2},
+                    {"fire": "Heroes/Hero_Red/Hero_Red_Projectile_Spike", "root": 1.5},
+                    {"fire": "Heroes/Hero_Juliet/Hero_Juliet_Projectile", "damage": 200},
+                ],
+            },
+        },
+    }}), tmp_path)
+    main = next(p for p in files if p.name == "Hero_ProjFix.entity.ot.EntitySettingsResource.gen")
+    ef = EntityFile(main.read_bytes(), "Hero_ProjFix")
+    tmr = ef.component("Kit Talent 1 Moment 1 Timer")
+    assert next(f.text for f in EF.fields(tmr) if f.name == "count") == "int 1"
+    svs = [c for c in ef.graph().components if c.cls == "oCEntityCpntSpawnerValueSettings"]
+    root_id = [c for c in svs
+               if any(f.name == "target_value" and "Root ID Value" in f.text for f in EF.fields(c))]
+    assert len(root_id) == 1
+    assert next(f.text for f in EF.fields(root_id[0]) if f.name == "value") == "int 1"
+    jul_dmg = [c for c in svs
+               if any(f.name == "target_value" and "Hero_Juliet_Spawned_Attack_Base" in f.text
+                      and "Damage Multiplier" in f.text for f in EF.fields(c))]
+    assert len(jul_dmg) == 1
+    assert next(f.text for f in EF.fields(jul_dmg[0]) if f.name == "value") == "f32 2"

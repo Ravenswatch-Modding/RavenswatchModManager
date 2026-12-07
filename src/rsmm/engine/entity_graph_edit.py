@@ -1420,8 +1420,10 @@ class EntityFile:
             raise EntityEditError(f"{c.name!r}: cannot find its slot count")
         t = self.component(target)
         from . import entity_fields as EF
-        is_int = any(f.name in ("value", "operations") and f.text and f.text.startswith("int ")
-                     for f in EF.fields(t))
+        is_int = any(
+            (f.name in ("value", "operations") and f.text and f.text.startswith("int "))
+            or (f.name == "entries" and any("  int " in it.text for it in f.items))
+            for f in EF.fields(t))
         acc = (self.INT_ACCESSOR if is_int else self.F32_ACCESSOR).get(t.cls)
         if acc is None:
             raise EntityEditError(f"{c.name!r}: no known way for a card slot to read a {t.cls}")

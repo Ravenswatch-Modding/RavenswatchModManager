@@ -228,6 +228,28 @@ def test_talent_number_adds_a_per_rarity_value_of_the_talent():
         _mel_apply([{"talent_number": "X", "values": [1]}])
 
 
+@needs_corpus
+def test_talent_number_int_writes_int_selector_value_and_format_slot():
+    from rsmm.engine import corpus
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    mel = corpus.read(_MEL)
+    out = AE.apply({"Hero_Melusine": mel},
+                   [{"talent_number": "Quest Count", "talent": "Trait Dash",
+                     "values": [10, 15, 20, 25], "int": True}],
+                   main="Hero_Melusine", seed="t").files["Hero_Melusine"]
+    assert EC.check(out, mel, name="Hero_Melusine") == []
+    ef = EntityFile(out, "Hero_Melusine")
+    sel_entries = next(f for f in EF.fields(ef.component("Quest Count Selector"))
+                       if f.name == "entries")
+    assert all("  int " in it.text for it in sel_entries.items)
+    val = next(f.text for f in EF.fields(ef.component("Quest Count")) if f.name == "value")
+    assert val.startswith("int ") and "Quest Count Selector" in val
+    fmt = ef.component("Skill String Desc Trait Dash")
+    last_slot = [f for f in EF.fields(fmt) if f.name.startswith("obj_")][-1]
+    assert last_slot.text.startswith("int ") and "Quest Count Selector" in last_slot.text
+
+
 # --- spawned entities: owner_read (#202, from #192) -----------------------------
 
 _WISP = ("EntitySettings/Heroes/Hero_Melusine/Hero_Melusine_Wisp.entity.ot"

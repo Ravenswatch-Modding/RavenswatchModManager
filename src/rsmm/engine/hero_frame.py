@@ -691,9 +691,29 @@ def set_starts_active(ef: EntityFile, name: str, on: bool = True) -> None:
     struct.pack_into("<I", p, at, (v | STARTS_ACTIVE) if on else (v & ~STARTS_ACTIVE))
 
 
+#: Ability tags stored in ``Skill Controller.obj_11`` (used by items like Moonstone).
+_ABILITY_TAGS = {"attack": 0, "power": 1, "special": 2, "defense": 3,
+                 "trait": 4, "ultimate": 5, "dash": 6}
+
+
+def _set_ability_tags(ef: EntityFile, ctl: str, tags: list[int]) -> None:
+    """Populate ``obj_11`` ability tag vector on skill controller ``ctl``."""
+    from . import cooked
+    from . import entity_fields as EF
+    c = ef.component(ctl)
+    f = next((x for x in EF.fields(c) if x.name == "obj_11"), None)
+    if f is None or f.size < 16:
+        raise FrameError(f"{ctl!r}: cannot locate obj_11 ability tags")
+    p = ef.objects[c.index - 1]
+    at = len(p) - len(c.body) + f.offset
+    header = bytes(p[at:at + 8])
+    p[at:at + f.size] = header + struct.pack(f"<I{len(tags)}I", len(tags), *tags) + cooked.MARK_END
+
+
 def add_talent(ef: EntityFile, hero_common: EntityFile, talent: str, *, bank: str,
                name_key: str, desc_key: str, icon: str, seed: str = "",
-               pool: int = POOL_LEVEL_UP, show_counter: bool = False) -> str:
+               pool: int = POOL_LEVEL_UP, show_counter: bool = False,
+               tags: list[int] | None = None) -> str:
     """One talent card of the hero's own: its owned state (``Skill <T>``, what
     the talent's effect hangs off; ``talent_add_stat`` builds on it), its
     controller (``Skill Controller <T>``: the row the herodef lists, by GUID)
@@ -722,6 +742,11 @@ def add_talent(ef: EntityFile, hero_common: EntityFile, talent: str, *, bank: st
         replace_in_slot(ef, ctl, old_icon, icon)
         if show_counter:
             _show_counter(ef, ctl, icon)
+        if tags is None:
+            head = talent.split(None, 1)[0].lower() if talent else ""
+            tags = [_ABILITY_TAGS[head]] if head in _ABILITY_TAGS else []
+        if tags:
+            _set_ability_tags(ef, ctl, tags)
     except EntityEditError as e:
         raise FrameError(f"talent {talent!r}: {e}") from e
     return ctl
@@ -773,6 +798,7 @@ def fill_ultimate(ef: EntityFile, hero_common: EntityFile, name: str, *, bank: s
             state = f"Skill {name}"
             TW.TalentWriter(ef, f"{seed}:{name}", state).state(state, mode=2, flags=TW.PERSISTENT)
             ef.set_ref(ctl, "ref_3", state)
+            _set_ability_tags(ef, ctl, [_ABILITY_TAGS["ultimate"]])
         if icon:
             import re
             found = re.search(rb"[ -~]+?\.png", bytes(ef.objects[ef.component(ctl).index - 1]))

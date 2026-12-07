@@ -597,6 +597,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                       # `set` works whether the copied timer's duration is a
                       # number or a link (the link becomes this number).
                       {"set": f"{tm}.duration", "value": t},
+                      {"set": f"{tm}.count", "value": 1},
                       {"link": f"{tm}.on_tick", "to": st},
                       {"link": f"{tm}.on_end", "to": ""},
                       {"link": f"{tm}.state", "to": ""},
@@ -705,6 +706,15 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                         setv(sp, PROJ_MODEL, key.title(), flag, 1.0)
                         if dur and v is not True:
                             setv(sp, PROJ_MODEL, f"{key.title()} Time", dur, float(v))
+                        if key == "root":
+                            setv(sp, PROJ_MODEL, "Root Id", "Root ID Value", 1, whole=True)
+                if _inherits(ent, b"Hero_Juliet_Spawned_Attack_Base"):
+                    if block.get("damage") is not None:
+                        setv(sp, RICOCHET_BASE, "Juliet Damage", "Damage Multiplier",
+                             float(block["damage"]) * 0.01)
+                    if block.get("stagger") is not None:
+                        setv(sp, RICOCHET_BASE, "Juliet Stagger", "Stagger Multiplier",
+                             float(block["stagger"]))
                 if block.get("ricochet"):
                     if not _inherits(ent, b"Hero_Juliet_Spawned_Attack_Base"):
                         raise KitError(f"kit {slot}: ricochet needs one of Juliet's projectiles "
