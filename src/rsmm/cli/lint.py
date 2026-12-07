@@ -26,6 +26,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import re
 import sys
@@ -1033,7 +1034,8 @@ def _lint_stray_scripts(modname: str, entry: Path) -> tuple[int, int]:
 
 #: Events the loader always emits (dllmain lifecycle), independent of the
 #: RE'd gameplay-event catalog in data/symbols.json.
-_BUILTIN_EVENTS = {"setup", "ready", "tick", "exit"}
+# rsmm:main_tick: hook_input.cpp's ~20 Hz main-thread beat (Input_Poll).
+_BUILTIN_EVENTS = {"setup", "ready", "tick", "exit", "rsmm:main_tick"}
 
 # Derived events: rsmm.lua watches cheap state each tick and republishes the
 # TRANSITIONS, so a mod can say "when a run starts" instead of polling. They
@@ -1050,7 +1052,10 @@ _SDK_PUBLISH_TERNARY = re.compile(
 
 def _sdk_derived_events() -> set[str]:
     """Event names rsmm.lua publishes itself (run:start, menu:enter, ...)."""
-    lua = Path(__file__).resolve().parents[3] / "src" / "loader" / "lib" / "rsmm.lua"
+    # REPO_ROOT, not parents[3]: frozen, this module sits under _internal/
+    # and parents[3] pointed outside the bundle, so every SDK event warned.
+    from rsmm.engine.paths import REPO_ROOT
+    lua = REPO_ROOT / "src" / "loader" / "lib" / "rsmm.lua"
     try:
         text = lua.read_text(encoding="utf-8", errors="ignore")
     except OSError:
@@ -1059,6 +1064,10 @@ def _sdk_derived_events() -> set[str]:
     for a, b in _SDK_PUBLISH_TERNARY.findall(text):
         out.update((a, b))
     return out
+
+#: Mirrors kReservedPrefix in src/loader/src/script_lua.cpp (lua_emit_event).
+_RESERVED_EVENT_PREFIXES = frozenset(
+    ("gameplay:", "ui:", "rsmm:", "hero:", "menu:", "run:", "mods:"))
 
 _RE_ON = re.compile(r"""R\.on\(\s*['"]([^'"]+)['"]""")
 _RE_ENGINE = re.compile(r"""R\.engine\.(?:call|resolve)\(\s*['"]([^'"]+)['"]""")
@@ -1345,6 +1354,16 @@ def _lint_lua_api(modname: str, entry: Path) -> tuple[int, int]:
             # "ui:press" is the native-UI button bridge (hook_ui.cpp,
             # RSMM_ENABLE_UI_HOOK) — loader-emitted, not in the symbol map.
             if ev == "*" or ev.startswith(("gameplay:", "ui:")):
+                continue
+            # "<mod>:<name>" is a mod's own R.emit event. The loader refuses
+            # R.emit under its reserved prefixes (script_lua.cpp
+            # kReservedPrefix), so any other namespace can only come from a
+            # mod and is not ours to call unknown — unless the namespace is a
+            # near-miss of a reserved one ("uii:press"), which is a typo.
+            ns, sep, _ = ev.partition(":")
+            if (sep and f"{ns}:" not in _RESERVED_EVENT_PREFIXES
+                    and not difflib.get_close_matches(
+                        ns, [p[:-1] for p in _RESERVED_EVENT_PREFIXES], cutoff=0.75)):
                 continue
             if ev not in events:
                 hint = (f"— unknown event (known: {', '.join(sorted(events))}); "
