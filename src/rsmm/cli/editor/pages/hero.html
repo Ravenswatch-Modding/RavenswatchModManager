@@ -638,7 +638,7 @@ function nested(obj, k, sp) {
     title: (st, n) => `Step ${n + 1}` + (st.hit_at !== undefined ? ` · hit at ${st.hit_at} s` : ""),
     body: (st) => record(st, S.schema.keys.combo, SPEC.combo, { always: ["clip", "hit_at", "hits"] }),
     make: () => ({ clip: "", hit_at: 0.3, link_at: 0.4, exit_at: 0.5, hits: [{ radius: 2.5, damage: 140 }] }),
-    add: "+ combo step", max: S.schema.combo.max });
+    add: "+ combo step" });
   if (sp.t === "list") return list(obj[k], { title: sp.title || (() => "item"),
     body: (x) => record(x, S.schema.keys[sp.of === "buff" ? "buff" : sp.of], SPEC[sp.of], { always: sp.of === "buff" ? ["stat", "value", "seconds"] : sp.of === "action" ? ["on"] : [] }),
     make: () => sp.of === "buff" ? { stat: "", value: "+10%", seconds: 5 } : sp.of === "action" ? { on: "power" } : {}, add: "+ " + sp.of });
@@ -1279,7 +1279,7 @@ function buttonsCard() {
       el("div", { class: "add" },
         el("button", { type: "button", class: "primary", text: "Write it from data", onclick: () => {
           ab[slot] = slot === "attack"
-            ? { cooldown: 0.1, combo: [{ clip: "", hit_at: 0.3, link_at: 0.4, exit_at: 0.5, hits: [{ radius: 2.5, damage: 140 }] },
+            ? { combo: [{ clip: "", hit_at: 0.3, link_at: 0.4, exit_at: 0.5, hits: [{ radius: 2.5, damage: 140 }] },
                 { clip: "", hit_at: 0.3, link_at: 0.4, exit_at: 0.5, hits: [{ radius: 2.8, damage: 180 }] }] }
             : { clip: "", cooldown: slot.startsWith("ultimate") ? 60 : 6, hits: [{ at: 0.4, radius: 3, damage: 200 }] };
           changed(); draw(); } }),
@@ -1294,10 +1294,10 @@ function buttonsCard() {
   if (slot !== "attack") hide.push("combo");
   keys = keys.filter(k => !hide.includes(k) || k in b);
   const always = isTpl ? ["template", "name", "description", "cooldown"]
-    : b.combo ? ["name", "description", "icon", "cooldown", "combo"] : ["name", "description", "icon", "clip", "cooldown", "hits"];
+    : b.combo ? ["name", "description", "icon", "combo"] : ["name", "description", "icon", "clip", "cooldown", "hits"];
   kids.push(el("p", { class: "lead", text: isTpl
       ? "Lent whole: the donor's states, timing, effects and hit logic, exactly as the game plays them. Tune it with values (its parts' numbers) and clips."
-      : slot === "attack" ? "The basic attack as shipped heroes build it: a combo of 2–4 steps, each its own clip whose timeline lands the hit, opens the next press and lets the hero move again."
+      : slot === "attack" ? `A combo takes at least ${S.schema.combo.min} steps. Set each step's hit, link, and exit times on its clip. Use the last step's exit time to delay a restart.`
       : "A clip, how long it holds the hero, its cooldown, and hits: bursts of radius m around the hero at set times. Steps add projectiles, ground hits, heals and summons on a timeline." }),
     record(b, keys, SPEC.button, { always }),
     el("div", { class: "add" },

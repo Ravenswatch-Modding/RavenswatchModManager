@@ -2594,10 +2594,11 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     entities = {main_ref: main, fx_ref: fx}
     # its resource's gauge: a life bar of its own reading the hero's parts
     life_bar_refs: set[str] = set()
-    for res in resources:
+    for res, spec in resources.items():
         try:
             ref = HR.life_bar_ref(scope)
-            entities[ref] = HR.life_bar(read, scope, main_ref, main, res)
+            entities[ref] = HR.life_bar(read, scope, main_ref, main, res,
+                                        color=spec.color, show_value=spec.show_value)
         except HR.ResourceError as e:
             raise ContentError(f"hero {hid}: frame.resources.{res}: {e}") from e
         life_bar_refs.add(ref)
