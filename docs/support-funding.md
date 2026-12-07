@@ -29,10 +29,10 @@ The total updates itself. A Stripe webhook tells the API about every payment, re
 Set up one webhook, in live mode, for production. The API reads one key and one signing secret, so a test-mode destination on the same URL would fail its signature check, and test keys there would mix test payments into the real total. To test the webhook with test keys, use an API deployment that has its own database, so test totals never reach the production table.
 
 1. Apply `packages/db/drizzle/0012_add_support_funding.sql` to the database before the API that uses it deploys.
-2. In Stripe, go to **Developers → Webhooks → Add destination**. Use `https://api.rsmm.me/api/support/stripe-webhook` and select `charge.succeeded`, `charge.refunded`, `charge.refund.updated`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated`.
+2. In Stripe, go to **Developers → Webhooks** and create or edit the live destination at `https://api.rsmm.me/api/support/stripe-webhook`. Select `charge.succeeded`, `charge.updated`, `charge.refunded`, `charge.refund.updated`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn`, and `charge.dispute.funds_reinstated`. `charge.updated` triggers a recount only when Stripe attaches the balance entry after asynchronous capture. [Stripe asynchronous capture](https://docs.stripe.com/payments/payment-intents/asynchronous-capture)
 3. In the **API** Vercel project, set `RSMM_STRIPE_SECRET_KEY` to a restricted key with Balance read, and `RSMM_STRIPE_WEBHOOK_SECRET` to the destination's signing secret (`whsec_...`).
 
-The website reads the total from the API's `/api/support/progress`. If the API has no total for the year, it shows `RSMM_FUNDING_SNAPSHOT` when set, otherwise "The first funding update is pending."
+The website reads the total from the API's `/api/support/progress`. After checkout, the Support page checks up to four times for a changed total without reloading. These checks use a five-second cache. Other visitors and the desktop sidebar continue to use the usual cached snapshot. If the API has no total for the year, the site shows `RSMM_FUNDING_SNAPSHOT` when set, otherwise "The first funding update is pending."
 
 The desktop sidebar reads the same public snapshot from `/support/progress`. The card appears in the expanded sidebar when the website returns valid progress. Deploy the website endpoint before distributing the desktop change.
 

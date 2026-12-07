@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { env, supportFundingConfigured } from '../env.js';
 import { errString, log } from '../logger.js';
 import { keepAlive } from '../scan-worker.js';
+import { fundingRecountReason } from '../stripe-funding-event.js';
 import { verifyStripeSignature } from '../stripe-signature.js';
 import type { AppEnv } from '../types.js';
 
@@ -20,17 +21,6 @@ const RECEIPT_CATEGORIES = new Set([
   'charge_failure',
   'refund_failure',
   'partial_capture_reversal',
-]);
-
-// Events that change the year's net total. Wallets such as Alipay and WeChat
-// Pay settle asynchronously; their charge.succeeded fires once the money is in.
-const FUNDING_EVENTS = new Set([
-  'charge.succeeded',
-  'charge.refunded',
-  'charge.refund.updated',
-  'charge.dispute.closed',
-  'charge.dispute.funds_withdrawn',
-  'charge.dispute.funds_reinstated',
 ]);
 
 // Currencies Stripe counts in whole units rather than hundredths.
@@ -188,15 +178,15 @@ supportRouter.post('/stripe-webhook', async (c) => {
   if (!verifyStripeSignature(body, signature, env.stripe.webhookSecret)) {
     return c.json({ error: 'bad signature' }, 400);
   }
-  let type = '';
+  let reason: string | undefined;
   try {
-    type = (JSON.parse(body) as { type?: unknown }).type as string;
+    reason = fundingRecountReason(JSON.parse(body));
   } catch {
     return c.json({ error: 'bad body' }, 400);
   }
   // Reply at once: Stripe gives up on slow webhooks, and a recount can take
   // a while. A failed recount is caught up by the cron within the hour.
-  if (FUNDING_EVENTS.has(type)) scheduleSupportRecount(type);
+  if (reason) scheduleSupportRecount(reason);
   return c.json({ received: true });
 });
 
@@ -210,6 +200,6 @@ supportRouter.get('/progress', async (c) => {
     .from(schema.supportFunding)
     .where(eq(schema.supportFunding.year, new Date().getUTCFullYear()))
     .limit(1);
-  c.header('Cache-Control', 'public, max-age=300');
+  c.header('Cache-Control', `public, max-age=${c.req.query('refresh') === '1' ? 5 : 300}`);
   return c.json(row ?? null);
 });

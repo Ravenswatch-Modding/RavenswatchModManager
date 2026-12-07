@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { fundingRecountReason } from '../src/stripe-funding-event.js';
 import { verifyStripeSignature } from '../src/stripe-signature.js';
 
 const secret = 'whsec_test';
@@ -26,5 +27,30 @@ describe('verifyStripeSignature', () => {
     );
     expect(verifyStripeSignature(body, '', secret, now)).toBe(false);
     expect(verifyStripeSignature(body, `t=${now},v1=zz`, secret, now)).toBe(false);
+  });
+});
+
+describe('funding recount events', () => {
+  it('recounts when an asynchronous charge gains a balance transaction', () => {
+    expect(
+      fundingRecountReason({
+        type: 'charge.updated',
+        data: {
+          previous_attributes: { balance_transaction: null },
+          object: { balance_transaction: 'txn_checkout' },
+        },
+      }),
+    ).toBe('charge.updated');
+  });
+
+  it('ignores unrelated charge updates and keeps payment and refund events', () => {
+    expect(
+      fundingRecountReason({
+        type: 'charge.updated',
+        data: { object: { balance_transaction: 'txn_existing' } },
+      }),
+    ).toBeUndefined();
+    expect(fundingRecountReason({ type: 'charge.succeeded' })).toBe('charge.succeeded');
+    expect(fundingRecountReason({ type: 'charge.refunded' })).toBe('charge.refunded');
   });
 });

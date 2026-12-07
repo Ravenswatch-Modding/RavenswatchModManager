@@ -50,7 +50,10 @@ export default async function SupportReturn({
       {result === 'paid' ? <MarkSupporter /> : null}
       <h1 className="font-display text-3xl text-parchment sm:text-4xl">{copy[0]}</h1>
       <p className="text-muted-foreground">{copy[1]}</p>
-      <a href="/support" className="underline underline-offset-2">
+      <a
+        href={result === 'unconfirmed' ? '/support' : '/support?refresh=1'}
+        className="underline underline-offset-2"
+      >
         Back to Support
       </a>
     </main>

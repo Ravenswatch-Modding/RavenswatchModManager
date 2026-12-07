@@ -25,10 +25,11 @@ export type FundingSnapshot = {
 };
 
 /** Total kept in the database by the API's Stripe webhook. Null when unavailable. */
-async function storedFundingSnapshot(): Promise<FundingSnapshot | null> {
+async function storedFundingSnapshot(refresh: boolean): Promise<FundingSnapshot | null> {
   try {
-    const response = await fetch(`${getApiUrl()}/api/support/progress`, {
-      next: { revalidate: 300 },
+    const query = refresh ? '?refresh=1' : '';
+    const response = await fetch(`${getApiUrl()}/api/support/progress${query}`, {
+      next: { revalidate: refresh ? 5 : 300 },
       // Short: the Support page and /support/progress wait on this while they render.
       signal: AbortSignal.timeout(3_000),
     });
@@ -40,8 +41,8 @@ async function storedFundingSnapshot(): Promise<FundingSnapshot | null> {
 }
 
 /** The stored total, or the manual RSMM_FUNDING_SNAPSHOT when the API has none. */
-export async function fundingSnapshot(): Promise<FundingSnapshot | null> {
-  return (await storedFundingSnapshot()) ?? configuredFundingSnapshot();
+export async function fundingSnapshot(refresh = false): Promise<FundingSnapshot | null> {
+  return (await storedFundingSnapshot(refresh)) ?? configuredFundingSnapshot();
 }
 
 /** Latest verified net receipts in USD for the calendar year of `asOf`. */
@@ -57,7 +58,7 @@ function configuredFundingSnapshot(): FundingSnapshot | null {
   }
 }
 
-function parseSnapshot(data: unknown): FundingSnapshot | null {
+export function parseSnapshot(data: unknown): FundingSnapshot | null {
   if (typeof data !== 'object' || data === null || !('receivedCents' in data) || !('asOf' in data))
     return null;
 

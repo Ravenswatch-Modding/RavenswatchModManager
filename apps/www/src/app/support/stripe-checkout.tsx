@@ -5,6 +5,7 @@ import Script from 'next/script';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { type SupportMethod, maxSupportAmount, supportAmounts } from '../../lib/support-options';
 import { markSupporter } from '../components/funding-strip';
+import { useFundingProgress } from './funding-progress';
 
 type StripeCheckout = {
   mount: (container: HTMLElement) => void;
@@ -41,6 +42,7 @@ export function StripeSupportCheckout({
   /** Monthly is offered only when supporters have a portal link to cancel it. */
   monthlyEnabled: boolean;
 }) {
+  const { refresh } = useFundingProgress();
   const [ready, setReady] = useState(false);
   const [scriptError, setScriptError] = useState(false);
   const [frequency, setFrequency] = useState<'once' | 'monthly'>('once');
@@ -118,6 +120,7 @@ export function StripeSupportCheckout({
           checkout.current = null;
           markSupporter();
           setStatus('complete');
+          refresh();
         },
       });
       if (controller.signal.aborted || !mount.current) {
