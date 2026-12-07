@@ -823,6 +823,11 @@ def _lint_content(modname: str, blocks: list[dict],
                       f"{SK.hud_kind(c)!r}; a HUD value below 0 reaches no icon step "
                       "at threshold 0.0, so the icon may never show")
                 warns += 1
+        if kind == "shop":
+            from rsmm.sdk.kinds import shops as SHK
+            for msg in SHK.validate(c, mod_root=mod_root):
+                print(f"  {_T_FAIL} {mod_s}: {where}: {msg}")
+                errs += 1
         conf = content_confidence(str(kind), c)
         if conf == "confirmed":
             continue
