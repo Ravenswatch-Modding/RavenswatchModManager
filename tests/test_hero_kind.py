@@ -2092,14 +2092,13 @@ def test_a_scratch_hero_takes_what_a_shipped_hero_has(tmp_path):
     assert next(f.text for f in EF.fields(listener) if f.name == "listener") == "'Trait'"
 
 
-def test_a_combo_is_two_to_eight_steps_and_root_motion_is_checked():
+def test_a_combo_is_at_least_two_steps_and_root_motion_is_checked():
     from rsmm.engine import hero_ability as HA
     step = {"clip": "x.fbx", "hits": [{"radius": 2}]}
-    for n in (1, 9):
-        with pytest.raises(HA.AbilityError, match="2 to 8 steps"):
-            HA.Ability.parse("attack", {"combo": [step] * n})
+    with pytest.raises(HA.AbilityError, match="at least 2 steps"):
+        HA.Ability.parse("attack", {"combo": [step]})
     assert len(HA.Ability.parse("attack", {"combo": [step] * 4}).combo) == 4
-    assert len(HA.Ability.parse("attack", {"combo": [step] * 8, "cooldown": 0}).combo) == 8
+    assert len(HA.Ability.parse("attack", {"combo": [step] * 12, "cooldown": 0}).combo) == 12
     for bad in (-1, 9, True, "1"):
         with pytest.raises(HA.AbilityError, match="root_motion is"):
             HA.Ability.parse("power", {"clip": "x.fbx", "root_motion": bad})

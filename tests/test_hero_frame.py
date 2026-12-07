@@ -765,17 +765,17 @@ def test_the_basic_attack_is_a_combo_of_the_heros_own():
                 t[key] = struct.unpack_from("<f", b, 4)[0]
     assert t == pytest.approx({b"Step 1 Hit 1": 0.3, b"COMBO_LINK": 0.4, b"ABILITY_EXIT": 0.5,
                                b"Attack Ability Sound Step 1": 0.0})
-    with pytest.raises(HA.AbilityError, match="2 to 8 steps"):
+    with pytest.raises(HA.AbilityError, match="at least 2 steps"):
         HA.Ability.parse("attack", {"combo": [{"clip": clip, "hits": [{}]}]})
 
 
 @needs_corpus
 @needs_install
-@pytest.mark.parametrize("steps", [4, 5])
-def test_combo_supports_four_and_five_steps_and_step_timings(steps):
+@pytest.mark.parametrize("steps", [4, 5, 10])
+def test_combo_supports_extra_steps_and_step_timings(steps):
     """Steps past COMBO_STEPS clone step 2's entry rather than indexing by
-    current count (which failed at 4 steps with #202), and COMBO_MAX allows
-    five-step combos (#565, #566)."""
+    current count (which failed at 4 steps with #202), and combos have no
+    upper step cap (#565, #566)."""
     import re
     import struct
 

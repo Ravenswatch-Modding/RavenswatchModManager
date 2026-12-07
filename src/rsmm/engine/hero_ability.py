@@ -276,10 +276,10 @@ class Ability:
         if combo:
             if slot != "attack":
                 raise AbilityError(f"ability {slot}: combo is for the basic attack")
-            if not isinstance(combo, list) or not COMBO_STEPS <= len(combo) <= COMBO_MAX \
+            if not isinstance(combo, list) or len(combo) < COMBO_STEPS \
                     or not all(isinstance(st, dict) for st in combo):
-                raise AbilityError(f"ability {slot}: combo is a list of {COMBO_STEPS} to "
-                                   f"{COMBO_MAX} steps")
+                raise AbilityError(f"ability {slot}: combo is a list of at least "
+                                   f"{COMBO_STEPS} steps")
             for n, st in enumerate(combo, 1):
                 if set(st) - COMBO_STEP_KEYS or not st.get("clip"):
                     raise AbilityError(f"ability {slot}: combo step {n} is {{ clip, "
@@ -1104,12 +1104,12 @@ def _bisect_state(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, ctl: 
 #: next press chains) and ABILITY_EXIT (when he may move again).
 COMBO_DONOR = ("Heroes\\Hero_Geppetto\\Hero_Geppetto.entity.ot", "Hero_Geppetto", "Basic Ability")
 COMBO_STEPS = 2
-#: Longer combos: each further step is a copy of the layout's LAST step (its
-#: state, clip selector, clip and animatic) and of the combo's last entry,
-#: re-pointed at that copy. A combo's entries are a plain list (``bytes_4``:
-#: count + entry ids, each entry naming its step state), and a third entry
-#: added this way ran in game on a clone of Scarlet's wolf (Blood Wolf 0.1).
-COMBO_MAX = 8
+# Longer combos: each further step is a copy of the layout's LAST step (its
+# state, clip selector, clip and animatic) and of the combo's last entry,
+# re-pointed at that copy. A combo's entries are a plain list (``bytes_4``:
+# count + entry ids, each entry naming its step state), and a third entry
+# added this way ran in game on a clone of Scarlet's wolf (Blood Wolf 0.1).
+
 #: How long a combo step must keep playing after its exit for the next press
 #: to chain (shipped steps keep 1-3 s; the shortest tail is Geppetto's step 2,
 #: 1.07 s).

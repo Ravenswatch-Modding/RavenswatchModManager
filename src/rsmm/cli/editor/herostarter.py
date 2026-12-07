@@ -609,12 +609,12 @@ def recreate(req: Request) -> dict:
     prefix = own["attack1"].rsplit("\\", 1)[-1].split("_", 1)[0] if own.get("attack1") else ""
     chain = sorted(p for p in rig_clips["clips"]
                    if re.search(r"BasicAttack_?0?\d\b", p) and not _NOT_A_MOVE.search(p)
-                   and p.rsplit("\\", 1)[-1].startswith(prefix + "_"))[:HA.COMBO_MAX]
+                   and p.rsplit("\\", 1)[-1].startswith(prefix + "_"))
     if len(chain) >= HA.COMBO_STEPS:
-        damage = [140, 160, 200, 260][:len(chain)]
+        damage = [140, 160, 200, 260]
         frame["abilities"]["attack"]["combo"] = [
-            combo_step(c, 2.5 + 0.2 * n, d)
-            for n, (c, d) in enumerate(zip(chain, damage, strict=True))]
+            combo_step(c, 2.5 + 0.2 * n, damage[min(n, len(damage) - 1)])
+            for n, c in enumerate(chain)]
 
     # Every move it plays, written out as its own clip; the buttons play those.
     here = mesh.rsplit("\\", 1)[0]

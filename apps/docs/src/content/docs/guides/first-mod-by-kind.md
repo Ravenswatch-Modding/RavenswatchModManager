@@ -1932,7 +1932,7 @@ what every shipped hero fills in the shared hero base; all unproven in game
 
 ```toml
 [content.frame.abilities.attack]
-combo = [                     # two to eight steps
+combo = [                     # two or more steps
   { clip = "anim:Claw1", hit_at = 0.15, link_at = 0.25, exit_at = 0.35, hits = [ { radius = 2.8, damage = 150 } ] },
   { clip = "anim:Claw2", hit_at = 0.25, link_at = 0.45, exit_at = 0.55, hits = [ { radius = 2.8, damage = 150 } ] },
   { clip = "anim:Finisher", hit_at = 0.3, exit_at = 0.9, duration = 1.4, hits = [ { radius = 3.2, damage = 180, status = "Bleed" } ] },
