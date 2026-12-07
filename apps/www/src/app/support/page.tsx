@@ -109,6 +109,7 @@ export default async function SupportPage() {
                   publishableKey={checkout.publishableKey}
                   cnyAmount={checkout.cnyAmount}
                   paypalEnabled={checkout.paypalEnabled}
+                  monthlyEnabled={checkout.billingPortalUrl !== null}
                 />
                 {checkout.billingPortalUrl ? (
                   <a

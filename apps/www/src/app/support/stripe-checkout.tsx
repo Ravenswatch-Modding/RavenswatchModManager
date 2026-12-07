@@ -33,10 +33,13 @@ export function StripeSupportCheckout({
   publishableKey,
   cnyAmount,
   paypalEnabled,
+  monthlyEnabled,
 }: {
   publishableKey: string;
   cnyAmount: number | null;
   paypalEnabled: boolean;
+  /** Monthly is offered only when supporters have a portal link to cancel it. */
+  monthlyEnabled: boolean;
 }) {
   const [ready, setReady] = useState(false);
   const [scriptError, setScriptError] = useState(false);
@@ -152,7 +155,7 @@ export function StripeSupportCheckout({
       />
       {status === 'select' ? (
         <form onSubmit={begin} className="space-y-4">
-          <fieldset disabled={!ready}>
+          <fieldset disabled={!ready} hidden={!monthlyEnabled}>
             <legend className="sr-only">Contribution frequency</legend>
             <div className="grid grid-cols-2 gap-1 rounded-lg bg-background/70 p-1">
               {(['once', 'monthly'] as const).map((option) => (

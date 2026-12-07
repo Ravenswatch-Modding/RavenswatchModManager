@@ -265,9 +265,10 @@ export default function TermsPage() {
         </p>
         <p>
           You can support the running costs with a voluntary contribution on the{' '}
-          <Link href="/support" className={link}>
+          {/* A full page load, so checkout gets the Support page's own security headers. */}
+          <a href="/support" className={link}>
             Support page
-          </Link>
+          </a>
           . A contribution is a gift: you get no goods, services, features or other rights in
           return, and RSMM is not a registered charity, so contributions are not tax deductible.
           Payment is handled by Stripe under its own terms. You can cancel a monthly contribution at

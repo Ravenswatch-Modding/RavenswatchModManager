@@ -22,6 +22,7 @@ import { meRouter } from './routes/me.js';
 import { modModerationRouter } from './routes/mod-moderation.js';
 import { moderationRouter } from './routes/moderation.js';
 import { modsRouter } from './routes/mods.js';
+import { supportRouter } from './routes/support.js';
 import { telemetryRouter } from './routes/telemetry.js';
 import { usersRouter } from './routes/users.js';
 import type { AppEnv } from './types.js';
@@ -290,6 +291,9 @@ app.get('/api/auth-config', (c) =>
 // Scheduled scan-queue drain (Vercel Cron → Bearer CRON_SECRET). Self-gates on
 // the secret; no session/cookie involved.
 app.route('/api/cron', cronRouter);
+
+// Hosting-support total: Stripe webhook (signature-checked) and public read.
+app.route('/api/support', supportRouter);
 
 // Review-email unsubscribe link. GET is the link in the mail body, POST is the
 // mail client's RFC 8058 one-click (List-Unsubscribe-Post). Token is an HMAC of

@@ -29,6 +29,7 @@ export async function POST(request: Request) {
     (plan !== 'once' && !monthly) ||
     (method !== 'card' && method !== 'paypal' && !china) ||
     (method !== 'card' && monthly) ||
+    (monthly && !config.billingPortalUrl) ||
     (method === 'paypal' && !config.paypalEnabled) ||
     minimum === null ||
     typeof amountCents !== 'number' ||

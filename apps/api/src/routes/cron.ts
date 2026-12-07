@@ -2,10 +2,11 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { getDb, schema } from '@rsmm/db';
 import { lt } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { cronConfigured, env } from '../env.js';
+import { cronConfigured, env, supportFundingConfigured } from '../env.js';
 import { errString, log } from '../logger.js';
 import { drainBatch } from '../scan-service.js';
 import type { AppEnv } from '../types.js';
+import { syncSupportFunding } from './support.js';
 
 export const cronRouter = new Hono<AppEnv>();
 
@@ -127,6 +128,15 @@ cronRouter.get('/scan-drain', async (c) => {
     if (sessions) log.info('cron session purge', { deleted: sessions });
   } catch (err) {
     log.error('cron session purge failed', { err: errString(err) });
+  }
+
+  // Hourly recount of the hosting-support total, in case a webhook was missed.
+  if (supportFundingConfigured() && new Date().getUTCMinutes() < 10) {
+    try {
+      await syncSupportFunding();
+    } catch (err) {
+      log.error('cron support funding sync failed', { err: errString(err) });
+    }
   }
 
   try {
