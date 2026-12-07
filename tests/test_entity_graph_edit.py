@@ -366,3 +366,22 @@ def test_a_link_to_an_override_part_carries_the_guid_it_overrides():
     ef = EE.EntityFile(raw, "Hero_Piper")
     ef.set_ref("Piper PHYSIC", "ref_5", "Mesh Skeleton")
     assert ef.to_bytes() == raw
+
+
+@needs
+def test_accessors_know_an_override_part_by_the_guid_it_overrides():
+    """A value picker links an override part by the GUID it overrides, so the
+    accessor tables must answer for that GUID too, or repointing a picker at
+    one raises "no value picker in this file reads a None"."""
+    from rsmm.engine import cooked
+    from rsmm.engine import entity_append as EA
+    from rsmm.engine import entity_graph as EG
+
+    raw = corpus.read(PIPER)
+    acc = EA._Accessors(cooked.parse(raw))
+    overrides = [c for c in EG.parse(raw, "Hero_Piper").components
+                 if c.override is not None and any(c.override.guid)]
+    assert overrides
+    for c in overrides:
+        assert acc.cls_of[c.override.guid] == c.cls
+        assert acc.value_type(c.override.guid) == acc.value_type(c.guid)
