@@ -1054,7 +1054,7 @@ The shop screen shows two of each tier's three offers (the offer, the copy
 offer and the random magical object), so all three are slots you can fill.
 `medium_object` and `major_object` ship with no item list — they sell a random
 magical object of the listed rarities — and giving one `items` makes it sell
-those instead (its weights switch to `powerup`, the only quality they have).
+those instead (its weights switch to match the chosen items' qualities).
 
 A slot whose list differs from the game's gets its own pool tag
 (`RSMM_Shop_minor`), and each chosen item gets that tag appended to its flags.
@@ -1068,8 +1068,9 @@ divide by zero). The `shop` kind refuses a Minor `count` below 2 and a Minor
 pool with fewer than two items, from `slots`, `offers` or a config grid alike.
 Give the editor's Minor section `count = { min = 2, … }` so it never offers the
 value in the first place.
-::: Only powerups that carry flags of their own qualify (45 of them),
-and a `*_duplicate` slot only takes the powerups that copy an object.
+::: Every catalogued magical object (Common through Cursed) and every powerup
+that carries flags of its own qualifies, and a `*_duplicate` slot only takes
+the powerups that copy an object.
 
 **Editing it from a config screen instead.** Point the shop at an
 [`item-grid`](#editors-for-lists-of-game-items-item-grid) field backed by the
