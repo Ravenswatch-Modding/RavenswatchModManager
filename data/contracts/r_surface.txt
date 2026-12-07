@@ -224,6 +224,7 @@ R.entity.hp_frac
 R.entity.invalidate_capture
 R.entity.max_hp
 R.entity.ready
+R.entity.send
 R.entity.value
 R.events
 R.events.category

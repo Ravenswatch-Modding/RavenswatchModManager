@@ -1507,6 +1507,10 @@ it is stamped by the loader, so it can be trusted. **Only `"gameplay"` handlers
 run on the game's main thread**; anything else must route engine-mutating work
 through `R.schedule.next_main` (see [the thread model](/reverse-engineering/event-systems/)).
 
+`run:end` normally carries the analytics `run_end` fields. A run left by quitting
+to the main menu gets no `run_end`; it is closed at the next `run:start` instead,
+with `reason = "menu"`. `R.run.active()` is already false in the main menu.
+
 **150 gameplay events are catalogued** — mined out of the shipped exe by
 `tools/mine_event_names.py` and browsable without launching anything:
 
@@ -1897,6 +1901,22 @@ switches cameras. Pass `{ all = false }` to write the default camera only.
 
 `R.camera.FIELDS[name].proven` says whether a field has been checked in game;
 yaw, distance and look_offset have.
+
+`R.camera.get("fov")` returns `nil, reason` on the default camera: its FOV comes
+from the linked "Camera FOV Operation" value, not from the number in the record.
+
+The default camera, measured against six on-screen markers by the RW Mod Studio
+authors (0.3 to 0.4 px error): yaw 45°, pitch 54°, distance 33, look_offset 1,
+vertical FOV 31°. With the look-at point `L` (the hero's position moved by
+look_offset toward the camera):
+
+```
+eye     = L + distance * (cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw))
+forward = normalize(L - eye),  up = (0, 1, 0),  right = forward × up   (right-handed)
+```
+
+That agrees with the view function the SDK reads (`rsmm/camera.lua`). It is a
+fit of the projection. It doesn't prove the writes that `proven` tracks.
 
 ### Camera zoom (`R.camera.zoom`)
 

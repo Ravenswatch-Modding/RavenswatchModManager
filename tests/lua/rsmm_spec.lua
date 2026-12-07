@@ -794,6 +794,20 @@ do
     check(R.stat.modify("attack_power", 1, nil, { route = "bogus" }) == false,
           "an unknown route is refused")
 
+    -- local_only: no hero flagged as THIS machine's = refuse, on either
+    -- route, rather than fall back to whichever hero was captured (an ally
+    -- in co-op: MoreChoices granted the host AND the friend, 2026-11-07).
+    local real_hero = R.entity.hero
+    R.entity.hero = function(o)
+        if type(o) == "table" and o.local_only then return nil end
+        return real_hero(o)
+    end
+    before = R.stat.get("attack_power")
+    check(R.stat.modify("attack_power", 1, nil, { route = "direct", local_only = true }) == false,
+          "local_only refuses when no hero is provably local")
+    check(about(R.stat.get("attack_power"), before), "...and changes nothing")
+    R.entity.hero = real_hero
+
     -- int-kind stat rides the same union inline slot.
     check(R.stat.modify("dream_shards", 100, nil, { route = "direct" }) == true, "int-kind modify should apply")
 
@@ -1470,6 +1484,26 @@ do
     check(R.ability.add_charge("trait") == true and sent.i == 1, "add_charge defaults to one")
     check(R.ability.remove_charge("basic") == true and sent.name == "REMOVE_BASIC_CHARGE",
           "remove_charge names the slot")
+
+    -- R.entity.send: a mod's OWN event into the local hero, on the main pump.
+    dispatched, sent = false, nil
+    check(R.entity.send("MY_BLUEPRINT_EVENT", { value = 3 }) == true, "entity.send queues")
+    check(not dispatched, "...and does not dispatch off the main thread")
+    R.schedule._main_tick()
+    check(sent and sent.disp == DISP and sent.name == "MY_BLUEPRINT_EVENT",
+          "...then dispatches on the main pump, to the hero dispatcher")
+    check(sent.type == 1 and sent.i == 3, "...an integer value goes as int")
+    R.entity.send("MY_BLUEPRINT_EVENT"); R.schedule._main_tick()
+    check(sent.type == 2 and sent.b == 1, "...no value = bool true")
+    R.entity.send("MY_BLUEPRINT_EVENT", { value = 0.5 }); R.schedule._main_tick()
+    check(sent.type == 0 and about(sent.f, 0.5), "...a float goes as f32")
+    for _, bad in ipairs({ { "CLEAR_CD" }, { "has space" }, { 7 },
+                           { "OK", { value = "x" } }, { "OK", { entity = 0x10 } } }) do
+        dispatched = false
+        check(R.entity.send(bad[1], bad[2]) == false, "entity.send refuses " .. tostring(bad[1]))
+        R.schedule._main_tick()
+        check(not dispatched, "...without reaching the engine")
+    end
     for _, bad in ipairs({
         { "reset_cooldown", "wings" }, { "reduce_cooldown", 0 }, { "reduce_cooldown", -1 },
         { "reduce_cooldown", "2" }, { "add_charge", nil, 1 }, { "add_charge", "dash", 0 },
@@ -2160,6 +2194,13 @@ do
     R.schedule._main_tick()
     check(main_ran, "next_main runs on the main-thread pump")
 
+    -- The idle heartbeat drains it too: with the player standing still no
+    -- gameplay event arrives, and respawn timers waited for the hero to move.
+    local idle_ran = false
+    R.schedule.next_main(function() idle_ran = true end)
+    fire("rsmm:main_tick", {})
+    check(idle_ran, "rsmm:main_tick (the input-poll beat) drains next_main")
+
     -- The main pump is not re-entered: main work that dispatches on the bus
     -- reaches _main_tick synchronously, and a repeater still due re-fired
     -- itself 66 times in one frame (an item grant, 2026-10-01).
@@ -2562,6 +2603,23 @@ do
     check(#log == before + 2 and log[#log][1] == "run:end",
           "run:end fires once per run")
     check(R.run.active() == false, "R.run.active() false after the run")
+
+    -- Quit to the main menu: no run_end arrives. The next run_start must
+    -- still publish run:start, after closing the abandoned run.
+    before = #log
+    fire("run_start")
+    in_main_menu = true;  fire("tick")
+    check(R.run.active() == false, "R.run.active() false back in the main menu")
+    in_main_menu = false; fire("tick")
+    fire("run_start")
+    check(log[#log][1] == "run:start", "run:start fires after a quit to menu")
+    local ended = false
+    for i = before + 1, #log do
+        if log[i][1] == "run:end" and log[i][2].reason == "menu" then ended = true end
+    end
+    check(ended, "the abandoned run is closed with run:end{reason='menu'}")
+    check(R.run.active() == true, "and the new run is active")
+    fire("run_end")
 
     for _, id in ipairs(subs) do R.off(id) end
 end
@@ -2999,16 +3057,25 @@ do
     for k, v in pairs(shared) do saved_shared[k] = v end
 
     local OFF = 0x520                       -- deliberately NOT the old 0x4d8
+    -- The captured hero is the CONTROLLER; the dispatcher lives in its owning
+    -- oCEntity ([controller + 8]), a SEPARATE allocation. Modelling the two as
+    -- one object is what let `disp - controller` pass here and fail in co-op.
+    local ENT_OF, IS_ENT = {}, {}
+    local real_rtti = Rd.rtti.name
+    Rd.rtti.name = function(p) if IS_ENT[p] then return "oCEntity" end return real_rtti(p) end
     local function hero_at(addr)
         I.write_f32(addr + 0x15e8, 50.0)    -- hp
         I.write_f32(addr + 0x15ec, 100.0)   -- max hp
         I.write_u64(addr + 0x1dc0, 0x12340000)
-        I.write_u64(addr + 8, 0x13000000)   -- component store
+        local ent = addr + 0x300000         -- below/above: not a fixed delta
+        I.write_u64(addr + 8, ent)          -- controller -> owning entity
+        I.write_u64(ent + 8, 0x13000000)    -- entity's component store
         I.write_u64(0x13000000, 0x13000100)
+        ENT_OF[addr], IS_ENT[ent] = ent, true
         return addr
     end
     local function dispatcher_for(hero)
-        local d = hero + OFF
+        local d = ENT_OF[hero] + OFF
         I.write_u64(d, 0x140f00000)         -- vtable inside the image
         return d
     end
@@ -3032,8 +3099,9 @@ do
     fire("gameplay:COMBO_LINK", { source = "gameplay",
         dispatcher = string.format("0x%x", dispatcher_for(h2)) })
     check(#asked > 0, "a second, independent hero corroborates the offset")
-    check(asked[#asked] == h2,
-          "the derived entity is disp-off, i.e. the hero — not hero+0x4d8")
+    check(asked[#asked] == ENT_OF[h2],
+          "the derived entity is disp-off, i.e. the hero's ENTITY — not its controller")
+    Rd.rtti.name = real_rtti
 
     for k in pairs(shared) do shared[k] = nil end
     for k, v in pairs(saved_shared) do shared[k] = v end
@@ -6600,13 +6668,21 @@ do
 
     local OFF = 0x520
     local MINE, ALLY = 0x1a000000, 0x1a800000
+    -- Controller at `addr`, its oCEntity elsewhere ([addr + 8]); the
+    -- dispatcher is a sub-object of the ENTITY.
+    local IS_ENT = {}
+    local real_rtti = Rc.rtti.name
+    Rc.rtti.name = function(p) if IS_ENT[p] then return "oCEntity" end return real_rtti(p) end
     local function hero_at(addr)
         I.write_f32(addr + 0x15e8, 50.0)
         I.write_f32(addr + 0x15ec, 100.0)
         I.write_u64(addr + 0x1dc0, 0x12340000)
-        I.write_u64(addr + 8, 0x13000000)
+        local ent = addr + 0x300000
+        I.write_u64(addr + 8, ent)
+        I.write_u64(ent + 8, 0x13000000)
         I.write_u64(0x13000000, 0x13000100)
-        local d = addr + OFF
+        IS_ENT[ent] = true
+        local d = ent + OFF
         I.write_u64(d, 0x140f00000)          -- dispatcher vtable, inside the image
         return d
     end
@@ -6662,6 +6738,7 @@ do
         if line:find("hero CAPTURED", 1, true) then after = after + 1 end
     end
     check(after == captures, "re-polling a live capture logs nothing further")
+    Rc.rtti.name = real_rtti
 
     -- Second guard, for the window BEFORE the dispatcher offset is known (a
     -- fresh run: nothing can be told apart yet, so ally events are accepted).
@@ -9191,14 +9268,21 @@ do
     -- the parent needs before it will commit to an offset.
     local OFF = 0x520
     local H1, H2 = 0x5c000000, 0x5c800000
+    local E1 = H1 + 0x300000                     -- H1's oCEntity ([H1 + 8])
+    local IS_ENT = {}
+    local real_rtti = Rdo.rtti.name
+    Rdo.rtti.name = function(p) if IS_ENT[p] then return "oCEntity" end return real_rtti(p) end
     local function hero_at(addr)
         I.write_f32(addr + 0x15e8, 50.0)
         I.write_f32(addr + 0x15ec, 100.0)
         I.write_u64(addr + 0x1dc0, 0x12340000)   -- HUD mirror: the plausibility gate
-        I.write_u64(addr + 8, 0x13000000)
+        local ent = addr + 0x300000
+        I.write_u64(addr + 8, ent)               -- controller -> owning entity
+        I.write_u64(ent + 8, 0x13000000)
         I.write_u64(0x13000000, 0x13000100)
         I.write_u8(addr + 0x1dc8, 1)             -- the engine's is-local flag
-        local d = addr + OFF
+        IS_ENT[ent] = true
+        local d = ent + OFF
         I.write_u64(d, 0x140f00000)              -- dispatcher vtable, in the image
         return d
     end
@@ -9206,7 +9290,7 @@ do
 
     -- Only THIS test's hero answers the discriminator, so a probe line reading
     -- `hero?=true` can only have come from an instance that derived H1 exactly.
-    I.is_grant_target = function(e) return e == H1 end
+    I.is_grant_target = function(e) return e == E1 end
     I.mem_find = function() return {} end
 
     shared[0] = H1
@@ -9239,6 +9323,7 @@ do
           .. "GETTER; a value copied at require time is nil forever")
 
     I.is_grant_target, I.mem_find = saved_grant, saved_find
+    Rdo.rtti.name = real_rtti
     rsmm.log = saved_log
 end
 

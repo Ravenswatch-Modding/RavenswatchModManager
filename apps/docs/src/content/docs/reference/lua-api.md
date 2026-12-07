@@ -18,6 +18,10 @@ why.
   `R.schedule.next_main(function() ... end)`. An event callback such as
   `R.on("gameplay:ABILITY_EXIT", ...)` runs inside the game's own dispatch;
   schedule from it rather than calling directly.
+  The main-thread queue (`next_main`, `after_main`, `every_main`) runs about
+  20 times a second from the game's input poll, so it keeps running while the
+  player stands still or sits in a menu. Loaders older than that only ran it
+  on gameplay events.
 - **The hero must act once.** Hero calls go to the hero's event dispatcher,
   which the SDK learns from the hero's first attack or ability. Until then they
   refuse with "no hero dispatcher yet".
@@ -183,6 +187,31 @@ ends. Always pair a lock with a release:
 R.control.lock()
 R.schedule.after_main(3, function() R.control.release() end)
 ```
+
+## Your own event into an entity — `R.entity.send`
+
+Entity data can listen for a named event: a state that is entered on it, or a
+counter that goes up. `R.on("gameplay:<NAME>")` lets Lua hear the entity's
+events. `R.entity.send` goes the other way:
+
+```lua
+R.entity.send("MYMOD_CHARGE_READY")                       -- to the local hero
+R.entity.send("MYMOD_STACK", { value = 3 })               -- carries an int
+R.entity.send("MYMOD_PULSE", { entity = ent, value = 0.5 }) -- another entity, a float
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `entity` | the local hero | an `oCEntity` pointer, for example one from `R.interact` |
+| `value` | `true` | a boolean, an integer (sent as int) or a number (sent as float) |
+
+The call queues the event for the main thread and returns `true`. It returns
+`false` for a name that isn't letters, digits and `_`, or for one of the game's
+own events. Those events have their own `R.*` calls, and their handlers expect
+a payload this event doesn't carry. When the event is sent, the SDK refuses it
+and logs why if the local hero's dispatcher belongs to an ally, if `entity` is
+no longer a live `oCEntity`, or if the dispatcher offset isn't known yet. The
+offset is learned when the hero first interacts with something. Status: not yet tested in game.
 
 ## Chapter and run — `R.run`
 
