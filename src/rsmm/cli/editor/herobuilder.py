@@ -82,7 +82,7 @@ def schema() -> dict:
         "slots": list(HA.CONTROLLERS),
         "hold_slots": list(HA.RELEASE_INPUT),
         "charge_slots": list(HA.CHARGE_COUNTERS),
-        "combo": {"min": HA.COMBO_STEPS, "max": HA.COMBO_MAX},
+        "combo": {"min": HA.COMBO_STEPS},
         "keys": {
             "top": list(TOP_KEYS),
             "frame": sorted(heros._SCRATCH_FIELDS),

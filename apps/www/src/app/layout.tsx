@@ -9,6 +9,7 @@ import localFont from 'next/font/local';
 import Link from 'next/link';
 import { AdsLoader } from './components/ads-loader';
 import { BanGate } from './components/ban-gate';
+import { FundingStrip } from './components/funding-strip';
 import { Nav } from './nav';
 import { Providers } from './providers';
 import { VersionBadge } from './version-badge';
@@ -228,7 +229,7 @@ const footerSections = [
       { href: '/legal', label: 'Legal Notice' },
       { href: '/privacy', label: 'Privacy Policy' },
       { href: '/dmca', label: 'Content Policy' },
-      { href: 'https://ko-fi.com/W7W41FW3YE', label: 'Support on Ko-fi' },
+      { href: '/support', label: 'Support RSMM' },
     ],
   },
 ] as const;
@@ -258,7 +259,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   logo: 'https://rsmm.me/logo.png',
                   // Ties this domain to the GitHub repo, which already ranks
                   // for the brand, so the two read as one entity.
-                  sameAs: [REPO, 'https://docs.rsmm.me', 'https://ko-fi.com/W7W41FW3YE'],
+                  sameAs: [REPO, 'https://docs.rsmm.me'],
                 },
                 {
                   '@type': 'WebSite',
@@ -283,7 +284,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }}
         />
         <Providers>
-          <Nav />
+          <Nav fundingStrip={<FundingStrip />} />
           <div className="flex-1">{children}</div>
           <BanGate />
         </Providers>
@@ -324,12 +325,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 >
                   <GitHubIcon />
                 </a>
-                <a
-                  href="https://ko-fi.com/W7W41FW3YE"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-                >
+                {/* Load a fresh document so checkout gets its route-specific security headers. */}
+                <a href="/support" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
                   <Coffee className="mr-1.5 h-4 w-4" aria-hidden="true" />
                   Support
                 </a>
@@ -344,11 +341,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <ul className="space-y-2">
                   {section.links.map((link) => (
                     <li key={link.href}>
-                      {link.href.startsWith('http') ? (
+                      {link.href === '/support' || link.href.startsWith('http') ? (
                         <a
                           href={link.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                          target={link.href === '/support' ? undefined : '_blank'}
+                          rel={link.href === '/support' ? undefined : 'noopener noreferrer'}
                           className="text-sm text-muted-foreground transition-colors hover:text-foreground"
                         >
                           {link.label}

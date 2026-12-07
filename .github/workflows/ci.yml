@@ -334,6 +334,8 @@ jobs:
           # deployed — which is exactly when the link first needs to pass CI.
           # Nothing is lost by skipping them: a missing endpoint fails the
           # site build, not the link check.
+          # rsmm.me/support is excluded for the same reason: the docs link to
+          # it from the PR that adds the page, before that page is deployed.
           # The VS Code Marketplace answers automated requests with 503 (the
           # whole site, from the runner and from curl, 2026-10-06), so its
           # state says nothing about our docs: excluded rather than accepting
@@ -346,6 +348,7 @@ jobs:
             --exclude '^file://' --exclude-path 'node_modules'
             --exclude '^https?://(localhost|127\.0\.0\.1|example\.com)'
             --exclude '^https?://([a-z]+\.)?rsmm\.me/llms[a-z-]*\.txt$'
+            --exclude '^https://rsmm\.me/support$'
             --exclude '^https://marketplace\.visualstudio\.com/'
             --exclude '^https://github\.com/Ravenswatch-Modding/RavenswatchModManager/(blob|tree)/'
             --accept 200,206,403,429 --max-retries 2 --max-concurrency 4

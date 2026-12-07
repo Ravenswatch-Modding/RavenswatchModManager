@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 // Bump whenever a section changes. Material changes are announced in advance
 // (section 14), so the date here is the date the current text took effect.
-const LAST_UPDATED = '5 December 2026';
+const LAST_UPDATED = '7 December 2026';
 
 const link = 'underline underline-offset-2 hover:text-foreground';
 
@@ -25,7 +25,7 @@ const TOC = [
   { id: 'moderation', title: '7. Moderation' },
   { id: 'the-game', title: '8. Ravenswatch and its publisher' },
   { id: 'software', title: '9. The desktop app and source code' },
-  { id: 'availability', title: '10. Availability and changes to the service' },
+  { id: 'availability', title: '10. Availability, contributions and changes to the service' },
   { id: 'liability', title: '11. Liability' },
   { id: 'claims', title: '12. Claims about your content' },
   { id: 'ending', title: '13. Ending your account' },
@@ -262,6 +262,19 @@ export default function TermsPage() {
           available at any particular time or with any particular feature. We may change, limit or
           end features, or the whole service, at any time. Before we shut the registry down, we will
           announce it at least 30 days in advance where we can, so you can download your content.
+        </p>
+        <p>
+          You can support the running costs with a voluntary contribution on the{' '}
+          {/* A full page load, so checkout gets the Support page's own security headers. */}
+          <a href="/support" className={link}>
+            Support page
+          </a>
+          . A contribution is a gift: you get no goods, services, features or other rights in
+          return, and RSMM is not a registered charity, so contributions are not tax deductible.
+          Payment is handled by Stripe under its own terms. You can cancel a monthly contribution at
+          any time through the &ldquo;Manage monthly support&rdquo; link; no further payments are
+          taken after that. If you contributed by mistake, contact us within 14 days at the address
+          in the legal notice and we will refund it.
         </p>
       </LegalSection>
 

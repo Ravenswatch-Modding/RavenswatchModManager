@@ -17,7 +17,7 @@ import {
 import type { Route } from 'next';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { signOut, useSession } from '../lib/auth-client';
 import './nav.css';
@@ -295,7 +295,9 @@ function MobileMenu({ pathname }: { pathname: string }) {
   );
 }
 
-export function Nav() {
+const fundingStripPaths = new Set(['/', '/registry', '/c', '/guides', '/modding', '/about']);
+
+export function Nav({ fundingStrip }: { fundingStrip: ReactNode }) {
   const pathname = usePathname();
   const { data: session, isPending } = useSession();
   const headerRef = useRef<HTMLElement>(null);
@@ -326,6 +328,7 @@ export function Nav() {
 
   return (
     <header ref={headerRef} className="site-header sticky top-0 z-50">
+      {fundingStripPaths.has(pathname) ? fundingStrip : null}
       <div className="container mx-auto flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <Link href="/" className="flex items-center gap-2.5 shrink-0">
           <img
