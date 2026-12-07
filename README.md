@@ -232,7 +232,7 @@ described on [rsmm.me/dmca](https://rsmm.me/dmca).
 
 RSMM is free and open source. If you'd like to support it:
 
-<a href="https://ko-fi.com/W7W41FW3YE"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support on Ko-fi"></a>
+[Help cover RSMM hosting costs](https://rsmm.me/support)
 
 ---
 

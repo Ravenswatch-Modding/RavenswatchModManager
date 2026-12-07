@@ -240,6 +240,7 @@ def test_the_schema_is_the_engines_own():
     assert set(s["keys"]["button"]) >= {"hold", "charges", "buffs", "combo", "steps", "icon"}
     assert "variant" not in s["keys"]["button"]
     assert s["slots"] == list(HA.CONTROLLERS) and "Hero_Kintaro" in s["rigs"]
+    assert s["combo"] == {"min": HA.COMBO_STEPS}
     assert "Invulnerable" in s["enums"]["stat"] and "Crit chance basic" in s["enums"]["stat"]
 
 

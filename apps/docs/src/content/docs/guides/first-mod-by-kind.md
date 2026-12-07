@@ -1689,13 +1689,17 @@ travel_until = 0.35     # seconds; default 55% of the clip
   named `"<mod id>:<Name>"`, also needs `status_duration` (seconds); a status of
   your own takes an optional `status_amount`:
   `{ at = 0.3, radius = 4, damage = 100, status = "mymod:Marked", status_duration = 4 }`.
-- `gain` fills a gauge of the hero's own by an amount for each enemy the hit
-  reaches, up to the gauge's `max`. Declare the gauge under `frame.resources`
-  (one per hero for now):
+- `gain` fills a gauge of the hero's own by an amount for each
+  enemy the hit reaches (in standard `hits` or `combo` step `hits`), up to the
+  gauge's `max`. Declare the gauge under `frame.resources` (one per hero for
+  now), optionally setting `color` (`"#RRGGBB"` or `[r, g, b, a]` in `0..1`)
+  and `show_value = true` to display the numeric count on the bar:
 
   ```toml
   [content.frame.resources.Energy]
-  max = 30
+  max        = 30
+  color      = "#3399ff"
+  show_value = true
 
   [content.frame.abilities.power]
   hits = [ { at = 0.3, radius = 4, damage = 100, gain = { Energy = 2 } } ]
@@ -1799,17 +1803,20 @@ in game.
 Projectiles of the hero's own, `[content.frame.projectiles.<id>]`, are fired
 with `fire = "own:<id>"`: each is the engine's generic hero projectile (flight,
 hit, despawn) wearing your `model` (a static glb, +Y = flight) and `albedo` /
-`mra` / `normal`, with its own `scale`, `lifetime`, `trail` and `impact`
-effects (any shipped `.vfx.ot`), and `splash = <m>` for area damage of that
-radius wherever it hits (the projectile base's own splash, as Piper's Big
-Shots). Speed, damage, size, explode, knockback and
+`mra` / `normal`, with its own `scale`, `lifetime`, `pierce` (`false` stops at
+the first enemy hit; default `true`, passes through enemies), `size`, `pitch`,
+`trail` and `impact` effects (any shipped `.vfx.ot`), and `splash = <m>` for
+area damage of that radius wherever it hits (the projectile base's own splash,
+as Piper's Big Shots). Speed, damage, size, explode, knockback and
 statuses are set per shot in the `fire` step:
 
 ```toml
 [content.frame.projectiles.Bean]
-model  = "art/projectiles/bean.glb"
-albedo = "art/projectiles/props_alb.png"
-trail  = "Settings\\Heroes\\Hero_Kintaro_FX\\Kintaro_Skill_Forest_Spirit_Trail.vfx.ot"
+model    = "art/projectiles/bean.glb"
+albedo   = "art/projectiles/props_alb.png"
+lifetime = 0.5
+pierce   = false
+trail    = "Settings\\Heroes\\Hero_Kintaro_FX\\Kintaro_Skill_Forest_Spirit_Trail.vfx.ot"
 
 [content.frame.abilities.trait]
 steps = [ { fire = "own:Bean", angles = [0, 90, 180, 270], speed = 14, root = 2 } ]
@@ -1908,14 +1915,27 @@ what every shipped hero fills in the shared hero base; all unproven in game
   the physics layer (fur, cloth, hair) are the rig's, when the hero's body has
   the rig's bones: the rig mesh, or a `model` of your own on that armature.
 
+- **Idle and movement animation slots.** By default the rig lends its idle,
+  walk/run, dash, deathdoor and book animations automatically. To override
+  idle or movement clips explicitly, set the shared slots under
+  `frame.slots`:
+
+  ```toml
+  [content.frame.slots."Default Idle Anim"]
+  clip = "anim:Idle"
+
+  [content.frame.slots."Default Move Anim"]
+  clip = ["anim:Walk", "anim:Run"]     # walk, then run
+  ```
+
 ##### More a button can do
 
 ```toml
 [content.frame.abilities.attack]
-combo = [                     # two to four steps
-  { clip = "anim:Claw1", hit_at = 0.2, hits = [ { radius = 2.8, damage = 150 } ] },
-  { clip = "anim:Claw2", hit_at = 0.2, hits = [ { radius = 2.8, damage = 150 } ] },
-  { clip = "anim:Finisher", hit_at = 0.3, hits = [ { radius = 3.2, damage = 180, status = "Bleed" } ] },
+combo = [                     # two or more steps
+  { clip = "anim:Claw1", hit_at = 0.15, link_at = 0.25, exit_at = 0.35, hits = [ { radius = 2.8, damage = 150 } ] },
+  { clip = "anim:Claw2", hit_at = 0.25, link_at = 0.45, exit_at = 0.55, hits = [ { radius = 2.8, damage = 150 } ] },
+  { clip = "anim:Finisher", hit_at = 0.3, exit_at = 0.9, duration = 1.4, hits = [ { radius = 3.2, damage = 180, status = "Bleed" } ] },
 ]
 
 [content.frame.abilities.trait]
@@ -1929,6 +1949,12 @@ moving = true                 # may be used while walking
 icon          = "Heroes\\Red\\Ability_Wolf_Special.png"
 icon_disabled = "Heroes\\Red\\Ability_WOLF_Special_Disabled.png"   # when its name is not "<icon>_Disabled"
 ```
+
+Each combo step's cadence is timed in seconds from the start of its clip:
+`hit_at` is when the hit lands, `link_at` is when the next press chains into
+the next step, `exit_at` is when movement (or, on the last step, restarting the
+chain) can begin, and `duration` overrides the clip's total length (`attack`
+does not use `cooldown` when `combo` is set).
 
 A talent's `actions` also fire on `attack` and `trait` now, beside `dash`,
 `power`, `special`, `defense` and `ultimate`.
@@ -1998,6 +2024,11 @@ A summon step's `look` (`{ albedo = "art/x.png" }`) is
 written for a from-scratch hero too.
 
 ##### Moving a clone to a frame hero
+
+See [Migrating a clone hero to frame](/guides/migrating-hero-clones/) for the
+full step-by-step walkthrough, before-and-after example, and workarounds for
+fields with no frame counterpart yet. If you already have a `frame` hero from
+an earlier CLI channel, see [Updating existing frame heroes](/guides/frame-hero-compatibility/).
 
 A hero with `base` is a clone. A hero with `frame` and no `base` is written
 from scratch. A scratch hero takes only `frame`, `name`, `description` and

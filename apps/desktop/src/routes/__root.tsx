@@ -28,6 +28,7 @@ import { LaunchProvider, useLaunch } from '../components/launch';
 import { SettingsExitProvider } from '../components/settings-navigation';
 import { SidebarTooltip } from '../components/sidebar-tooltip';
 import { StartupSelfHeal } from '../components/startup-self-heal';
+import { SupportProgress } from '../components/support-progress';
 import { DialogProvider, ToastProvider } from '../components/toast';
 import { UpdaterBanner, VersionFooter } from '../components/updater';
 import { ApplyProgressPreview } from '../dev/apply-progress-preview';
@@ -595,6 +596,7 @@ function RootLayout() {
                   </div>
                 </nav>
 
+                {collapsed ? null : <SupportProgress />}
                 <SidebarLaunch collapsed={collapsed} />
                 <div className="sidebar-section shrink-0 pb-app">
                   <NavLink {...SETTINGS_NAV} collapsed={collapsed} />

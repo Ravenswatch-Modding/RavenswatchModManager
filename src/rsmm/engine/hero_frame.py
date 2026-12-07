@@ -250,6 +250,11 @@ def fill_sound(ef: EntityFile, base: EntityFile, slot: str, donor: EntityFile,
     return slot
 
 
+def _is_shared_scope(scope: str) -> bool:
+    return (scope in (*BASES, "Hero_Alt_Form_Common")
+            or scope.endswith("_Common") or scope.startswith("Hero_Common"))
+
+
 def rig_sounds(read, rig: str) -> dict[str, str]:
     """``{slot: "<entity ref> | <part>"}`` for every shared SOUND slot the rig
     hero fills, as :func:`rig_slots` lends its clips: its alt-form twin first
@@ -271,7 +276,7 @@ def rig_sounds(read, rig: str) -> dict[str, str]:
                 continue
             base = c.override.path.split("] ", 1)[-1]
             scope, _, path = base.partition("\\")
-            if scope not in (*BASES, "Hero_Alt_Form_Common"):
+            if not _is_shared_scope(scope):
                 continue
             name = path.rsplit("\\", 1)[-1]
             if c.name != name:                 # a skill's variant of the slot
@@ -1105,7 +1110,7 @@ def rig_slots(read, rig: str) -> dict[str, dict]:
                 continue
             base = c.override.path.split("] ", 1)[-1]
             scope, _, path = base.partition("\\")
-            if scope not in (*BASES, "Hero_Alt_Form_Common"):
+            if not _is_shared_scope(scope):
                 continue
             name = path.rsplit("\\", 1)[-1]
             alt = scope == "Hero_Alt_Form_Common"
@@ -1200,7 +1205,8 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
     from . import hero_resource as HR
     if resources:
         try:
-            for res, maximum in sorted(resources.items()):
+            for res, spec in sorted(resources.items()):
+                maximum = spec.maximum if isinstance(spec, HR.ResourceSpec) else spec
                 HR.add(ef, res, maximum, seed=seed)
             HR.use_life_bar(ef, hc, scope, seed=seed)    # its gauge (HR.life_bar)
         except HR.ResourceError as e:

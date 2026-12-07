@@ -61,13 +61,12 @@ def test_parse_patterns_skips_comments_and_rejects_negation():
 
 
 def test_parse_sections_tags():
-    allp, strict, bypass = cr.parse_sections(
-        "a/**\n[no exemption]\n# c\nb.json\n[bypass]\nc/**\n[no exemption, bypass]\nd\n")
-    assert allp == ["a/**", "b.json", "c/**", "d"]
-    assert strict == ["b.json", "d"] and bypass == ["c/**", "d"]
+    allp, strict = cr.parse_sections("a/**\n[no exemption]\n# c\nb.json\nd\n")
+    assert allp == ["a/**", "b.json", "d"]
+    assert strict == ["b.json", "d"]
 
 
-@pytest.mark.parametrize("header", ["[other]", "[bypass, other]", "[]", "[bypass"])
+@pytest.mark.parametrize("header", ["[other]", "[]", "[no exemption"])
 def test_parse_sections_rejects_unknown_header(header):
     with pytest.raises(ValueError):
         cr.parse_sections(f"{header}\na\n")
@@ -86,35 +85,24 @@ def test_shipped_core_paths_load_and_match():
     assert cr.is_core("data/symbols.json", s)
     assert cr.is_core("src/loader/src/hooks.cpp", s)
     assert not cr.is_core("src/loader/lib/rsmm.lua", s)
-    b = cr.load_bypass_regexes()
-    assert cr.is_core("data/symbols.json", b)
-    assert cr.is_core("src/loader/include/hook_ui.h", b)
-    assert cr.is_core("src/loader/lib/engine_gen.lua", b)
-    assert not cr.is_core("src/loader/lib/rsmm.lua", b)
-    assert not cr.is_core("src/loader/lua/rsmm/camera.lua", b)
 
 
-# --- assess (required / bypassable) ---------------------------------------
+# --- audit coverage --------------------------------------------------------
 
 _CORE = rx("sdk/**", "native/**", "sym.json")
 _STRICT = rx("native/**", "sym.json")
-_BYPASS = rx("native/**", "sym.json", "sdk/*_gen.lua")
 
 
-@pytest.mark.parametrize("numstat,breaking,required,bypassable", [
-    ([("README.md", 50)], [], False, False),
-    ([("sdk/a.lua", 2)], [], False, False),                    # within the exemption
-    ([("native/h.cpp", 1)], [], True, True),                   # native only
-    ([("sym.json", 40), ("sdk/engine_gen.lua", 30)], [], True, True),  # a remap
-    ([("native/h.cpp", 1), ("sdk/a.lua", 2)], [], True, True),  # SDK part is exempt alone
-    ([("native/h.cpp", 1), ("sdk/a.lua", 3)], [], True, False),  # SDK part needs review
-    ([("sdk/a.lua", 30)], [], True, False),                    # SDK Lua is never bypassed
-    ([("native/h.cpp", 1)], ["r_surface: R.x removed"], True, False),  # contract break
-    ([], ["r_surface: R.x removed"], True, False),
+@pytest.mark.parametrize("numstat,breaking,covered", [
+    ([("README.md", 50)], [], False),
+    ([("sdk/a.lua", 2)], [], False),
+    ([("native/h.cpp", 1)], [], True),
+    ([("sdk/a.lua", 2), ("sdk/b.lua", 1)], [], True),
+    ([("sdk/a.lua", 30)], [], True),
+    ([], ["r_surface: R.x removed"], True),
 ])
-def test_assess(numstat, breaking, required, bypassable):
-    reasons, bp = cr.assess(numstat, breaking, _CORE, _STRICT, _BYPASS)
-    assert bool(reasons) is required and bp is bypassable
+def test_assess(numstat, breaking, covered):
+    assert bool(cr.assess(numstat, breaking, _CORE, _STRICT)) is covered
 
 
 # --- diff size -----------------------------------------------------------
@@ -211,52 +199,6 @@ def test_paginated_output_parses():
     assert cr.load_paginated(raw) == [{"id": 1}, {"id": 2}]
 
 
-def test_cmd_approved_missing_codeowners_fails_closed(monkeypatch, capsys):
-    monkeypatch.setattr(cr, "CODEOWNERS", Path("does-not-exist"))
-    monkeypatch.setattr(cr, "_run", lambda cmd: json.dumps([rv("Ovilli", "APPROVED")]))
-    assert cr.cmd_approved("o/n", 1, HEAD, "author") == 1
-    assert "no owners" in capsys.readouterr().out
-
-
-# --- bypass label ----------------------------------------------------------
-
-def ev(event, actor, label=cr.BYPASS_LABEL):
-    return {"id": next(_id), "event": event, "actor": {"login": actor}, "label": {"name": label}}
-
-
-def test_bypass_applier_latest_label_event_wins():
-    assert cr.bypass_applier([]) is None
-    assert cr.bypass_applier([ev("labeled", "Ovilli")]) == "Ovilli"
-    assert cr.bypass_applier([ev("labeled", "Ovilli"), ev("unlabeled", "Ovilli")]) is None
-    assert cr.bypass_applier([ev("labeled", "Ovilli"), ev("unlabeled", "x"),
-                              ev("labeled", "x")]) == "x"
-    assert cr.bypass_applier([ev("labeled", "Ovilli", "other"),
-                              {"id": next(_id), "event": "assigned"}]) is None
-
-
-def _fake_gh(reviews, events):
-    def run(cmd):
-        return json.dumps(events if cmd[-1].endswith("/events") else reviews)
-    return run
-
-
-@pytest.mark.parametrize("author,events,bypass,code", [
-    ("Ovilli", [ev("labeled", "Ovilli")], True, 0),     # owner bypasses own PR
-    ("ovilli", [ev("labeled", "Ovilli")], True, 0),     # login case
-    ("Ovilli", [ev("labeled", "Ovilli")], False, 1),    # change not bypassable
-    ("Ovilli", [ev("labeled", "Skigim")], True, 1),     # another owner's label
-    ("someone", [ev("labeled", "someone")], True, 1),   # author is not an owner
-    ("someone", [ev("labeled", "Ovilli")], True, 1),    # owner labels another's PR
-    ("Ovilli", [ev("labeled", "Ovilli"), ev("unlabeled", "Ovilli")], True, 1),
-])
-def test_cmd_approved_bypass(monkeypatch, capsys, author, events, bypass, code):
-    monkeypatch.setattr(cr, "read_owners", lambda: OWNERS)
-    monkeypatch.setattr(cr, "_run", _fake_gh([], events))
-    assert cr.cmd_approved("o/n", 1, HEAD, author, allow_bypass=bypass) == code
-    if code == 0:
-        assert "bypassed" in capsys.readouterr().out
-
-
 # --- audit -----------------------------------------------------------------
 
 def test_audit_assignees_exclude_author():
@@ -271,11 +213,16 @@ def test_audit_issue_names_pr_and_reasons():
     assert "@Ovilli" in body and HEAD[:12] in body and "data/symbols.json (4)" in body
 
 
-def _audit_gh(calls, reviews, existing=""):
+def _audit_gh(calls, reviews, existing="", codeowners="/core.py @Ovilli @Skigim"):
     pr = {"user": {"login": "Ovilli"}, "head": {"sha": HEAD}, "title": "t", "html_url": "u"}
 
     def run(cmd):
         calls.append(cmd)
+        if cmd[:2] == ["git", "ls-tree"]:
+            return ".github/CODEOWNERS\n"
+        if cmd[:2] == ["git", "show"]:
+            assert cmd[2] == "base:.github/CODEOWNERS"
+            return codeowners
         if cmd[:3] == ["gh", "issue", "list"]:
             return existing
         if cmd[:3] == ["gh", "issue", "create"]:
@@ -295,17 +242,36 @@ def _audit_gh(calls, reviews, existing=""):
 ])
 def test_cmd_audit(monkeypatch, reasons, reviews, existing, opens):
     calls = []
-    monkeypatch.setattr(cr, "read_owners", lambda: OWNERS)
-    monkeypatch.setattr(cr, "_assess_diff", lambda b, h: (reasons, True, []))
+    monkeypatch.setattr(cr, "_assess_diff", lambda b, h: (reasons, []))
     monkeypatch.setattr(cr, "_run", _audit_gh(calls, reviews, existing))
-    assert cr.cmd_audit("o/n", 5, "base", "head") == 0
+    assert cr.cmd_audit("o/n", 5, "base", HEAD) == 0
     created = [c for c in calls if c[:3] == ["gh", "issue", "create"]]
     assert bool(created) is opens
     if opens:
         assert created[0][-2:] == ["--assignee", "Skigim"]
 
 
-# --- required (real git repo) -------------------------------------------
+@pytest.mark.parametrize("reviews,opens", [
+    ([], True),
+    ([rv("Skigim", "APPROVED", OLD)], True),
+    ([rv("Skigim", "APPROVED")], False),
+    ([rv("Ovilli", "APPROVED")], True),
+    ([rv("AnotherOwner", "APPROVED")], True),
+])
+def test_audit_one_line_in_codeowners_path(monkeypatch, reviews, opens):
+    calls = []
+    codeowners = "*.py @AnotherOwner\n/core.py @Ovilli @Skigim\n"
+    monkeypatch.setattr(cr, "_assess_diff", lambda b, h: ([], [("core.py", 1)]))
+    monkeypatch.setattr(cr, "_run", _audit_gh(calls, reviews, codeowners=codeowners))
+    assert cr.cmd_audit("o/n", 5, "base", HEAD) == 0
+    created = [c for c in calls if c[:3] == ["gh", "issue", "create"]]
+    assert bool(created) is opens
+    if opens:
+        assert "CODEOWNERS paths changed:\n  core.py" in created[0][created[0].index("--body") + 1]
+        assert created[0][-2:] == ["--assignee", "Skigim"]
+
+
+# --- report (real git repo) -------------------------------------------
 
 def _git(cwd, *args):
     cfg = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
@@ -333,59 +299,46 @@ def _commit(repo, text):
     _git(repo, "commit", "-q", "-am", "change")
 
 
-def test_required_small_core_change_exempt(repo, capsys):
+def test_report_small_core_change_exempt(repo, capsys):
     _git(repo, "checkout", "-q", "-b", "pr")
     _commit(repo, "1\n2\nX\n")  # 1 added + 1 removed = 2
-    assert cr.cmd_required("main", "pr") == 0
-    assert "not required" in capsys.readouterr().out
+    assert cr.cmd_report("main", "pr") == 0
+    assert "No core changes covered" in capsys.readouterr().out
 
 
-def test_required_large_core_change(repo, capsys):
+def test_report_large_core_change(repo, capsys):
     _git(repo, "checkout", "-q", "-b", "pr")
     _commit(repo, "X\nY\nZ\n")  # 6
-    assert cr.cmd_required("main", "pr") == 0
+    assert cr.cmd_report("main", "pr") == 0
     out = capsys.readouterr().out
-    assert out.startswith("owner review required") and "core/a.txt (6)" in out
+    assert out.startswith("Core changes covered") and "core/a.txt (6)" in out
 
 
-def test_required_one_line_in_no_exemption_path(repo, capsys):
+def test_report_one_line_in_no_exemption_path(repo, capsys):
     (repo / ".github" / "core-paths.txt").write_text(
         "core/**\n[no exemption]\ncore/a.txt\n", encoding="utf-8")
     _git(repo, "commit", "-q", "-am", "strict")
     _git(repo, "checkout", "-q", "-b", "pr")
     _commit(repo, "1\n2\n3\n4\n")  # 1 line only
-    cr.cmd_required("main", "pr")
+    cr.cmd_report("main", "pr")
     out = capsys.readouterr().out
-    assert out.startswith("owner review required") and "no line exemption" in out
+    assert out.startswith("Core changes covered") and "no line exemption" in out
 
 
-def test_required_writes_bypassable_output(repo, tmp_path_factory, monkeypatch, capsys):
-    (repo / ".github" / "core-paths.txt").write_text(
-        "[no exemption, bypass]\ncore/a.txt\n", encoding="utf-8")
-    _git(repo, "commit", "-q", "-am", "bypass")
-    _git(repo, "checkout", "-q", "-b", "pr")
-    _commit(repo, "1\n2\n3\n4\n")
-    out_file = tmp_path_factory.mktemp("gh") / "output"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(out_file))
-    cr.cmd_required("main", "pr")
-    assert out_file.read_text(encoding="utf-8").splitlines() == ["required=true", "bypassable=true"]
-    assert "core-bypass" in capsys.readouterr().out
-
-
-def test_required_non_core_change_ignored(repo, capsys):
+def test_report_non_core_change_ignored(repo, capsys):
     _git(repo, "checkout", "-q", "-b", "pr")
     (repo / "other.txt").write_text("\n".join("x" * 10 for _ in range(50)), encoding="utf-8")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "other")
-    cr.cmd_required("main", "pr")
-    assert "not required" in capsys.readouterr().out
+    cr.cmd_report("main", "pr")
+    assert "No core changes covered" in capsys.readouterr().out
 
 
-def test_required_when_pins_report_breaking(repo, capsys):
+def test_report_when_pins_report_breaking(repo, capsys):
     (repo / "scripts" / "contract_pins.py").write_text(
         "print('r_surface: R.x removed')\n", encoding="utf-8")
     _git(repo, "checkout", "-q", "-b", "pr")
     _commit(repo, "1\n2\n3\n4\n")  # 1 line only
-    cr.cmd_required("main", "pr")
+    cr.cmd_report("main", "pr")
     out = capsys.readouterr().out
-    assert out.startswith("owner review required") and "R.x removed" in out
+    assert out.startswith("Core changes covered") and "R.x removed" in out

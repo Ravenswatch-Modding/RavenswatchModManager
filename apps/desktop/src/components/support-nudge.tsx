@@ -3,6 +3,7 @@ import { useState } from 'react';
 import pkg from '../../package.json';
 import { useT } from '../lib/i18n-react';
 import { Button } from './chrome';
+import { SupportLink, isSupporter } from './support-link';
 
 const LAUNCHES_KEY = 'rsmm:modded-launches';
 const DISMISS_KEY = 'rsmm:support-nudge-dismissed';
@@ -31,14 +32,17 @@ export function noteModdedLaunch(): void {
 }
 
 /**
- * One-line Ko-fi ask on the Library page. Hidden until the user has had
+ * One-line hosting appeal on the Library page. Hidden until the user has had
  * {@link MIN_LAUNCHES} successful modded launches; dismissing it hides it
  * until the next app version.
  */
 export function SupportNudge() {
   const t = useT();
   const [visible, setVisible] = useState(
-    () => (Number(read(LAUNCHES_KEY)) || 0) >= MIN_LAUNCHES && read(DISMISS_KEY) !== pkg.version,
+    () =>
+      !isSupporter() &&
+      (Number(read(LAUNCHES_KEY)) || 0) >= MIN_LAUNCHES &&
+      read(DISMISS_KEY) !== pkg.version,
   );
   if (!visible) return null;
 
@@ -48,21 +52,12 @@ export function SupportNudge() {
   };
 
   return (
-    <aside className="ember-banner flex w-full items-center gap-3 px-4 py-3">
+    <aside className="grimoire-card flex w-full flex-wrap items-center gap-3 px-4 py-3">
       <Coffee className="h-4 w-4 shrink-0 text-gilt" aria-hidden />
-      <p className="flex-1 text-sm">
-        {t('RSMM is free and made by one person. If it saves you time, a coffee keeps it going.')}
+      <p className="flex-1 basis-48 text-sm">
+        {t('Help cover the costs of keeping the RSMM website and mod registry online.')}
       </p>
-      <a
-        href="https://ko-fi.com/W7W41FW3YE"
-        target="_blank"
-        rel="noreferrer noopener"
-        onClick={dismiss}
-        className="btn-grim px-3 py-1.5 text-sm"
-        data-variant="gilt"
-      >
-        {t('Support on Ko-fi')}
-      </a>
+      <SupportLink onOpen={dismiss} />
       <Button type="button" size="sm" onClick={dismiss}>
         {t('Not now')}
       </Button>
