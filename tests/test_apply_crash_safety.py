@@ -601,11 +601,20 @@ def test_plan_apply_refuses_manager_owned_root_files(tmp_path, capsys, rel):
 @pytest.mark.parametrize("rel", [
     "_root/_SAVE/example.ob",
     "_root/DarkTalesResources/UsedRscList.ot",
+    "_root/DARKTA~1/USEDRS~1.OT",
 ])
 def test_plan_apply_refuses_protected_root_files(tmp_path, capsys, rel):
     adds, _rms, _regs, _syn = _plan_root(tmp_path, rel)
     assert adds == []
     assert "protected game file" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("rel", [
+    "DARKTA~1\\USEDRS~1.OT",
+    "x\\..\\_Save\\a.ob",
+])
+def test_root_refusal_blocks_short_names_and_dot_segments(rel):
+    assert apply_mods._root_refusal(apply_mods.ROOT_PREFIX + rel) == "protected game file"
 
 
 @pytest.mark.parametrize("tracked", [False, True])
