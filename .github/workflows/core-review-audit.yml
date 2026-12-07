@@ -2,6 +2,7 @@ name: Core review audit
 
 # Opens a post-merge issue for core changes or CODEOWNERS paths that still
 # need owner feedback. The issue goes to the owners other than the PR author.
+# The repository's Actions policy allows pull_request_target for this file.
 #
 # pull_request_target runs from the base branch with a write token. The only
 # checkout is the merge commit, which is already on main, so nothing from an

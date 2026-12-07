@@ -1,5 +1,6 @@
-# Ring 1: request owner feedback on these paths (hardening proposal, #202).
-# The core review audit follows up after merge when approval is missing.
+# Ring 1: owner review on these paths (hardening proposal, #202).
+# While the main ruleset requires approval, the audit covers merges that bypass
+# that requirement. The audit also covers unapproved merges if the rule is disabled.
 
 # Update and signing path
 /src/rsmm/engine/loader_update.py          @Ovilli @Skigim

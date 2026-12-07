@@ -31,4 +31,4 @@ jobs:
       - name: Identify changes covered by the core audit
         run: |
           git checkout --detach "$HEAD_SHA"
-          python3 scripts/core_review.py required --base "$BASE_SHA" --head "$HEAD_SHA"
+          python3 scripts/core_review.py report --base "$BASE_SHA" --head "$HEAD_SHA"

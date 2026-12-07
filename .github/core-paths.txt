@@ -1,19 +1,10 @@
-# Core paths: a pull request that changes these by more than 2 lines in total
-# (added + removed, all paths together) needs an owner's approval of its
-# current head. The `core review` job in core-review.yml reads this file
-# through scripts/core_review.py. A breaking change to a pinned contract
-# (scripts/contract_pins.py breaking) needs the review whatever its size, and
-# so does any change to a path tagged `no exemption`.
+# The post-merge audit covers any breaking contract change and any pull request
+# with more than two changed lines across these paths (added plus removed).
+# The [no exemption] section covers every change to its paths.
 #
-# A section header tags the patterns below it, up to the next header:
-#   [no exemption]  one changed line is enough to need the review
-#   [bypass]        an owner may bypass their own PR with the `core-bypass`
-#                   label when everything that needs review is tagged bypass;
-#                   the merge then opens an issue for the other owners
-# Both tags can share a header: [no exemption, bypass]. Patterns before the
-# first header have neither tag. A path that matches a tagged pattern has the
-# tag even if an earlier pattern also matches it. Any other "[" line is an
-# error.
+# Patterns before [no exemption] use the combined two-line threshold.
+# A path matching the [no exemption] section is covered even if it also
+# matches an earlier pattern.
 #
 # Glob semantics, one pattern per line, paths relative to the repo root with
 # forward slashes (gitignore style):
@@ -33,7 +24,7 @@
 # to the manifest spec, json_bridge, apply and the schemas. Additive SDK
 # work can regenerate pin snapshots in data/contracts/*.txt freely.
 
-# R.* SDK: entry and submodules. Mods call these, so review is never bypassed.
+# R.* SDK entry point and submodules
 src/loader/lib/**
 src/loader/lua/**
 
@@ -41,13 +32,11 @@ src/loader/lua/**
 data/contracts/deprecated.txt
 
 # Native headers, exports and the SDK tables generated from data/symbols.json
-[bypass]
 src/loader/include/**
 src/loader/exports/**
 src/loader/lib/*_gen.lua
 
-# One changed line here (a symbol VA, a native hook) can break every user, so
-# any change needs the review; patch day may still need it merged first.
-[no exemption, bypass]
+# A single change to a symbol address or native hook qualifies for the audit.
+[no exemption]
 src/loader/src/**
 data/symbols.json

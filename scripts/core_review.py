@@ -1,31 +1,21 @@
 """Classify core changes and open post-merge owner review issues.
 
-  required  --base SHA --head SHA          is owner review needed for this diff?
-  approved  --repo O/N --pr N --head SHA   has an owner approved this head?
-            [--allow-bypass]               (or has its owner author bypassed it?)
+  report    --base SHA --head SHA          report core changes covered by the audit
   audit     --repo O/N --pr N --base SHA --head SHA
                                            open a post-merge review issue
   match     --files-from FILE              which listed paths are core?
   owners    [--exclude LOGIN]              logins from .github/CODEOWNERS
 
-Core paths live in .github/core-paths.txt (the glob rules are in that file's
-header). Review is required when `contract_pins.py breaking` prints anything
-or when core files change by more than EXEMPT_LINES lines in total, or when
-any path tagged `no exemption` changes at all.
-
-The review is bypassable when everything that requires it is under paths
-tagged `bypass`: nothing breaking, and the other core paths would not need
-review on their own. A code owner bypasses their own PR with the
-BYPASS_LABEL label; the label counts only when the PR's author applied it.
-A PR merged into main gets an issue (`audit`) for core changes or
-CODEOWNERS paths that are missing an owner's approval of its head.
+The audit covers breaking contracts, core changes over EXEMPT_LINES in total,
+and any change to a core path tagged `no exemption` or a CODEOWNERS path.
+A PR merged into main with covered changes and missing owner approval of its
+head gets a follow-up issue.
 Stdlib only.
 """
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -35,7 +25,6 @@ ROOT = Path(__file__).resolve().parents[1]
 CORE_PATHS = ROOT / ".github" / "core-paths.txt"
 CODEOWNERS = ROOT / ".github" / "CODEOWNERS"
 EXEMPT_LINES = 2
-BYPASS_LABEL = "core-bypass"
 AUDIT_TITLE = "Post-merge core review: #{pr}"
 
 _LOGIN_RE = re.compile(r"^@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)$")
@@ -43,33 +32,25 @@ _LOGIN_RE = re.compile(r"^@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)$")
 
 # --- core paths --------------------------------------------------------------
 
-SECTION_TAGS = ("no exemption", "bypass")
-
-
-def parse_sections(text: str) -> tuple[list[str], list[str], list[str]]:
-    """-> (every core pattern, those tagged `no exemption`, those tagged `bypass`).
-
-    A header line such as ``[no exemption, bypass]`` tags the patterns below it,
-    up to the next header.
-    """
-    out, strict, bypass, tags = [], [], [], set()
+def parse_sections(text: str) -> tuple[list[str], list[str]]:
+    """Return all core patterns and those under the `[no exemption]` header."""
+    patterns, strict = [], []
+    no_exemption = False
     for n, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
         if line.startswith("["):
-            tags = {t.strip() for t in line.strip("[]").split(",")}
-            if not line.endswith("]") or not tags <= set(SECTION_TAGS):
+            if line != "[no exemption]":
                 raise ValueError(f"core-paths line {n}: unknown section: {line}")
+            no_exemption = True
             continue
         if line.startswith("!"):
             raise ValueError(f"core-paths line {n}: negation is not supported: {line}")
-        out.append(line)
-        if "no exemption" in tags:
+        patterns.append(line)
+        if no_exemption:
             strict.append(line)
-        if "bypass" in tags:
-            bypass.append(line)
-    return out, strict, bypass
+    return patterns, strict
 
 
 def parse_patterns(text: str) -> list[str]:
@@ -123,10 +104,6 @@ def load_strict_regexes(path: Path | None = None) -> list[re.Pattern[str]]:
     return compile_patterns(parse_sections((path or CORE_PATHS).read_text(encoding="utf-8"))[1])
 
 
-def load_bypass_regexes(path: Path | None = None) -> list[re.Pattern[str]]:
-    return compile_patterns(parse_sections((path or CORE_PATHS).read_text(encoding="utf-8"))[2])
-
-
 # --- diff size ---------------------------------------------------------------
 
 def parse_numstat(raw: str) -> list[tuple[str, int]]:
@@ -150,9 +127,8 @@ def core_changes(numstat: list[tuple[str, int]],
 
 
 def assess(numstat: list[tuple[str, int]], breaking: list[str],
-           core_re: list[re.Pattern[str]], strict_re: list[re.Pattern[str]],
-           bypass_re: list[re.Pattern[str]]) -> tuple[list[str], bool]:
-    """-> (why owner review is required, [] if it is not; may it be bypassed?)."""
+           core_re: list[re.Pattern[str]], strict_re: list[re.Pattern[str]]) -> list[str]:
+    """Return the reasons the post-merge audit covers this diff."""
     core = core_changes(numstat, core_re)
     total = sum(n for _, n in core)
     strict = core_changes(core, strict_re)
@@ -166,10 +142,7 @@ def assess(numstat: list[tuple[str, int]], breaking: list[str],
     if total > EXEMPT_LINES:
         reasons.append(f"core files changed by {total} lines (limit {EXEMPT_LINES}):")
         reasons += [f"  {p} ({n})" for p, n in core]
-    # Would the paths outside `bypass` need review on their own?
-    rest = [(p, n) for p, n in core if not is_core(p, bypass_re)]
-    rest_needs = bool(core_changes(rest, strict_re)) or sum(n for _, n in rest) > EXEMPT_LINES
-    return reasons, bool(reasons) and not breaking and not rest_needs
+    return reasons
 
 
 # --- owners and approval -----------------------------------------------------
@@ -228,19 +201,6 @@ def approving_owners(reviews: list[dict], owners: list[str], author: str,
     ]
 
 
-def bypass_applier(events: list[dict], label: str = BYPASS_LABEL) -> str | None:
-    """Login that applied ``label``, if it is still on the PR (issue events)."""
-    who = None
-    for ev in sorted(events, key=lambda e: e.get("id", 0)):
-        if (ev.get("label") or {}).get("name") != label:
-            continue
-        if ev.get("event") == "labeled":
-            who = (ev.get("actor") or {}).get("login")
-        elif ev.get("event") == "unlabeled":
-            who = None
-    return who
-
-
 def audit_assignees(owners: list[str], author: str) -> list[str]:
     """Owners other than the author (every owner when the author is not one)."""
     return [o for o in owners if o.lower() != (author or "").lower()]
@@ -282,16 +242,9 @@ def _run(cmd: list[str]) -> str:
     return r.stdout
 
 
-def _set_output(key: str, value: str) -> None:
-    path = os.environ.get("GITHUB_OUTPUT")
-    if path:
-        with open(path, "a", encoding="utf-8") as fh:
-            fh.write(f"{key}={value}\n")
-
-
 # --- commands ----------------------------------------------------------------
 
-def _assess_diff(base: str, head: str) -> tuple[list[str], bool, list[tuple[str, int]]]:
+def _assess_diff(base: str, head: str) -> tuple[list[str], list[tuple[str, int]]]:
     # Compare against where the branch left the base, like `git diff base...head`;
     # the contract snapshots are read from the working tree (the head checkout).
     fork = _run(["git", "merge-base", base, head]).strip()
@@ -299,63 +252,22 @@ def _assess_diff(base: str, head: str) -> tuple[list[str], bool, list[tuple[str,
                      "breaking", "--base", fork]).splitlines()
     numstat = parse_numstat(_run(["git", "diff", "--numstat", "-z", "--no-renames",
                                   f"{fork}...{head}"]))
-    core_re = load_core_regexes()
-    reasons, bypassable = assess(numstat, breaking, core_re, load_strict_regexes(),
-                                 load_bypass_regexes())
-    return reasons, bypassable, numstat
+    reasons = assess(numstat, breaking, load_core_regexes(), load_strict_regexes())
+    return reasons, numstat
 
 
-def cmd_required(base: str, head: str) -> int:
-    reasons, bypassable, numstat = _assess_diff(base, head)
-    core = core_changes(numstat, load_core_regexes())
-    total = sum(n for _, n in core)
-    _set_output("required", "true" if reasons else "false")
-    _set_output("bypassable", "true" if bypassable else "false")
+def cmd_report(base: str, head: str) -> int:
+    reasons, _ = _assess_diff(base, head)
     if reasons:
-        print("owner review required")
+        print("Core changes covered by the post-merge audit")
         print("\n".join(reasons))
-        if bypassable:
-            print(f"bypassable: a code owner who authored this PR may apply the "
-                  f"{BYPASS_LABEL} label instead")
     else:
-        print(f"owner review not required: {total} core line(s) changed "
-              f"(limit {EXEMPT_LINES}), nothing breaking")
-        for p, n in core:
-            print(f"  {p} ({n})")
+        print("No core changes covered by the post-merge audit")
     return 0
 
 
-def cmd_approved(repo: str, pr: int, head: str, author: str | None,
-                 allow_bypass: bool = False) -> int:
-    owners = read_owners()
-    if author is None:
-        author = _run(["gh", "api", f"repos/{repo}/pulls/{pr}", "--jq", ".user.login"]).strip()
-    reviews = load_paginated(_run(["gh", "api", "--paginate", f"repos/{repo}/pulls/{pr}/reviews"]))
-    ok = approving_owners(reviews, owners, author, head)
-    if ok:
-        print(f"approved at {head[:12]} by {', '.join(ok)}")
-        return 0
-    if allow_bypass and author.lower() in {o.lower() for o in owners}:
-        events = load_paginated(_run(["gh", "api", "--paginate",
-                                      f"repos/{repo}/issues/{pr}/events"]))
-        applier = bypass_applier(events)
-        if applier and applier.lower() == author.lower():
-            print(f"bypassed by @{author} with the {BYPASS_LABEL} label; an issue for "
-                  f"the other owners' review opens when this merges into main")
-            return 0
-    eligible = [f"@{o}" for o in owners if o.lower() != author.lower()]
-    who = " or ".join(eligible) or "nobody (no owners in .github/CODEOWNERS)"
-    print(f"owner review required: approval of {head[:12]} from {who} is needed. "
-          f"The author (@{author}) cannot approve their own PR, and a new push "
-          f"needs a fresh approval.")
-    if allow_bypass:
-        print(f"This change is bypassable: a code owner who authored it may apply "
-              f"the {BYPASS_LABEL} label instead.")
-    return 1
-
-
 def cmd_audit(repo: str, pr: int, base: str, head: str) -> int:
-    reasons, _, numstat = _assess_diff(base, head)
+    reasons, numstat = _assess_diff(base, head)
     codeowners_path = CODEOWNERS.relative_to(ROOT).as_posix()
     codeowners = ""
     if _run(["git", "ls-tree", "--name-only", base, "--", codeowners_path]).strip():
@@ -413,16 +325,9 @@ def cmd_owners(exclude: str | None) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("required")
+    p = sub.add_parser("report")
     p.add_argument("--base", required=True)
     p.add_argument("--head", required=True)
-    p = sub.add_parser("approved")
-    p.add_argument("--repo", required=True)
-    p.add_argument("--pr", required=True, type=int)
-    p.add_argument("--head", required=True)
-    p.add_argument("--author", help="PR author login (default: read from the PR)")
-    p.add_argument("--allow-bypass", action="store_true",
-                   help=f"accept the {BYPASS_LABEL} label from an owner who authored the PR")
     p = sub.add_parser("audit")
     p.add_argument("--repo", required=True)
     p.add_argument("--pr", required=True, type=int)
@@ -433,10 +338,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("owners")
     p.add_argument("--exclude", help="login to leave out (the PR author)")
     args = ap.parse_args(argv)
-    if args.cmd == "required":
-        return cmd_required(args.base, args.head)
-    if args.cmd == "approved":
-        return cmd_approved(args.repo, args.pr, args.head, args.author, args.allow_bypass)
+    if args.cmd == "report":
+        return cmd_report(args.base, args.head)
     if args.cmd == "audit":
         return cmd_audit(args.repo, args.pr, args.base, args.head)
     if args.cmd == "match":
