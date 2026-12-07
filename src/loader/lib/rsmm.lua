@@ -14,9 +14,21 @@
 -- reverse-engineered. The API shape is fixed; the implementation lands
 -- as the engine work catches up.
 
+local _, _priv = ...
 local native = rawget(_G, "rsmm")
 assert(native, "rsmm.lua: native bindings missing (loader did not run)")
-local I = native._internal or native
+local _raw_allowed = (native.hook ~= nil)
+local I
+if _raw_allowed then
+    I = native._internal or native
+else
+    I = {}
+    local src = native._internal or native
+    for k, v in pairs(src) do I[k] = v end
+    if type(_priv) == "table" then
+        for k, v in pairs(_priv) do I[k] = v end
+    end
+end
 
 local R = {}
 
@@ -995,8 +1007,8 @@ function R.give.by_guid(lo, hi)
             .. " — the pattern resolved to a sibling event's ctor on this build; refusing")
         return false
     end
-    I.poke(ev + 0x50, lo or 0, 8)
-    I.poke(ev + 0x58, hi or 0, 8)
+    I.write_u64(ev + 0x50, lo or 0)
+    I.write_u64(ev + 0x58, hi or 0)
     -- Validate the dispatcher AT THE CALL, not just when it was captured.
     -- `_give_hero` is a raw engine pointer that outlives nothing: a run ending
     -- or a character switch frees the hero, and the capture is only refreshed
@@ -2932,8 +2944,8 @@ end
 
 -- hooks (low-level escape valve; users should prefer R.* abstractions) -
 
-R.hook   = native.hook
-R.unhook = native.unhook
+R.hook   = I.hook or native.hook
+R.unhook = I.unhook or native.unhook
 
 -- Hero-capture is armed lazily on first R.entity / R.combat use (see
 -- R.entity.hero) — NOT eagerly here. Arming touches R.hook, which can fail on
@@ -6095,7 +6107,13 @@ local function _derived_poll()
     end
 
     local in_menu = false
-    if I.is_in_main_menu then
+    local flag_ok, flag_v = false, nil
+    if R.game and R.game.flag then
+        flag_ok, flag_v = pcall(R.game.flag, "is_in_main_menu")
+    end
+    if flag_ok and flag_v ~= nil then
+        in_menu = (flag_v == true)
+    elseif I.is_in_main_menu then
         local o, v = pcall(I.is_in_main_menu)
         in_menu = (o and v) or false
     end
@@ -6729,8 +6747,45 @@ end)()
 --
 -- Last-resort access to the raw engine bindings. Not part of the
 -- contract: function names, signatures, and presence may change.
+-- Gated behind RSMM_ALLOW_RAW_NATIVE=1 so untrusted mods only receive the
+-- high-level R.* API while internal SDK closures keep using lexical R / I.
 
-R._internal = I
+if _raw_allowed then
+    R._internal = I
+    return R
+end
+
+local function _raw_disabled()
+    error("raw native access disabled (set RSMM_ALLOW_RAW_NATIVE=1 to opt in)", 2)
+end
+
+local function _gate_table(tbl)
+    local out = {}
+    for k, v in pairs(tbl) do
+        out[k] = (type(v) == "function") and _raw_disabled or v
+    end
+    return out
+end
+
+local PUB = {}
+for k, v in pairs(R) do
+    if k ~= "_internal" then PUB[k] = v end
+end
+PUB.hook = _raw_disabled
+PUB.unhook = _raw_disabled
+PUB._mem_find_slice = _raw_disabled
+if R.engine then
+    local eng = {}
+    for k, v in pairs(R.engine) do eng[k] = v end
+    eng.call       = _raw_disabled
+    eng.call_raw   = _raw_disabled
+    eng.call_safe  = _raw_disabled
+    eng.resolve    = _raw_disabled
+    eng.event_name = _raw_disabled
+    PUB.engine = eng
+end
+if R.debug then PUB.debug = _gate_table(R.debug) end
+if R.watch then PUB.watch = _gate_table(R.watch) end
 
 -- The SDK build stamp is printed by the LOADER (loader.cpp), not from here.
 -- It was briefly done in Lua via debug.getinfo + io.open, which broke every
@@ -6738,4 +6793,4 @@ R._internal = I
 -- so the SDK raised at load and damage-meter never initialised. Anything the
 -- SDK needs from the host filesystem has to come through `I.<binding>`.
 
-return R
+return PUB

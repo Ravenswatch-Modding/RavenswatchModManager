@@ -109,31 +109,6 @@ Kind kind_of(char code) {
 
 } // namespace
 
-std::uint64_t fn_call_raw(std::uintptr_t target_va,
-                          std::string_view argtypes,
-                          const std::uint64_t* args) {
-    if (target_va == 0) return 0;
-    auto t = reinterpret_cast<void*>(target_va);
-    const int n = static_cast<int>(argtypes.size()) > MAX_ARGS
-                      ? MAX_ARGS
-                      : static_cast<int>(argtypes.size());
-
-    unsigned shape = 0;
-    for (int i = 0; i < n && i < 4; i++) {
-        shape += static_cast<unsigned>(kind_of(argtypes[i])) * kPow3[i];
-    }
-
-    // Copy into a fixed 8-slot frame: the thunks always pass eight arguments,
-    // and the unused tail must be defined rather than read off the end of a
-    // shorter caller array.
-    std::uint64_t frame[MAX_ARGS] = {};
-    for (int i = 0; i < n; i++) frame[i] = args[i];
-
-    // The return class is chosen by the caller (fn_call_ret), defaulting to
-    // the integer thunk — the right one for void/int/pointer/string returns.
-    return g_thunks[KInt][shape](t, frame);
-}
-
 std::uint64_t fn_call_raw_ret(std::uintptr_t target_va,
                               char ret_code,
                               std::string_view argtypes,

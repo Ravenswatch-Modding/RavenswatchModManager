@@ -56,6 +56,7 @@ extern "C" {
 #include <map>
 #include <mutex>
 #include <set>
+#include <sstream>
 #include <string_view>
 #include <type_traits>
 #include <unordered_map>
@@ -119,6 +120,9 @@ struct ModScript {
     // The loader-owned state (script_run_builtin_init): no mod root, no
     // config, no hot reload.
     bool builtin = false;
+    // Cached RSMM_ALLOW_RAW_NATIVE opt-in for this state so hot native calls
+    // do not lock flag_enabled()'s mutex on every invocation.
+    bool raw_native = false;
     // Time this state's Lua spent holding g_mu (see perf_note). Window totals
     // reset at each report; heap_first_kb is the first heap sample, so the
     // report can show growth over the session.
@@ -480,6 +484,14 @@ int lua_health_disable(lua_State* L) {
     auto* m = current_from_state(L);
     const std::string want = id ? id : (m ? m->id : std::string{});
     if (want.empty()) { lua_pushboolean(L, 0); return 1; }
+    // A mod may only quarantine itself; cross-mod disable is reserved for the
+    // loader-owned builtin state so one mod cannot brick another mod.
+    if (!m || (!m->builtin && want != m->id)) {
+        Loader::get().log_warn("[health] rejected cross-mod disable of '" + want
+                               + "' from '" + (m ? m->id : std::string("(unknown)")) + "'");
+        lua_pushboolean(L, 0);
+        return 1;
+    }
     health::set_disabled(want, reason);
     lua_pushboolean(L, 1);
     return 1;
@@ -669,18 +681,8 @@ int lua_state_write(lua_State* L) {
     const char* s = luaL_checklstring(L, 1, &n);
     auto* m = current_from_state(L);
     if (!m) { lua_pushboolean(L, 0); return 1; }
-    const auto tmp = m->root / ".rsmm_state.tmp";
     const auto dst = m->root / ".rsmm_state";
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) { lua_pushboolean(L, 0); return 1; }
-        f.write(s, static_cast<std::streamsize>(n));
-        if (!f.good()) { lua_pushboolean(L, 0); return 1; }
-    }
-    std::error_code ec;
-    std::filesystem::rename(tmp, dst, ec);
-    if (ec) { std::filesystem::remove(tmp, ec); lua_pushboolean(L, 0); return 1; }
-    lua_pushboolean(L, 1);
+    lua_pushboolean(L, atomic_write_file(dst, std::string_view(s, n)) ? 1 : 0);
     return 1;
 }
 
@@ -799,18 +801,9 @@ bool config_write_file(lua_State* L, const std::filesystem::path& root) {
     toml::table doc;
     doc.insert("config", std::move(section));
     // Temp-file + rename, same crash-safety contract as state_write.
-    const auto tmp = root / "config.toml.tmp";
-    const auto dst = root / "config.toml";
-    {
-        std::ofstream f(tmp, std::ios::trunc);
-        if (!f) return false;
-        f << doc << "\n";
-        if (!f.good()) return false;
-    }
-    std::error_code ec;
-    std::filesystem::rename(tmp, dst, ec);
-    if (ec) { std::filesystem::remove(tmp, ec); return false; }
-    return true;
+    std::ostringstream oss;
+    oss << doc << "\n";
+    return atomic_write_file(root / "config.toml", oss.str());
 }
 
 // rsmm._internal.config_get(key) -> bool|integer|number|string | nil
@@ -1185,20 +1178,27 @@ int lua_emit_event(lua_State* L) {
         }
     }
 
-    nlohmann::json payload = nlohmann::json::object();
-    if (lua_istable(L, 2) && !lua_to_json(L, 2, payload)) {
+    bool bad_payload = false;
+    {
+        nlohmann::json payload = nlohmann::json::object();
+        if (lua_istable(L, 2) && !lua_to_json(L, 2, payload)) {
+            bad_payload = true;
+        } else {
+            if (!payload.is_object()) payload = nlohmann::json::object();
+            auto* m = current_from_state(L);
+            payload["event"]  = name;
+            payload["source"] = "mod";
+            payload["from"]   = m ? m->id : std::string("(unknown)");
+
+            // Recursive mutex: emitting from inside a handler re-enters on the same
+            // thread, and emit_locked dispatches over a snapshot, so that is safe.
+            script_emit_event_json(name, payload.dump());
+        }
+    }
+    if (bad_payload) {
         return luaL_error(L, "rsmm.emit: payload must be data "
                              "(nil/boolean/number/string/table)");
     }
-    if (!payload.is_object()) payload = nlohmann::json::object();
-    auto* m = current_from_state(L);
-    payload["event"]  = name;
-    payload["source"] = "mod";
-    payload["from"]   = m ? m->id : std::string("(unknown)");
-
-    // Recursive mutex: emitting from inside a handler re-enters on the same
-    // thread, and emit_locked dispatches over a snapshot, so that is safe.
-    script_emit_event_json(name, payload.dump());
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -1213,13 +1213,17 @@ int lua_register_asset_override(lua_State* L) {
     // The source must live inside the calling mod's own directory. Without
     // this a mod's init.lua could point an override at ANY file on the user's
     // disk, and the IO hook would then serve that file's bytes to the game.
+    // Distinct error_code variables prevent a later call from clearing an
+    // earlier failure; store the canonicalized path so symlinks cannot bypass.
+    std::filesystem::path abs_src;
     {
-        std::error_code ec;
-        auto abs_src = std::filesystem::weakly_canonical(
-            std::filesystem::absolute(src, ec), ec);
-        auto abs_root = std::filesystem::weakly_canonical(m->root, ec);
+        std::error_code ec1, ec2, ec3;
+        const auto full_src = std::filesystem::absolute(src, ec1);
+        abs_src = std::filesystem::weakly_canonical(full_src, ec2);
+        const auto abs_root = std::filesystem::weakly_canonical(m->root, ec3);
         const auto rel = abs_src.lexically_relative(abs_root);
-        if (ec || rel.empty() || *rel.begin() == "..") {
+        if (ec1 || ec2 || ec3 || rel.empty() || rel.is_absolute()
+            || *rel.begin() == "..") {
             Ld.log("[lua] " + m->id + " override source rejected (outside the "
                    "mod directory): " + std::string(src));
             lua_pushboolean(L, 0);
@@ -1229,22 +1233,12 @@ int lua_register_asset_override(lua_State* L) {
 
     // Stash into a synthetic mod entry-like override. We piggy-back on the
     // loader's existing override table by translating decoded -> encoded
-    // and recording the on-disk source path.
-    if (const auto* enc = Ld.decoded_to_encoded(decoded)) {
-        // Re-enter loader internals via a tiny helper: append the override
-        // by mutating the first matching mod's files. For simplicity we
-        // log and rely on apply_overrides to be called by the caller (the
-        // typical pattern: register everything in init.lua, then call
-        // rsmm.commit()).
-        for (auto& mod : Ld.mods_mut()) {
-            if (mod.id == m->id) {
-                ModFile mf;
-                mf.decoded_path = decoded;
-                mf.src = src;
-                mod.files.push_back(std::move(mf));
-                break;
-            }
-        }
+    // and recording the canonicalized on-disk source path.
+    if (Ld.decoded_to_encoded(decoded)) {
+        ModFile mf;
+        mf.decoded_path = decoded;
+        mf.src = std::move(abs_src);
+        Ld.add_mod_file(m->id, std::move(mf));
         lua_pushboolean(L, 1);
     } else {
         Ld.log(std::string("[lua] no encoded match for ") + decoded);
@@ -1426,6 +1420,11 @@ int lua_exe_sha256(lua_State* L) {
     return 1;
 }
 
+bool state_allows_raw_native(lua_State* L) {
+    if (const auto* m = current_from_state(L)) return m->raw_native;
+    return flag_enabled("RSMM_ALLOW_RAW_NATIVE");
+}
+
 int lua_call_native(lua_State* L) {
     // Arg 1: VA (integer) or name (string).
     std::uintptr_t va = 0;
@@ -1438,6 +1437,11 @@ int lua_call_native(lua_State* L) {
         }
     } else {
         return luaL_error(L, "rsmm.call: arg 1 must be address or name");
+    }
+    if (!state_allows_raw_native(L) && !fn_in_text_section(va)) {
+        return luaL_error(L, "rsmm.call: target 0x%llx is outside game .text "
+                             "(set RSMM_ALLOW_RAW_NATIVE=1 to override)",
+                          static_cast<unsigned long long>(va));
     }
     const char* sig = luaL_checkstring(L, 2);
     if (!sig[0]) return luaL_error(L, "rsmm.call: empty signature");
@@ -1564,6 +1568,11 @@ int lua_hook(lua_State* L) {
     } else {
         return luaL_error(L, "rsmm.hook: arg 1 must be address or name");
     }
+    if (!state_allows_raw_native(L) && !fn_in_text_section(va)) {
+        return luaL_error(L, "rsmm.hook: target 0x%llx is outside game .text "
+                             "(set RSMM_ALLOW_RAW_NATIVE=1 to override)",
+                          static_cast<unsigned long long>(va));
+    }
     const char* sig = luaL_checkstring(L, 2);
     if (!sig[0]) return luaL_error(L, "rsmm.hook: empty sig");
     luaL_checktype(L, 3, LUA_TFUNCTION);
@@ -1572,10 +1581,12 @@ int lua_hook(lua_State* L) {
     lua_pushvalue(L, 3);
     int cb_ref = luaL_ref(L, LUA_REGISTRYINDEX);
 
-    auto* m = current_from_state(L);
-    std::string mod_id = m ? m->id : std::string{"(unknown)"};
-
-    int slot = hook_lua_install(va, sig, L, cb_ref, mod_id);
+    int slot = -1;
+    {
+        auto* m = current_from_state(L);
+        std::string mod_id = m ? m->id : std::string{"(unknown)"};
+        slot = hook_lua_install(va, sig, L, cb_ref, std::move(mod_id));
+    }
     if (slot == kHookAlreadyOwned) {
         // Another mod's state already owns this hook. That is the expected
         // outcome for the SDK's shared capture hooks whenever more than one
@@ -1597,7 +1608,7 @@ int lua_hook(lua_State* L) {
 
 int lua_unhook(lua_State* L) {
     int slot = (int)luaL_checkinteger(L, 1);
-    bool ok = hook_lua_uninstall(slot);
+    bool ok = hook_lua_uninstall(slot, L);
     lua_pushboolean(L, ok ? 1 : 0);
     return 1;
 }
@@ -2139,8 +2150,9 @@ int push_menus_result(lua_State* L, bool ok, const std::string& why) {
 
 // ui_menus_set_page(id, snapshot_table) -> true | nil, why
 int lua_ui_menus_set_page(lua_State* L) {
-    const std::string id = luaL_checkstring(L, 1);
+    const char* id_c = luaL_checkstring(L, 1);
     luaL_checktype(L, 2, LUA_TTABLE);
+    const std::string id = id_c;
     nlohmann::json snap;
     if (!lua_to_json(L, 2, snap)) return push_menus_result(L, false, "snapshot is not JSON-encodable");
     std::string why;
@@ -2157,10 +2169,14 @@ int lua_ui_menus_remove_page(lua_State* L) {
 
 // ui_menus_set_entry(id, title, page_id, after) -> true | nil, why
 int lua_ui_menus_set_entry(lua_State* L) {
-    const std::string id = luaL_checkstring(L, 1);
-    const std::string title = luaL_checkstring(L, 2);
-    const std::string page = luaL_checkstring(L, 3);
-    const std::string after = luaL_checkstring(L, 4);
+    const char* id_c = luaL_checkstring(L, 1);
+    const char* title_c = luaL_checkstring(L, 2);
+    const char* page_c = luaL_checkstring(L, 3);
+    const char* after_c = luaL_checkstring(L, 4);
+    const std::string id = id_c;
+    const std::string title = title_c;
+    const std::string page = page_c;
+    const std::string after = after_c;
     std::string why;
     const bool ok = book_pages_set_entry(id, title, page, after, &why);
     return push_menus_result(L, ok, why);
@@ -2174,7 +2190,8 @@ int lua_ui_menus_remove_entry(lua_State* L) {
 
 // ui_menus_open(page_id, ctx_or_nil) -> true | nil, why   (queued)
 int lua_ui_menus_open(lua_State* L) {
-    const std::string page = luaL_checkstring(L, 1);
+    const char* page_c = luaL_checkstring(L, 1);
+    const std::string page = page_c;
     std::string ctx;
     const bool has_ctx = !lua_isnoneornil(L, 2);
     if (has_ctx) {
@@ -2245,9 +2262,16 @@ int lua_mods_model(lua_State* L) {
 
 // mods_menu_set(mod_id, row_id, index) -> true | nil, why
 int lua_mods_menu_set(lua_State* L) {
-    const std::string mod = luaL_checkstring(L, 1);
-    const std::string row = luaL_checkstring(L, 2);
+    const char* mod_c = luaL_checkstring(L, 1);
+    const char* row_c = luaL_checkstring(L, 2);
     const int index = static_cast<int>(luaL_checkinteger(L, 3));
+    const ModScript* m = current_from_state(L);
+    if (!m || !m->builtin) {
+        return push_menus_result(L, false,
+            "mods_menu_set is restricted to the loader-owned Mods page");
+    }
+    const std::string mod = mod_c;
+    const std::string row = row_c;
     std::string why;
     const bool ok = mods_menu_set(mod, row, index, &why);
     return push_menus_result(L, ok, why);
@@ -2342,9 +2366,12 @@ int lua_peek(lua_State* L) {
 
 // rsmm.poke(addr, value [, size=8]) -> bool   (size in {1,2,4,8})
 // Guarded raw write (VirtualProtects the page RW around the store). Returns
-// false on an inaccessible address. DANGEROUS — only behind an explicit,
-// opt-in experiment mod.
+// false on an inaccessible address. DANGEROUS — only behind explicit
+// RSMM_ALLOW_RAW_NATIVE=1 opt-in.
 int lua_poke(lua_State* L) {
+    if (!state_allows_raw_native(L)) {
+        return luaL_error(L, "rsmm.poke: disabled (set RSMM_ALLOW_RAW_NATIVE=1 to opt in)");
+    }
     auto addr = static_cast<std::uintptr_t>(luaL_checkinteger(L, 1));
     auto val = static_cast<std::uint64_t>(luaL_checkinteger(L, 2));
     auto size = static_cast<int>(luaL_optinteger(L, 3, 8));
@@ -2357,14 +2384,31 @@ int lua_poke(lua_State* L) {
         lua_pushboolean(L, 0);
         return 1;
     }
-    DWORD oldp = 0;
-    if (!VirtualProtect(reinterpret_cast<void*>(addr), size, PAGE_EXECUTE_READWRITE, &oldp)) {
+    // Protect each spanned 4 KiB page separately so cross-page writes restore
+    // each page's own original protection (a single VirtualProtect returns
+    // only the first page's old protection).
+    constexpr std::uintptr_t kPageMask = ~static_cast<std::uintptr_t>(0xfff);
+    const std::uintptr_t page0 = addr & kPageMask;
+    const std::uintptr_t page1 = (addr + static_cast<std::uintptr_t>(size - 1)) & kPageMask;
+    DWORD oldp0 = 0, oldp1 = 0, tmp = 0;
+    if (!VirtualProtect(reinterpret_cast<void*>(page0), 0x1000, PAGE_EXECUTE_READWRITE, &oldp0)) {
         lua_pushboolean(L, 0);
         return 1;
     }
+    if (page1 != page0) {
+        if (!VirtualProtect(reinterpret_cast<void*>(page1), 0x1000, PAGE_EXECUTE_READWRITE, &oldp1)) {
+            VirtualProtect(reinterpret_cast<void*>(page0), 0x1000, oldp0, &tmp);
+            lua_pushboolean(L, 0);
+            return 1;
+        }
+    }
     const bool ok = mem_store_unchecked(addr, &val, static_cast<std::size_t>(size));
-    DWORD tmp = 0;
-    VirtualProtect(reinterpret_cast<void*>(addr), size, oldp, &tmp);
+    if (page1 != page0) VirtualProtect(reinterpret_cast<void*>(page1), 0x1000, oldp1, &tmp);
+    VirtualProtect(reinterpret_cast<void*>(page0), 0x1000, oldp0, &tmp);
+    if (ok) {
+        FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(addr),
+                              static_cast<SIZE_T>(size));
+    }
     lua_pushboolean(L, ok ? 1 : 0);
     return 1;
 }
@@ -2487,50 +2531,61 @@ static bool resolves_within(const std::filesystem::path& file,
 
 int lua_sdk_searcher(lua_State* L) {
     const char* name = luaL_checkstring(L, 1);
-    const std::string mod = name;
-    if (mod.empty() || mod.find_first_of("/\\:") != std::string::npos ||
-        mod.find("..") != std::string::npos || mod.front() == '.' ||
-        mod.back() == '.') {
-        lua_pushfstring(L, "\n\tno file for module '%s' (invalid name)", name);
-        return 1;
-    }
-    std::string rel = mod;
-    for (char& c : rel) if (c == '.') c = '/';
+    int ret_count = 0;
+    bool raise_err = false;
+    {
+        const std::string mod = name;
+        if (mod.empty() || mod.find_first_of("/\\:") != std::string::npos ||
+            mod.find("..") != std::string::npos || mod.front() == '.' ||
+            mod.back() == '.') {
+            lua_pushfstring(L, "\n\tno file for module '%s' (invalid name)", name);
+            return 1;
+        }
+        std::string rel = mod;
+        for (char& c : rel) if (c == '.') c = '/';
 
-    // (root, file) pairs: each file is checked against the root it came from.
-    std::vector<std::pair<std::filesystem::path, std::filesystem::path>> candidates;
-    const auto sdk = Loader::get().game_dir() / "rsmm" / "lib";
-    candidates.emplace_back(sdk, sdk / (rel + ".lua"));
-    candidates.emplace_back(sdk, sdk / rel / "init.lua");
-    lua_getfield(L, LUA_REGISTRYINDEX, "__rsmm_mod_root");
-    if (lua_isstring(L, -1) && lua_rawlen(L, -1) > 0) {
-        const std::filesystem::path root = lua_tostring(L, -1);
-        candidates.emplace_back(root, root / (rel + ".lua"));
-        candidates.emplace_back(root, root / rel / "init.lua");
-    }
-    lua_pop(L, 1);
+        // (root, file) pairs: each file is checked against the root it came from.
+        std::vector<std::pair<std::filesystem::path, std::filesystem::path>> candidates;
+        const auto sdk = Loader::get().game_dir() / "rsmm" / "lib";
+        candidates.emplace_back(sdk, sdk / (rel + ".lua"));
+        candidates.emplace_back(sdk, sdk / rel / "init.lua");
+        lua_getfield(L, LUA_REGISTRYINDEX, "__rsmm_mod_root");
+        if (lua_isstring(L, -1) && lua_rawlen(L, -1) > 0) {
+            const std::filesystem::path root = lua_tostring(L, -1);
+            candidates.emplace_back(root, root / (rel + ".lua"));
+            candidates.emplace_back(root, root / rel / "init.lua");
+        }
+        lua_pop(L, 1);
 
-    std::string tried;
-    for (const auto& [root, p] : candidates) {
-        std::error_code ec;
-        const std::string path = p.string();
-        if (!std::filesystem::is_regular_file(p, ec)) {
-            tried += "\n\tno file '" + path + "'";
-            continue;
+        std::string tried;
+        for (const auto& [root, p] : candidates) {
+            std::error_code ec;
+            const std::string path = p.string();
+            if (!std::filesystem::is_regular_file(p, ec)) {
+                tried += "\n\tno file '" + path + "'";
+                continue;
+            }
+            if (!resolves_within(p, root)) {
+                tried += "\n\tskipped '" + path + "' (resolves outside its root)";
+                continue;
+            }
+            if (luaL_loadfilex(L, path.c_str(), "t") != LUA_OK) {
+                lua_pushfstring(L, "error loading module '%s' from file '%s':\n\t%s",
+                                name, path.c_str(), lua_tostring(L, -1));
+                raise_err = true;
+                break;
+            }
+            lua_pushstring(L, path.c_str());
+            ret_count = 2;
+            break;
         }
-        if (!resolves_within(p, root)) {
-            tried += "\n\tskipped '" + path + "' (resolves outside its root)";
-            continue;
+        if (!raise_err && ret_count == 0) {
+            lua_pushstring(L, tried.c_str());
+            ret_count = 1;
         }
-        if (luaL_loadfilex(L, path.c_str(), "t") != LUA_OK) {
-            return luaL_error(L, "error loading module '%s' from file '%s':\n\t%s",
-                              name, path.c_str(), lua_tostring(L, -1));
-        }
-        lua_pushstring(L, path.c_str());
-        return 2;
     }
-    lua_pushstring(L, tried.c_str());
-    return 1;
+    if (raise_err) return lua_error(L);
+    return ret_count;
 }
 
 void apply_sandbox(lua_State* L) {
@@ -2551,7 +2606,7 @@ void apply_sandbox(lua_State* L) {
     lua_getglobal(L, "os");
     if (lua_istable(L, -1)) {
         static const char* const kDropOs[] = {
-            "execute", "rename", "remove", "exit", "tmpname", "setlocale",
+            "execute", "rename", "remove", "exit", "tmpname", "setlocale", "getenv",
         };
         for (const char* f : kDropOs) { lua_pushnil(L); lua_setfield(L, -2, f); }
     }
@@ -2560,6 +2615,7 @@ void apply_sandbox(lua_State* L) {
     lua_getglobal(L, "package");
     if (lua_istable(L, -1)) {
         lua_pushnil(L); lua_setfield(L, -2, "loadlib");
+        lua_pushnil(L); lua_setfield(L, -2, "searchpath");
         lua_pushstring(L, ""); lua_setfield(L, -2, "cpath");
         // searchers = { preload, lua_sdk_searcher }. Replacing the stock Lua
         // file searcher (mode NULL, accepts bytecode) and dropping the C-library
@@ -2578,7 +2634,51 @@ void apply_sandbox(lua_State* L) {
     lua_pop(L, 1);
 }
 
-void register_api(lua_State* L) {
+// Raw native primitives (arbitrary memory read/write, native call, inline hook,
+// hardware watchpoints). Hidden from untrusted mods unless RSMM_ALLOW_RAW_NATIVE=1;
+// passed strictly as a private chunk argument to the loader-trusted rsmm.lua SDK
+// during preload_rsmm_sdk() before any mod code executes.
+const luaL_Reg kRawPublicLib[] = {
+    { "hook",                    lua_hook },
+    { "unhook",                  lua_unhook },
+    { nullptr, nullptr }
+};
+
+const luaL_Reg kRawInternalLib[] = {
+    { "resolve",                 lua_resolve },
+    { "call",                    lua_call_native },
+    { "module_base",             lua_module_base },
+    { "mem_find_start",          lua_mem_find_start },
+    { "mem_find_poll",           lua_mem_find_poll },
+    { "mem_find",                lua_mem_find },
+    { "read_u8",                 lua_read_u8 },
+    { "read_u16",                lua_read_u16 },
+    { "read_u32",                lua_read_u32 },
+    { "read_u64",                lua_read_u64 },
+    { "read_f32",                lua_read_f32 },
+    { "read_f64",                lua_read_f64 },
+    { "read_cstr",               lua_read_cstr },
+    { "read_block",              lua_read_block },
+    { "write_u8",                lua_write_u8 },
+    { "write_u16",               lua_write_u16 },
+    { "write_u32",               lua_write_u32 },
+    { "write_u64",               lua_write_u64 },
+    { "write_f32",               lua_write_f32 },
+    { "write_f64",               lua_write_f64 },
+    { "peek",                    lua_peek },
+    { "poke",                    lua_poke },
+    { "scratch",                 lua_scratch },
+    { "shared_get",              lua_shared_get },
+    { "shared_set",              lua_shared_set },
+    { "watch_set",               lua_watch_set },
+    { "watch_clear",             lua_watch_clear },
+    { "watch_rearm",             lua_watch_rearm },
+    { "watch_drain",             lua_watch_drain },
+    { "watch_status",            lua_watch_status },
+    { nullptr, nullptr }
+};
+
+void register_api(lua_State* L, bool raw_allowed) {
     // Public, documented surface. This is what a mod author writes against.
     // High-level behaviors (R.item.register / R.scaling / R.talent / ...)
     // live in the Lua-side `rsmm` module installed alongside the loader
@@ -2591,25 +2691,16 @@ void register_api(lua_State* L) {
         { "on_event",                lua_on_event },
         { "emit",                    lua_emit_event },
         { "commit",                  lua_commit },
-        { "hook",                    lua_hook },
-        { "unhook",                  lua_unhook },
         { "hook_count",              lua_hook_count },
         { nullptr, nullptr }
     };
-    // Power-user / SDK-internal surface. Not documented in the modding
-    // guide. The high-level `rsmm` Lua module uses these under the hood;
-    // mod authors should reach for the documented `R.*` API first and
-    // only drop down here when nothing covers their case.
+    // Safe SDK-internal C bindings (config, i18n, health, audio, UI, etc.).
+    // Raw memory/call/hook primitives are omitted here unless raw_allowed is true.
     static const luaL_Reg internal_lib[] = {
-        { "resolve",                 lua_resolve },
-        { "call",                    lua_call_native },
         { "va_trusted",              lua_va_trusted },
         { "exe_sha256",              lua_exe_sha256 },
-        { "module_base",             lua_module_base },
         { "self_id",                 lua_self_id },
         { "now",                     lua_now },
-        { "mem_find_start",          lua_mem_find_start },
-        { "mem_find_poll",           lua_mem_find_poll },
         { "audio_mute",              lua_audio_mute },
         { "audio_play",              lua_audio_play },
         { "audio_stop",              lua_audio_stop },
@@ -2644,20 +2735,7 @@ void register_api(lua_State* L) {
         { "list_mods",               lua_list_mods },
         { "encoded_path",            lua_encoded_path },
         { "decoded_path",            lua_decoded_path },
-        { "read_u8",                 lua_read_u8 },
-        { "read_u16",                lua_read_u16 },
-        { "read_u32",                lua_read_u32 },
-        { "read_u64",                lua_read_u64 },
-        { "read_f32",                lua_read_f32 },
-        { "read_f64",                lua_read_f64 },
-        { "read_cstr",               lua_read_cstr },
-        { "read_block",              lua_read_block },
         { "hook_report",             lua_hook_report },
-        { "watch_set",               lua_watch_set },
-        { "watch_clear",             lua_watch_clear },
-        { "watch_rearm",             lua_watch_rearm },
-        { "watch_drain",             lua_watch_drain },
-        { "watch_status",            lua_watch_status },
         { "ui_state_arm",            lua_ui_state_arm },
         { "ui_state_count",          lua_ui_state_count },
         { "ui_state_open",           lua_ui_state_open },
@@ -2676,22 +2754,10 @@ void register_api(lua_State* L) {
         { "mods_model",              lua_mods_model },
         { "mods_menu_set",           lua_mods_menu_set },
         { "mods_menu_refresh",       lua_mods_menu_refresh },
-        { "peek",                    lua_peek },
-        { "poke",                    lua_poke },
-        { "scratch",                 lua_scratch },
-        { "shared_get",              lua_shared_get },
-        { "shared_set",              lua_shared_set },
         { "register_item",           lua_register_item },
         { "item_guid",               lua_item_guid },
         { "is_grant_target",         lua_is_grant_target },
-        { "mem_find",                lua_mem_find },
         { "steam_name",              lua_steam_name },
-        { "write_u8",                lua_write_u8 },
-        { "write_u16",               lua_write_u16 },
-        { "write_u32",               lua_write_u32 },
-        { "write_u64",               lua_write_u64 },
-        { "write_f32",               lua_write_f32 },
-        { "write_f64",               lua_write_f64 },
         { "state_read",              lua_state_read },
         { "state_write",             lua_state_write },
         { "config_get",              lua_config_get },
@@ -2701,9 +2767,54 @@ void register_api(lua_State* L) {
         { nullptr, nullptr }
     };
     luaL_newlib(L, public_lib);          // -1 = rsmm
+    if (raw_allowed) luaL_setfuncs(L, kRawPublicLib, 0);
     luaL_newlib(L, internal_lib);        // -2 = rsmm, -1 = _internal
+    if (raw_allowed) luaL_setfuncs(L, kRawInternalLib, 0);
     lua_setfield(L, -2, "_internal");
     lua_setglobal(L, "rsmm");
+}
+
+// Preload <game>/rsmm/lib/rsmm.lua into package.loaded["rsmm"] BEFORE any mod
+// code runs, passing the privileged native table strictly as chunk arg #2 so
+// the SDK's lexical closures can back high-level R.* APIs while never exposing
+// raw memory/call/hook primitives to globals or mod code.
+bool preload_rsmm_sdk(lua_State* L, std::string* err_out) {
+    const auto game_dir = Loader::get().game_dir();
+    if (game_dir.empty()) return true;
+    const auto sdk = game_dir / "rsmm" / "lib";
+    const auto rsmm_path = sdk / "rsmm.lua";
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(rsmm_path, ec)) return true;
+    if (!resolves_within(rsmm_path, sdk)) {
+        if (err_out) *err_out = "rsmm.lua resolves outside rsmm/lib";
+        return false;
+    }
+    const std::string path_str = rsmm_path.string();
+    if (luaL_loadfilex(L, path_str.c_str(), "t") != LUA_OK) {
+        if (err_out) *err_out = lua_err_str(L);
+        lua_pop(L, 1);
+        return false;
+    }
+    lua_pushstring(L, "rsmm");
+    lua_newtable(L);
+    luaL_setfuncs(L, kRawInternalLib, 0);
+    luaL_setfuncs(L, kRawPublicLib, 0);
+    if (lua_pcall_traced(L, 2, 1) != LUA_OK) {
+        if (err_out) *err_out = lua_err_str(L);
+        lua_pop(L, 1);
+        return false;
+    }
+    lua_getfield(L, LUA_REGISTRYINDEX, LUA_LOADED_TABLE);
+    if (lua_istable(L, -1)) {
+        if (lua_isnil(L, -2)) {
+            lua_pushboolean(L, 1);
+        } else {
+            lua_pushvalue(L, -2);
+        }
+        lua_setfield(L, -2, "rsmm");
+    }
+    lua_pop(L, 2);
+    return true;
 }
 
 } // namespace
@@ -2756,7 +2867,12 @@ std::string first_line(const std::string& msg) {
 bool script_run_mod_init(const std::string& mod_id,
                          const std::filesystem::path& mod_root) {
     const auto init_path = mod_root / "init.lua";
-    if (!std::filesystem::exists(init_path)) return false;
+    std::error_code ec;
+    if (!std::filesystem::exists(init_path, ec)) return false;
+    if (!resolves_within(init_path, mod_root)) {
+        Loader::get().log_warn("[lua] " + mod_id + " init.lua rejected (resolves outside mod directory)");
+        return false;
+    }
     if (health::is_disabled(mod_id)) {
         Loader::get().log_warn("[lua] " + mod_id + " skipped (disabled in "
                                "mods/_health.json)");
@@ -2768,6 +2884,7 @@ bool script_run_mod_init(const std::string& mod_id,
     health::checkpoint("per_mod:" + mod_id);
 
     std::lock_guard<std::recursive_mutex> g(g_mu);
+    const bool raw_allowed = flag_enabled("RSMM_ALLOW_RAW_NATIVE");
     lua_State* L = luaL_newstate();
     if (!L) return false;
     luaL_openlibs(L);
@@ -2780,20 +2897,27 @@ bool script_run_mod_init(const std::string& mod_id,
     lua_pushstring(L, mod_root.string().c_str());
     lua_setfield(L, LUA_REGISTRYINDEX, "__rsmm_mod_root");
     load_mod_config(L, mod_root);
-    register_api(L);
+    register_api(L, raw_allowed);
 
     ModScript& s = g_scripts[mod_id];
     s.L    = L;
     s.id   = mod_id;
     s.root = mod_root;
+    s.raw_native = raw_allowed;
     s.init_mtime = newest_lua_mtime(mod_root);
     s.cfg_mtime  = config_mtime(mod_root);
 
-    if (lua_dofile_traced(L, init_path.string().c_str()) != LUA_OK) {
+    std::string fail_err;
+    bool ok = preload_rsmm_sdk(L, &fail_err);
+    if (ok && lua_dofile_traced(L, init_path.string().c_str()) != LUA_OK) {
         // lua_err_str, not lua_tostring: a mod that raises a TABLE (error{...})
         // hands us a null char* here, and appending that to a std::string is
         // UB — the loader's own error handler was the crash.
-        const std::string err = lua_err_str(L);
+        fail_err = lua_err_str(L);
+        ok = false;
+    }
+    if (!ok) {
+        const std::string& err = fail_err;
         Loader::get().log_err(std::string("[lua] ") + mod_id + " init failed: " + err);
         // An init.lua that installed a hook (or exposed an API) and THEN raised
         // leaves both pointing at the lua_State we are about to free. The
@@ -2835,24 +2959,34 @@ bool script_run_mod_init(const std::string& mod_id,
 bool script_run_builtin_init() {
     std::lock_guard<std::recursive_mutex> g(g_mu);
     const std::string id = kBuiltinId;
+    const bool raw_allowed = flag_enabled("RSMM_ALLOW_RAW_NATIVE");
     lua_State* L = luaL_newstate();
     if (!L) return false;
     luaL_openlibs(L);
     apply_sandbox(L);
     lua_pushstring(L, id.c_str());
     lua_setfield(L, LUA_REGISTRYINDEX, "__rsmm_mod_id");
-    register_api(L);
+    register_api(L, raw_allowed);
 
     ModScript& s = g_scripts[id];
     s.L       = L;
     s.id      = id;
     s.builtin = true;
+    s.raw_native = raw_allowed;
 
-    // `require "rsmm"` mounts the core features (rsmm/mods_menu.lua among them).
-    lua_getglobal(L, "require");
-    lua_pushstring(L, "rsmm");
-    if (lua_pcall_traced(L, 1, 0) != LUA_OK) {
-        Loader::get().log_err("[lua] built-in state failed: " + lua_err_str(L));
+    // Preload + `require "rsmm"` mounts the core features (rsmm/mods_menu.lua among them).
+    std::string fail_err;
+    bool ok = preload_rsmm_sdk(L, &fail_err);
+    if (ok) {
+        lua_getglobal(L, "require");
+        lua_pushstring(L, "rsmm");
+        if (lua_pcall_traced(L, 1, 0) != LUA_OK) {
+            fail_err = lua_err_str(L);
+            ok = false;
+        }
+    }
+    if (!ok) {
+        Loader::get().log_err("[lua] built-in state failed: " + fail_err);
         // Same teardown as a failed mod init, minus the health record.
         hook_lua_unregister_mod(id);
         for (auto it = g_apis.begin(); it != g_apis.end(); ) {
@@ -3015,20 +3149,15 @@ void script_reload_changed() {
     }
     for (auto& [id, root] : to_reload) {
         Loader::get().log("[lua] " + id + " reload (init.lua changed)");
-        // Drop the mod's hooks first; the slots hold cb_refs that
-        // become dangling the moment we close the lua_State.
-        hook_lua_unregister_mod(id);
+        // Hold g_mu continuously across hook teardown, API retraction, and
+        // lua_close so no concurrent event or detour can re-install a hook or
+        // touch the state between unregistering hooks and freeing the VM.
         {
-            // Retract its exposed APIs too: they point into the state we are
-            // about to close, and init.lua re-exposes them on the way back up.
             std::lock_guard<std::recursive_mutex> g(g_mu);
+            hook_lua_unregister_mod(id);
             for (auto it = g_apis.begin(); it != g_apis.end(); ) {
                 it = (it->second.mod_id == id) ? g_apis.erase(it) : std::next(it);
             }
-        }
-        // Tear down old state, build new one.
-        {
-            std::lock_guard<std::recursive_mutex> g(g_mu);
             auto it = g_scripts.find(id);
             if (it != g_scripts.end() && it->second.L) {
                 g_handler_count.fetch_sub(it->second.handlers,
@@ -3223,21 +3352,14 @@ void perf_report() {
         };
     }
     const auto path = Loader::get().mods_dir() / "_perf.json";
-    const auto tmp = path.string() + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::trunc);
-        if (!f) return;
-        f << j.dump();
-    }
-    std::error_code ec;
-    std::filesystem::rename(tmp, path, ec);
+    atomic_write_file(path, j.dump());
 }
 
 void script_shutdown_all() {
-    // Drop all hooks before any lua_State goes away so the trampoline
-    // dispatcher can't be entered with a destroyed VM.
-    hook_lua_shutdown();
+    // Hold g_mu across hook teardown and lua_close so no concurrent detour
+    // or event can race between dropping hooks and freeing the VMs.
     std::lock_guard<std::recursive_mutex> g(g_mu);
+    hook_lua_shutdown();
     for (auto& [_, s] : g_scripts) {
         if (s.L) lua_close(s.L);
     }

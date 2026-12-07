@@ -29,17 +29,9 @@
 
 namespace rsmm {
 
-// Raw call assuming an integer/pointer/void return: pass argtypes string + a
-// contiguous u64 array of arg values (string-typed args pass pointers).
-// Returns the raw 64-bit register result.
-std::uint64_t fn_call_raw(std::uintptr_t target_va,
-                          std::string_view argtypes,
-                          const std::uint64_t* args);
-
-// Same, but for a target whose return type is known. A float/double return
-// arrives in XMM0, not RAX, so the caller's prototype has to say so — calling
-// a float-returning function through fn_call_raw yields whatever happened to
-// be in RAX. Returns the raw bits per the convention above.
+// Invoke `target_va` with the Windows x64 ABI prototype determined by
+// `ret_code` and `argtypes`. Each arg slot holds raw register bits; returns
+// raw result register bits (RAX for integer/pointer/void, XMM0 for float/double).
 std::uint64_t fn_call_raw_ret(std::uintptr_t target_va,
                               char ret_code,
                               std::string_view argtypes,

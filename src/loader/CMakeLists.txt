@@ -46,8 +46,7 @@ target_include_directories(lua54 SYSTEM PUBLIC ${TP}/lua)
 # which this DX12 game never loads. Its DXGI/ImGui successor was removed too
 # (2026-10-24): hook_settings_menu.cpp adds a Mods tab to the game's own
 # Settings page instead.
-set(LOADER_SRC
-    src/dllmain.cpp
+set(LOADER_CORE_SRC
     src/loader.cpp
     src/mem_safe.cpp
     src/health.cpp
@@ -72,7 +71,6 @@ set(LOADER_SRC
     src/hook_camera.cpp
     src/hook_netcode.cpp
     src/hook_online_gate.cpp
-    src/hook_backend.cpp
     src/hook_audio.cpp
     src/hook_bleed.cpp
     src/hook_lua.cpp
@@ -82,12 +80,31 @@ set(LOADER_SRC
     src/fn_resolver.cpp
     src/fn_call.cpp)
 
+set(LOADER_SRC
+    src/dllmain.cpp
+    src/hook_backend.cpp
+    ${LOADER_CORE_SRC})
+
 # WinHTTP pass-through thunks (GNU assembler; generated from exports/winhttp.def
 # by scripts/gen_winhttp_thunks.py). Every build of this DLL is MinGW.
 enable_language(ASM)
 
+# Shared object library so winhttp.dll and test_loader_runtime compile the
+# loader's C++ units once instead of duplicating compilation.
+add_library(loader_core OBJECT ${LOADER_CORE_SRC})
+target_include_directories(loader_core PRIVATE include)
+target_include_directories(loader_core SYSTEM PRIVATE
+    ${TP}/nlohmann
+    ${TP}/tomlplusplus)
+target_link_libraries(loader_core PRIVATE minhook lua54)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+  target_compile_options(loader_core PRIVATE -Wextra -Wshadow)
+endif()
+
 add_library(winhttp SHARED
-    ${LOADER_SRC}
+    src/dllmain.cpp
+    src/hook_backend.cpp
+    $<TARGET_OBJECTS:loader_core>
     src/winhttp_thunks.S
     exports/winhttp.def)
 
@@ -129,3 +146,25 @@ else()
 endif()
 
 install(TARGETS winhttp RUNTIME DESTINATION dist)
+
+option(RSMM_BUILD_TESTS "Build native C++ loader runtime tests" OFF)
+if(RSMM_BUILD_TESTS)
+  add_executable(test_loader_runtime
+      ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/cpp/test_loader_runtime.cpp
+      $<TARGET_OBJECTS:loader_core>)
+  target_include_directories(test_loader_runtime PRIVATE include)
+  target_include_directories(test_loader_runtime SYSTEM PRIVATE
+      ${TP}/nlohmann
+      ${TP}/tomlplusplus)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+    target_compile_options(test_loader_runtime PRIVATE -Wextra -Wshadow)
+  endif()
+  if(MSVC)
+    target_link_libraries(test_loader_runtime PRIVATE
+        minhook lua54 kernel32 user32 gdi32 psapi ole32 bcrypt dwmapi)
+  else()
+    target_link_libraries(test_loader_runtime PRIVATE
+        minhook lua54 -static -static-libgcc -static-libstdc++
+        -lkernel32 -luser32 -lgdi32 -lpsapi -lole32 -lbcrypt -ldwmapi)
+  endif()
+endif()

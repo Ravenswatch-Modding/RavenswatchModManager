@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <optional>
+#include <shared_mutex>
 #include <atomic>
 #include <cstdint>
 
@@ -48,24 +50,19 @@ public:
     void scan_mods(const std::filesystem::path& mods_dir);
     void apply_overrides();
     const std::vector<Mod>& mods() const { return mods_; }
-    std::vector<Mod>& mods_mut() { return mods_; }
+    bool add_mod_file(const std::string& mod_id, ModFile mf);
     void persist_state() const;
     void load_state();
 
-    // Asset redirection lookup. Returns nullptr if no override.
-    // Takes the raw pointer the IO hook already has. Binding a std::wstring
-    // here meant constructing (and freeing) one per CreateFileW the game
-    // makes, purely to be searched for a backslash.
-    const std::filesystem::path* lookup_override(const wchar_t* original_path_w) const;
+    // Asset redirection lookup. Returns a copy of the override path by value so
+    // a concurrent apply_overrides() swap cannot invalidate a caller's pointer.
+    std::optional<std::filesystem::path> lookup_override(const wchar_t* original_path_w) const;
 
     // Menu-state tracking. The file-IO hook calls note_asset_read() with
     // the encoded leaf filename on every CreateFileW; we infer "currently
-    // on main menu" from the recency of MainMenu-prefixed reads. The
-    // overlay polls is_in_main_menu() each frame for auto-show.
+    // on main menu" from the recency of MainMenu-prefixed reads.
     void note_asset_read(std::string_view encoded_leaf);
     bool is_in_main_menu() const;
-    bool game_ever_drew() const { return ever_drew_.load(); }
-    void note_present() { ever_drew_.store(true); }
 
     // Logging.
     void log(const std::string& msg);
@@ -123,6 +120,9 @@ private:
     std::vector<Mod> mods_;
 
     // Active override table: encoded-basename -> on-disk file.
+    // Guarded by overrides_mu_ alongside mutations to mods_[i].files so
+    // CreateFileW readers on game threads never race apply_overrides().
+    mutable std::shared_mutex overrides_mu_;
     std::unordered_map<std::string, std::filesystem::path> override_by_encoded_;
 
     mutable std::mutex log_mu_;
@@ -143,8 +143,11 @@ private:
     // Menu detection.
     std::atomic<int64_t> last_menu_read_ms_{0};
     std::atomic<int64_t> last_gameplay_read_ms_{0};
-    std::atomic<bool>    ever_drew_{false};
 };
+
+// Write `data` to `dst` via a sibling `.tmp` file + rename so readers never
+// observe a truncated file on crash. Cleans up the temp file on failure.
+bool atomic_write_file(const std::filesystem::path& dst, std::string_view data);
 
 // Loader feature gate. Returns true if the named flag is enabled either via
 // environment variable (==1/t/T — the Linux/Proton launch-options path) or by

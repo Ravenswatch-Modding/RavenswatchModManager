@@ -106,14 +106,13 @@ void detour_on_modifier_added(void* target, void* store, std::uint32_t stat_key)
 
     hook_note_fire(g_add_va);
     auto* base = static_cast<char*>(target);
-    auto* slots = reinterpret_cast<float*>(base + kSlotsOffset);
-    if (!mem_writable(slots, sizeof(float) * kSlotCount)) {
+    const auto slots_addr = reinterpret_cast<std::uintptr_t>(base + kSlotsOffset);
+    float before[kSlotCount] = {};
+    if (!mem_writable(base + kSlotsOffset, sizeof(before))
+        || !mem_copy_from(before, slots_addr, sizeof(before))) {
         g_orig_add(target, store, stat_key);
         return;
     }
-
-    float before[kSlotCount];
-    std::memcpy(before, slots, sizeof(before));
 
     g_orig_add(target, store, stat_key);
 
@@ -122,7 +121,11 @@ void detour_on_modifier_added(void* target, void* store, std::uint32_t stat_key)
         return;
     }
 
-    const float per_slot = slots[0] - before[0];
+    float after0 = 0.0f;
+    if (!mem_load(slots_addr, &after0)) {
+        return;
+    }
+    const float per_slot = after0 - before[0];
     if (!(per_slot > 1e-6f)) {
         return;
     }
@@ -139,11 +142,15 @@ void detour_on_modifier_added(void* target, void* store, std::uint32_t stat_key)
     }
 
     const float new_per_slot = (per_slot * static_cast<float>(kSlotCount)) / static_cast<float>(n);
+    float updated[kSlotCount] = {};
     float sum = 0.0f;
     for (int i = 0; i < kSlotCount; ++i) {
         const float v = before[i] + (i < n ? new_per_slot : 0.0f);
-        slots[i] = v;
+        updated[i] = v;
         sum += v;
+    }
+    if (!mem_copy_to(slots_addr, updated, sizeof(updated))) {
+        return;
     }
     if (g_set_observable && mem_writable(base + kObservableOffset, kObservableSize)) {
         g_set_observable(base + kObservableOffset, sum);
