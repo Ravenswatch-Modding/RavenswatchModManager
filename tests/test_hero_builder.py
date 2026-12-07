@@ -3,6 +3,7 @@ from scratch, listed, checked and saved without losing a hand-written line."""
 
 from __future__ import annotations
 
+import os
 import tomllib
 from types import SimpleNamespace
 
@@ -65,6 +66,85 @@ def _req(mods, body=None, **query):
 def _block(mods, hid="Nyx") -> dict:
     text = (mods / "m" / "manifest.toml").read_text(encoding="utf-8")
     return next(c for c in tomllib.loads(text)["content"] if c.get("id") == hid)
+
+
+@pytest.mark.parametrize("draft", [False, True])
+def test_source_files_are_listed_read_and_deleted_in_mods_and_drafts(mods, draft):
+    root = mods / ".hero-drafts" / "draft123" if draft else mods / "m"
+    query = {"draft": "draft123"} if draft else {"mod": "m"}
+    if draft:
+        assert HB._files(_req(mods, **query)) == {"files": []}
+        assert not root.exists()
+    art = root / "art"
+    art.mkdir(parents=True, exist_ok=True)
+    icon = art / "icon.PNG"
+    icon.write_bytes(b"png")
+
+    assert HB._files(_req(mods, **query))["sizes"]["art/icon.PNG"] == 3
+    assert HB._file(_req(mods, **query, path="art\\icon.PNG")).data == b"png"
+    assert HB._delete_file(_req(mods, {**query, "path": "art/icon.PNG"})) == {
+        "deleted": "art/icon.PNG",
+    }
+    assert not icon.exists()
+
+
+@pytest.mark.parametrize(("path", "why"), [
+    ("Assets/icon.PNG", "not a file of the mod"),
+    ("art/icon.PNG:preview", "not a file of the mod"),
+    ("art/AUX.PNG", "reserved device name"),
+    ("C:art/chop.glb", "path separator or reserved char"),
+])
+def test_source_file_routes_reject_cooked_and_unsafe_windows_names(mods, path, why):
+    cooked = mods / "m" / "Assets" / "icon.PNG"
+    cooked.parent.mkdir()
+    cooked.write_bytes(b"cooked")
+
+    assert HB._files(_req(mods, mod="m"))["files"] == ["art/chop.glb"]
+    with pytest.raises(ValueError, match=why):
+        HB._file(_req(mods, mod="m", path=path))
+    with pytest.raises(ValueError, match=why):
+        HB._delete_file(_req(mods, {"mod": "m", "path": path}))
+    assert cooked.read_bytes() == b"cooked"
+
+
+def test_source_file_routes_do_not_follow_file_links(mods):
+    root = mods / "m"
+    source = root / "art" / "chop.glb"
+    alias = root / "art" / "alias.glb"
+    try:
+        alias.symlink_to(source)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unavailable")
+
+    assert HB._files(_req(mods, mod="m"))["files"] == ["art/chop.glb"]
+    with pytest.raises(ValueError, match="linked source file"):
+        HB._file(_req(mods, mod="m", path="art/alias.glb"))
+    with pytest.raises(ValueError, match="linked source file"):
+        HB._delete_file(_req(mods, {"mod": "m", "path": "art/alias.glb"}))
+    assert alias.is_symlink() and source.read_bytes() == b"glTF"
+
+
+def test_source_file_routes_do_not_follow_linked_directories(mods):
+    root = mods / "m"
+    linked_mod = mods / "linked"
+    linked_art = root / "linked-art"
+    try:
+        if os.name == "nt":
+            from _winapi import CreateJunction
+            CreateJunction(str(root), str(linked_mod))
+            CreateJunction(str(root / "art"), str(linked_art))
+        else:
+            linked_mod.symlink_to(root, target_is_directory=True)
+            linked_art.symlink_to(root / "art", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("directory links unavailable")
+
+    assert HB._files(_req(mods, mod="m"))["files"] == ["art/chop.glb"]
+    with pytest.raises(ValueError, match="linked source file"):
+        HB._delete_file(_req(mods, {"mod": "m", "path": "linked-art/chop.glb"}))
+    with pytest.raises(ValueError, match="linked mod or draft"):
+        HB._files(_req(mods, mod="linked"))
+    assert (root / "art" / "chop.glb").read_bytes() == b"glTF"
 
 
 def test_the_tab_lists_heroes_written_from_scratch_and_names_the_others(mods):
