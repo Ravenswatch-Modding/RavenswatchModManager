@@ -25,7 +25,7 @@ from .api import sdk_export
 
 KINDS = ("item", "enemy", "boss", "map", "hero", "talent", "ability", "skill", "modifier",
          "game_mode", "reward", "melody", "poi", "mesh", "tilegen", "shop", "animation",
-         "entity", "challenge", "scenery", "skin", "ingredient", "status")
+         "entity", "challenge", "scenery", "skin", "ingredient", "status", "sound")
 
 #: Per-kind honesty rating — how much we trust the bytes this kind emits.
 #:
@@ -173,6 +173,10 @@ KIND_CONFIDENCE: dict[str, str] = {
                               # entity the chapter already places). Every shipped level
                               # rewrites byte-identically and the emit is anchored, but no
                               # moved, sunk or added object has been seen in game yet.
+    "sound": "experimental",  # event sounds swapped for a mod's .ogg by rebuilding the FMOD
+                              # bank (engine/fmod_bank.py, ported from RW Mod Studio). Every
+                              # shipped sound round-trips byte-for-byte and an unchanged bank
+                              # rebuilds identical, but no replaced sound has been heard in game.
     "melody": "guess",        # all 12 retail melodydefs round-trip byte-for-byte and every
                               # mined exclusion string is an exact GameModifier stem, but
                               # neither lever (effect repoint, exclusion list) has been
@@ -638,6 +642,7 @@ _KIND_MODULES = {
     "scenery": "scenery",
     "shop": "shops",
     "status": "statuses",
+    "sound": "sounds",
 }
 
 def _load_kind(kind: str):

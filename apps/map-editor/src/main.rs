@@ -84,7 +84,7 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_title("RSMM Map Editor")
             .with_inner_size([1680.0, 1000.0])
-            .with_min_inner_size([900.0, 560.0]),
+            .with_min_inner_size([960.0, 600.0]),
         renderer: eframe::Renderer::Wgpu,
         wgpu_options: {
             // A laptop's discrete GPU, not the integrated one.

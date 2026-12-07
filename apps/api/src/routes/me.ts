@@ -408,6 +408,7 @@ meRouter.get('/follows', async (c) => {
         from ${schema.modVersions}
         where ${schema.modVersions.modId} = ${schema.mods.id}
           and ${schema.modVersions.scanStatus} in ('clean', 'skipped')
+          and not ${schema.modVersions.hidden}
         order by ${schema.modVersions.createdAt} desc
         limit 1
       )`,

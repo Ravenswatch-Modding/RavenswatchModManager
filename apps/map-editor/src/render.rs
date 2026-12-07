@@ -61,8 +61,8 @@ pub const MAX_LIGHTS: usize = 16;
 /// Shadow map edge in texels.
 const SHADOW_SIZE: u32 = 4096;
 /// Shadow cascades (Bevy's cascaded shadow maps, cut to two): a sharp one round
-/// the focus and one over the whole view. ponytail: both draw every caster in
-/// the far box; cull per cascade if the shadow pass shows up in frame times.
+/// the focus and one over the whole view, each drawing only the casters in its
+/// own box (the near one drew all the far box's, which stuttered on big chapters).
 const CASCADES: u32 = 2;
 
 #[repr(C)]
@@ -1019,13 +1019,27 @@ impl Renderer {
         let n = t.n;
         let (r1, c1) = (r1.min(n - 1), c1.min(n - 1));
         let w = c1 + 1 - c0;
-        let (v, colors) = t.mesh_rect(r0, r1, c0, c1);
-        let verts: Vec<TerrainVertex> = v
-            .iter()
-            .zip(&colors)
-            .enumerate()
-            .map(|(k, (v, c))| TerrainVertex { pos: v.pos, nrm: v.nrm, col: *c, uv: grid_uv((r0 + k / w) * n + c0 + k % w, n) })
-            .collect();
+        // A 120 m brush on a big chapter is ~230k vertices a dab: build
+        // bands of rows on every core (one core took ~10 ms a dab).
+        let rows = r1 + 1 - r0;
+        let threads = std::thread::available_parallelism().map_or(1, |p| p.get()).min(rows.div_ceil(32)).max(1);
+        let per = rows.div_ceil(threads);
+        let verts: Vec<TerrainVertex> = std::thread::scope(|sc| {
+            let bands: Vec<_> = (r0..=r1)
+                .step_by(per)
+                .map(|a| {
+                    sc.spawn(move || {
+                        let (v, colors) = t.mesh_rect(a, (a + per - 1).min(r1), c0, c1);
+                        v.iter()
+                            .zip(&colors)
+                            .enumerate()
+                            .map(|(k, (v, c))| TerrainVertex { pos: v.pos, nrm: v.nrm, col: *c, uv: grid_uv((a + k / w) * n + c0 + k % w, n) })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            bands.into_iter().flat_map(|b| b.join().expect("terrain band")).collect()
+        });
         let size = std::mem::size_of::<TerrainVertex>();
         for (k, row) in verts.chunks(w).enumerate() {
             self.queue.write_buffer(vb, (((r0 + k) * n + c0) * size) as u64, bytemuck::cast_slice(row));
@@ -1349,10 +1363,13 @@ impl Renderer {
                 stats.drawn_triangles += count as u64 * (mesh.count / 3) as u64;
             }
         }
-        // Shadow casters: everything (but decals) inside the sun's box,
-        // including what is off screen but throws a shadow into it.
-        let mut casters: Vec<(usize, u32, u32)> = Vec::new();
-        if f.shadows {
+        // Shadow casters, per cascade: everything (but decals) inside that
+        // cascade's sun box, including what is off screen but throws a shadow
+        // into it. Both boxes share the far one's axes (the near one's centre
+        // snaps to its own texels: under one far texel off, hence the margin).
+        let mut casters: [Vec<(usize, u32, u32)>; CASCADES as usize] = Default::default();
+        for (k, box_r) in [near_r, shadow_r].into_iter().enumerate().filter(|_| f.shadows) {
+            let reach = box_r + 2.0 * shadow_r / SHADOW_SIZE as f32;
             for (pi, p) in f.parts.iter().enumerate() {
                 if p.key.decal || p.key.vfx {
                     continue;
@@ -1365,14 +1382,14 @@ impl Renderer {
                     let scale = m.x_axis.truncate().length().max(m.y_axis.truncate().length()).max(m.z_axis.truncate().length());
                     let wr = mesh.radius * scale;
                     let lc = light_view.transform_point3(wc);
-                    if lc.x.abs() - wr > shadow_r || lc.y.abs() - wr > shadow_r || wr < shadow_r * 0.004 {
+                    if lc.x.abs() - wr > reach || lc.y.abs() - wr > reach || wr < box_r * 0.004 {
                         continue;
                     }
                     visible.push(*inst);
                 }
                 let count = visible.len() as u32 - first;
                 if count > 0 {
-                    casters.push((pi, first, count));
+                    casters[k].push((pi, first, count));
                 }
             }
         }
@@ -1436,7 +1453,7 @@ impl Renderer {
                 if let Some(ibuf) = &self.instance_buf {
                     sp.set_pipeline(&self.shadow_mesh_pipe);
                     sp.set_vertex_buffer(1, ibuf.slice(..));
-                    for &(pi, first, count) in &casters {
+                    for &(pi, first, count) in &casters[k] {
                         let mesh = &self.meshes[&f.parts[pi].key.mesh];
                         sp.set_vertex_buffer(0, mesh.vb.slice(..));
                         sp.set_index_buffer(mesh.ib.slice(..), wgpu::IndexFormat::Uint32);

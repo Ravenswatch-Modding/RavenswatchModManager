@@ -190,6 +190,9 @@ export const modVersionSchema = z.object({
   // Markdown release notes entered at publish time. Optional for back-compat
   // with API responses that predate the field being exposed publicly.
   changelog: z.string().nullable().optional(),
+  // Hidden by its author. Only the mod's team and admins ever receive hidden
+  // versions; optional for back-compat with older API responses.
+  hidden: z.boolean().optional(),
   // Lifetime download count for this version. Optional for back-compat, and
   // null when the owner hides download counts.
   downloads: z.number().int().nonnegative().nullable().optional(),

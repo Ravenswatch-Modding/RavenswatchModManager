@@ -15,10 +15,14 @@ R.api.require
 R.api.version
 R.audio
 R.audio.available
+R.audio.can_play
 R.audio.mute
 R.audio.muted
+R.audio.play
 R.audio.select
 R.audio.status
+R.audio.stop
+R.audio.stop_all
 R.audio.toggle
 R.audio.unmute
 R.camera
@@ -220,6 +224,7 @@ R.entity.hp_frac
 R.entity.invalidate_capture
 R.entity.max_hp
 R.entity.ready
+R.entity.send
 R.entity.value
 R.events
 R.events.category

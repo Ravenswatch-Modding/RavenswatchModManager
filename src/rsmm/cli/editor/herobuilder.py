@@ -20,11 +20,13 @@ Clone heroes (``base = ...``) are the Abilities tab's.
 
 from __future__ import annotations
 
+import os
 import re
 from functools import cache
 from pathlib import Path
 
 from rsmm.cli.editor.app import Request
+from rsmm.sdk.archive import safe_dir_name
 
 MOUNT = "hero"
 PAGE = "hero.html"
@@ -55,8 +57,9 @@ ULTIMATE_CARDS = ("Ultimate Power 1", "Ultimate 1 Upgrade 1", "Ultimate 1 Upgrad
 COLUMNS = ("Attack", "Power", "Special", "Defense", "Trait", "Dash", "Passive")
 _ID = re.compile(r"[A-Za-z][A-Za-z0-9]*\Z")
 _REF = re.compile(r"^(anim|fx|own):(.+)$")
-#: A `steps` entry is named by the first of these it has.
-STEP_TYPES = ("fire", "hit", "heal", "summon", "anim", "wait", "repeat")
+#: A `steps` entry is named by the first of these it has. No `anim`: a hero
+#: written from scratch sets a button's clip with `clip` (heros._refuse_anim).
+STEP_TYPES = ("fire", "hit", "heal", "summon", "wait", "repeat")
 
 
 # --- what the page picks from ------------------------------------------------------
@@ -105,7 +108,7 @@ def schema() -> dict:
             "step_hit": sorted(HK.HIT_VALUES),
         },
         "enums": {
-            "status": list(TS.STATUSES),
+            "status": list(TS.DONORS),
             "shake": list(HA.SHAKES),
             "stat": sorted({*STAT_KEYS, *_pseudo_stats()}, key=str.lower),
             "trigger": [*HA.CONTROLLERS, *TA.TRIGGERS],
@@ -392,28 +395,51 @@ def _mod_root(req: Request, mod_id: str) -> Path:
         raise ValueError(str(e)) from None
 
 
-def _files(req: Request) -> dict:
-    """The mod's own source files a frame can name (``art/x.png``, a ``.glb``)
-    (the page's draft folder's before there is a mod; listing makes none)."""
-    if not req.arg("mod"):
+def _source_root(req: Request) -> Path:
+    mod = req.arg("mod") or str(req.body.get("mod") or "")
+    mods_dir = req.ctx.mods_dir
+    if mod:
+        root = _mod_root(req, mod)
+    else:
         from rsmm.cli.editor import herostarter as HS
         try:
-            root = HS.draft_dir(req.ctx.mods_dir, req.arg("draft"))
+            draft = req.arg("draft") or str(req.body.get("draft") or "")
+            root = HS.draft_dir(mods_dir, draft)
         except HS.StarterError as e:
             raise ValueError(str(e)) from None
-        if not root.is_dir():
-            return {"files": []}
-    else:
-        root = _mod_root(req, req.arg("mod"))
-    out = []
-    for p in sorted(root.rglob("*")):
-        rel = p.relative_to(root)
-        if not p.is_file() or rel.parts[0] in ("assets",) or any(
-                s.startswith(".") for s in rel.parts):
-            continue
-        if p.suffix.lower() in FILE_TYPES:
-            out.append(rel.as_posix())
-    return {"files": out, "sizes": {f: (root / f).stat().st_size for f in out}}
+    try:
+        expected = mods_dir.resolve() / root.relative_to(mods_dir)
+        if root.resolve() == expected:
+            return expected
+    except (OSError, RuntimeError) as e:
+        raise ValueError("cannot resolve the mod or draft folder") from e
+    raise ValueError("cannot use a linked mod or draft folder")
+
+
+def _files(req: Request) -> dict:
+    """The mod or draft source files a frame can name. Listing makes no draft."""
+    root = _source_root(req)
+    if not root.is_dir():
+        return {"files": []}
+    sizes = {}
+    for folder, dirs, names in os.walk(root):
+        here = Path(folder)
+        # Windows junctions can be traversed even when os.walk skips symlinks.
+        for name in dirs[:]:
+            try:
+                _source_path(root, (here / name).relative_to(root).as_posix(), directory=True)
+            except ValueError:
+                dirs.remove(name)
+        for name in names:
+            rel = (here / name).relative_to(root).as_posix()
+            try:
+                f = _source_path(root, rel)
+                if f.is_file():
+                    sizes[rel] = f.stat().st_size
+            except (OSError, ValueError):
+                continue
+    files = sorted(sizes, key=Path)
+    return {"files": files, "sizes": {f: sizes[f] for f in files}}
 
 
 #: What the Files panel lists and serves, by extension.
@@ -421,23 +447,25 @@ FILE_TYPES = {".png": "image/png", ".glb": "model/gltf-binary", ".gltf": "model/
               ".fbx": "application/octet-stream", ".blend": "application/octet-stream"}
 
 
-def _file_path(req: Request, rel: str) -> Path:
-    """``rel`` inside the mod (or the page's draft): never outside it, never
-    the manifest or the cooked ``assets/``."""
-    if not req.arg("mod") and not req.body.get("mod"):
-        from rsmm.cli.editor import herostarter as HS
-        try:
-            draft = req.arg("draft") or str(req.body.get("draft") or "")
-            root = HS.draft_dir(req.ctx.mods_dir, draft)
-        except HS.StarterError as e:
-            raise ValueError(str(e)) from None
-    else:
-        root = _mod_root(req, req.arg("mod") or str(req.body.get("mod") or ""))
+def _source_path(root: Path, rel: str, *, directory: bool = False) -> Path:
+    """Check a source path relative to a resolved mod or draft folder."""
     parts = rel.replace("\\", "/").split("/")
-    if not rel or any(x in ("", ".", "..") or x.startswith(".") for x in parts) \
-            or parts[0] == "assets" or Path(rel).suffix.lower() not in FILE_TYPES:
+    if (any(part.startswith(".") for part in parts) or parts[0].lower() == "assets"
+            or (not directory and Path(parts[-1]).suffix.lower() not in FILE_TYPES)):
         raise ValueError(f"not a file of the mod: {rel!r}")
-    return root.joinpath(*parts)
+    for part in parts:
+        safe_dir_name(part, what="source path component")
+    f = root.joinpath(*parts)
+    try:
+        if f.resolve() == f:
+            return f
+    except (OSError, RuntimeError) as e:
+        raise ValueError(f"cannot resolve source file: {rel!r}") from e
+    raise ValueError(f"cannot use a linked source file: {rel!r}")
+
+
+def _file_path(req: Request, rel: str) -> Path:
+    return _source_path(_source_root(req), rel)
 
 
 def _file(req: Request):
@@ -508,6 +536,7 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
     """What ``rsmm apply`` would refuse about ``hero``, found without building."""
     from rsmm.engine import hero_ability as HA
     from rsmm.engine import hero_kit as HK
+    from rsmm.engine import hero_resource as HR
     from rsmm.sdk.content import ContentError
     from rsmm.sdk.kinds import heros
     out: list[str] = []
@@ -538,6 +567,12 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             say(f"frame.{k}: needed (pick a rig to fill the body in)")
     if f.get("rig") and f["rig"] not in sch["rigs"]:
         say(f"frame.rig: {f['rig']!r} is not a shipped hero")
+    raw_res = f.get("resources")
+    try:
+        declared_resources = set(HR.parse(raw_res))
+    except HR.ResourceError as e:
+        say(f"frame.{e}")
+        declared_resources = set(raw_res) if isinstance(raw_res, dict) else set()
 
     named = {"anim": set(f.get("animations") or {}), "fx": set(f.get("effects") or {}),
              "own": set(f.get("projectiles") or {}) | set(f.get("entities") or {})}
@@ -556,6 +591,10 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             say(f"{where}: a list of steps")
             return
         for n, st in enumerate(steps):
+            if isinstance(st, dict) and "anim" in st:
+                say(f"{where}[{n}]: an anim step does nothing on a hero written from "
+                    "scratch; set the button's clip instead")
+                continue
             kind = next((t for t in STEP_TYPES if isinstance(st, dict) and t in st), None)
             if kind is None:
                 say(f"{where}[{n}]: one of {', '.join(STEP_TYPES)}")
@@ -583,6 +622,13 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             if isinstance(vals, list) and len(vals) != 4:
                 say(f"{where}[{n}]: values are 4, one per rarity (or one number for all)")
 
+    def check_hit_gains(hits_list, where: str) -> None:
+        for n, hit in enumerate(hits_list, 1):
+            for res in sorted(hit.gain):
+                if res not in declared_resources:
+                    say(f"{where}: hits[{n}].gain: no resource {res!r}; "
+                        "declare it in frame.resources")
+
     def check_actions(actions, where: str) -> None:
         for n, a in enumerate(actions or []):
             if not isinstance(a, dict) or not a.get("on"):
@@ -591,9 +637,11 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             if extra := sorted(set(a) - set(ACTION_KEYS)):
                 say(f"{where}[{n}]: no {', '.join(extra)}")
             try:
-                HA.parse_hits(placeholder(a.get("hits")), f"{where}[{n}]")
+                parsed_hits = HA.parse_hits(placeholder(a.get("hits")), f"{where}[{n}]")
             except HA.AbilityError as e:
                 say(str(e))
+            else:
+                check_hit_gains(parsed_hits, f"{where}[{n}]")
             check_steps(a.get("steps"), f"{where}[{n}].steps")
 
     def placeholder(v):
@@ -614,22 +662,42 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
         if slot not in HA.CONTROLLERS:
             say(f"{where}: no button {slot!r} ({', '.join(HA.CONTROLLERS)})")
             continue
+        if raw == "none":          # the button is switched off
+            continue
         if not isinstance(raw, dict):
-            say(f"{where}: a table")
+            say(f"{where}: a table, or \"none\"")
             continue
         if raw.get("add_stats") and not raw.get("passive"):
             say(f"{where}: add_stats needs passive = true")
         check_stats(raw.get("add_stats"), f"{where}.add_stats")
         check_steps(raw.get("steps"), f"{where}.steps")
         parsed = placeholder({k: v for k, v in raw.items() if k not in BUTTON_EXTRA})
-        if parsed.get("template") is not None:
-            if not _is_template(parsed["template"]):
-                say(f"{where}.template: no shipped button {parsed['template']!r}")
+        if parsed.get("template") is not None and not _is_template(parsed["template"]):
+            say(f"{where}.template: no shipped button {parsed['template']!r}")
             continue
         try:
-            HA.Ability.parse(slot, parsed)
+            ab = HA.Ability.parse(slot, parsed)
         except HA.AbilityError as e:
             say(str(e))
+        else:
+            check_hit_gains(ab.hits, where)
+            for sn, st in enumerate(ab.combo, 1):
+                check_hit_gains(HA._step_hits(st, f"{where}.combo[{sn}]"),
+                                f"{where}.combo[{sn}]")
+    free = f.get("hooks")
+    if free is not None:
+        if not isinstance(free, list) or not free or not all(isinstance(h, dict) for h in free):
+            say("frame.hooks: a list of { when = <state>, steps = [...] }")
+        else:
+            for n, h in enumerate(free):
+                hwhere = f"frame.hooks[{n}]"
+                if (not isinstance(h.get("when"), str) or not h["when"].strip()
+                        or not isinstance(h.get("steps"), list) or not h["steps"]
+                        or set(h) - {"when", "steps"}):
+                    say(f"{hwhere}: {{ when = <state>, steps = [...] }} "
+                        "(a state name and a non-empty list)")
+                else:
+                    check_steps(h["steps"], f"{hwhere}.steps")
 
     names: set[str] = set()
     for n, t in enumerate(f.get("talents") or []):

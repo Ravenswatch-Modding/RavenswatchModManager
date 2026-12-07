@@ -45,6 +45,13 @@ def test_an_upload_lands_in_art_under_a_free_name(mods):
     assert (mods / "m" / "art" / "ui" / "My_Icon.png").read_bytes() == png
 
 
+def test_an_upload_rejects_a_reserved_filename_before_writing(mods):
+    data = base64.b64encode(HS.shape_png("dot", 4)).decode()
+    with pytest.raises(HS.StarterError, match="reserved device name"):
+        HS.upload(_req(mods, name="aux.png", data=data))
+    assert not (mods / "m" / "art").exists()
+
+
 @pytest.mark.parametrize(("folder", "name", "data", "why"), [
     ("../..", "x.png", HS.shape_png("dot", 4), "art/"),
     ("art", "x.exe", b"MZ", "not 'x.exe'"),

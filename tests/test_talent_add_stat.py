@@ -86,7 +86,8 @@ def test_an_ultimate_upgrade_takes_a_per_rarity_stat(wukong):
     graph = EG.parse(out)
     ctl = comp(out, "Skill Controller Ultimate 1 Upgrade 1")
     sel = next(c for c in graph.components if c.name == added.selector)
-    assert any(r.guid == ctl.guid for r in sel.refs)
+    # the controller overrides Hero_Common's: the engine knows it by that GUID
+    assert any(r.guid == ctl.override.guid for r in sel.refs)
     assert EC.check(out, wukong, name="Hero_SunWukong") == []
 
 

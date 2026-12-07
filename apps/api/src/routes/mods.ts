@@ -277,6 +277,7 @@ modsRouter.get('/', zValidator('query', listQuerySchema), async (c) => {
         from ${schema.modVersions}
         where ${schema.modVersions.modId} = ${outerModId}
           and ${schema.modVersions.scanStatus} in ('clean', 'skipped')
+          and not ${schema.modVersions.hidden}
         order by ${schema.modVersions.createdAt} desc
         limit 1
       )`,
@@ -285,6 +286,7 @@ modsRouter.get('/', zValidator('query', listQuerySchema), async (c) => {
         from ${schema.modVersions}
         where ${schema.modVersions.modId} = ${outerModId}
           and ${schema.modVersions.scanStatus} in ('clean', 'skipped')
+          and not ${schema.modVersions.hidden}
         order by ${schema.modVersions.createdAt} desc
         limit 1
       )`,
@@ -466,7 +468,9 @@ modsRouter.get('/:slug', zValidator('param', slugParamSchema), async (c) => {
   const sortedVersions = [...mod.versions].sort(
     (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
   );
-  const servableVersions = sortedVersions.filter((v) => isServable(v.scanStatus));
+  // Author-hidden versions are left out too, so the latest shown and
+  // installed is the newest one the author still offers.
+  const servableVersions = sortedVersions.filter((v) => isServable(v.scanStatus) && !v.hidden);
   // isAuthor = owner or co-author (may reply to reviews, may not review);
   // canManage additionally covers admins.
   const isAuthor = viewer ? await canManageMod(mod, viewer.id) : false;
@@ -541,6 +545,7 @@ modsRouter.get('/:slug', zValidator('param', slugParamSchema), async (c) => {
       createdAt: v.createdAt.toISOString(),
       scanStatus: v.scanStatus,
       changelog: v.changelog,
+      hidden: v.hidden,
       downloads: showDownloads ? (perVersionDownloads.get(v.id) ?? 0) : null,
     })),
   });
@@ -1195,6 +1200,39 @@ modsRouter.post(
       c.get('log').error('version create error', { err: errString(err) });
       return c.json({ error: 'failed to create version' }, 500);
     }
+  },
+);
+
+// Hide one version from the public version list (or show it again). Unlike
+// delete this is reversible, so co-authors may do it as well as the owner.
+// Hidden versions stay downloadable by exact version: pinned installs and
+// collections keep working.
+modsRouter.use('/versions/:versionId/visibility', ownerLimiter);
+modsRouter.patch(
+  '/versions/:versionId/visibility',
+  zValidator('param', versionScanParamSchema),
+  zValidator('json', visibilitySchema),
+  async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'unauthorized' }, 401);
+    const { versionId } = c.req.valid('param');
+    const { hidden } = c.req.valid('json');
+    const db = getDb();
+
+    const rows = await db
+      .select({ id: schema.mods.id, ownerId: schema.mods.ownerId })
+      .from(schema.modVersions)
+      .innerJoin(schema.mods, eq(schema.modVersions.modId, schema.mods.id))
+      .where(eq(schema.modVersions.id, versionId))
+      .limit(1);
+    const mod = rows[0];
+    if (!mod) return c.json({ error: 'not found' }, 404);
+    if (!isAdmin(user.id) && !(await canManageMod(mod, user.id))) {
+      return c.json({ error: 'forbidden' }, 403);
+    }
+
+    await db.update(schema.modVersions).set({ hidden }).where(eq(schema.modVersions.id, versionId));
+    return c.json({ ok: true, hidden });
   },
 );
 

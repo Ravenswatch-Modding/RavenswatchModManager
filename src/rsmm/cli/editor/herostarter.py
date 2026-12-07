@@ -28,6 +28,7 @@ import re
 from pathlib import Path
 
 from rsmm.cli.editor.app import Request
+from rsmm.sdk.archive import ArchiveError, safe_dir_name
 
 #: What an upload may be, by extension, and the bytes it must start with.
 UPLOAD_KINDS = {".png": b"\x89PNG\r\n\x1a\n", ".glb": b"glTF", ".gltf": b"{",
@@ -118,12 +119,16 @@ def _folder(root: Path, folder: str) -> Path:
 def _write(root: Path, folder: str, name: str, data: bytes, *, replace: bool = False) -> str:
     """Write ``data`` as ``art/<folder>/<name>`` (a free name unless ``replace``)
     and return its path relative to the mod."""
-    d = _folder(root, folder)
     stem, dot, ext = name.rpartition(".")
     stem, ext = _NAME.sub("_", stem).strip("._-"), _NAME.sub("", ext).lower()
     if not dot or not stem or not ext:
         raise StarterError(f"{name!r} needs a name and an extension")
-    dest, n = d / f"{stem}.{ext}", 2
+    try:
+        filename = safe_dir_name(f"{stem}.{ext}", what="source filename")
+    except ArchiveError as e:
+        raise StarterError(str(e)) from e
+    d = _folder(root, folder)
+    dest, n = d / filename, 2
     while dest.exists() and not replace:
         dest, n = d / f"{stem}_{n}.{ext}", n + 1
     dest.write_bytes(data)

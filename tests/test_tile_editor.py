@@ -232,3 +232,93 @@ def test_a_move_that_only_turns_keeps_the_objects_own_scale():
     assert "quat" in edit["move"][0] and "scale" not in edit["move"][0]
     placed = TE.clean_places([{"entity": PROP, "pos": [0, 0, 0], "quat": [0, h, 0, h]}])
     assert placed[0]["scale"] == 1.0
+
+
+# --- a poi.toml the editor did not write ------------------------------------------
+
+HAND = """\
+# A hand-written POI: its notes must survive an editor save.
+base      = "Dark_Hills/6x6_Crystal_01"
+chapters  = ["Dark_Hills"]
+kinds     = ["Crystal"]   # the slot it takes
+flags     = ["My_Flag"]
+own_level = true
+
+# the author's own art stays as written
+places = [
+  { entity = "@prop", pos = [0.0, 0.0, 0.0] },
+]
+"""
+
+
+def test_set_doc_keeps_every_untouched_line():
+    import tomllib
+
+    from rsmm.cli.editor import tomlblock as TB
+
+    data = tomllib.loads(HAND)
+    assert TB.set_doc(HAND, data) == HAND
+    new = {**data, "move": [{"entity": "A.entity.ot", "at": [0.0, 0.0, 0.0],
+                             "pos": [1.0, 2.0, 3.0]}], "clear": {"remove": ["B.entity.ot"]}}
+    out = TB.set_doc(HAND, new)
+    assert tomllib.loads(out) == new
+    assert "# the slot it takes" in out and "# the author's own art" in out
+
+
+def _hand_mod(tmp_path):
+    from rsmm.cli.editor.bridge import Bridge
+
+    poi = tmp_path / "hand" / "pois" / "hut"
+    poi.mkdir(parents=True)
+    (tmp_path / "hand" / "manifest.toml").write_text('[mod]\nid = "hand"\nname = "Hand"\n')
+    (poi / "poi.toml").write_text(HAND)
+    b = Bridge(mods=tmp_path, tab="map")
+    hdr = {"X-RSMM-Token": b.token, "Content-Type": "application/json"}
+    return b, hdr, poi / "poi.toml"
+
+
+@needs_game
+def test_hand_poi_opens_and_saves_in_place(tmp_path):
+    b, hdr, f = _hand_mod(tmp_path)
+    st, _h, out = b.request("GET", "/map/api/t3/mods")
+    assert json.loads(out)["mods"] == [{"id": "hand", "tiles": [TILE], "own": False}]
+    st, _h, out = b.request("GET", "/map/api/state")
+    assert {"id": "hand", "poi": True} in json.loads(out)["mods"]
+    st, _h, out = b.request("GET", "/map/api/t3/mod?id=hand")
+    assert st == 200, out
+    (poi,) = json.loads(out)["pois"]
+    assert poi["poi"] == "hut" and poi["tile"] == TILE and poi["locked"] == 1
+    assert poi["places"] == [] and poi["removed"] == [] and poi["moves"] == []
+
+    def save(**edit):
+        body = {"tile": TILE, "mod_id": "hand", "poi": "hut", "places": [],
+                "remove": [], "move": [], **edit}
+        return b.request("POST", "/map/api/t3/save", json.dumps(body).encode(), hdr)
+
+    st, _h, out = save()                      # nothing changed: not one byte
+    assert st == 200, out
+    assert f.read_text() == HAND
+
+    obj = TE.objects_json(TILE)["objects"][0]
+    added = {"entity": PROP, "pos": [2, 0, 1], "yaw": 30, "scale": 1}
+    st, _h, out = save(places=[added], remove=[{"entity": obj["entity"], "at": obj["pos"]}])
+    assert st == 200, out
+    text = f.read_text()
+    assert text.startswith("# A hand-written POI") and "# the slot it takes" in text
+    assert 'flags     = ["My_Flag"]' in text and '"@prop"' in text
+    (poi,) = json.loads(b.request("GET", "/map/api/t3/mod?id=hand")[2])["pois"]
+    assert poi["places"] == TE.clean_places([added]) and poi["removed"] == [0]
+
+
+@needs_game
+def test_hand_poi_refuses_what_its_clear_decides(tmp_path):
+    b, hdr, f = _hand_mod(tmp_path)
+    f.write_text(HAND.replace("own_level = true", "own_level = true\nclear     = true"))
+    before = f.read_text()
+    (poi,) = json.loads(b.request("GET", "/map/api/t3/mod?id=hand")[2])["pois"]
+    assert poi["removed"]
+    # Bringing back what `clear = true` sinks is the keep list's job, not the editor's.
+    st, _h, out = b.request("POST", "/map/api/t3/save", json.dumps(
+        {"tile": TILE, "mod_id": "hand", "poi": "hut", "remove": []}).encode(), hdr)
+    assert st == 400 and b"keep list" in out
+    assert f.read_text() == before

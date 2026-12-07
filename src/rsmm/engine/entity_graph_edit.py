@@ -392,12 +392,12 @@ class EntityFile:
               clear_override: bool = False) -> dict[str, str]:
         """Copy the named components (and everything they own) into this file.
 
-        ``rename`` maps old component names to new ones; ``group`` maps old
-        group names to new ones. Links among the copied components point at
-        the copies; links out of the set are left alone. ``source`` copies from
-        another entity (the class table is extended as needed). Returns
-        ``{old path: new path}``. Every copy gets a fresh GUID derived from
-        ``seed`` (keep it stable to rebuild byte-identically)."""
+        ``rename`` maps old component names or ``group\\name`` paths to new ones;
+        ``group`` maps old group names to new ones. Links among the copied
+        components point at the copies; links out of the set are left alone.
+        ``source`` copies from another entity (the class table is extended as
+        needed). Returns ``{old path: new path}``. Every copy gets a fresh GUID
+        derived from ``seed`` (keep it stable to rebuild byte-identically)."""
         src = source or self
         rename, group = rename or {}, group or {}
         g = src.graph()
@@ -419,7 +419,7 @@ class EntityFile:
             raise EntityEditError("a minted GUID collides; change the seed")
         paths: dict[str, str] = {}
         for c in by_name.values():
-            ng, nn = group.get(c.group, c.group), rename.get(c.name, c.name)
+            ng, nn = group.get(c.group, c.group), rename.get(c.path, rename.get(c.name, c.name))
             paths[c.path] = f"{ng}\\{nn}" if ng else nn
 
         # A copy from another entity is referenced by THIS file's name: a link
@@ -440,7 +440,7 @@ class EntityFile:
             p[:] = _rewrite_ref_paths(bytes(p), src.cf, paths, set(guid.values()), scope)
             if old in by_name:
                 c = by_name[old]
-                p[:] = _rewrite_header(bytes(p), rename.get(c.name, c.name),
+                p[:] = _rewrite_header(bytes(p), rename.get(c.path, rename.get(c.name, c.name)),
                                        group.get(c.group, c.group))
             if src is not self:
                 needed = class_closure(bytes(p), src.cf)
@@ -1616,7 +1616,13 @@ class EntityFile:
         # (Melusine's caster reads `...Power_Caster_Model\Owner Skill ...`), not
         # `Scope\\Name`, which is what its empty-group path would give.
         path = t.path if t.group else t.name
-        return head + t.guid + _lstr(f"[{self._label(t.cls)}] {self._scope()}\\{path}") + _E
+        # The engine registers an override part only under the GUID it
+        # overrides (load sets the part's identity to the override GUID when
+        # non-zero), so a link to the record's own GUID resolves to NULL with
+        # no error: a scratch hero's physics found no Mesh Skeleton and never
+        # simulated. Shipped files never link to an override record's own GUID.
+        guid = t.override.guid if t.override is not None and any(t.override.guid) else t.guid
+        return head + guid + _lstr(f"[{self._label(t.cls)}] {self._scope()}\\{path}") + _E
 
     def _label(self, cls: str) -> str:
         """The ``[Kind]`` label for ``cls``: from this file's own references

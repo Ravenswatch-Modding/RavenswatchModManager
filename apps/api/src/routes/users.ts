@@ -94,6 +94,7 @@ usersRouter.get('/:idOrHandle', async (c) => {
         from ${schema.modVersions}
         where ${schema.modVersions.modId} = ${outerModId}
           and ${schema.modVersions.scanStatus} in ('clean', 'skipped')
+          and not ${schema.modVersions.hidden}
         order by ${schema.modVersions.createdAt} desc
         limit 1
       )`,

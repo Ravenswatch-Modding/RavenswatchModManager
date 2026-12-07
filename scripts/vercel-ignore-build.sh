@@ -39,8 +39,20 @@ case "${1:-}" in
   # vercel.json, which is www's project config + data/changelog.json, which
   # /changelog imports.
   www) inputs="$install :(top)apps/www :(top)packages :(top)data/changelog.json :(top)vercel.json" ;;
-  # docs: apps/docs + src/rsmm (packed into /editor/rsmm.bundle).
-  docs) inputs="$install :(top)apps/docs :(top)src/rsmm" ;;
+  # docs: apps/docs. Production's web editor downloads its engine (src/rsmm)
+  # from the editor-bundle branch, which the Deploy workflow updates after
+  # every green main, so a Python change needs no docs deploy. A preview packs
+  # its own engine into /editor/rsmm.bundle and also follows src/rsmm/cli/editor
+  # (the web editor's own routes, which are tested on PR previews); the rest of
+  # src/rsmm changes in most Python PRs and would give each a preview, billed
+  # as Build CPU. Need a preview for an engine change? Actions > Deploy > Run
+  # workflow (docs, preview).
+  docs)
+    if [ "${VERCEL_ENV:-production}" = production ]; then
+      inputs="$install :(top)apps/docs"
+    else
+      inputs="$install :(top)apps/docs :(top)src/rsmm/cli/editor"
+    fi ;;
   # api: apps/api (its vercel.json included) + packages/* (db schema, shared
   # schemas).
   api) inputs="$install :(top)apps/api :(top)packages" ;;

@@ -1,6 +1,19 @@
 {
-  "generated": "2026-12-04",
+  "generated": "2026-12-06",
   "entries": [
+    {
+      "version": "",
+      "date": "2026-12-06",
+      "summary": "Additive hero upgrades (lent button fixes, frame counterparts for clone fields, custom hit statuses, and resource gauges), preserved hero save progress on disable, hand-written POI editing in the map editor, and override GUID linking fixes.",
+      "highlights": [
+        "Frame heroes (written from scratch) gain frame counterparts for clone fields (frame.hooks, none buttons, frame.edits lend, and any shipped effect) plus custom hit statuses and resource gauges.",
+        "Lent buttons now keep spawned-entity owner reads, follow their new slot's input (including alt-form buttons), repeat while held on attack, support cast-on-release, and keep spawned-entity listeners; hero bodies get one material slot per sub-mesh.",
+        "Disabling or reinstalling a custom hero mod now keeps the hero's save progress records instead of dropping them.",
+        "The map editor can open and edit hand-written POIs.",
+        "Override parts in entity edits now link by the base GUID they override."
+      ],
+      "cli_version": 57
+    },
     {
       "version": "6.2.2",
       "date": "2026-12-04",
@@ -502,17 +515,6 @@
         "Multi-choice mod settings are no longer lost when a mod saves another setting"
       ],
       "cli_version": 26
-    },
-    {
-      "version": "5.9.30",
-      "date": "2026-11-06",
-      "summary": "Mute any in-game sound you want, from a mod's config.",
-      "highlights": [
-        "New R.audio SDK: mute everything, a mixer category (music, voices, menus), a sound folder, or single sounds",
-        "New fmod-sounds config picker lists every sound from the installed game, including one list per hero",
-        "Multi-choice mod settings now reach a mod's Lua and are no longer lost when a mod saves another setting"
-      ],
-      "loader_version": 51
     }
   ]
 }
