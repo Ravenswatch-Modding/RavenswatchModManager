@@ -1,6 +1,7 @@
 import { Card, CardContent, CardHeader } from '@rsmm/ui';
 import { ChevronDown } from 'lucide-react';
 import type { Metadata } from 'next';
+import { connection } from 'next/server';
 import { annualHostingGoalCents, fundingSnapshot, hostingBudget, usd } from '../../lib/funding';
 import { stripeSupportConfig } from '../../lib/support';
 import { FundingMeter } from '../components/funding-meter';
@@ -15,6 +16,10 @@ export const metadata: Metadata = {
 export default async function SupportPage() {
   const { hostingMonthly, domainAnnual, storageElectricityMonthly, updated } = hostingBudget;
   const annualGoal = annualHostingGoalCents / 100;
+  // Read the Stripe settings per request, not at build: the Deploy workflow
+  // builds with `vercel pull`, which gives Sensitive variables as placeholders,
+  // so a prerendered page always showed checkout as unavailable.
+  await connection();
   const snapshot = await fundingSnapshot();
   const checkout = stripeSupportConfig();
   return (
