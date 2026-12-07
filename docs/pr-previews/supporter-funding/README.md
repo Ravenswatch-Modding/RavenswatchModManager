@@ -1,13 +1,16 @@
 # Supporter funding previews
 
-These local previews were captured with sample listings, mocked Stripe checkout, and the initial US$2.00 funding snapshot. The release base is `54031834`.
+Before is `main` (`4c7d5120`), captured from rsmm.me. After is `c75001c8` running locally, with Stripe sandbox keys and one $5 test contribution. Viewport 1708 × 1248 unless noted.
 
-| View | Viewport |
+| View | Shows |
 | --- | --- |
-| [Edge-to-edge dark red funding banner with page-width content and a seven-day dismiss button](website-progress-strip.png) | 1440 × 960 |
-| [Wide Support page with Ovilli’s note above funding progress and the contribution form](website-support.png) | 1440 × 960 |
-| [Mobile Support page with WeChat Pay selected and the ¥10 minimum](website-support-narrow.png) | 390 × 844 |
-| [Desktop Library with funding progress above Launch Modded](desktop-progress-collapsed.png) | 1440 × 900 |
-| [Desktop Library with the support link revealed](desktop-progress-expanded.png) | 1440 × 900 |
+| [Before: home](before-website-home.png) | Home page with no funding banner |
+| [Before: /support](before-website-support.png) | `/support` returns Not found |
+| [After: home](website-progress-strip.png) | Funding banner with the live Stripe total ($4.48 of $292.15) and a 7-day dismiss button |
+| [After: Support page](website-support.png) | Note and funding progress beside the contribution form |
+| [After: Support page, narrow](website-support-narrow.png) | 390 × 844, WeChat Pay selected with the ¥10 minimum (earlier capture, layout unchanged) |
+| [After: desktop card](desktop-progress-expanded.png) | Library sidebar card opened, with Support RSMM and "I already contributed" |
+| [After: desktop card, collapsed](desktop-progress-collapsed.png) | 1440 × 900, the card closed above Launch Modded (earlier capture) |
+| [After: desktop supporter](desktop-supporter-hidden.png) | After "I already contributed": the card is gone, matching the `main` sidebar |
 
-Browser checks covered the wide and narrow website layouts, the desktop disclosure by keyboard, and launch controls with the funding endpoint unavailable. Earlier checks covered banner dismissal, amount validation, and simulated Stripe checkout. See the [Stripe owner handoff](../../support-funding.md) for live wallet setup.
+The desktop shots use the Library preview (`?preview=library`) in a browser. See the [Stripe owner handoff](../../support-funding.md) for setup.
