@@ -301,8 +301,20 @@ def main(argv: list[str] | None = None) -> int:
     if blocked:
         print(f"refusing to pack: {archive.blocked_message(mod_id, blocked)}",
               file=sys.stderr)
-        print("\nMods ship data and may not replace player saves or UsedRscList.ot.",
-              file=sys.stderr)
+        exec_count = sum(
+            Path(archive.windows_name(n.rsplit("/", 1)[-1])).suffix.lower()
+            in archive.DANGEROUS_EXTENSIONS
+            for n in blocked
+        )
+        if exec_count:
+            print("\nMods ship data, not executables. `rsmm install` and the "
+                  "desktop app both refuse these, so a published archive "
+                  "containing them cannot be installed by anyone.",
+                  file=sys.stderr)
+        if exec_count < len(blocked):
+            print("\nMods may not replace player saves or UsedRscList.ot "
+                  "(or use Windows 8.3 short names under _root/).",
+                  file=sys.stderr)
         return 1
     for rel in overlays:
         print(f"  [WARN] {mod_id} overwrites game install root file: {rel}",

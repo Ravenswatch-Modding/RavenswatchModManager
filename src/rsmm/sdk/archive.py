@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import os
 import posixpath
+import re
 import zipfile
 from collections.abc import Iterable
 from pathlib import Path
@@ -155,10 +156,23 @@ def windows_name(component: str) -> str:
     return component.split(":", 1)[0].rstrip(". ")
 
 
+_WIN_SHORT_NAME_RE = re.compile(r"~\d")
+
+
 def protected_game_path(rel: str) -> bool:
-    """Whether a game-root relative path belongs to saves or resource registration."""
-    parts = tuple(windows_name(p).lower() for p in _norm(rel).split("/"))
-    return parts[0] == "_save" or parts == tuple(p.lower() for p in USEDRSCLIST_REL.parts)
+    """Whether a game-root relative path belongs to saves or resource registration.
+
+    Normalises ``.``/``..`` itself so callers do not have to, and refuses
+    Windows 8.3 short-name components (``~1``, ``~2``, ...) which can alias
+    protected paths such as ``DarkTalesResources\\UsedRscList.ot`` on NTFS.
+    """
+    normed = posixpath.normpath(_norm(rel)).lstrip("/")
+    parts = tuple(windows_name(p).lower() for p in normed.split("/"))
+    return (
+        any(_WIN_SHORT_NAME_RE.search(p) for p in parts)
+        or parts[0] == "_save"
+        or parts == tuple(p.lower() for p in USEDRSCLIST_REL.parts)
+    )
 
 
 def contained_path(root: Path, rel: str) -> Path:
