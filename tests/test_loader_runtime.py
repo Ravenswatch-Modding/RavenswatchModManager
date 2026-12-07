@@ -18,6 +18,12 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 LOADER_DIR = REPO / "src" / "loader"
+_THIRD_PARTY_SENTINELS = (
+    LOADER_DIR / "third_party" / "minhook" / "src" / "hook.c",
+    LOADER_DIR / "third_party" / "lua" / "lapi.c",
+    LOADER_DIR / "third_party" / "nlohmann" / "json.hpp",
+    LOADER_DIR / "third_party" / "tomlplusplus" / "toml.hpp",
+)
 
 
 def test_loader_runtime_cpp(tmp_path):
@@ -25,6 +31,11 @@ def test_loader_runtime_cpp(tmp_path):
     cmake = shutil.which("cmake")
     if mingw_gxx is None or cmake is None:
         pytest.skip("x86_64-w64-mingw32-g++ or cmake not on PATH")
+    missing = [p.relative_to(LOADER_DIR) for p in _THIRD_PARTY_SENTINELS if not p.is_file()]
+    if missing:
+        pytest.skip(
+            f"loader third_party deps not fetched (run src/loader/fetch_deps.sh): {missing[0]}"
+        )
 
     build_dir = tmp_path / "build"
     cfg_cmd = [
