@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { verifyStripeSignature } from '../src/routes/support.js';
+import { verifyStripeSignature } from '../src/stripe-signature.js';
 
 const secret = 'whsec_test';
 const body = '{"type":"charge.succeeded"}';
