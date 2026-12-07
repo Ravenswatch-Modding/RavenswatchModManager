@@ -671,7 +671,8 @@ pub struct MapEditor {
     dirty: bool,
     shipped_draw: Vec<Vec<Instance>>,
     add_draw: Vec<(PartKey, Vec<Instance>)>,
-    pickables: Vec<(String, Mat4, Sel)>,
+    /// Mesh names are shared per part: a big chapter has tens of thousands of these.
+    pickables: Vec<(std::rc::Rc<str>, Mat4, Sel)>,
 
     // view
     camera: Camera,
@@ -3020,7 +3021,11 @@ impl MapEditor {
             }
         }
         if any {
-            self.touched();
+            // Not touched(): a dab moves no object, and rebuilding every
+            // instance per dab halved the frame rate on a big chapter. The
+            // run preview's tiles follow the ground when the stroke ends.
+            self.result = None;
+            self.unsaved = true;
         }
     }
 
@@ -4155,6 +4160,7 @@ impl MapEditor {
         let renderer = self.renderer.as_ref();
         let meshes_ready = |mesh: &str| renderer.is_some_and(|r| r.has_mesh(mesh));
         self.pickables.clear();
+        let vfx_pick: Option<std::rc::Rc<str>> = meshes_ready(VFX_PICK).then(|| VFX_PICK.into());
         let tint_for = |sel: Sel, base: [f32; 4]| {
             if self.active == Some(sel) {
                 ACTIVE_TINT
@@ -4171,6 +4177,8 @@ impl MapEditor {
         let blank = self.blank_hides_shipped();
         for p in &s.parts {
             let mut v = Vec::with_capacity(p.base.len());
+            // Looked up once per part, not once per instance.
+            let mesh: Option<std::rc::Rc<str>> = (!p.key.decal && !p.key.vfx && meshes_ready(&p.key.mesh)).then(|| p.key.mesh.as_str().into());
             for (j, base) in p.base.iter().enumerate() {
                 let ow = p.owners[j] as usize;
                 let sel = Sel::Obj(ow);
@@ -4182,11 +4190,11 @@ impl MapEditor {
                     None => (*base, [0.0; 4]),
                 };
                 v.push(Instance { m: m.to_cols_array_2d(), tint: tint_for(sel, tint) });
-                if !p.key.decal && !p.key.vfx && meshes_ready(&p.key.mesh) && !self.locked.contains(&sel) {
-                    self.pickables.push((p.key.mesh.clone(), m, sel));
-                } else if p.key.vfx && meshes_ready(VFX_PICK) && !self.locked.contains(&sel) {
+                if let Some(mesh) = mesh.as_ref().filter(|_| !self.locked.contains(&sel)) {
+                    self.pickables.push((mesh.clone(), m, sel));
+                } else if let Some(vp) = vfx_pick.as_ref().filter(|_| p.key.vfx && !self.locked.contains(&sel)) {
                     // An effect is clicked through an invisible box around it.
-                    self.pickables.push((VFX_PICK.to_owned(), vfx_pick_mat(m), sel));
+                    self.pickables.push((vp.clone(), vfx_pick_mat(m), sel));
                 }
             }
             shipped.push(v);
@@ -4200,17 +4208,17 @@ impl MapEditor {
             }
             let Some(Some(t)) = self.templates.get(&a.entity) else { continue };
             let world = a.xf().mat();
-            if meshes_ready(VFX_PICK) && !self.locked.contains(&sel) {
+            if let Some(vp) = vfx_pick.as_ref().filter(|_| !self.locked.contains(&sel)) {
                 if a.entity.starts_with(crate::edit::COLLIDER) {
                     // Clicked through its boxes (the pick box stands on y = 0).
                     for b in a.col.iter().flatten() {
                         let m = world * b.mat() * Mat4::from_scale_rotation_translation(b.size, Quat::IDENTITY, Vec3::new(0.0, -b.size.y * 0.5, 0.0));
-                        self.pickables.push((VFX_PICK.to_owned(), m, sel));
+                        self.pickables.push((vp.clone(), m, sel));
                     }
                 } else if !t.iter().any(|(k, _)| !k.decal && !k.vfx) {
                     // A spawner / camp: clicked through a box at its marker.
                     let m = Mat4::from_scale_rotation_translation(Vec3::new(3.0, 3.0, 3.0), Quat::IDENTITY, a.pos);
-                    self.pickables.push((VFX_PICK.to_owned(), m, sel));
+                    self.pickables.push((vp.clone(), m, sel));
                 }
             }
             for (key, mats) in t {
@@ -4218,9 +4226,9 @@ impl MapEditor {
                     let m = world * *local;
                     by_key.entry(key.clone()).or_default().push(Instance { m: m.to_cols_array_2d(), tint: tint_for(sel, ADDED_TINT) });
                     if !key.decal && !key.vfx && meshes_ready(&key.mesh) && !self.locked.contains(&sel) {
-                        self.pickables.push((key.mesh.clone(), m, sel));
-                    } else if key.vfx && meshes_ready(VFX_PICK) && !self.locked.contains(&sel) {
-                        self.pickables.push((VFX_PICK.to_owned(), vfx_pick_mat(m), sel));
+                        self.pickables.push((key.mesh.as_str().into(), m, sel));
+                    } else if let Some(vp) = vfx_pick.as_ref().filter(|_| key.vfx && !self.locked.contains(&sel)) {
+                        self.pickables.push((vp.clone(), vfx_pick_mat(m), sel));
                     }
                 }
             }
@@ -4241,7 +4249,7 @@ impl MapEditor {
                         let m = world * *local;
                         by_key.entry(key.clone()).or_default().push(Instance { m: m.to_cols_array_2d(), tint: tint_for(sel, [0.0; 4]) });
                         if !key.decal && !key.vfx && meshes_ready(&key.mesh) && !self.locked.contains(&sel) {
-                            self.pickables.push((key.mesh.clone(), m, sel));
+                            self.pickables.push((key.mesh.as_str().into(), m, sel));
                         }
                     }
                 }
@@ -4284,10 +4292,10 @@ impl MapEditor {
         let r = self.renderer.as_ref()?;
         let mut cands: Vec<(f32, usize)> = Vec::new();
         for (k, (mesh, m, sel)) in self.pickables.iter().enumerate() {
-            if skip.contains(sel) || (solid && mesh == VFX_PICK) {
+            if skip.contains(sel) || (solid && &**mesh == VFX_PICK) {
                 continue;
             }
-            let Some(g) = r.meshes.get(mesh) else { continue };
+            let Some(g) = r.meshes.get(&**mesh) else { continue };
             let c = m.transform_point3(g.center);
             let sc = m.x_axis.truncate().length().max(m.y_axis.truncate().length()).max(m.z_axis.truncate().length());
             let rad = g.radius * sc;
@@ -4306,7 +4314,7 @@ impl MapEditor {
                 break;
             }
             let (mesh, m, sel) = &self.pickables[k];
-            let g = &r.meshes[mesh];
+            let g = &r.meshes[&**mesh];
             let inv = m.inverse();
             let (lo, ld) = (inv.transform_point3(o), inv.transform_vector3(d));
             let bvh = g.bvh.get_or_init(|| crate::bvh::Bvh::build(&g.cpu.vertices, &g.cpu.indices));
@@ -4325,10 +4333,10 @@ impl MapEditor {
         let r = self.renderer.as_ref()?;
         let mut out: Option<(Vec3, Vec3)> = None;
         for (mesh, m, s) in &self.pickables {
-            if !sel.contains(s) || mesh == VFX_PICK {
+            if !sel.contains(s) || &**mesh == VFX_PICK {
                 continue;
             }
-            if let Some(g) = r.meshes.get(mesh) {
+            if let Some(g) = r.meshes.get(&**mesh) {
                 let (lo, hi) = world_box(*m, g.lo, g.hi);
                 out = Some(out.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
             }
@@ -4348,14 +4356,14 @@ impl MapEditor {
         let centre = (lo + hi) * 0.5;
         let mut best: [Option<(f32, Vec3, Vec3)>; 3] = [None; 3]; // (shift, guide a, guide b)
         for (mesh, mm, s) in &self.pickables {
-            if skip.contains(s) || mesh == VFX_PICK {
+            if skip.contains(s) || &**mesh == VFX_PICK {
                 continue;
             }
             let at = mm.transform_point3(Vec3::ZERO);
             if (at - centre).with_y(0.0).length() > near {
                 continue;
             }
-            let Some(g) = r.meshes.get(mesh) else { continue };
+            let Some(g) = r.meshes.get(&**mesh) else { continue };
             let (olo, ohi) = world_box(*mm, g.lo, g.hi);
             for a in 0..3 {
                 if m.lock.mask()[a] == 0.0 && !matches!(m.lock, Lock::Free) || (a == 1 && matches!(m.lock, Lock::Free | Lock::Plane(1))) {
@@ -4399,11 +4407,11 @@ impl MapEditor {
         let mut out = Vec::new();
         for (mesh, m, s) in &self.pickables {
             // Effects and colliders are clicked through stand-in boxes: no outline.
-            if !self.sel.contains(s) || mesh == VFX_PICK {
+            if !self.sel.contains(s) || &**mesh == VFX_PICK {
                 continue;
             }
-            if let Some(g) = r.meshes.get(mesh) {
-                let (lo, hi) = aabb(&g.cpu.vertices);
+            if let Some(g) = r.meshes.get(&**mesh) {
+                let (lo, hi) = (g.lo, g.hi);
                 let col = if self.active == Some(*s) { [1.0, 0.85, 0.4, 0.95] } else { [1.0, 0.6, 0.2, 0.8] };
                 box_lines(&mut out, *m, lo, hi, col);
             }
@@ -4679,6 +4687,7 @@ impl MapEditor {
             } else {
                 if self.last_dab.take().is_some() {
                     self.minimap_stale = true; // a stroke ended: redraw the minimap
+                    self.dirty = true; // and stand the previewed tiles on the new ground
                 }
             }
             if !typing {
@@ -10674,16 +10683,6 @@ fn seg_dist(p: egui::Pos2, a: egui::Pos2, b: egui::Pos2) -> f32 {
     let ab = b - a;
     let t = ((p - a).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
     (p - (a + ab * t)).length()
-}
-
-fn aabb(v: &[crate::assets::Vertex]) -> (Vec3, Vec3) {
-    let mut lo = Vec3::splat(f32::MAX);
-    let mut hi = Vec3::splat(f32::MIN);
-    for p in v {
-        lo = lo.min(Vec3::from(p.pos));
-        hi = hi.max(Vec3::from(p.pos));
-    }
-    (lo, hi)
 }
 
 /// The world-axis box around a local box `lo..hi` under `m`.
