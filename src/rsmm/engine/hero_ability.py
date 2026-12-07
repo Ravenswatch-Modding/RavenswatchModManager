@@ -284,6 +284,11 @@ class Ability:
                 if set(st) - COMBO_STEP_KEYS or not st.get("clip"):
                     raise AbilityError(f"ability {slot}: combo step {n} is {{ clip, "
                                        f"{', '.join(sorted(COMBO_STEP_KEYS - {'clip'}))} }}")
+                for k in ("duration", "hit_at", "link_at", "exit_at", "swing_at"):
+                    v = st.get(k)
+                    if v is not None and (not _is_finite_num(v) or float(v) < 0):
+                        raise AbilityError(f"ability {slot}: combo step {n} {k} is a "
+                                           "non-negative number of seconds")
                 if len(_step_hits(st, f"ability {slot} combo step {n}")) != 1:
                     raise AbilityError(f"ability {slot}: combo step {n} lands one hit")
         icons = []
@@ -1104,7 +1109,7 @@ COMBO_STEPS = 2
 #: re-pointed at that copy. A combo's entries are a plain list (``bytes_4``:
 #: count + entry ids, each entry naming its step state), and a third entry
 #: added this way ran in game on a clone of Scarlet's wolf (Blood Wolf 0.1).
-COMBO_MAX = 4
+COMBO_MAX = 8
 #: How long a combo step must keep playing after its exit for the next press
 #: to chain (shipped steps keep 1-3 s; the shortest tail is Geppetto's step 2,
 #: 1.07 s).
@@ -1178,20 +1183,22 @@ def build_combo(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: s
              group={donor.component(parts[0]).group: group},
              seed=f"{seed}:{ab.slot}:combo", source=donor)
     combo = f"{tag} Combo"
-    # Steps past the layout's: copied from its last step BEFORE that step's
-    # timeline is rewritten below, so each copy is rewritten as its own.
-    last = COMBO_STEPS
+    # Steps past the layout's: copied from the donor's last step so each copy
+    # starts clean and never triggers subtree ownership scans on `ef`.
+    step_src = [donor.component(p.format(p=pre, n=COMBO_STEPS)).path for p in _COMBO_STEP_PARTS]
+    dc = donor.component(f"{pre} Combo")
+    df = next(x for x in EF.fields(dc) if x.name == "bytes_4")
+    donor_entry = struct.unpack_from("<I", dc.body, df.offset + 4 * COMBO_STEPS)[0]
+    donor_step_guid = donor.component(f"State {pre} Step {COMBO_STEPS}").guid
+    donor_group = donor.component(parts[0]).group
     for n in range(COMBO_STEPS + 1, len(ab.combo) + 1):
-        src = [p.format(p=tag, n=last) for p in _COMBO_STEP_PARTS]
-        ef.clone([ef.component(p).path for p in src],
-                 rename={p: p.replace(f"Step {last}", f"Step {n}") for p in src},
-                 seed=f"{seed}:{ab.slot}:combo-step{n}")
-        c = ef.component(combo)
-        f = next(x for x in EF.fields(c) if x.name == "bytes_4")
-        count = struct.unpack_from("<I", c.body, f.offset)[0]
-        entry = struct.unpack_from("<I", c.body, f.offset + 4 * count)[0]    # the last one
-        ef.add_subobject(combo, "bytes_4", ef, entry, refs={
-            ef.component(f"State {tag} Step {last}").guid: f"State {tag} Step {n}"})
+        ef.clone(step_src,
+                 rename={p.format(p=pre, n=COMBO_STEPS): p.format(p=tag, n=n)
+                         for p in _COMBO_STEP_PARTS},
+                 group={donor_group: group},
+                 seed=f"{seed}:{ab.slot}:combo-step{n}", source=donor)
+        ef.add_subobject(combo, "bytes_4", donor, donor_entry, refs={
+            donor_step_guid: f"State {tag} Step {n}"})
         parts += [p.format(p=pre, n=n) for p in _COMBO_STEP_PARTS]
     w = TW.TalentWriter(ef, f"{seed}:{ab.slot}", group)
     state = f"State {tag}"
@@ -1249,6 +1256,10 @@ def build_combo(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: s
         hit_at = float(st.get("hit_at", 0.35 * length))
         times = {"COMBO_LINK": float(st.get("link_at", hit_at + 0.1)),
                  "ABILITY_EXIT": float(st.get("exit_at", hit_at + 0.2))}
+        if times["ABILITY_EXIT"] > length:
+            raise AbilityError(
+                f"combo step {n}: exit_at ({times['ABILITY_EXIT']:.2f} s) exceeds step "
+                f"length ({length:.2f} s); raise `duration` or lower `exit_at`")
         if n < len(ab.combo) and length < times["ABILITY_EXIT"] + COMBO_TAIL:
             # The next press chains only while this step still plays: shipped
             # steps keep their whole clip (Scarlet's wolf claw: exit 0.62 s of

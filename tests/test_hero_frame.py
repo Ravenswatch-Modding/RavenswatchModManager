@@ -765,8 +765,53 @@ def test_the_basic_attack_is_a_combo_of_the_heros_own():
                 t[key] = struct.unpack_from("<f", b, 4)[0]
     assert t == pytest.approx({b"Step 1 Hit 1": 0.3, b"COMBO_LINK": 0.4, b"ABILITY_EXIT": 0.5,
                                b"Attack Ability Sound Step 1": 0.0})
-    with pytest.raises(HA.AbilityError, match="2 to 4 steps"):
+    with pytest.raises(HA.AbilityError, match="2 to 8 steps"):
         HA.Ability.parse("attack", {"combo": [{"clip": clip, "hits": [{}]}]})
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("steps", [4, 5])
+def test_combo_supports_four_and_five_steps_and_step_timings(steps):
+    """Steps past COMBO_STEPS clone step 2's entry rather than indexing by
+    current count (which failed at 4 steps with #202), and COMBO_MAX allows
+    five-step combos (#565, #566)."""
+    import re
+    import struct
+
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_parts as P
+    from rsmm.engine import hero_ability as HA
+    from rsmm.engine.entity_graph_edit import EntityFile
+    clip = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_BasicAttack01.fbx"
+    combo_spec = [
+        {"clip": clip, "hit_at": 0.15 + 0.02 * i, "link_at": 0.25 + 0.02 * i,
+         "exit_at": 0.4 + 0.02 * i, "hits": [{"radius": 2.5, "damage": 100}]}
+        for i in range(steps)
+    ]
+    combo_spec[-1]["exit_at"] = 0.9
+    combo_spec[-1]["duration"] = 1.4
+    ab = HA.Ability.parse("attack", {"combo": combo_spec})
+    ef = _hero("Hero_T")
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    out = ef.to_bytes()
+    assert not re.findall(rb"\] Hero_(?!T\\|Common)[A-Za-z_]+\\", out)
+    e2 = EntityFile(out, "Hero_T")
+    c = e2.component("Attack Ability Combo")
+    f = next(x for x in EF.fields(c) if x.name == "bytes_4")
+    assert struct.unpack_from("<I", c.body, f.offset)[0] == steps
+    names = [x.name for x in e2.cf.classes]
+    last_anim = e2.component(f"Attack Ability Anim Step {steps}")
+    p = e2.objects[last_anim.index - 1]
+    at = p.find(P._B + struct.pack("<I", names.index("oCCinematic")))
+    n = struct.unpack_from("<I", p, at + 8)[0]
+    found = {}
+    for oid in struct.unpack_from(f"<{n}I", p, at + 12):
+        b = bytes(e2.objects[oid])
+        for key in (b"COMBO_LINK", b"ABILITY_EXIT"):
+            if key in b:
+                found[key] = struct.unpack_from("<f", b, 4)[0]
+    assert found[b"ABILITY_EXIT"] == pytest.approx(0.9)
 
 
 @needs_corpus
@@ -1149,13 +1194,21 @@ def test_resource_and_hit_status_validation_rejects_bad_types_and_non_finite():
     for bad_name in (" Energy ", " Energy", "Energy ", "Blood  Gauge", "", "   ", 123):
         with pytest.raises(HR.ResourceError, match="resource"):
             HR._check_name(bad_name)
-    assert HR.parse({"Blood Gauge": {"max": 100}}) == {"Blood Gauge": 100.0}
-    assert HR.parse({"Energy_2": {"max": 50}}) == {"Energy_2": 50.0}
+    assert HR.parse({"Blood Gauge": {"max": 100}}) == {
+        "Blood Gauge": HR.ResourceSpec(maximum=100)}
+    assert HR.parse({"Energy_2": {"max": 50.5, "color": "#336699", "show_value": True}}) == {
+        "Energy_2": HR.ResourceSpec(
+            maximum=50.5, color=(0x33 / 255.0, 0x66 / 255.0, 0x99 / 255.0, 1.0), show_value=True)}
 
     for bad_max in (True, False, "30", None, [], float("nan"), float("inf"), float("-inf"),
                     0, -5, 10001):
         with pytest.raises(HR.ResourceError, match="max"):
             HR.parse({"Energy": {"max": bad_max}})
+    for bad_color in ("red", "#12345", [1.5, 0, 0], [0.5, 0.5]):
+        with pytest.raises(HR.ResourceError, match="color"):
+            HR.parse({"Energy": {"max": 30, "color": bad_color}})
+    with pytest.raises(HR.ResourceError, match="show_value"):
+        HR.parse({"Energy": {"max": 30, "show_value": "yes"}})
 
     for bad_dur in (True, False, "4", float("nan"), float("inf"), float("-inf"), 0, -1, 121):
         with pytest.raises(HA.AbilityError, match="status_duration"):
@@ -1184,3 +1237,56 @@ def test_build_hero_calls_use_life_bar_once_for_multiple_resources():
         slots={}, talents=[], abilities=[], seed="t",
         resources={"Energy": 30.0, "Fury": 50.0})
     assert b"Life_Bar_Hero_T.entity.ot" in main
+
+
+@needs_corpus
+@pytest.mark.parametrize("rig", ["Hero_Romeo", "Hero_Juliet"])
+def test_rig_slots_include_intermediate_common_idle_and_move(rig):
+    """Heroes inheriting shared locomotion slots through an intermediate base
+    (Hero_Romeo_Juliet_Common) still lend Default Idle Anim and Default Move
+    Anim (#563)."""
+    slots = HF.rig_slots(_read, rig)
+    assert isinstance(slots["Default Idle Anim"]["clip"], str)
+    assert isinstance(slots["Default Move Anim"]["clip"], list)
+    assert len(slots["Default Move Anim"]["clip"]) == 2
+
+
+@needs_corpus
+@needs_install
+def test_resource_life_bar_color_show_value_and_combo_gain():
+    """``life_bar`` sets ``Blood Gauge Ui.value_25`` when ``color`` is given,
+    re-parents ``Blood Label`` onto ``Character Specific Game Ui`` when
+    ``show_value`` is true, and combo step hits wire ``gain`` into
+    ``<R> Gain Selector`` (#567)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    from rsmm.engine import hero_resource as HR
+    clip = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_BasicAttack01.fbx"
+    ef = _hero("Hero_T")
+    HR.add(ef, "Energy", 30.5, seed="t")
+    ab = HA.Ability.parse("attack", {"combo": [
+        {"clip": clip, "hits": [{"gain": {"Energy": 0.5}}]},
+        {"clip": clip, "hits": [{"gain": {"Energy": 3}}]}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    main = ef.to_bytes()
+    g = {c.name: c for c in EG.parse(main, "Hero_T").components}
+    sel_entries = next(
+        f for f in EF.fields(g["Energy Gain Selector"]) if f.name == "entries").items
+    assert len(sel_entries) == 3
+    assert any(
+        "f32 0.5" in it.text and "Step 1 Hit 1 Character Impact" in it.text
+        for it in sel_entries)
+    assert any(
+        "f32 3" in it.text and "Step 2 Hit 1 Character Impact" in it.text
+        for it in sel_entries)
+    assert next(f.text for f in EF.fields(g["Energy Max"]) if f.name == "value") == "f32 30.5"
+
+    color = (0.2, 0.6, 1.0, 1.0)
+    bar = HR.life_bar(_read, "Hero_T", "Heroes\\Hero_T\\Hero_T.entity.ot", main, "Energy",
+                      color=color, show_value=True)
+    bg = {c.name: c for c in EG.parse(bar, "Life_Bar_Hero_T").components}
+    gauge_val = next(f.text for f in EF.fields(bg["Blood Gauge Ui"]) if f.name == "value_25")
+    assert gauge_val.startswith("vec4 0.2 0.6 1 1") and "<-" not in gauge_val
+    lbl_parent = next(f.text for f in EF.fields(bg["Blood Label"]) if f.name == "ref_3")
+    assert lbl_parent.endswith("\\Character Specific Game Ui")

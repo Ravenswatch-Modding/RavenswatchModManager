@@ -25,7 +25,9 @@ through an override of Hero_Common's ``Life Bar Entity to spawn``
 from __future__ import annotations
 
 import math
+import re
 import struct
+from dataclasses import dataclass
 
 from . import entity_graph_edit as GE
 from . import entity_parts as P
@@ -58,6 +60,35 @@ class ResourceError(ValueError):
     """The resource cannot be built this way; the message says why."""
 
 
+@dataclass(frozen=True)
+class ResourceSpec:
+    """Parsed ``frame.resources.<Name>`` declaration."""
+
+    maximum: float
+    color: tuple[float, float, float, float] | None = None
+    show_value: bool = False
+
+
+_HEX_COLOR = re.compile(r"^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+
+
+def _parse_color(raw, res: str) -> tuple[float, float, float, float]:
+    if isinstance(raw, str):
+        m = _HEX_COLOR.match(raw.strip())
+        if m is None:
+            raise ResourceError(f"resources.{res}.color: #RRGGBB, #RRGGBBAA, or [r, g, b[, a]]")
+        h = m.group(1)
+        vals = [int(h[i:i + 2], 16) / 255.0 for i in range(0, len(h), 2)]
+        return (vals[0], vals[1], vals[2], vals[3] if len(vals) == 4 else 1.0)
+    if isinstance(raw, (list, tuple)) and len(raw) in (3, 4) and all(
+            isinstance(v, (int, float)) and not isinstance(v, bool)
+            and math.isfinite(v) and 0.0 <= float(v) <= 1.0 for v in raw):
+        return (float(raw[0]), float(raw[1]), float(raw[2]),
+                float(raw[3]) if len(raw) == 4 else 1.0)
+    raise ResourceError(
+        f"resources.{res}.color: #RRGGBB, #RRGGBBAA, or 3/4 floats in 0..1")
+
+
 def group(res: str) -> str:
     return f"Resource {res}"
 
@@ -72,17 +103,18 @@ def _check_name(res: str) -> None:
         raise ResourceError(f"resource {res!r}: a name of letters, digits, spaces and _")
 
 
-def parse(raw) -> dict[str, float]:
-    """``frame.resources``: ``{name: {max}}`` -> ``{name: max}``."""
+def parse(raw) -> dict[str, ResourceSpec]:
+    """``frame.resources``: ``{name: {max, color?, show_value?}}`` -> ``{name: ResourceSpec}``."""
     if raw in (None, {}):
         return {}
     if not isinstance(raw, dict):
         raise ResourceError("resources is a table of { <Name> = { max = <number> } }")
-    out = {}
+    out: dict[str, ResourceSpec] = {}
     for name, spec in raw.items():
         _check_name(name)
-        if not isinstance(spec, dict) or set(spec) - {"max"} or "max" not in spec:
-            raise ResourceError(f"resources.{name}: {{ max = <number> }}")
+        if not isinstance(spec, dict) or set(spec) - {"max", "color", "show_value"} \
+                or "max" not in spec:
+            raise ResourceError(f"resources.{name}: {{ max = <number>, color?, show_value? }}")
         raw_max = spec["max"]
         if not isinstance(raw_max, (int, float)) or isinstance(raw_max, bool) \
                 or not math.isfinite(raw_max):
@@ -91,7 +123,11 @@ def parse(raw) -> dict[str, float]:
         m = float(raw_max)
         if not 0 < m <= MAX_LIMIT:
             raise ResourceError(f"resources.{name}.max = {m:g}: above 0, at most {MAX_LIMIT:g}")
-        out[name] = m
+        color = _parse_color(spec["color"], name) if spec.get("color") is not None else None
+        show_value = spec.get("show_value", False)
+        if not isinstance(show_value, bool):
+            raise ResourceError(f"resources.{name}.show_value: true or false")
+        out[name] = ResourceSpec(m, color=color, show_value=show_value)
     if len(out) > 1:
         # ponytail: the life bar has one character gauge slot; a second
         # resource needs a second gauge layout there.
@@ -100,7 +136,7 @@ def parse(raw) -> dict[str, float]:
 
 
 def _read(w: TW.TalentWriter, name: str) -> P.Num:
-    """A decimal read of part ``name``, with the accessor its class takes."""
+    """Read part ``name`` as a decimal operation operand."""
     c = w.ef.component(name)
     key = w.ef.F32_ACCESSOR.get(c.cls)
     if key is None:
@@ -111,7 +147,7 @@ def _read(w: TW.TalentWriter, name: str) -> P.Num:
 def _op(w: TW.TalentWriter, name: str, op: int, operands: list[P.Num], flags: int) -> None:
     node = w.obj(_NODE, struct.pack("<II", op, len(operands)) + b"".join(
         struct.pack("<Ii", 0, -1) + P.num_bytes(n, w.ci) for n in operands))
-    w._add(TW._OPS, name, {"operations": node}, flags=flags)
+    w._add(TW._OPS, name, {"operations": node}, flags=flags, mode=0)
 
 
 def add(ef: GE.EntityFile, res: str, maximum: float, *, seed: str) -> None:
@@ -120,16 +156,18 @@ def add(ef: GE.EntityFile, res: str, maximum: float, *, seed: str) -> None:
     if any(c.name == event(res) for c in ef.graph().components):
         raise ResourceError(f"resource {res!r} is already there")
     w = TW.TalentWriter(ef, f"{seed}:resource:{res}", group(res))
-    w._add(TW._VALUE, f"{res} Max", {"value": P.Num.f32(maximum), "flag": 0}, flags=LIVE)
+    w._add(TW._VALUE, f"{res} Max", {"value": P.Num.f32(maximum), "flag": 0},
+           flags=LIVE, mode=0)
     # Its number reads the Current Selector, written below (which reads it).
-    w._add(TW._VALUE, f"{res} Current", {"value": P.Num.f32(0), "flag": 0}, flags=SNAPSHOT)
+    w._add(TW._VALUE, f"{res} Current", {"value": P.Num.f32(0), "flag": 0},
+           flags=SNAPSHOT, mode=0)
     w._selector(f"{res} Gain Selector", [w._entry(w._bool(True), P.Num.f32(0))])
     ef.set_flags(f"{res} Gain Selector", SNAPSHOT)
     _op(w, f"{res} Gain Sum", _ADD,
         [_read(w, f"{res} Current"), _read(w, f"{res} Gain Selector")], SNAPSHOT)
     _op(w, f"{res} Gain Store", _MIN,
         [_read(w, f"{res} Max"), _read(w, f"{res} Gain Sum")], SNAPSHOT)
-    ev = w.state(event(res))
+    ev = w.state(event(res), mode=0)
     # One entry and no "else", as Carmilla's: the Current is only worked out
     # while the gain event is on, so it never reads itself.
     w._selector(f"{res} Current Selector", [
@@ -151,7 +189,9 @@ def life_bar_ref(scope: str) -> str:
 _DONOR_HERO = "Heroes\\Hero_Carmilla\\Hero_Carmilla.entity.ot"
 
 
-def life_bar(read, scope: str, main_ref: str, main: bytes, res: str) -> bytes:
+def life_bar(read, scope: str, main_ref: str, main: bytes, res: str, *,
+             color: tuple[float, float, float, float] | None = None,
+             show_value: bool = False) -> bytes:
     """Hero ``scope``'s life bar: Carmilla's, renamed, every get-value of hers
     reading this hero (``main_ref``, its entity ``main``): its resource ``res``
     (``GETTERS``). Its GUIDs are its own."""
@@ -174,6 +214,10 @@ def life_bar(read, scope: str, main_ref: str, main: bytes, res: str) -> bytes:
             raise ResourceError(f"the hero has no {part.format(r=res)!r} for its life bar")
         ef.set_external_ref(getter, "value", target.guid,
                             f"[Value] {scope}\\{target.group}\\{target.name}")
+    if color is not None:
+        ef.set_value("Blood Gauge Ui", "value_25", color)
+    if show_value:
+        ef.set_ref("Blood Label", "ref_3", "Character Specific Game Ui")
     left = [t for t in ES.list_strings(ef.to_bytes()) if "Hero_Carmilla" in t[2]]
     if left:
         raise ResourceError(f"the life bar still reads Carmilla: {left[0][2]}")
