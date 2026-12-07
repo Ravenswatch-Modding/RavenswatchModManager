@@ -739,10 +739,14 @@ export const ru: Record<string, string> = {
   'Sponsored content': 'Спонсорский контент',
   Status: 'Статус',
   'Stop watching the log file': 'Перестать следить за файлом журнала',
-  'Support on Ko-fi': 'Поддержать на Ko-fi',
   'Not now': 'Не сейчас',
-  'RSMM is free and made by one person. If it saves you time, a coffee keeps it going.':
-    'RSMM бесплатен, и его делает один человек. Если он экономит вам время, чашка кофе помогает ему жить дальше.',
+  'Help pay for hosting': 'Помогите оплатить хостинг',
+  'Support RSMM': 'Поддержать RSMM',
+  'I already contributed': 'Я уже поддержал(а)',
+  'Hosting and domain': 'Хостинг и домен',
+  'Could not open the support page.': 'Не удалось открыть страницу поддержки.',
+  'Help cover the costs of keeping the RSMM website and mod registry online.':
+    'Помогите покрыть расходы на работу сайта RSMM и каталога модов.',
   'System sans': 'Системный без засечек',
   Tags: 'Теги',
   'That email is already registered. Try signing in instead.':

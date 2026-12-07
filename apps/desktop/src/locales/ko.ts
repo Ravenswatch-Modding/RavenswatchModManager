@@ -727,10 +727,14 @@ export const ko: Record<string, string> = {
   'Sponsored content': '후원 콘텐츠',
   Status: '상태',
   'Stop watching the log file': '로그 파일 감시 중지',
-  'Support on Ko-fi': 'Ko-fi에서 후원',
   'Not now': '지금은 안 함',
-  'RSMM is free and made by one person. If it saves you time, a coffee keeps it going.':
-    'RSMM은 무료이고 한 사람이 만들어요. 시간을 아껴 줬다면, 커피 한 잔이 개발을 이어가게 해요.',
+  'Help pay for hosting': '호스팅 비용 후원',
+  'Support RSMM': 'RSMM 후원',
+  'I already contributed': '이미 후원했어요',
+  'Hosting and domain': '호스팅 및 도메인',
+  'Could not open the support page.': '후원 페이지를 열 수 없습니다.',
+  'Help cover the costs of keeping the RSMM website and mod registry online.':
+    'RSMM 웹사이트와 모드 목록 운영 비용을 지원해 주세요.',
   'System sans': '시스템 고딕',
   Tags: '태그',
   'That email is already registered. Try signing in instead.':
