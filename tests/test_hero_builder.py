@@ -88,16 +88,21 @@ def test_source_files_are_listed_read_and_deleted_in_mods_and_drafts(mods, draft
     assert not icon.exists()
 
 
-@pytest.mark.parametrize("path", ["Assets/icon.PNG", "art/icon.PNG:preview", "art/AUX.PNG"])
-def test_source_file_routes_reject_cooked_and_unsafe_windows_names(mods, path):
+@pytest.mark.parametrize(("path", "why"), [
+    ("Assets/icon.PNG", "not a file of the mod"),
+    ("art/icon.PNG:preview", "not a file of the mod"),
+    ("art/AUX.PNG", "reserved device name"),
+    ("C:art/chop.glb", "path separator or reserved char"),
+])
+def test_source_file_routes_reject_cooked_and_unsafe_windows_names(mods, path, why):
     cooked = mods / "m" / "Assets" / "icon.PNG"
     cooked.parent.mkdir()
     cooked.write_bytes(b"cooked")
 
     assert HB._files(_req(mods, mod="m"))["files"] == ["art/chop.glb"]
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=why):
         HB._file(_req(mods, mod="m", path=path))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=why):
         HB._delete_file(_req(mods, {"mod": "m", "path": path}))
     assert cooked.read_bytes() == b"cooked"
 
