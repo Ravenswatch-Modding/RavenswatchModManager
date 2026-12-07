@@ -1999,6 +1999,11 @@ written for a from-scratch hero too.
 
 ##### Moving a clone to a frame hero
 
+See [Migrating a clone hero to frame](/guides/migrating-hero-clones/) for the
+full step-by-step walkthrough, before-and-after example, and workarounds for
+fields with no frame counterpart yet. If you already have a `frame` hero from
+an earlier CLI channel, see [Updating existing frame heroes](/guides/frame-hero-compatibility/).
+
 A hero with `base` is a clone. A hero with `frame` and no `base` is written
 from scratch. A scratch hero takes only `frame`, `name`, `description` and
 `memoirs`. Any other clone field is an error that names the `frame` key to use.

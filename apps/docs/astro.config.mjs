@@ -115,6 +115,8 @@ export default defineConfig({
             { label: 'Web editor (in your browser)', slug: 'guides/web-editor' },
             { label: 'Map editor', slug: 'guides/map-editor' },
             { label: 'First mod, by kind', slug: 'guides/first-mod-by-kind' },
+            { label: 'Migrating hero clones to frame', slug: 'guides/migrating-hero-clones' },
+            { label: 'Updating existing frame heroes', slug: 'guides/frame-hero-compatibility' },
             { label: 'Example mods', slug: 'guides/examples' },
           ],
         },
