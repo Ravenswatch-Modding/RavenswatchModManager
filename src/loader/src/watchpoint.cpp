@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <tlhelp32.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <mutex>
@@ -22,17 +23,27 @@ constexpr int kSlots = 4;
 constexpr std::size_t kMaxHits = 256;
 
 struct Slot {
-    std::uintptr_t addr = 0;
+    std::atomic<std::uintptr_t> addr{0};
     int len = 0;
     WatchKind kind = WatchKind::Write;
     std::atomic<std::uint64_t> hits{0};
-    bool armed = false;
+    std::atomic<bool> armed{false};
+};
+
+// Lock-free ring entry for the VEH: taking a std::mutex or allocating inside
+// a vectored exception handler deadlocks if the trap fires on a thread that
+// already holds the heap lock or g_hits_mu (or while another thread is
+// suspended by arm_thread).
+// state: 0 = free, 1 = being written by VEH, 2 = published for watch_drain.
+struct RingEntry {
+    std::atomic<std::uint32_t> state{0};
+    WatchHit hit{};
 };
 
 Slot g_slots[kSlots];
-std::mutex g_mu;                       // guards g_slots' non-atomic fields
-std::mutex g_hits_mu;
-std::vector<WatchHit> g_hits;
+std::mutex g_mu;                       // guards g_slots' setup & arm_all_threads
+std::mutex g_drain_mu;                 // serializes watch_drain callers (never taken in VEH)
+RingEntry g_ring[kMaxHits];
 std::atomic<std::uint64_t> g_seq{0};
 PVOID g_veh = nullptr;
 
@@ -56,7 +67,7 @@ int len_bits(int len) {
 std::uint64_t build_dr7() {
     std::uint64_t dr7 = 0;
     for (int i = 0; i < kSlots; ++i) {
-        if (!g_slots[i].armed) continue;
+        if (!g_slots[i].armed.load(std::memory_order_relaxed)) continue;
         dr7 |= (1ull << (2 * i));                                    // L<i>
         dr7 |= (static_cast<std::uint64_t>(g_slots[i].kind) << (16 + 4 * i));
         dr7 |= (static_cast<std::uint64_t>(len_bits(g_slots[i].len)) << (18 + 4 * i));
@@ -65,10 +76,10 @@ std::uint64_t build_dr7() {
 }
 
 void apply_to_context(CONTEXT& c) {
-    c.Dr0 = g_slots[0].armed ? g_slots[0].addr : 0;
-    c.Dr1 = g_slots[1].armed ? g_slots[1].addr : 0;
-    c.Dr2 = g_slots[2].armed ? g_slots[2].addr : 0;
-    c.Dr3 = g_slots[3].armed ? g_slots[3].addr : 0;
+    c.Dr0 = g_slots[0].armed.load(std::memory_order_relaxed) ? g_slots[0].addr.load(std::memory_order_relaxed) : 0;
+    c.Dr1 = g_slots[1].armed.load(std::memory_order_relaxed) ? g_slots[1].addr.load(std::memory_order_relaxed) : 0;
+    c.Dr2 = g_slots[2].armed.load(std::memory_order_relaxed) ? g_slots[2].addr.load(std::memory_order_relaxed) : 0;
+    c.Dr3 = g_slots[3].armed.load(std::memory_order_relaxed) ? g_slots[3].addr.load(std::memory_order_relaxed) : 0;
     c.Dr6 = 0;
     c.Dr7 = build_dr7();
 }
@@ -133,24 +144,29 @@ LONG CALLBACK veh(EXCEPTION_POINTERS* ep) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
     // DR6 low four bits say which slot fired. A single-step that is NOT ours
-    // (a debugger, an engine anti-tamper probe) must pass straight through, or
-    // this handler silently eats someone else's exception.
+    // (a debugger, an engine anti-tamper probe, or an unarmed slot) must pass
+    // straight through, or this handler silently eats someone else's exception.
     const std::uint64_t dr6 = ep->ContextRecord->Dr6;
     const int slot = (dr6 & 1) ? 0 : (dr6 & 2) ? 1 : (dr6 & 4) ? 2 : (dr6 & 8) ? 3 : -1;
     if (slot < 0) return EXCEPTION_CONTINUE_SEARCH;
+    if (!g_slots[slot].armed.load(std::memory_order_acquire)) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
 
     g_slots[slot].hits.fetch_add(1, std::memory_order_relaxed);
-    {
-        std::lock_guard<std::mutex> lk(g_hits_mu);
-        if (g_hits.size() < kMaxHits) {
-            g_hits.push_back(WatchHit{
-                g_seq.fetch_add(1, std::memory_order_relaxed),
-                static_cast<std::uintptr_t>(ep->ContextRecord->Rip),
-                g_slots[slot].addr,
-                GetCurrentThreadId(),
-                slot,
-            });
-        }
+    const std::uint64_t seq = g_seq.fetch_add(1, std::memory_order_relaxed);
+    const std::size_t pos = static_cast<std::size_t>(seq % kMaxHits);
+    std::uint32_t expected = 0;
+    if (g_ring[pos].state.compare_exchange_strong(
+            expected, 1, std::memory_order_acquire, std::memory_order_relaxed)) {
+        g_ring[pos].hit = WatchHit{
+            seq,
+            static_cast<std::uintptr_t>(ep->ContextRecord->Rip),
+            g_slots[slot].addr.load(std::memory_order_relaxed),
+            GetCurrentThreadId(),
+            slot,
+        };
+        g_ring[pos].state.store(2, std::memory_order_release);
     }
 
     // Consume the status bits, or the next trap reports this slot as well.
@@ -159,8 +175,6 @@ LONG CALLBACK veh(EXCEPTION_POINTERS* ep) {
 }
 
 }  // namespace
-
-bool watch_active() { return g_veh != nullptr; }
 
 int watch_set(std::uintptr_t addr, int len, WatchKind kind, std::string& err) {
     if (!flag_enabled("RSMM_ENABLE_WATCH")) {
@@ -184,7 +198,7 @@ int watch_set(std::uintptr_t addr, int len, WatchKind kind, std::string& err) {
     std::lock_guard<std::mutex> lk(g_mu);
     int slot = -1;
     for (int i = 0; i < kSlots; ++i) {
-        if (!g_slots[i].armed) { slot = i; break; }
+        if (!g_slots[i].armed.load(std::memory_order_relaxed)) { slot = i; break; }
     }
     if (slot < 0) {
         err = "all 4 hardware watchpoints are in use; clear one first";
@@ -201,11 +215,11 @@ int watch_set(std::uintptr_t addr, int len, WatchKind kind, std::string& err) {
         }
     }
 
-    g_slots[slot].addr = addr;
+    g_slots[slot].addr.store(addr, std::memory_order_relaxed);
     g_slots[slot].len = len;
     g_slots[slot].kind = kind;
     g_slots[slot].hits.store(0, std::memory_order_relaxed);
-    g_slots[slot].armed = true;
+    g_slots[slot].armed.store(true, std::memory_order_release);
 
     const int n = arm_all_threads();
     char line[256];
@@ -228,7 +242,7 @@ bool watch_clear(int slot) {
     std::lock_guard<std::mutex> lk(g_mu);
     if (slot >= kSlots) return false;
     for (int i = 0; i < kSlots; ++i) {
-        if (slot < 0 || i == slot) g_slots[i].armed = false;
+        if (slot < 0 || i == slot) g_slots[i].armed.store(false, std::memory_order_release);
     }
     arm_all_threads();
     // The VEH stays installed on purpose: removing and re-adding it on every
@@ -242,9 +256,16 @@ int watch_rearm() {
 }
 
 std::vector<WatchHit> watch_drain() {
-    std::lock_guard<std::mutex> lk(g_hits_mu);
+    std::lock_guard<std::mutex> lk(g_drain_mu);
     std::vector<WatchHit> out;
-    out.swap(g_hits);
+    for (std::size_t i = 0; i < kMaxHits; ++i) {
+        if (g_ring[i].state.load(std::memory_order_acquire) == 2) {
+            out.push_back(g_ring[i].hit);
+            g_ring[i].state.store(0, std::memory_order_release);
+        }
+    }
+    std::sort(out.begin(), out.end(),
+              [](const WatchHit& a, const WatchHit& b) { return a.seq < b.seq; });
     return out;
 }
 
@@ -252,11 +273,24 @@ std::vector<WatchSlot> watch_status() {
     std::lock_guard<std::mutex> lk(g_mu);
     std::vector<WatchSlot> out;
     for (int i = 0; i < kSlots; ++i) {
-        out.push_back(WatchSlot{g_slots[i].addr, g_slots[i].len, g_slots[i].kind,
+        out.push_back(WatchSlot{g_slots[i].addr.load(std::memory_order_relaxed),
+                                g_slots[i].len, g_slots[i].kind,
                                 g_slots[i].hits.load(std::memory_order_relaxed),
-                                g_slots[i].armed});
+                                g_slots[i].armed.load(std::memory_order_relaxed)});
     }
     return out;
+}
+
+void watch_shutdown() {
+    std::lock_guard<std::mutex> lk(g_mu);
+    for (int i = 0; i < kSlots; ++i) {
+        g_slots[i].armed.store(false, std::memory_order_release);
+    }
+    if (g_veh) {
+        arm_all_threads();
+        RemoveVectoredExceptionHandler(g_veh);
+        g_veh = nullptr;
+    }
 }
 
 }  // namespace rsmm

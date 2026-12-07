@@ -1156,9 +1156,9 @@ local function _modify_shards(delta)
         R.log("[rsmm.shards] no scratch memory for the call context — refusing modify")
         return false
     end
-    I.poke(ctx + 0x00, base + (FLAGLIST_VFT_VA - ENTITY_IMG_BASE), 8)
-    I.poke(ctx + 0x08, 0, 8)
-    I.poke(ctx + 0x10, 0, 8)
+    I.write_u64(ctx + 0x00, base + (FLAGLIST_VFT_VA - ENTITY_IMG_BASE))
+    I.write_u64(ctx + 0x08, 0)
+    I.write_u64(ctx + 0x10, 0)
     -- The old name is what players' installed pattern DB carries until it is
     -- republished; try the new one first so a fresh DB wins.
     local fn = I.resolve and (I.resolve("Hero_ModifyDreamShards")

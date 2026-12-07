@@ -77,4 +77,7 @@ inline T mem_load_or(std::uintptr_t addr, T fallback) {
 // Returns the number of characters written (excluding the terminator).
 std::size_t mem_read_cstr(std::uintptr_t addr, char* out, std::size_t cap);
 
+// Remove the process-wide fault-copy vectored exception handler (dynamic unload).
+void mem_safe_shutdown();
+
 } // namespace rsmm

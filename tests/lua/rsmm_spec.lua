@@ -12859,5 +12859,80 @@ do
     I.mem_find_start, I.mem_find_poll, I.mem_find = saved[1], saved[2], saved[3]
 end
 
+-- Audit L1: default sandboxed SDK facade hides raw native primitives while
+-- keeping high-level R.* APIs functional through the private chunk argument.
+do
+    local saved_rsmm = rawget(_G, "rsmm")
+    local saved_loaded_rsmm = package.loaded["rsmm"]
+    local safe_internal = {}
+    for _, k in ipairs({
+        "va_trusted", "exe_sha256", "self_id", "now",
+        "game_dir", "is_in_main_menu", "list_mods", "encoded_path", "decoded_path",
+        "hook_report", "register_item", "item_guid", "is_grant_target",
+        "state_read", "state_write", "config_get", "config_set", "config_reload", "config_all",
+        "health_count", "health_last_error", "health_disable", "health_checkpoint",
+        "traceback", "i18n_table", "i18n_locale",
+        "api_expose", "api_info", "api_list", "api_call",
+        "audio_mute", "audio_play", "audio_stop", "audio_status", "audio_targets",
+        "ui_state_arm", "ui_state_count", "ui_state_open", "ui_state_book", "ui_state_page",
+        "ui_menus_available", "ui_menus_set_page", "ui_menus_remove_page",
+        "ui_menus_set_entry", "ui_menus_remove_entry", "ui_menus_open",
+        "ui_menus_back", "ui_menus_current", "ui_menus_veto_back",
+        "mods_menu_owner", "mods_model", "mods_menu_set", "mods_menu_refresh",
+    }) do
+        safe_internal[k] = saved_rsmm._internal[k]
+    end
+    local priv = {}
+    for k, v in pairs(saved_rsmm._internal) do
+        if safe_internal[k] == nil then priv[k] = v end
+    end
+    priv.hook = saved_rsmm.hook
+    priv.unhook = saved_rsmm.unhook
+    -- Verify SDK never calls I.poke anymore: poison priv.poke.
+    priv.poke = function() error("SDK must not call poke()") end
+
+    local sandboxed_native = {
+        log = saved_rsmm.log,
+        mod_dir = saved_rsmm.mod_dir,
+        tags = saved_rsmm.tags,
+        register_asset_override = saved_rsmm.register_asset_override,
+        on_event = saved_rsmm.on_event,
+        emit = saved_rsmm.emit,
+        commit = saved_rsmm.commit,
+        hook_count = saved_rsmm.hook_count,
+        _internal = safe_internal,
+    }
+    rawset(_G, "rsmm", sandboxed_native)
+    local chunk, lerr = loadfile(LIB .. "/rsmm.lua")
+    check(chunk ~= nil, "loadfile rsmm.lua for sandbox test: " .. tostring(lerr))
+    local ok_run, PUB = pcall(chunk, "rsmm", priv)
+    rawset(_G, "rsmm", saved_rsmm)
+    package.loaded["rsmm"] = saved_loaded_rsmm
+
+    check(ok_run and type(PUB) == "table", "sandboxed rsmm.lua returns public facade: " .. tostring(PUB))
+    check(PUB._internal == nil, "L1: PUB._internal is omitted when raw native is disabled")
+    local ok_h, err_h = pcall(PUB.hook, 0x1000, "v", function() end)
+    check(not ok_h and tostring(err_h):find("RSMM_ALLOW_RAW_NATIVE", 1, true) ~= nil,
+          "L1: PUB.hook raises opt-in error")
+    local ok_u, err_u = pcall(PUB.unhook, 1)
+    check(not ok_u and tostring(err_u):find("RSMM_ALLOW_RAW_NATIVE", 1, true) ~= nil,
+          "L1: PUB.unhook raises opt-in error")
+    local ok_c, err_c = pcall(PUB.engine.call, "EntityValue_Get")
+    check(not ok_c and tostring(err_c):find("RSMM_ALLOW_RAW_NATIVE", 1, true) ~= nil,
+          "L1: PUB.engine.call raises opt-in error")
+    local ok_cr = pcall(PUB.engine.call_raw, 0x1000, "v")
+    check(not ok_cr, "L1: PUB.engine.call_raw raises opt-in error")
+    local ok_res = pcall(PUB.engine.resolve, "EntityValue_Get")
+    check(not ok_res, "L1: PUB.engine.resolve raises opt-in error")
+    local ok_dbg = pcall(PUB.debug.dump, 0x1000, 16)
+    check(not ok_dbg, "L1: PUB.debug.dump raises opt-in error")
+    local ok_w = pcall(PUB.watch.on, 0x1000, 4)
+    check(not ok_w, "L1: PUB.watch.on raises opt-in error")
+    check(type(PUB.engine.names) == "function" and type(PUB.engine.names()) == "table",
+          "L1: safe metadata PUB.engine.names still works")
+    check(type(PUB.log) == "function" and type(PUB.on) == "function",
+          "L1: high-level PUB.log and PUB.on remain available")
+end
+
 io.write(string.format("rsmm_spec: %d passed, %d failed\n", passed, failed))
 os.exit(failed == 0 and 0 or 1)

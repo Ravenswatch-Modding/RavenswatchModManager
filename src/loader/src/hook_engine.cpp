@@ -64,14 +64,10 @@ std::uintptr_t WINAPI hook_resource_lookup(void* a, void* b, void* c, void* d) {
 // Drop `mods/.rsmm_enable_engine_hook` next to the game's mods/ directory
 // to arm the hook; remove it to disarm. Env var still wins if set.
 bool file_marker_present() {
-    char buf[MAX_PATH];
-    if (!GetModuleFileNameA(GetModuleHandleA("winhttp.dll"), buf, sizeof(buf))) return false;
-    std::string p(buf);
-    auto slash = p.find_last_of("\\/");
-    if (slash == std::string::npos) return false;
-    std::string marker = p.substr(0, slash) + "\\mods\\.rsmm_enable_engine_hook";
-    DWORD attr = GetFileAttributesA(marker.c_str());
-    return attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
+    const auto dir = Loader::get().game_dir();
+    if (dir.empty()) return false;
+    std::error_code ec;
+    return std::filesystem::is_regular_file(dir / "mods" / ".rsmm_enable_engine_hook", ec);
 }
 
 } // namespace

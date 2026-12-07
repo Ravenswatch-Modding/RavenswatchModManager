@@ -358,8 +358,8 @@ return function(env)
         -- routes by the id at +0x30; ADD_ALL_SKILLS reads a tier only from the
         -- value-event subclass, which this is not, so every talent lands at
         -- Common. The MO GUID is zeroed: a zero-GUID give is a no-op.
-        I.poke(ev + 0x50, 0, 8)
-        I.poke(ev + 0x58, 0, 8)
+        I.write_u64(ev + 0x50, 0)
+        I.write_u64(ev + 0x58, 0)
         local tail = buf + 0x60
         for i = 1, #name do I.write_u8(tail + i - 1, name:byte(i)) end
         I.write_u8(tail + #name, 0)

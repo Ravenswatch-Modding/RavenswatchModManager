@@ -3,6 +3,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include <atomic>
+#include <mutex>
+
 namespace rsmm {
 
 namespace {
@@ -95,15 +98,26 @@ LONG CALLBACK fault_copy_veh(EXCEPTION_POINTERS* ep) {
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 
+std::atomic<PVOID> g_fault_veh{nullptr};
+std::once_flag g_fault_veh_once;
+
 void ensure_fault_handler() {
-    // Thread-safe static init. FIRST in the chain so a crash reporter's
+    // Thread-safe one-time init. FIRST in the chain so a crash reporter's
     // handler can't see a fault we are about to recover from. If registration
     // fails the copy still runs — that is the pre-handler behaviour, no worse.
-    static PVOID handle = AddVectoredExceptionHandler(1, &fault_copy_veh);
-    (void)handle;
+    std::call_once(g_fault_veh_once, [] {
+        g_fault_veh.store(AddVectoredExceptionHandler(1, &fault_copy_veh),
+                          std::memory_order_release);
+    });
 }
 
 } // namespace
+
+void mem_safe_shutdown() {
+    if (PVOID h = g_fault_veh.exchange(nullptr, std::memory_order_acq_rel)) {
+        RemoveVectoredExceptionHandler(h);
+    }
+}
 
 bool mem_copy_from(void* dst, std::uintptr_t src, std::size_t n) {
     if (!dst || !mem_accessible(src, n, false)) return false;

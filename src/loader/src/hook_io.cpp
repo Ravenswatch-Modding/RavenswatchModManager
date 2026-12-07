@@ -96,7 +96,7 @@ static HANDLE WINAPI hook_CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess,
         leaf[ln] = '\0';
         L.note_asset_read(std::string_view(leaf, ln));
 
-        if (const auto* override_path = L.lookup_override(lpFileName)) {
+        if (const auto override_path = L.lookup_override(lpFileName)) {
             std::wstring repl = override_path->wstring();
             HANDLE h = forward_CreateFileW(repl.c_str(), GENERIC_READ, FILE_SHARE_READ,
                                         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);

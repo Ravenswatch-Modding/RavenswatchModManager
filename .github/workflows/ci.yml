@@ -86,6 +86,8 @@ jobs:
             loader:
               - 'src/loader/**'
               - 'tests/lua/**'
+              - 'tests/cpp/**'
+              - 'tests/test_loader_runtime.py'
               - 'data/symbols.json'
               - 'scripts/validate_loader_dll.py'
               - 'data/contracts/r_surface.txt'
@@ -141,6 +143,14 @@ jobs:
       - name: Install Lua (luac)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y lua5.4
+
+      # Fetch vendored C/C++ deps on Windows when loader files changed so
+      # tests/test_loader_runtime.py builds and runs test_loader_runtime.exe
+      # natively instead of skipping.
+      - name: Fetch loader third_party deps (for C++ runtime tests)
+        if: runner.os == 'Windows' && needs.changes.outputs.loader == 'true'
+        shell: bash
+        run: bash src/loader/fetch_deps.sh
 
       - name: ruff
         run: ruff check src/ tests/ scripts/

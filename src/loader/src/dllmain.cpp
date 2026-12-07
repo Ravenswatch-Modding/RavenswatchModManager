@@ -17,14 +17,14 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <atomic>
-#include <chrono>
 #include <cwchar>
 #include <filesystem>
-#include <thread>
 
 #include "MinHook.h"
 #include "loader.h"
 #include "health.h"
+#include "mem_safe.h"
+#include "watchpoint.h"
 #include "fn_resolver.h"
 #include "hook_io.h"
 #include "hook_engine.h"
@@ -62,6 +62,7 @@ static bool g_loader_started = false;
 // ticks and reset while a tick is executing Lua, so the unload path can wait
 // until the VM is quiescent before lua_close.
 static std::atomic<bool> g_ticker_stop{false};
+static HANDLE g_ticker_stop_ev = nullptr;
 static HANDLE g_ticker_idle = nullptr;
 
 static fs::path module_dir() {
@@ -109,6 +110,42 @@ static void install_guarded(const char* what, Fn&& fn) {
                                 + " hooks FAILED (unknown exception) — that "
                                   "capability is off this session");
     }
+}
+
+static DWORD WINAPI ticker_thread_proc(LPVOID) {
+    int n = 0;
+    while (!g_ticker_stop.load(std::memory_order_acquire)) {
+        if (g_ticker_stop_ev) {
+            if (WaitForSingleObject(g_ticker_stop_ev, 500) == WAIT_OBJECT_0) break;
+        } else {
+            Sleep(500);
+        }
+        if (g_ticker_stop.load(std::memory_order_acquire)) break;
+        if (g_ticker_idle) ResetEvent(g_ticker_idle);
+        // This thread is detached and has no outer handler: anything escaping
+        // here would terminate the game with no diagnostic. A tick that throws
+        // must cost that tick, nothing more.
+        try {
+            rsmm::script_emit_event("tick");
+            if (((n + 1) & 1) == 0) {
+                rsmm::script_reload_changed();
+            }
+            rsmm::perf_report();   // self-paced: a summary every 5 min
+        } catch (const std::exception& e) {
+            rsmm::Loader::get().log(std::string("[tick] aborted: ") + e.what());
+        } catch (...) {
+            rsmm::Loader::get().log("[tick] aborted (unknown exception)");
+        }
+        ++n;
+        // Four ticks (~2 s) of the pump running after "ready" is the
+        // definition of "this launch booted": mod init and the whole
+        // hook install phase are behind us. Close the canary so the
+        // NEXT launch doesn't blame this one for a later crash.
+        if (n == 4) rsmm::health::mark_boot_ok();
+        if (g_ticker_idle) SetEvent(g_ticker_idle);
+    }
+    if (g_ticker_idle) SetEvent(g_ticker_idle);
+    return 0;
 }
 
 // C++ exception path. Kept in its own function so the outer SEH wrapper
@@ -227,42 +264,11 @@ static void loader_thread_cxx() {
         // polls each mod's init.lua mtime; on change it rebuilds the
         // lua_State and replays "ready". Iteration loop is now seconds
         // not minutes — no game restart.
+        g_ticker_stop_ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         g_ticker_idle = CreateEventW(nullptr, TRUE, TRUE, nullptr);
-        std::thread([] {
-            int n = 0;
-            while (!g_ticker_stop.load(std::memory_order_acquire)) {
-                // Sleep in short slices so a dynamic unload isn't stalled
-                // for a full tick interval.
-                for (int i = 0; i < 5 && !g_ticker_stop.load(std::memory_order_acquire); ++i) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-                }
-                if (g_ticker_stop.load(std::memory_order_acquire)) break;
-                if (g_ticker_idle) ResetEvent(g_ticker_idle);
-                // This thread is DETACHED and had no handler: anything escaping
-                // here was std::terminate, i.e. the game vanished with no
-                // dialog and a log whose last line was unrelated. A tick that
-                // throws must cost that tick, nothing more.
-                try {
-                    rsmm::script_emit_event("tick");
-                    if (((n + 1) & 1) == 0) {
-                        rsmm::script_reload_changed();
-                    }
-                    rsmm::perf_report();   // self-paced: a summary every 5 min
-                } catch (const std::exception& e) {
-                    rsmm::Loader::get().log(std::string("[tick] aborted: ") + e.what());
-                } catch (...) {
-                    rsmm::Loader::get().log("[tick] aborted (unknown exception)");
-                }
-                ++n;
-                // Four ticks (~2 s) of the pump running after "ready" is the
-                // definition of "this launch booted": mod init and the whole
-                // hook install phase are behind us. Close the canary so the
-                // NEXT launch doesn't blame this one for a later crash.
-                if (n == 4) rsmm::health::mark_boot_ok();
-                if (g_ticker_idle) SetEvent(g_ticker_idle);
-            }
-            if (g_ticker_idle) SetEvent(g_ticker_idle);
-        }).detach();
+        if (HANDLE t = CreateThread(nullptr, 0, &ticker_thread_proc, nullptr, 0, nullptr)) {
+            CloseHandle(t);
+        }
     } catch (const std::exception& e) {
         // The log, not just OutputDebugString: nobody attaches a debugger to a
         // shipped game, so an init that threw left a _log.txt that simply
@@ -294,6 +300,11 @@ static void loader_thread() {
 #endif
 }
 
+static DWORD WINAPI loader_thread_proc(LPVOID) {
+    loader_thread();
+    return 0;
+}
+
 // Only run the mod loader inside the game itself. Other executables in the
 // game directory also import WinHTTP — crashpad_handler.exe does, for crash
 // uploads — and pick up our proxy DLL via the app-dir search path. Running
@@ -323,18 +334,18 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved) {
         }
         if (!acquire_loader_guard()) return TRUE;
         g_loader_started = true;
-        std::thread(loader_thread).detach();
+        // Raw Win32 CreateThread under DllMain (not std::thread, which calls
+        // into the C++ runtime and can deadlock on the OS loader lock).
+        if (HANDLE t = CreateThread(nullptr, 0, &loader_thread_proc, nullptr, 0, nullptr)) {
+            CloseHandle(t);
+        }
     } else if (reason == DLL_PROCESS_DETACH) {
         if (!g_loader_started) return TRUE;
         // Process termination (reserved != nullptr): every other thread has
-        // already been killed by ExitProcess — possibly MID-Lua-tick, leaving
-        // the VM internally inconsistent. Running lua_close / emit("exit") /
-        // MH_Uninitialize here executed freed or half-mutated state and
-        // crashed every quit (execute-AV at a garbage pointer, dump
-        // 223f5e95 2026-07-17). The OS reclaims memory, hooks, and handles
-        // wholesale at this point — correct behavior is to do NOTHING.
+        // already been killed by ExitProcess — possibly holding log_mu_, the
+        // heap lock, or mid-Lua-tick. Do NOTHING here; the OS reclaims memory,
+        // hooks, and handles wholesale.
         if (reserved != nullptr) {
-            rsmm::Loader::get().shutdown();   // log line only
             return TRUE;
         }
         // Dynamic unload (FreeLibrary): threads are still alive. Stop the
@@ -342,6 +353,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved) {
         // the Lua states down. (Waiting on an event, not joining — joining
         // a thread from DllMain deadlocks on the loader lock.)
         g_ticker_stop.store(true, std::memory_order_release);
+        if (g_ticker_stop_ev) SetEvent(g_ticker_stop_ev);
         if (g_ticker_idle) {
             HANDLE idle = g_ticker_idle;
             // Clear the global BEFORE closing so the ticker (which checks it
@@ -350,9 +362,17 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved) {
             WaitForSingleObject(idle, 2000);
             CloseHandle(idle);
         }
+        if (g_ticker_stop_ev) {
+            HANDLE stop = g_ticker_stop_ev;
+            g_ticker_stop_ev = nullptr;
+            CloseHandle(stop);
+        }
+        rsmm::settings_menu_shutdown();
         rsmm::script_emit_event("exit");
         rsmm::script_shutdown_all();
         rsmm::input_look_shutdown();   // lock byte 0 before the detour is unmapped
+        rsmm::backend_shutdown();      // restore ISteamUser vtable slot
+        rsmm::watch_shutdown();        // disarm DR0-DR3 and remove watchpoint VEH
         // Every detour lives in this DLL's .text, which is about to be
         // unmapped — retire them all, not just the two that used to be here.
         rsmm::remove_bleed_hooks();
@@ -361,6 +381,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved) {
         rsmm::remove_io_hooks();
         MH_Uninitialize();
         rsmm::Loader::get().shutdown();
+        rsmm::mem_safe_shutdown();     // remove fault-copy VEH after all detours are gone
         if (g_loader_guard_event) {
             CloseHandle(g_loader_guard_event);
             g_loader_guard_event = nullptr;

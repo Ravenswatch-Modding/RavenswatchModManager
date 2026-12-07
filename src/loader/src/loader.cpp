@@ -426,7 +426,6 @@ void Loader::note_asset_read(std::string_view leaf) {
 }
 
 bool Loader::is_in_main_menu() const {
-    if (!ever_drew_.load()) return false; // still booting; don't pop UI yet
     const int64_t menu = last_menu_read_ms_.load();
     const int64_t game = last_gameplay_read_ms_.load();
     if (menu == 0) return false;
@@ -598,9 +597,28 @@ void Loader::scan_mods(const fs::path& mods_dir) {
     log("scan_mods found=" + std::to_string(mods_.size()));
 }
 
+bool Loader::add_mod_file(const std::string& mod_id, ModFile mf) {
+    std::unique_lock<std::shared_mutex> g(overrides_mu_);
+    for (auto& mod : mods_) {
+        if (mod.id == mod_id) {
+            mod.files.push_back(std::move(mf));
+            return true;
+        }
+    }
+    return false;
+}
+
 void Loader::apply_overrides() {
-    override_by_encoded_.clear();
-    for (const auto& m : mods_) {
+    // Build the replacement map under shared/unique synchronization, then swap
+    // atomically under unique_lock so concurrent CreateFileW readers never
+    // observe a half-cleared or mutated hash table.
+    std::vector<Mod> mods_snapshot;
+    {
+        std::shared_lock<std::shared_mutex> g(overrides_mu_);
+        mods_snapshot = mods_;
+    }
+    std::unordered_map<std::string, fs::path> next;
+    for (const auto& m : mods_snapshot) {
         if (!m.enabled) continue;
         for (const auto& f : m.files) {
             // `_root/` assets are NOT cooked and are never opened through the
@@ -639,14 +657,19 @@ void Loader::apply_overrides() {
             // Last writer wins (load_order decides, and mods_ is sorted by it),
             // but say so: two mods overriding the same asset silently produced
             // whichever one happened to sort later.
-            auto prev = override_by_encoded_.find(leaf);
-            if (prev != override_by_encoded_.end() && prev->second != f.src) {
+            auto prev = next.find(leaf);
+            if (prev != next.end() && prev->second != f.src) {
                 log("[conflict] " + f.decoded_path + " overridden by ["
                     + m.id + "]; previous source " + prev->second.string()
                     + " is shadowed (raise its load_order to win)");
             }
-            override_by_encoded_[leaf] = f.src;
+            next[leaf] = f.src;
         }
+    }
+    const std::size_t count = next.size();
+    {
+        std::unique_lock<std::shared_mutex> g(overrides_mu_);
+        override_by_encoded_.swap(next);
     }
     // Say WHICH table this is. `lookup_override` has exactly one caller --
     // the IO hook, which is off unless RSMM_ENABLE_IO=1 -- and this counts
@@ -657,13 +680,15 @@ void Loader::apply_overrides() {
     // "active overrides=0" reads as "none of your mods are doing anything".
     // It cost a support thread exactly that misdiagnosis. Whether a data mod
     // is applied is answered by .rsmm_state.json / `rsmm doctor`, never here.
-    log("IO-hook override table: " + std::to_string(override_by_encoded_.size())
+    log("IO-hook override table: " + std::to_string(count)
         + " file(s) under mods/*/assets (unused unless RSMM_ENABLE_IO=1; NOT a"
           " count of applied mods -- see `rsmm doctor`)");
 }
 
-const fs::path* Loader::lookup_override(const wchar_t* path_w) const {
-    if (!path_w || override_by_encoded_.empty()) return nullptr;
+std::optional<fs::path> Loader::lookup_override(const wchar_t* path_w) const {
+    if (!path_w) return std::nullopt;
+    std::shared_lock<std::shared_mutex> g(overrides_mu_);
+    if (override_by_encoded_.empty()) return std::nullopt;
     // Extract basename (the game opens by absolute path; we key on the encoded
     // leaf filename which matches asset_map keys). Scanned in place: this runs
     // on every file the game opens.
@@ -677,11 +702,35 @@ const fs::path* Loader::lookup_override(const wchar_t* path_w) const {
     // the same byte and could match the WRONG override.
     std::string leaf;
     for (const wchar_t* p = leaf_w; *p; ++p) {
-        if (*p > 0x7f) return nullptr;
+        if (*p > 0x7f) return std::nullopt;
         leaf.push_back(static_cast<char>(*p));
     }
     auto it = override_by_encoded_.find(leaf);
-    return it == override_by_encoded_.end() ? nullptr : &it->second;
+    if (it == override_by_encoded_.end()) return std::nullopt;
+    return it->second;
+}
+
+bool atomic_write_file(const fs::path& dst, std::string_view data) {
+    fs::path tmp = dst;
+    tmp += L".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        if (!f) return false;
+        f.write(data.data(), static_cast<std::streamsize>(data.size()));
+        if (!f.good()) {
+            f.close();
+            std::error_code ec;
+            fs::remove(tmp, ec);
+            return false;
+        }
+    }
+    std::error_code ec;
+    fs::rename(tmp, dst, ec);
+    if (ec) {
+        fs::remove(tmp, ec);
+        return false;
+    }
+    return true;
 }
 
 void Loader::persist_state() const {
@@ -692,16 +741,7 @@ void Loader::persist_state() const {
     // Temp-file + rename: a direct write truncates the existing state first,
     // so a crash mid-write (or the process being killed) left an empty
     // _state.json and every mod's enabled/load_order silently reset.
-    const auto tmp = state_path_.string() + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::trunc);
-        if (!f) return;
-        f << j.dump(2) << "\n";
-        if (!f.good()) return;
-    }
-    std::error_code ec;
-    fs::rename(tmp, state_path_, ec);
-    if (ec) fs::remove(tmp, ec);
+    atomic_write_file(state_path_, j.dump(2) + "\n");
 }
 
 void Loader::load_state() {
