@@ -722,6 +722,7 @@ export const zhCN: Record<string, string> = {
   'Stop watching the log file': '停止监视日志文件',
   'pls help pay for servers 😭': '帮忙分担一下服务器费用吧 😭',
   'Support RSMM': '支持 RSMM',
+  'I already contributed': '我已经支持过了',
   'Hosting and domain': '网站托管和域名',
   'Could not open the support page.': '无法打开支持页面。',
   'Not now': '以后再说',

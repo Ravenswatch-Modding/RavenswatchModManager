@@ -235,7 +235,7 @@ const footerSections = [
   },
 ] as const;
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en"
@@ -285,7 +285,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }}
         />
         <Providers>
-          <Nav fundingStrip={<FundingStrip snapshot={fundingSnapshot()} />} />
+          <Nav fundingStrip={<FundingStrip snapshot={await fundingSnapshot()} />} />
           <div className="flex-1">{children}</div>
           <BanGate />
         </Providers>

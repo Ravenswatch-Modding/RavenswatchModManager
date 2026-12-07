@@ -5,6 +5,26 @@ import { useToast } from './toast';
 
 export const SUPPORT_URL = 'https://rsmm.me/support';
 
+const SUPPORTER_KEY = 'rsmm:supporter-until';
+const SUPPORTER_DURATION_MS = 365 * 24 * 60 * 60 * 1000;
+
+/** True for a year after the user says they already contributed. */
+export function isSupporter(): boolean {
+  try {
+    return Number(window.localStorage.getItem(SUPPORTER_KEY)) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+export function markSupporter(): void {
+  try {
+    window.localStorage.setItem(SUPPORTER_KEY, String(Date.now() + SUPPORTER_DURATION_MS));
+  } catch {
+    /* storage unavailable: the appeal stays visible, harmless */
+  }
+}
+
 export function SupportLink({ onOpen }: { onOpen?: () => void }) {
   const t = useT();
   const toast = useToast();

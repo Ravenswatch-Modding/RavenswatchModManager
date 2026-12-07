@@ -738,6 +738,7 @@ export const ja: Record<string, string> = {
   'Not now': '今はしない',
   'pls help pay for servers 😭': 'サーバー代の支援をお願いします 😭',
   'Support RSMM': 'RSMMを支援',
+  'I already contributed': 'すでに支援しました',
   'Hosting and domain': 'ホスティングとドメイン',
   'Could not open the support page.': '支援ページを開けませんでした。',
   'Help cover the costs of keeping the RSMM website and mod registry online.':

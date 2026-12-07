@@ -17,13 +17,13 @@ export const PAGE_UPDATED: Record<string, { date: string; dir: string }> = {
   '/guides': { date: '2026-10-28', dir: 'guides' },
   '/modding': { date: '2026-11-24', dir: 'modding' },
   '/about': { date: '2026-12-05', dir: 'about' },
-  '/support': { date: '2026-12-05', dir: 'support' },
+  '/support': { date: '2026-12-07', dir: 'support' },
   '/changelog': { date: '2026-12-01', dir: 'changelog' },
   '/contact': { date: '2026-11-23', dir: 'contact' },
-  '/privacy': { date: '2026-12-05', dir: 'privacy' },
-  '/terms': { date: '2026-12-05', dir: 'terms' },
-  '/legal': { date: '2026-12-04', dir: 'legal' },
-  '/dmca': { date: '2026-12-04', dir: 'dmca' },
+  '/privacy': { date: '2026-12-07', dir: 'privacy' },
+  '/terms': { date: '2026-12-07', dir: 'terms' },
+  '/legal': { date: '2026-12-05', dir: 'legal' },
+  '/dmca': { date: '2026-12-05', dir: 'dmca' },
 };
 
 /** The later of `a` and every parseable date in `rest`; undefined-safe. */

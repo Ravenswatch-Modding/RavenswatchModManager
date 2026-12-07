@@ -742,6 +742,7 @@ export const ru: Record<string, string> = {
   'Not now': 'Не сейчас',
   'pls help pay for servers 😭': 'Помогите с оплатой сервера, пожалуйста 😭',
   'Support RSMM': 'Поддержать RSMM',
+  'I already contributed': 'Я уже поддержал(а)',
   'Hosting and domain': 'Хостинг и домен',
   'Could not open the support page.': 'Не удалось открыть страницу поддержки.',
   'Help cover the costs of keeping the RSMM website and mod registry online.':

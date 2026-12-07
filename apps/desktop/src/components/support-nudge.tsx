@@ -3,7 +3,7 @@ import { useState } from 'react';
 import pkg from '../../package.json';
 import { useT } from '../lib/i18n-react';
 import { Button } from './chrome';
-import { SupportLink } from './support-link';
+import { SupportLink, isSupporter } from './support-link';
 
 const LAUNCHES_KEY = 'rsmm:modded-launches';
 const DISMISS_KEY = 'rsmm:support-nudge-dismissed';
@@ -39,7 +39,10 @@ export function noteModdedLaunch(): void {
 export function SupportNudge() {
   const t = useT();
   const [visible, setVisible] = useState(
-    () => (Number(read(LAUNCHES_KEY)) || 0) >= MIN_LAUNCHES && read(DISMISS_KEY) !== pkg.version,
+    () =>
+      !isSupporter() &&
+      (Number(read(LAUNCHES_KEY)) || 0) >= MIN_LAUNCHES &&
+      read(DISMISS_KEY) !== pkg.version,
   );
   if (!visible) return null;
 

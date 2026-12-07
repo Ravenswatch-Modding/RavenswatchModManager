@@ -741,6 +741,7 @@ export const ptBR: Record<string, string> = {
   'Not now': 'Agora não',
   'pls help pay for servers 😭': 'Ajuda com os custos do servidor, por favor 😭',
   'Support RSMM': 'Apoiar o RSMM',
+  'I already contributed': 'Já contribuí',
   'Hosting and domain': 'Hospedagem e domínio',
   'Could not open the support page.': 'Não foi possível abrir a página de apoio.',
   'Help cover the costs of keeping the RSMM website and mod registry online.':

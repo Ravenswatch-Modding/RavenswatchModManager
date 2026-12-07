@@ -743,6 +743,7 @@ export const fr: Record<string, string> = {
   'Not now': 'Pas maintenant',
   'pls help pay for servers 😭': 'Un coup de main pour les frais de serveur, svp 😭',
   'Support RSMM': 'Soutenir RSMM',
+  'I already contributed': "J'ai déjà contribué",
   'Hosting and domain': 'Hébergement et nom de domaine',
   'Could not open the support page.': 'Impossible d’ouvrir la page de soutien.',
   'Help cover the costs of keeping the RSMM website and mod registry online.':

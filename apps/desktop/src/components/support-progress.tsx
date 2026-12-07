@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
+import { useState } from 'react';
 import { useT } from '../lib/i18n-react';
-import { SUPPORT_URL, SupportLink } from './support-link';
+import { SUPPORT_URL, SupportLink, isSupporter, markSupporter } from './support-link';
 
 async function loadProgress(signal: AbortSignal) {
   const endpoint =
@@ -28,13 +29,15 @@ async function loadProgress(signal: AbortSignal) {
 
 export function SupportProgress() {
   const t = useT();
+  const [hidden, setHidden] = useState(isSupporter);
   const { data } = useQuery({
     queryKey: ['support-progress'],
     queryFn: ({ signal }) => loadProgress(signal),
     staleTime: 30 * 60 * 1000,
     retry: false,
+    enabled: !hidden,
   });
-  if (!data) return null;
+  if (hidden || !data) return null;
 
   const usd = new Intl.NumberFormat(t.tag, { style: 'currency', currency: 'USD' });
   const amount = `${usd.format(data.receivedCents / 100)} / ${usd.format(data.goalCents / 100)}`;
@@ -56,8 +59,18 @@ export function SupportProgress() {
             <span className="text-right text-xs tabular-nums text-smoke">{amount}</span>
           </span>
         </summary>
-        <div className="grid px-3 pb-2 pt-1">
+        <div className="grid gap-1 px-3 pb-2 pt-1">
           <SupportLink />
+          <button
+            type="button"
+            className="rounded-md px-3 py-1.5 text-xs text-smoke hover:text-gilt"
+            onClick={() => {
+              markSupporter();
+              setHidden(true);
+            }}
+          >
+            {t('I already contributed')}
+          </button>
         </div>
       </details>
     </div>

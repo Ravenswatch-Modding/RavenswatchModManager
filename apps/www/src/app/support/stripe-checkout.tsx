@@ -4,6 +4,7 @@ import { Button } from '@rsmm/ui';
 import Script from 'next/script';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { type SupportMethod, maxSupportAmount, supportAmounts } from '../../lib/support-options';
+import { markSupporter } from '../components/funding-strip';
 
 type StripeCheckout = {
   mount: (container: HTMLElement) => void;
@@ -112,6 +113,7 @@ export function StripeSupportCheckout({
           if (controller.signal.aborted) return;
           checkout.current?.destroy();
           checkout.current = null;
+          markSupporter();
           setStatus('complete');
         },
       });

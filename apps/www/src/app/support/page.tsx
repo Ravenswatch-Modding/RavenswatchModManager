@@ -12,30 +12,34 @@ export const metadata: Metadata = {
   alternates: { canonical: '/support' },
 };
 
-export default function SupportPage() {
+export default async function SupportPage() {
   const { hostingMonthly, domainAnnual, storageElectricityMonthly, updated } = hostingBudget;
   const annualGoal = annualHostingGoalCents / 100;
-  const snapshot = fundingSnapshot();
+  const snapshot = await fundingSnapshot();
   const checkout = stripeSupportConfig();
   return (
-    <main className="mx-auto max-w-2xl space-y-8 px-5 py-10 sm:px-6 sm:py-14 lg:max-w-5xl xl:max-w-6xl">
-      <header className="space-y-4">
-        <h1 className="font-display text-3xl text-parchment sm:text-4xl">Help keep RSMM online</h1>
-        <div className="user-prose max-w-[65ch] lg:max-w-[72ch]">
-          <p>
-            I started Ravenswatch Mod Manager to make it easier for players to find, install, and
-            share mods. RSMM is free for everyone. Voluntary contributions help cover the running
-            costs of the website and mod registry.
-          </p>
-          <p>
-            If you’ve found a mod you enjoy or shared one of your own here, a contribution of any
-            size helps keep the registry available. Thank you for being part of this community.
-          </p>
-          <p className="font-serif-italic">Ovilli, creator of RSMM</p>
-        </div>
-      </header>
-      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] lg:gap-12">
-        <div className="space-y-4">
+    <main className="mx-auto max-w-2xl px-5 py-10 sm:px-6 sm:py-14 lg:max-w-6xl">
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-12">
+        <div className="space-y-6">
+          <header className="space-y-4">
+            <h1 className="font-display text-3xl text-parchment sm:text-4xl">
+              Help keep RSMM online
+            </h1>
+            <div className="user-prose max-w-[65ch]">
+              <p>
+                I started Ravenswatch Mod Manager to make it easier for players to find, install,
+                and share mods. RSMM is free for everyone. Voluntary contributions help cover the
+                running costs of the website and mod registry.
+              </p>
+              <p>
+                If you’ve found a mod you enjoy or shared one of your own here, a contribution of
+                any size helps keep the registry available. Thank you for being part of this
+                community.
+              </p>
+              <p className="font-serif-italic">Ovilli, creator of RSMM</p>
+            </div>
+          </header>
+
           <section aria-label="Funding progress" className="space-y-3">
             <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
               <div>
@@ -94,7 +98,7 @@ export default function SupportPage() {
           </details>
         </div>
 
-        <Card className="shadow-none">
+        <Card className="shadow-none lg:sticky lg:top-24">
           <CardHeader>
             <h2 className="font-display text-2xl text-parchment">Make a contribution</h2>
           </CardHeader>

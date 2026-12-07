@@ -7,6 +7,23 @@ import { FundingMeter } from './funding-meter';
 
 const dismissalKey = 'rsmm-funding-strip-dismissed';
 const dismissalDurationMs = 7 * 24 * 60 * 60 * 1000;
+const supporterKey = 'rsmm-supporter-until';
+const supporterDurationMs = 365 * 24 * 60 * 60 * 1000;
+
+/** Remember a completed contribution so the banner stops asking for a year. */
+export function markSupporter() {
+  try {
+    localStorage.setItem(supporterKey, String(Date.now() + supporterDurationMs));
+  } catch {
+    // Storage can be unavailable in some browsers.
+  }
+}
+
+/** Renders nothing; marks this browser as a supporter once mounted. */
+export function MarkSupporter() {
+  useEffect(markSupporter, []);
+  return null;
+}
 
 export function FundingStrip({ snapshot }: { snapshot: FundingSnapshot | null }) {
   const [dismissedUntil, setDismissedUntil] = useState<number | null>(null);
@@ -15,8 +32,13 @@ export function FundingStrip({ snapshot }: { snapshot: FundingSnapshot | null })
     function syncDismissal() {
       let expiresAt = 0;
       try {
-        const stored = localStorage.getItem(dismissalKey);
         const now = Date.now();
+        const supporterUntil = Number(localStorage.getItem(supporterKey));
+        if (supporterUntil > now && supporterUntil <= now + supporterDurationMs) {
+          setDismissedUntil(supporterUntil);
+          return;
+        }
+        const stored = localStorage.getItem(dismissalKey);
         const maxExpiry = now + dismissalDurationMs;
         if (stored === 'true') {
           expiresAt = maxExpiry;
@@ -32,7 +54,8 @@ export function FundingStrip({ snapshot }: { snapshot: FundingSnapshot | null })
     }
 
     function handleStorage(event: StorageEvent) {
-      if (event.key === dismissalKey || event.key === null) syncDismissal();
+      if (event.key === dismissalKey || event.key === supporterKey || event.key === null)
+        syncDismissal();
     }
 
     syncDismissal();
@@ -41,7 +64,8 @@ export function FundingStrip({ snapshot }: { snapshot: FundingSnapshot | null })
   }, []);
 
   useEffect(() => {
-    if (!dismissedUntil) return;
+    // setTimeout overflows past ~24.8 days and would fire at once; the yearlong supporter mark waits for a reload.
+    if (!dismissedUntil || dismissedUntil - Date.now() > 2 ** 31 - 1) return;
     const timer = window.setTimeout(() => setDismissedUntil(0), dismissedUntil - Date.now());
     return () => window.clearTimeout(timer);
   }, [dismissedUntil]);
