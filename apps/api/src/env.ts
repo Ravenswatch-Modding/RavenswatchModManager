@@ -67,8 +67,8 @@ export const env = {
   // and stay hidden by the fail-closed serve gate. The cron is the guaranteed
   // heartbeat that drains the queue. Empty in dev (endpoint is then disabled).
   cronSecret: process.env.CRON_SECRET ?? '',
-  // Stripe key with Balance read (the same restricted key the website uses
-  // works) and the signing secret of the webhook that keeps the hosting-support
+  // Stripe key with Balance read (the website's key only needs Checkout
+  // Sessions write, so it is not enough on its own) and the signing secret of the webhook that keeps the hosting-support
   // total current. Both empty disables the webhook and the cron recount.
   stripe: {
     secretKey: process.env.RSMM_STRIPE_SECRET_KEY?.trim() ?? '',

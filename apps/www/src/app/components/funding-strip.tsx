@@ -25,8 +25,25 @@ export function MarkSupporter() {
   return null;
 }
 
-export function FundingStrip({ snapshot }: { snapshot: FundingSnapshot | null }) {
+/**
+ * Loads its total in the browser from /support/progress, so the root layout
+ * never waits on the API and pages keep their own caching.
+ */
+export function FundingStrip() {
   const [dismissedUntil, setDismissedUntil] = useState<number | null>(null);
+  const [snapshot, setSnapshot] = useState<FundingSnapshot | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (dismissedUntil !== 0) return;
+    const controller = new AbortController();
+    fetch('/support/progress', { signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: FundingSnapshot | null) => setSnapshot(data))
+      .catch(() => {
+        if (!controller.signal.aborted) setSnapshot(null);
+      });
+    return () => controller.abort();
+  }, [dismissedUntil]);
 
   useEffect(() => {
     function syncDismissal() {
@@ -80,7 +97,7 @@ export function FundingStrip({ snapshot }: { snapshot: FundingSnapshot | null })
     }
   }
 
-  if (dismissedUntil !== 0) return null;
+  if (dismissedUntil !== 0 || snapshot === undefined) return null;
   const goal = usd.format(annualHostingGoalCents / 100);
   return (
     <aside className="funding-strip bg-oxblood text-parchment" aria-label="Support RSMM">

@@ -49,7 +49,9 @@ function configuredFundingSnapshot(): FundingSnapshot | null {
   const configured = process.env.RSMM_FUNDING_SNAPSHOT;
   if (!configured) return null;
   try {
-    return parseSnapshot(JSON.parse(configured));
+    const snapshot = parseSnapshot(JSON.parse(configured));
+    // A manual total from an earlier year is not this year's progress.
+    return snapshot?.asOf.startsWith(String(new Date().getUTCFullYear())) ? snapshot : null;
   } catch {
     return null;
   }

@@ -7,7 +7,6 @@ import { Coffee } from 'lucide-react';
 import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import Link from 'next/link';
-import { fundingSnapshot } from '../lib/funding';
 import { AdsLoader } from './components/ads-loader';
 import { BanGate } from './components/ban-gate';
 import { FundingStrip } from './components/funding-strip';
@@ -235,7 +234,7 @@ const footerSections = [
   },
 ] as const;
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en"
@@ -285,7 +284,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           }}
         />
         <Providers>
-          <Nav fundingStrip={<FundingStrip snapshot={await fundingSnapshot()} />} />
+          <Nav fundingStrip={<FundingStrip />} />
           <div className="flex-1">{children}</div>
           <BanGate />
         </Providers>

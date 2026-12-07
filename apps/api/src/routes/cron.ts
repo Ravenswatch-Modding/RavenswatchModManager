@@ -6,7 +6,7 @@ import { cronConfigured, env, supportFundingConfigured } from '../env.js';
 import { errString, log } from '../logger.js';
 import { drainBatch } from '../scan-service.js';
 import type { AppEnv } from '../types.js';
-import { syncSupportFunding } from './support.js';
+import { syncSupportFundingIfStale } from './support.js';
 
 export const cronRouter = new Hono<AppEnv>();
 
@@ -130,24 +130,31 @@ cronRouter.get('/scan-drain', async (c) => {
     log.error('cron session purge failed', { err: errString(err) });
   }
 
-  // Hourly recount of the hosting-support total, in case a webhook was missed.
-  if (supportFundingConfigured() && new Date().getUTCMinutes() < 10) {
-    try {
-      await syncSupportFunding();
-    } catch (err) {
-      log.error('cron support funding sync failed', { err: errString(err) });
-    }
-  }
-
   try {
     // Forced: this drain is awaited for the whole request, so it can finish a
     // scan, and it must not be blocked by a detached kick the platform froze
     // mid-scan in this instance (see DrainLock in scan-gate.ts).
     const results = await drainBatch(CRON_DRAIN_MAX, { force: true });
     if (results.length) log.info('cron scan-drain', { drained: results });
+    await recountSupportFunding();
     return c.json({ ok: true, drained: results.length, results, purged });
   } catch (err) {
     log.error('cron scan-drain failed', { err: errString(err) });
+    await recountSupportFunding();
     return c.json({ error: 'drain failed', purged }, 500);
   }
 });
+
+/**
+ * Recount the hosting-support total when the last recount is over an hour old,
+ * in case a webhook was missed. Runs after the drain so a slow Stripe cannot
+ * delay scans, and never fails the cron.
+ */
+async function recountSupportFunding(): Promise<void> {
+  if (!supportFundingConfigured()) return;
+  try {
+    await syncSupportFundingIfStale();
+  } catch (err) {
+    log.error('cron support funding sync failed', { err: errString(err) });
+  }
+}

@@ -47,7 +47,7 @@ export default async function SupportReturn({
   }[result];
   return (
     <main className="container mx-auto max-w-xl space-y-4 px-5 py-16">
-      {result === 'unconfirmed' ? null : <MarkSupporter />}
+      {result === 'paid' ? <MarkSupporter /> : null}
       <h1 className="font-display text-3xl text-parchment sm:text-4xl">{copy[0]}</h1>
       <p className="text-muted-foreground">{copy[1]}</p>
       <a href="/support" className="underline underline-offset-2">

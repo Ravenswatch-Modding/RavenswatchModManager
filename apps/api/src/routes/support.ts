@@ -1,5 +1,5 @@
 import { getDb, schema } from '@rsmm/db';
-import { eq } from 'drizzle-orm';
+import { and, eq, gt, lt } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env, supportFundingConfigured } from '../env.js';
 import { errString, log } from '../logger.js';
@@ -43,18 +43,29 @@ async function stripeGet<T>(path: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+// Two free, keyless sources, so one outage does not freeze the total. If both
+// fail the sync throws and the stored total stays as it was: skipping the
+// currency instead would store a lower total than was received.
+const RATE_SOURCES = [
+  (code: string) => `https://api.frankfurter.dev/v1/latest?base=${code}&symbols=USD`,
+  (code: string) => `https://open.er-api.com/v6/latest/${code}`,
+];
+
 async function usdRate(currency: string): Promise<number> {
   if (currency === 'usd') return 1;
-  const response = await fetch(
-    `https://api.frankfurter.dev/v1/latest?base=${currency.toUpperCase()}&symbols=USD`,
-    { signal: AbortSignal.timeout(10_000) },
-  );
-  const data = (await response.json()) as { rates?: { USD?: unknown } };
-  const rate = data.rates?.USD;
-  if (!response.ok || typeof rate !== 'number' || !(rate > 0)) {
-    throw new Error(`No USD rate for ${currency}`);
+  for (const source of RATE_SOURCES) {
+    try {
+      const response = await fetch(source(currency.toUpperCase()), {
+        signal: AbortSignal.timeout(10_000),
+      });
+      const data = (await response.json()) as { rates?: { USD?: unknown } };
+      const rate = data.rates?.USD;
+      if (response.ok && typeof rate === 'number' && rate > 0) return rate;
+    } catch {
+      // Try the next source.
+    }
   }
-  return rate;
+  throw new Error(`No USD rate for ${currency}`);
 }
 
 /**
@@ -62,6 +73,8 @@ async function usdRate(currency: string): Promise<number> {
  * the USD total. Counts the whole account: it must be used for RSMM only.
  */
 export async function syncSupportFunding(): Promise<number> {
+  // The recount's start time is what is stored, so a slower recount that began
+  // earlier cannot overwrite a newer total when two webhooks overlap.
   const now = new Date();
   const year = now.getUTCFullYear();
   const yearStart = Math.floor(Date.UTC(year, 0, 1) / 1000);
@@ -91,12 +104,29 @@ export async function syncSupportFunding(): Promise<number> {
   const asOf = now.toISOString().slice(0, 10);
   await getDb()
     .insert(schema.supportFunding)
-    .values({ year, receivedCents, asOf })
+    .values({ year, receivedCents, asOf, updatedAt: now })
     .onConflictDoUpdate({
       target: schema.supportFunding.year,
       set: { receivedCents, asOf, updatedAt: now },
+      setWhere: lt(schema.supportFunding.updatedAt, now),
     });
   return receivedCents;
+}
+
+/** Recount unless a recount started within the last hour. For the cron. */
+export async function syncSupportFundingIfStale(): Promise<void> {
+  const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+  const [fresh] = await getDb()
+    .select({ year: schema.supportFunding.year })
+    .from(schema.supportFunding)
+    .where(
+      and(
+        eq(schema.supportFunding.year, new Date().getUTCFullYear()),
+        gt(schema.supportFunding.updatedAt, hourAgo),
+      ),
+    )
+    .limit(1);
+  if (!fresh) await syncSupportFunding();
 }
 
 supportRouter.post('/stripe-webhook', async (c) => {
