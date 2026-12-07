@@ -1,4 +1,4 @@
-"""Owner-review gate for core changes (the `core review` CI job).
+"""Classify core changes and open post-merge owner review issues.
 
   required  --base SHA --head SHA          is owner review needed for this diff?
   approved  --repo O/N --pr N --head SHA   has an owner approved this head?
@@ -17,8 +17,8 @@ The review is bypassable when everything that requires it is under paths
 tagged `bypass`: nothing breaking, and the other core paths would not need
 review on their own. A code owner bypasses their own PR with the
 BYPASS_LABEL label; the label counts only when the PR's author applied it.
-A PR merged into main that needed review without an owner's approval of its
-head gets an issue (`audit`), assigned to the other owners.
+A PR merged into main gets an issue (`audit`) for core changes or
+CODEOWNERS paths that are missing an owner's approval of its head.
 Stdlib only.
 """
 from __future__ import annotations
@@ -192,6 +192,23 @@ def read_owners(path: Path | None = None) -> list[str]:
     return parse_owners(path.read_text(encoding="utf-8"))
 
 
+def codeowned_changes(numstat: list[tuple[str, int]], codeowners: str) -> dict[str, list[str]]:
+    """Return changed files and the user owners from their last matching rule."""
+    rules = []
+    for raw in codeowners.splitlines():
+        parts = raw.split("#", 1)[0].split()
+        if parts:
+            rules.append((_glob_to_regex(parts[0]), parse_owners(" ".join(parts[1:]))))
+    changed = {}
+    for path, _ in numstat:
+        for pattern, owners in reversed(rules):
+            if pattern.match(path):
+                if owners:
+                    changed[path] = owners
+                break
+    return changed
+
+
 def approving_owners(reviews: list[dict], owners: list[str], author: str,
                      head: str) -> list[str]:
     """Owners (not the author) whose latest non-comment review approves ``head``."""
@@ -233,7 +250,7 @@ def audit_issue(pr: int, title: str, url: str, author: str, head: str,
                 reasons: list[str]) -> tuple[str, str]:
     body = "\n".join([
         f"#{pr} ([{title}]({url})) by @{author} merged without an owner's approval "
-        f"of its head `{head[:12]}`. It needed one because:",
+        f"of its head `{head[:12]}`. Review these changes:",
         "",
         "```",
         *reasons,
@@ -285,11 +302,12 @@ def _assess_diff(base: str, head: str) -> tuple[list[str], bool, list[tuple[str,
     core_re = load_core_regexes()
     reasons, bypassable = assess(numstat, breaking, core_re, load_strict_regexes(),
                                  load_bypass_regexes())
-    return reasons, bypassable, core_changes(numstat, core_re)
+    return reasons, bypassable, numstat
 
 
 def cmd_required(base: str, head: str) -> int:
-    reasons, bypassable, core = _assess_diff(base, head)
+    reasons, bypassable, numstat = _assess_diff(base, head)
+    core = core_changes(numstat, load_core_regexes())
     total = sum(n for _, n in core)
     _set_output("required", "true" if reasons else "false")
     _set_output("bypassable", "true" if bypassable else "false")
@@ -337,26 +355,41 @@ def cmd_approved(repo: str, pr: int, head: str, author: str | None,
 
 
 def cmd_audit(repo: str, pr: int, base: str, head: str) -> int:
-    reasons, _, _ = _assess_diff(base, head)
-    if not reasons:
-        print(f"#{pr} needed no owner review")
+    reasons, _, numstat = _assess_diff(base, head)
+    codeowners_path = CODEOWNERS.relative_to(ROOT).as_posix()
+    codeowners = ""
+    if _run(["git", "ls-tree", "--name-only", base, "--", codeowners_path]).strip():
+        codeowners = _run(["git", "show", f"{base}:{codeowners_path}"])
+    owned = codeowned_changes(numstat, codeowners)
+    if not reasons and not owned:
+        print(f"#{pr} has no changes to audit")
         return 0
     info = json.loads(_run(["gh", "api", f"repos/{repo}/pulls/{pr}"]))
-    author, pr_head = info["user"]["login"], info["head"]["sha"]
-    owners = read_owners()
+    author = info["user"]["login"]
+    owners = parse_owners(codeowners)
     reviews = load_paginated(_run(["gh", "api", "--paginate", f"repos/{repo}/pulls/{pr}/reviews"]))
-    ok = approving_owners(reviews, owners, author, pr_head)
-    if ok:
-        print(f"#{pr} was approved at {pr_head[:12]} by {', '.join(ok)}")
+    approved = set(approving_owners(reviews, owners, author, head))
+    if approved:
+        reasons = []
+    assignees = dict.fromkeys(owners if reasons else [])
+    unapproved = []
+    for path, path_owners in owned.items():
+        if approved.isdisjoint(owner.lower() for owner in path_owners):
+            unapproved.append(f"  {path}")
+            assignees.update(dict.fromkeys(path_owners))
+    if unapproved:
+        reasons = [*reasons, "CODEOWNERS paths changed:", *unapproved]
+    if not reasons:
+        print(f"#{pr} was approved at {head[:12]} by {', '.join(sorted(approved))}")
         return 0
-    title, body = audit_issue(pr, info["title"], info["html_url"], author, pr_head, reasons)
+    title, body = audit_issue(pr, info["title"], info["html_url"], author, head, reasons)
     found = _run(["gh", "issue", "list", "--repo", repo, "--state", "all",
                   "--search", f'"{title}" in:title', "--json", "title", "--jq", ".[].title"])
     if title in found.splitlines():
         print(f"an issue titled {title!r} already exists")
         return 0
     cmd = ["gh", "issue", "create", "--repo", repo, "--title", title, "--body", body]
-    for login in audit_assignees(owners, author):
+    for login in audit_assignees(list(assignees), author):
         cmd += ["--assignee", login]
     print(_run(cmd).strip())
     return 0

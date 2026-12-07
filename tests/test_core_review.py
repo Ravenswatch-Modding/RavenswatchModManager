@@ -271,11 +271,16 @@ def test_audit_issue_names_pr_and_reasons():
     assert "@Ovilli" in body and HEAD[:12] in body and "data/symbols.json (4)" in body
 
 
-def _audit_gh(calls, reviews, existing=""):
+def _audit_gh(calls, reviews, existing="", codeowners="/core.py @Ovilli @Skigim"):
     pr = {"user": {"login": "Ovilli"}, "head": {"sha": HEAD}, "title": "t", "html_url": "u"}
 
     def run(cmd):
         calls.append(cmd)
+        if cmd[:2] == ["git", "ls-tree"]:
+            return ".github/CODEOWNERS\n"
+        if cmd[:2] == ["git", "show"]:
+            assert cmd[2] == "base:.github/CODEOWNERS"
+            return codeowners
         if cmd[:3] == ["gh", "issue", "list"]:
             return existing
         if cmd[:3] == ["gh", "issue", "create"]:
@@ -295,13 +300,32 @@ def _audit_gh(calls, reviews, existing=""):
 ])
 def test_cmd_audit(monkeypatch, reasons, reviews, existing, opens):
     calls = []
-    monkeypatch.setattr(cr, "read_owners", lambda: OWNERS)
     monkeypatch.setattr(cr, "_assess_diff", lambda b, h: (reasons, True, []))
     monkeypatch.setattr(cr, "_run", _audit_gh(calls, reviews, existing))
-    assert cr.cmd_audit("o/n", 5, "base", "head") == 0
+    assert cr.cmd_audit("o/n", 5, "base", HEAD) == 0
     created = [c for c in calls if c[:3] == ["gh", "issue", "create"]]
     assert bool(created) is opens
     if opens:
+        assert created[0][-2:] == ["--assignee", "Skigim"]
+
+
+@pytest.mark.parametrize("reviews,opens", [
+    ([], True),
+    ([rv("Skigim", "APPROVED", OLD)], True),
+    ([rv("Skigim", "APPROVED")], False),
+    ([rv("Ovilli", "APPROVED")], True),
+    ([rv("AnotherOwner", "APPROVED")], True),
+])
+def test_audit_one_line_in_codeowners_path(monkeypatch, reviews, opens):
+    calls = []
+    codeowners = "*.py @AnotherOwner\n/core.py @Ovilli @Skigim\n"
+    monkeypatch.setattr(cr, "_assess_diff", lambda b, h: ([], False, [("core.py", 1)]))
+    monkeypatch.setattr(cr, "_run", _audit_gh(calls, reviews, codeowners=codeowners))
+    assert cr.cmd_audit("o/n", 5, "base", HEAD) == 0
+    created = [c for c in calls if c[:3] == ["gh", "issue", "create"]]
+    assert bool(created) is opens
+    if opens:
+        assert "CODEOWNERS paths changed:\n  core.py" in created[0][created[0].index("--body") + 1]
         assert created[0][-2:] == ["--assignee", "Skigim"]
 
 

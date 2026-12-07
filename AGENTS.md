@@ -56,4 +56,4 @@ Flag as P2 when a test:
 - Uses `monkeypatch.setattr` on `rsmm.engine.paths.MODS_DIR` or `DEFAULT_GAME_DIR`. Use `monkeypatch.setenv("RSMM_MODS_DIR" / "RSMM_GAME_DIR", ...)`.
 - Changes an `rsmm.lua` engine-call path without extending `tests/lua/rsmm_spec.lua`.
 
-Core paths (the SDK surface, `src/rsmm/engine/`, `src/loader/` and the desktop design system) need an owner's review. When a PR touches them and changes more than a couple of lines, say so in the review summary so the author requests one.
+The core review audit opens a follow-up issue when a covered change merges without an owner's approval. Coverage comes from `.github/CODEOWNERS`, `.github/core-paths.txt` and the contract pins.

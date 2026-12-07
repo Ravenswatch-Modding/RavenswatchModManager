@@ -28,11 +28,10 @@
 #   a pattern that matches a directory matches every file under it
 # "!" negation is not supported; a line starting with it is an error.
 #
-# Ring 1 (trust chain) is gated by CODEOWNERS with no exemption and is not
-# listed here. The manifest spec, json_bridge, apply and the schemas are not
-# core either: the contract pins catch a breaking change to them, and
-# additive work merges freely. The pin snapshots data/contracts/*.txt are not
-# core: additive SDK work regenerates them.
+# Ring 1 (trust chain) is listed in CODEOWNERS. Every change to those
+# paths is covered by the audit. The contract pins catch breaking changes
+# to the manifest spec, json_bridge, apply and the schemas. Additive SDK
+# work can regenerate pin snapshots in data/contracts/*.txt freely.
 
 # R.* SDK: entry and submodules. Mods call these, so review is never bypassed.
 src/loader/lib/**

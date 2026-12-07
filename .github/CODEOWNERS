@@ -1,5 +1,5 @@
-# Ring 1: changes here need a code owner's review (hardening proposal, #202).
-# Everything else goes through the `core review` check instead.
+# Ring 1: request owner feedback on these paths (hardening proposal, #202).
+# The core review audit follows up after merge when approval is missing.
 
 # Update and signing path
 /src/rsmm/engine/loader_update.py          @Ovilli @Skigim
@@ -19,8 +19,8 @@
 /scripts/build-sidecar.py                  @Ovilli @Skigim
 
 # Review machinery and contract pins. The pin snapshots themselves stay
-# open so additive SDK changes need no owner; removals go through
-# `core review`, and an alias that excuses one goes through here.
+# open for additive SDK changes. The core review audit tracks removals and
+# any changes to the alias list.
 /.github/CODEOWNERS                        @Ovilli @Skigim
 /.github/core-paths.txt                    @Ovilli @Skigim
 /.github/workflows/core-review-request.yml @Ovilli @Skigim
