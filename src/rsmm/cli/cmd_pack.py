@@ -295,13 +295,14 @@ def main(argv: list[str] | None = None) -> int:
     # Same policy the installers enforce, applied before anything is written.
     # Packing a mod that every user's `rsmm install` will refuse is a failure
     # the author should see here, not learn about from bug reports.
-    blocked, overlays = archive.classify_members(name for _f, name in members)
+    blocked, overlays = archive.classify_members(
+        (name for _f, name in members), strip_prefix=f"{mod_id}/",
+    )
     if blocked:
         print(f"refusing to pack: {archive.blocked_message(mod_id, blocked)}",
               file=sys.stderr)
-        print("\nmods ship data, not executables. `rsmm install` and the desktop "
-              "app both refuse these, so a published archive containing them "
-              "cannot be installed by anyone.", file=sys.stderr)
+        print("\nMods ship data and may not replace player saves or UsedRscList.ot.",
+              file=sys.stderr)
         return 1
     for rel in overlays:
         print(f"  [WARN] {mod_id} overwrites game install root file: {rel}",
