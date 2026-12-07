@@ -26,7 +26,7 @@ The current annual goal is **US$292.15**, or about **US$24.35 per month**. It in
 
 The total updates itself. A Stripe webhook tells the API about every payment, refund and dispute. The API then recounts the calendar year's Stripe balance activity: charges, minus fees, refunds and disputes, leaving payouts out. It converts the result to USD at the latest ECB rate from frankfurter.dev and stores it in the `support_funding` table. The cron recounts once an hour in case a webhook is missed. Alipay and WeChat Pay count once their payment clears. This counts everything in the account, so the account must be used for RSMM only. Refunds and disputes count in the year they happen, so a January refund of a December contribution lowers the new year's total.
 
-Set up, once per Stripe mode:
+Set up one webhook, in live mode, for production. The API reads one key and one signing secret, so a test-mode destination on the same URL would fail its signature check, and test keys there would mix test payments into the real total. To test the webhook with test keys, use an API deployment that has its own database, so test totals never reach the production table.
 
 1. Apply `packages/db/drizzle/0012_add_support_funding.sql` to the database before the API that uses it deploys.
 2. In Stripe, go to **Developers → Webhooks → Add destination**. Use `https://api.rsmm.me/api/support/stripe-webhook` and select `charge.succeeded`, `charge.refunded`, `charge.refund.updated`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated`.

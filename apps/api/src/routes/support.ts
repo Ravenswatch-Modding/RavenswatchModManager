@@ -3,6 +3,7 @@ import { and, eq, gt, lt } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env, supportFundingConfigured } from '../env.js';
 import { errString, log } from '../logger.js';
+import { keepAlive } from '../scan-worker.js';
 import { verifyStripeSignature } from '../stripe-signature.js';
 import type { AppEnv } from '../types.js';
 
@@ -134,8 +135,8 @@ export async function syncSupportFunding(): Promise<number> {
   return receivedCents;
 }
 
-/** Recount unless a recount started within the last hour. For the cron. */
-export async function syncSupportFundingIfStale(): Promise<void> {
+/** Schedule a recount unless one started within the last hour. For the cron. */
+export async function recountSupportFundingIfStale(): Promise<void> {
   const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
   const [fresh] = await getDb()
     .select({ year: schema.supportFunding.year })
@@ -147,7 +148,37 @@ export async function syncSupportFundingIfStale(): Promise<void> {
       ),
     )
     .limit(1);
-  if (!fresh) await syncSupportFunding();
+  if (!fresh) scheduleSupportRecount('cron');
+}
+
+let recount: Promise<void> | null = null;
+let recountAgain = false;
+
+/**
+ * Recount after the response is sent. Events that arrive while a recount runs
+ * share one follow-up recount instead of each starting their own. Per
+ * instance; overlaps across instances are settled by the updatedAt guard.
+ */
+export function scheduleSupportRecount(reason: string): void {
+  if (recount) {
+    recountAgain = true;
+    return;
+  }
+  recount = (async () => {
+    do {
+      recountAgain = false;
+      try {
+        const receivedCents = await syncSupportFunding();
+        log.info('support funding synced', { reason, receivedCents });
+      } catch (err) {
+        // The cron recounts once the stored total is an hour old.
+        log.error('support funding sync failed', { reason, err: errString(err) });
+      }
+    } while (recountAgain);
+  })().finally(() => {
+    recount = null;
+  });
+  keepAlive(recount);
 }
 
 supportRouter.post('/stripe-webhook', async (c) => {
@@ -163,16 +194,10 @@ supportRouter.post('/stripe-webhook', async (c) => {
   } catch {
     return c.json({ error: 'bad body' }, 400);
   }
-  if (!FUNDING_EVENTS.has(type)) return c.json({ received: true });
-  try {
-    const receivedCents = await syncSupportFunding();
-    log.info('support funding synced', { event: type, receivedCents });
-    return c.json({ received: true });
-  } catch (err) {
-    // A 500 makes Stripe retry, and the hourly cron catches up regardless.
-    log.error('support funding sync failed', { event: type, err: errString(err) });
-    return c.json({ error: 'sync failed' }, 500);
-  }
+  // Reply at once: Stripe gives up on slow webhooks, and a recount can take
+  // a while. A failed recount is caught up by the cron within the hour.
+  if (FUNDING_EVENTS.has(type)) scheduleSupportRecount(type);
+  return c.json({ received: true });
 });
 
 /** Public, anonymous total for the current year. Null until the first sync. */

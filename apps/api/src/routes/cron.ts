@@ -6,7 +6,7 @@ import { cronConfigured, env, supportFundingConfigured } from '../env.js';
 import { errString, log } from '../logger.js';
 import { drainBatch } from '../scan-service.js';
 import type { AppEnv } from '../types.js';
-import { syncSupportFundingIfStale } from './support.js';
+import { recountSupportFundingIfStale } from './support.js';
 
 export const cronRouter = new Hono<AppEnv>();
 
@@ -147,14 +147,14 @@ cronRouter.get('/scan-drain', async (c) => {
 
 /**
  * Recount the hosting-support total when the last recount is over an hour old,
- * in case a webhook was missed. Runs after the drain so a slow Stripe cannot
- * delay scans, and never fails the cron.
+ * in case a webhook was missed. Only a quick database check is awaited; the
+ * recount itself runs after the response, so it cannot slow or fail the cron.
  */
 async function recountSupportFunding(): Promise<void> {
   if (!supportFundingConfigured()) return;
   try {
-    await syncSupportFundingIfStale();
+    await recountSupportFundingIfStale();
   } catch (err) {
-    log.error('cron support funding sync failed', { err: errString(err) });
+    log.error('cron support funding check failed', { err: errString(err) });
   }
 }

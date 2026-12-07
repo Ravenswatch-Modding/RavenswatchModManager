@@ -11,4 +11,5 @@ export const supportFunding = pgTable('support_funding', {
   receivedCents: integer('received_cents').notNull(),
   asOf: date('as_of').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+  // Matches migration 0012, so db:push never turns row level security off.
+}).enableRLS();
