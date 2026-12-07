@@ -741,7 +741,7 @@ export const es: Record<string, string> = {
   Status: 'Estado',
   'Stop watching the log file': 'Dejar de seguir el archivo de registro',
   'Not now': 'Ahora no',
-  'pls help pay for servers 😭': 'Ayuda con los gastos del servidor, porfa 😭',
+  'Help pay for hosting': 'Ayuda a pagar el alojamiento',
   'Support RSMM': 'Apoyar a RSMM',
   'I already contributed': 'Ya he contribuido',
   'Hosting and domain': 'Alojamiento y dominio',

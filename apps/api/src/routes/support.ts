@@ -26,18 +26,30 @@ const RECEIPT_CATEGORIES = new Set([
 const FUNDING_EVENTS = new Set([
   'charge.succeeded',
   'charge.refunded',
+  'charge.refund.updated',
   'charge.dispute.closed',
   'charge.dispute.funds_withdrawn',
   'charge.dispute.funds_reinstated',
 ]);
 
-async function stripeGet<T>(path: string): Promise<T> {
+// Currencies Stripe counts in whole units rather than hundredths.
+// https://docs.stripe.com/currencies#zero-decimal
+const ZERO_DECIMAL = new Set(
+  'bif clp djf gnf jpy kmf krw mga pyg rwf ugx vnd vuv xaf xof xpf'.split(' '),
+);
+
+// Most a whole recount may take, Stripe pages and rates together. It runs in
+// the cron request after the scan drain, which must not be pushed past the
+// function's time limit.
+const RECOUNT_BUDGET_MS = 60_000;
+
+async function stripeGet<T>(path: string, budget: AbortSignal): Promise<T> {
   const response = await fetch(`https://api.stripe.com/v1/${path}`, {
     headers: {
       Authorization: `Bearer ${env.stripe.secretKey}`,
       'Stripe-Version': '2025-09-30.clover',
     },
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.any([budget, AbortSignal.timeout(15_000)]),
   });
   if (!response.ok) throw new Error(`Stripe ${path.split('?')[0]} answered ${response.status}`);
   return response.json() as Promise<T>;
@@ -51,12 +63,12 @@ const RATE_SOURCES = [
   (code: string) => `https://open.er-api.com/v6/latest/${code}`,
 ];
 
-async function usdRate(currency: string): Promise<number> {
+async function usdRate(currency: string, budget: AbortSignal): Promise<number> {
   if (currency === 'usd') return 1;
   for (const source of RATE_SOURCES) {
     try {
       const response = await fetch(source(currency.toUpperCase()), {
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.any([budget, AbortSignal.timeout(10_000)]),
       });
       const data = (await response.json()) as { rates?: { USD?: unknown } };
       const rate = data.rates?.USD;
@@ -76,29 +88,38 @@ export async function syncSupportFunding(): Promise<number> {
   // The recount's start time is what is stored, so a slower recount that began
   // earlier cannot overwrite a newer total when two webhooks overlap.
   const now = new Date();
+  const budget = AbortSignal.timeout(RECOUNT_BUDGET_MS);
   const year = now.getUTCFullYear();
+  // Counted by when each balance transaction happened: a January refund of a
+  // December contribution lowers the new year, as it does the account balance.
   const yearStart = Math.floor(Date.UTC(year, 0, 1) / 1000);
   const netByCurrency = new Map<string, number>();
   let after = '';
+  let complete = false;
   for (let page = 0; page < 100; page++) {
     const list = await stripeGet<{
       data: { id: string; net: number; currency: string; reporting_category: string }[];
       has_more: boolean;
-    }>(`balance_transactions?limit=100&created[gte]=${yearStart}${after}`);
+    }>(`balance_transactions?limit=100&created[gte]=${yearStart}${after}`, budget);
     for (const tx of list.data) {
       if (!RECEIPT_CATEGORIES.has(tx.reporting_category)) continue;
       netByCurrency.set(tx.currency, (netByCurrency.get(tx.currency) ?? 0) + tx.net);
     }
     const last = list.data.at(-1);
-    if (!list.has_more || !last) break;
+    if (!list.has_more || !last) {
+      complete = true;
+      break;
+    }
     after = `&starting_after=${last.id}`;
   }
+  // A partial count would store a lower total than was received; keep the old one.
+  if (!complete) throw new Error('More than 10,000 balance transactions this year');
 
   let usdCents = 0;
   for (const [currency, cents] of netByCurrency) {
-    // ponytail: one current ECB rate for the year's balance; fine for a progress
-    // bar. Settlement currencies here (EUR) have two decimals.
-    usdCents += cents * (await usdRate(currency));
+    // ponytail: one current ECB rate for the year's balance; fine for a progress bar.
+    const hundredths = ZERO_DECIMAL.has(currency) ? cents * 100 : cents;
+    usdCents += hundredths * (await usdRate(currency, budget));
   }
   const receivedCents = Math.max(0, Math.round(usdCents));
   const asOf = now.toISOString().slice(0, 10);

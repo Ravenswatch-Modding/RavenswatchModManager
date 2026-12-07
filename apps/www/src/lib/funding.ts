@@ -29,7 +29,7 @@ async function storedFundingSnapshot(): Promise<FundingSnapshot | null> {
   try {
     const response = await fetch(`${getApiUrl()}/api/support/progress`, {
       next: { revalidate: 300 },
-      // Short: the root layout awaits this, so a slow API must not hold pages.
+      // Short: the Support page and /support/progress wait on this while they render.
       signal: AbortSignal.timeout(3_000),
     });
     if (!response.ok) return null;

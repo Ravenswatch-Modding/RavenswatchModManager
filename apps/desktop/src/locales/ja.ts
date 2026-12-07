@@ -736,7 +736,7 @@ export const ja: Record<string, string> = {
   Status: '状態',
   'Stop watching the log file': 'ログファイルの監視を停止',
   'Not now': '今はしない',
-  'pls help pay for servers 😭': 'サーバー代の支援をお願いします 😭',
+  'Help pay for hosting': 'ホスティング費用を支援',
   'Support RSMM': 'RSMMを支援',
   'I already contributed': 'すでに支援しました',
   'Hosting and domain': 'ホスティングとドメイン',

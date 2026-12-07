@@ -720,7 +720,7 @@ export const zhCN: Record<string, string> = {
   'Sponsored content': '赞助内容',
   Status: '状态',
   'Stop watching the log file': '停止监视日志文件',
-  'pls help pay for servers 😭': '帮忙分担一下服务器费用吧 😭',
+  'Help pay for hosting': '帮助支付托管费用',
   'Support RSMM': '支持 RSMM',
   'I already contributed': '我已经支持过了',
   'Hosting and domain': '网站托管和域名',

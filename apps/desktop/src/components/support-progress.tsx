@@ -46,7 +46,7 @@ export function SupportProgress() {
       <details className="grimoire-card group">
         <summary className="cursor-pointer list-none rounded-md px-3 py-2 hover:text-gilt [&::-webkit-details-marker]:hidden">
           <span className="flex items-center justify-between gap-2 text-sm font-semibold">
-            {t('pls help pay for servers 😭')}
+            {t('Help pay for hosting')}
             <ChevronDown className="h-4 w-4 shrink-0 group-open:rotate-180" aria-hidden />
           </span>
           <span className="mt-1 flex items-center gap-2">

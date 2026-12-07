@@ -739,7 +739,7 @@ export const ptBR: Record<string, string> = {
   Status: 'Status',
   'Stop watching the log file': 'Parar de acompanhar o arquivo de log',
   'Not now': 'Agora não',
-  'pls help pay for servers 😭': 'Ajuda com os custos do servidor, por favor 😭',
+  'Help pay for hosting': 'Ajude a pagar a hospedagem',
   'Support RSMM': 'Apoiar o RSMM',
   'I already contributed': 'Já contribuí',
   'Hosting and domain': 'Hospedagem e domínio',
