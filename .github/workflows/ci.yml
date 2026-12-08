@@ -1,10 +1,13 @@
 name: CI
 
 on:
+  # feat/additive-heroes is the pre-release branch for the Additive heroes
+  # milestone: its pieces merge there and are play-tested before it merges
+  # into main, so PRs into it need the same `ci ok` gate as main.
   push:
-    branches: [main]
+    branches: [main, feat/additive-heroes]
   pull_request:
-    branches: [main]
+    branches: [main, feat/additive-heroes]
   # Run everything, whatever changed.
   workflow_dispatch:
 
