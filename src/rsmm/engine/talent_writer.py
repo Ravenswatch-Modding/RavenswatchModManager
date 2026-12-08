@@ -93,10 +93,10 @@ class TalentWriter(P.PartWriter):
     def _entry(self, cond: P.Num, value: P.Num) -> bytes:
         return self.obj(_ENTRY, P.num_bytes(cond, self.ci) + P.num_bytes(value, self.ci))
 
-    def _selector(self, name: str, entries: list[bytes]) -> P.Link:
+    def _selector(self, name: str, entries: list[bytes], *, value_type: int = 0) -> P.Link:
         # Written as a body: the selector's own first field is also called
         # `mode`, so its field values cannot sit in one table with the prefix's.
-        body = (struct.pack("<II", 0, len(entries)) + b"".join(entries)
+        body = (struct.pack("<II", value_type, len(entries)) + b"".join(entries)
                 + b"\x00\x00" + P.num_bytes(self._bool(False), self.ci))
         return self.add(_SELECTOR, name, flags=0x101, group=self.group, body=body)
 
@@ -109,7 +109,7 @@ class TalentWriter(P.PartWriter):
         entries = [self._entry(self._read(controller, _TIER_KEY[t], self._bool(False)),
                                num(amounts[t])) for t in _TIER_ORDER]
         entries.append(self._entry(self._bool(True), num(amounts["Common"])))
-        return self._selector(name, entries)
+        return self._selector(name, entries, value_type=1 if whole else 0)
 
     def when(self, name: str, state: P.Link, then: P.Link, otherwise: float = 0.0) -> P.Link:
         """``then`` while ``state`` is active, else ``otherwise``."""

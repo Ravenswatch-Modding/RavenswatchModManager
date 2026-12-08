@@ -240,8 +240,9 @@ def test_talent_number_int_writes_int_selector_value_and_format_slot():
                    main="Hero_Melusine", seed="t").files["Hero_Melusine"]
     assert EC.check(out, mel, name="Hero_Melusine") == []
     ef = EntityFile(out, "Hero_Melusine")
-    sel_entries = next(f for f in EF.fields(ef.component("Quest Count Selector"))
-                       if f.name == "entries")
+    sel_fields = EF.fields(ef.component("Quest Count Selector"))
+    assert [f.text for f in sel_fields if f.name == "mode"][-1] == "1"
+    sel_entries = next(f for f in sel_fields if f.name == "entries")
     assert all("  int " in it.text for it in sel_entries.items)
     val = next(f.text for f in EF.fields(ef.component("Quest Count")) if f.name == "value")
     assert val.startswith("int ") and "Quest Count Selector" in val
