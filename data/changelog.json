@@ -4,6 +4,16 @@
     {
       "version": "",
       "date": "2026-12-08",
+      "summary": "Frame heroes with frame.entities build again when frame.edits re-points their links (#602). New round step writes card display mode 2 (#599).",
+      "highlights": [
+        "A frame hero's own entities are checked after frame.edits runs, so heroes like Blood Wolf build again.",
+        "New round step rounds a card's number display (display mode 2)."
+      ],
+      "cli_version": 59
+    },
+    {
+      "version": "",
+      "date": "2026-12-08",
       "summary": "Frame hero fixes, game sound replacement, shop magical objects, and safer save and file handling.",
       "highlights": [
         "Frame heroes: fixed combos, animation slots, resource gauges, migration and projectiles",
@@ -514,15 +524,6 @@
         "Paid content stays paid: the hero-unlock helper no longer opens the DLC ownership gate, and the skin filter only shows outfit packs the loader itself created."
       ],
       "loader_version": 53
-    },
-    {
-      "version": "",
-      "date": "2026-11-09",
-      "summary": "Camera mods: pitch, distance and look height now carry to every hero camera; cameras that appear after the first scan (or that a hero ships its own of) are picked up; the camera search runs in slices so it no longer stalls.",
-      "highlights": [
-        "Camera mods: pitch, distance and look height now carry to every hero camera; cameras that appear after the first scan (or that a hero ships its own of) are picked up; the camera search runs in slices so it no longer stalls."
-      ],
-      "loader_version": 52
     }
   ]
 }
