@@ -24,8 +24,7 @@ const nextConfig = {
     minimumCacheTTL: 31 * 24 * 60 * 60,
   },
   async headers() {
-    // Mod pages embed YouTube / Vimeo videos (lib/video-embed.ts). The support
-    // page can additionally load Stripe Checkout. Other third-party frames are AdSense:
+    // Mod pages embed YouTube / Vimeo videos (lib/video-embed.ts). Other third-party frames are AdSense:
     // loader + creatives (googlesyndication /
     // doubleclick), ad-quality beacons (adtrafficquality.google) and the Funding
     // Choices GDPR prompt. A missing directive shows as a blank ad slot or a
@@ -78,40 +77,6 @@ const nextConfig = {
           },
         ],
       },
-      // A later matching header overrides the site-wide value in Next.js.
-      ...(csp
-        ? [
-            {
-              source: '/support',
-              headers: [
-                {
-                  key: 'Content-Security-Policy',
-                  value: csp
-                    .replace(
-                      "script-src 'self'",
-                      "script-src 'self' https://js.stripe.com https://*.js.stripe.com https://checkout.stripe.com",
-                    )
-                    .replace(
-                      "connect-src 'self'",
-                      "connect-src 'self' https://api.stripe.com https://checkout.stripe.com https://r.stripe.com https://link.com https://*.link.com",
-                    )
-                    .replace(
-                      "frame-src 'self'",
-                      "frame-src 'self' https://js.stripe.com https://*.js.stripe.com https://checkout.stripe.com https://hooks.stripe.com https://link.com https://*.link.com",
-                    )
-                    .replace(
-                      "img-src 'self'",
-                      "img-src 'self' https://*.stripe.com https://*.link.com",
-                    ),
-                },
-                {
-                  key: 'Permissions-Policy',
-                  value: 'payment=(self "https://js.stripe.com" "https://checkout.stripe.com")',
-                },
-              ],
-            },
-          ]
-        : []),
     ];
   },
 };

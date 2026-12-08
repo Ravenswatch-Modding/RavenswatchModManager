@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 // Bump whenever a section changes materially. Shown at the top so a returning
 // reader can tell at a glance whether anything moved since they last agreed.
-const LAST_UPDATED = '7 December 2026';
+const LAST_UPDATED = '8 December 2026';
 
 export default async function PrivacyPage() {
   const impressum = await getImpressum();
@@ -300,15 +300,11 @@ export default async function PrivacyPage() {
           </li>
           <li>An SMTP provider — delivery of the email described in section 5</li>
           <li>
-            Stripe (Stripe Payments Europe, Ltd., Ireland) — when contributions are enabled, the
-            Support page loads Stripe's embedded checkout. Stripe and the selected wallet handle
-            payment. We receive the contribution details Stripe shares with us, such as your name,
-            email address, country and payment amount; card details go to Stripe only. Stripe may
-            process data in the United States under the EU–US Data Privacy Framework and standard
-            contractual clauses. The funding total shown on the site is a sum of all contributions
-            and names no one. See{' '}
-            <a href="https://stripe.com/privacy" className="underline underline-offset-2">
-              Stripe's privacy policy
+            Ko-fi — the Support page links to Ko-fi, where contributions are made under Ko-fi&apos;s
+            own terms and privacy policy. We receive what Ko-fi shares with page owners, such as the
+            name, message and amount you choose to give. See{' '}
+            <a href="https://more.ko-fi.com/privacy" className="underline underline-offset-2">
+              Ko-fi&apos;s privacy policy
             </a>
             .
           </li>
@@ -426,13 +422,10 @@ export default async function PrivacyPage() {
           The only cookies the site itself sets are the sign-in session cookies, which exist only
           while you are signed in. The site also keeps a few small settings in your browser&apos;s
           local storage: the registry list layout, a marker used to show your own edits straight
-          away, when you dismissed the funding banner (for 7 days), and, after a completed
-          contribution, a marker that hides the banner for a year. None of them leaves your browser.
-          The Support page&apos;s checkout is provided by Stripe, which sets its own cookies to
-          process the payment and prevent fraud. Essential cookies required for sign-in and security
-          are always set; you can disable all cookies in your browser settings, though parts of the
-          site may stop working. The desktop application shows no ads and sets no advertising
-          cookies.
+          away, when you dismissed the funding banner (for 7 days). None of them leaves your
+          browser. Essential cookies required for sign-in and security are always set; you can
+          disable all cookies in your browser settings, though parts of the site may stop working.
+          The desktop application shows no ads and sets no advertising cookies.
         </p>
       </LegalSection>
 
