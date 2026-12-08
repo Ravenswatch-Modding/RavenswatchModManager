@@ -35,7 +35,7 @@ export function ServerProse({
   bodyHeading,
   bodyFallback,
   card = false,
-  titleClassName = 'text-3xl font-bold tracking-tight',
+  titleClassName = 'font-display text-4xl text-parchment',
   containerClassName = 'relative container mx-auto space-y-6 px-6 pt-12',
 }: {
   backHref: Route | string;

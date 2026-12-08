@@ -412,11 +412,11 @@ export default async function PrivacyPage() {
         <p>
           The only cookies the site itself sets are the sign-in session cookies, which exist only
           while you are signed in. The site also keeps a few small settings in your browser&apos;s
-          local storage: the registry list layout, a marker used to show your own edits straight
-          away, when you dismissed the funding banner (for 7 days). None of them leaves your
-          browser. Essential cookies required for sign-in and security are always set; you can
-          disable all cookies in your browser settings, though parts of the site may stop working.
-          The desktop application shows no ads and sets no advertising cookies.
+          local storage: the registry list layout, and a marker used to show your own edits straight
+          away. None of them leaves your browser. Essential cookies required for sign-in and
+          security are always set; you can disable all cookies in your browser settings, though
+          parts of the site may stop working. The desktop application shows no ads and sets no
+          advertising cookies.
         </p>
       </LegalSection>
 

@@ -1,11 +1,7 @@
 # RSMM supporter funding
 
-The Support page (rsmm.me/support) shows the annual hosting goal and a cost breakdown. RSMM does not take contributions at the moment.
+RSMM does not take contributions. Neither the website nor the desktop app asks for them. The Support page (rsmm.me/support) lists the running costs, which live in `apps/www/src/lib/funding.ts`.
 
 Stripe card checkout was removed after Stripe closed the RSMM account on 2026-12-08. Don't add a payment provider back without a captcha and limits on attempts per checkout session.
 
-## Update progress
-
-The current annual goal is **US$292.15**, or about **US$24.35 per month**. It includes website and API hosting, the domain, and estimated file storage electricity. The budget lives in `apps/www/src/lib/funding.ts`.
-
-The funding meter reads `RSMM_FUNDING_SNAPSHOT` in the website project: JSON with net USD cents received this calendar year and an ISO reporting date, for example `{"receivedCents":1500,"asOf":"2026-12-31"}`. Without it, or when the date is from an earlier year, the page shows the annual goal and "The first funding update is pending." Update it by hand and redeploy.
+`/support/progress` returns `null`. Desktop apps up to 6.2.2 read it and hide their funding bar on that answer, so keep the route.

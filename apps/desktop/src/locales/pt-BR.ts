@@ -350,7 +350,6 @@ export const ptBR: Record<string, string> = {
   'Font size': 'Tamanho da fonte',
   'From now on updates install themselves — this is the last time you have to do this.':
     'De agora em diante as atualizações se instalam sozinhas — esta é a última vez que você precisa fazer isso.',
-  Gallery: 'Galeria',
   Game: 'Jogo',
   'Game install': 'Instalação do jogo',
   'Game install path': 'Caminho da instalação do jogo',
@@ -738,14 +737,6 @@ export const ptBR: Record<string, string> = {
   'Sponsored content': 'Conteúdo patrocinado',
   Status: 'Status',
   'Stop watching the log file': 'Parar de acompanhar o arquivo de log',
-  'Not now': 'Agora não',
-  'Help pay for hosting': 'Ajude a pagar a hospedagem',
-  'Support RSMM': 'Apoiar o RSMM',
-  'I already contributed': 'Já contribuí',
-  'Hosting and domain': 'Hospedagem e domínio',
-  'Could not open the support page.': 'Não foi possível abrir a página de apoio.',
-  'Help cover the costs of keeping the RSMM website and mod registry online.':
-    'Ajude a cobrir os custos de manter o site do RSMM e o catálogo de mods no ar.',
   'System sans': 'Sans do sistema',
   Tags: 'Tags',
   'That email is already registered. Try signing in instead.':
@@ -871,7 +862,6 @@ export const ptBR: Record<string, string> = {
   action: 'ação',
   'ad slot offline': 'espaço de anúncio offline',
   add: 'adicionar',
-  'all installed': 'todos instalados',
   'all sessions': 'todas as sessões',
   'and {url} must be in the CSP connect-src (apps/desktop/src-tauri/tauri.conf.json).':
     'e {url} precisa estar no connect-src da CSP (apps/desktop/src-tauri/tauri.conf.json).',
@@ -971,7 +961,6 @@ export const ptBR: Record<string, string> = {
   '{mod} will load again on the next launch.':
     '{mod} será carregado de novo na próxima inicialização.',
   '{name} cover': 'Capa de {name}',
-  '{name} cover art': 'Arte da capa de {name}',
   '{name} overlay closed.': 'Overlay {name} fechado.',
   '{name} overlay opened.': 'Overlay {name} aberto.',
   '{name} overlay recentred.': 'Overlay {name} centralizado.',

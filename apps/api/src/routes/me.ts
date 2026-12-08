@@ -271,6 +271,7 @@ meRouter.get('/mods', async (c) => {
       category: schema.mods.category,
       authorName: schema.mods.authorName,
       imageUrl: schema.mods.imageUrl,
+      takedownStatus: schema.mods.takedownStatus,
       updatedAt: schema.mods.updatedAt,
       createdAt: schema.mods.createdAt,
       latestVersion: sql<string | null>`(

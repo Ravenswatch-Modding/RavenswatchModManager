@@ -351,7 +351,6 @@ export const fr: Record<string, string> = {
   'Font size': 'Taille de police',
   'From now on updates install themselves — this is the last time you have to do this.':
     "Désormais, les mises à jour s'installent d'elles-mêmes — c'est la dernière fois que vous devez faire cela.",
-  Gallery: 'Galerie',
   Game: 'Jeu',
   'Game install': 'Installation du jeu',
   'Game install path': "Chemin de l'installation du jeu",
@@ -740,14 +739,6 @@ export const fr: Record<string, string> = {
   'Sponsored content': 'Contenu sponsorisé',
   Status: 'Statut',
   'Stop watching the log file': 'Arrêter de suivre le fichier journal',
-  'Not now': 'Pas maintenant',
-  'Help pay for hosting': "Aidez à payer l'hébergement",
-  'Support RSMM': 'Soutenir RSMM',
-  'I already contributed': "J'ai déjà contribué",
-  'Hosting and domain': 'Hébergement et nom de domaine',
-  'Could not open the support page.': 'Impossible d’ouvrir la page de soutien.',
-  'Help cover the costs of keeping the RSMM website and mod registry online.':
-    'Aidez à couvrir les frais de fonctionnement du site web de RSMM et du catalogue de mods.',
   'System sans': 'Sans-serif du système',
   Tags: 'Tags',
   'That email is already registered. Try signing in instead.':
@@ -877,7 +868,6 @@ export const fr: Record<string, string> = {
   action: 'action',
   'ad slot offline': 'emplacement publicitaire hors ligne',
   add: 'ajouter',
-  'all installed': 'tous installés',
   'all sessions': 'toutes les sessions',
   'and {url} must be in the CSP connect-src (apps/desktop/src-tauri/tauri.conf.json).':
     'et {url} doit figurer dans connect-src de la CSP (apps/desktop/src-tauri/tauri.conf.json).',
@@ -977,7 +967,6 @@ export const fr: Record<string, string> = {
   '{mod} will load again on the next launch.':
     '{mod} sera de nouveau chargé au prochain lancement.',
   '{name} cover': 'Couverture de {name}',
-  '{name} cover art': 'Illustration de {name}',
   '{name} overlay closed.': 'Overlay {name} fermé.',
   '{name} overlay opened.': 'Overlay {name} ouvert.',
   '{name} overlay recentred.': 'Overlay {name} recentré.',

@@ -1,25 +1,20 @@
 import { ApiError, isRateLimited } from '@rsmm/api-client';
-import { CachedImage } from '@rsmm/ui';
-import { ProgressBar } from '@rsmm/ui';
+import { hasPrivateOnlyTag } from '@rsmm/schemas';
+import {
+  ProgressBar,
+  RegistryDetailLayout,
+  RegistryListingCard,
+  RegistryListingGallery,
+  RegistryPrimaryAction,
+  getRegistryMedia,
+} from '@rsmm/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useCanGoBack, useNavigate, useRouter } from '@tanstack/react-router';
-import { ArrowLeft, Download, Loader2, UserPlus } from 'lucide-react';
+import { ArrowLeft, Download, Layers, Loader2, UserPlus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import {
-  Button,
-  CopyButton,
-  Cover,
-  CoverPlaceholder,
-  Fleuron,
-  Markdown,
-  MonoTag,
-  Panel,
-  SectionHeader,
-  StatPill,
-} from '../components/chrome';
+import { Button, CopyButton, Markdown } from '../components/chrome';
 import { InstalledState } from '../components/installed-state';
 import { ListingRatingSummary, ListingReviews } from '../components/listing-reviews';
-import { ScreenshotLightbox } from '../components/screenshot-lightbox';
 import { useToast } from '../components/toast';
 import { useDialog } from '../components/toast';
 import { api, describeApiError, logApiError } from '../lib/api';
@@ -31,6 +26,7 @@ import {
   isModInstalledInProfile,
   resolveInstallTarget,
 } from '../lib/profile-mods';
+import { registryGalleryLabels, registryMediaLabels } from '../lib/registry-labels';
 import { activeProfile, useApp } from '../store';
 
 export const Route = createFileRoute('/collection/$slug')({
@@ -66,7 +62,6 @@ function CollectionDetailPage() {
   const [installAllRunning, setInstallAllRunning] = useState(false);
   const [installProgress, setInstallProgress] = useState({ value: 0, max: 0 });
   const [installError, setInstallError] = useState<string | null>(null);
-  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
 
   const { data, error, isLoading } = useQuery({
     queryKey: ['collections', 'detail', slug, session?.user.id ?? null],
@@ -238,232 +233,170 @@ function CollectionDetailPage() {
     mods,
   } = data;
 
-  const markdownBody = description || summary || undefined;
+  const markdown = description || summary || '';
+  const media = getRegistryMedia(
+    { name, imageUrl, screenshots: screenshots ?? [], videos: [] },
+    registryMediaLabels(t),
+  );
 
   return (
-    <div className="space-y-6">
-      <Button type="button" size="sm" onClick={goBack}>
-        <ArrowLeft className="h-3.5 w-3.5" /> {t('back')}
-      </Button>
-
-      {imageUrl ? (
-        <Cover
-          src={imageUrl}
-          alt={t('{name} cover art', { name })}
-          caption={`${slug}-hero.png`}
-          className="aspect-[21/9]"
-        />
-      ) : (
-        <CoverPlaceholder caption={`${slug}-hero.png`} className="aspect-[21/9]" />
-      )}
-
-      <SectionHeader
-        title={name}
-        subtitle={`${ownerName ?? t('unknown')} · ${t.n(
-          modCount,
-          '{n} mod',
-          '{n} mods',
-        )} · ${new Date(updatedAt).toLocaleDateString(t.tag)}`}
-        right={
-          <div className="flex flex-wrap items-center justify-end gap-2">
+    <div className="space-y-4">
+      <RegistryDetailLayout
+        as="div"
+        className="desktop-mod-detail mod-detail-mod"
+        name={name}
+        summary={summary ?? ''}
+        breadcrumbLabel={t('Breadcrumb')}
+        breadcrumb={
+          <button type="button" className="mod-back" onClick={goBack}>
+            <ArrowLeft size={16} aria-hidden /> {t('back')}
+          </button>
+        }
+        stats={
+          <>
+            <span>
+              <Layers size={16} aria-hidden />
+              {t.n(modCount, '{n} mod', '{n} mods')}
+            </span>
+            <ListingRatingSummary target="collection" slug={slug} />
+          </>
+        }
+        media={
+          <RegistryListingGallery
+            media={media}
+            name={name}
+            nsfw={false}
+            labels={registryGalleryLabels(t, name)}
+          />
+        }
+        navigationLabel={t('On this page')}
+        navigation={
+          <>
+            <a href="#about">{t('About')}</a>
+            <a href="#included-mods">
+              {t('Mods')}
+              <span>{mods.length}</span>
+            </a>
+            <a href="#reviews">{t('Reviews')}</a>
+          </>
+        }
+        sidebarLabel={t('Facts')}
+        sidebar={
+          <div className="mod-download-card">
             {allInstalled ? (
-              <MonoTag tone="gilt">{t('all installed')}</MonoTag>
+              <InstalledState />
             ) : mods.length > 0 ? (
               <>
-                <Button
+                <RegistryPrimaryAction
                   type="button"
-                  variant="primary"
                   onClick={installAll}
                   disabled={installAllRunning}
                 >
                   {installAllRunning ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" /> {t('installing…')}
-                    </>
-                  ) : someInstalled ? (
-                    <>
-                      <Download className="h-4 w-4" aria-hidden /> {t('install rest')}
-                    </>
+                    <Loader2 size={17} className="animate-spin" aria-hidden />
                   ) : (
-                    <>
-                      <Download className="h-4 w-4" /> {t('install all')}
-                    </>
+                    <Download size={17} aria-hidden />
                   )}
-                </Button>
-                <Button
+                  {installAllRunning
+                    ? t('installing…')
+                    : someInstalled
+                      ? t('install rest')
+                      : t('install all')}
+                </RegistryPrimaryAction>
+                <RegistryPrimaryAction
                   type="button"
-                  variant="default"
+                  variant="secondary"
+                  className="mt-2"
                   onClick={installAsProfile}
                   disabled={installAllRunning}
                 >
-                  <UserPlus className="h-4 w-4" /> {t('new profile')}
-                </Button>
+                  <UserPlus size={17} aria-hidden /> {t('new profile')}
+                </RegistryPrimaryAction>
               </>
             ) : null}
+            {installAllRunning && installProgress.max > 0 ? (
+              <ProgressBar
+                value={installProgress.value}
+                max={installProgress.max}
+                label={t('Installing {done}/{total}…', {
+                  done: installProgress.value,
+                  total: installProgress.max,
+                })}
+              />
+            ) : null}
+            {installError ? (
+              <div role="alert" className="ember-banner mt-3 px-4 py-2 text-sm text-ash">
+                {installError}
+              </div>
+            ) : null}
+            <div className="mod-facts">
+              <dl>
+                {ownerName ? <Row k={t('Author')} v={ownerName} /> : null}
+                <Row k={t('Mods')} v={String(modCount)} />
+                <Row k={t('Updated')} v={new Date(updatedAt).toLocaleDateString(t.tag)} />
+              </dl>
+            </div>
           </div>
         }
-      />
-
-      {installAllRunning && installProgress.max > 0 ? (
-        <ProgressBar
-          value={installProgress.value}
-          max={installProgress.max}
-          label={t('Installing {done}/{total}…', {
-            done: installProgress.value,
-            total: installProgress.max,
-          })}
+      >
+        <section id="about" className="mod-section" aria-labelledby="collection-about-heading">
+          <h2 id="collection-about-heading">{t('About')}</h2>
+          <Markdown source={markdown} className="mod-description" />
+        </section>
+        <section id="included-mods" className="mod-section" aria-labelledby="collection-mods">
+          <h2 id="collection-mods">{t('Mods')}</h2>
+          {mods.length === 0 ? (
+            <p className="mod-description">{t('This collection has no mods yet.')}</p>
+          ) : (
+            <div className="registry-list">
+              {mods.map((m) => (
+                <RegistryListingCard
+                  key={m.id}
+                  view="list"
+                  headingLevel={3}
+                  listing={m}
+                  privateOnly={hasPrivateOnlyTag(m.tags)}
+                  onOpen={() => navigate({ to: '/mod/$slug', params: { slug: m.slug } })}
+                  actions={
+                    isInstalled(m.slug) && !installing[m.slug] ? (
+                      <InstalledState />
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="primary"
+                        onClick={() => installOne(m.slug)}
+                        disabled={installAllRunning || installing[m.slug]}
+                        aria-label={t('Install')}
+                      >
+                        {installing[m.slug] ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Download className="h-3.5 w-3.5" aria-hidden />
+                        )}
+                      </Button>
+                    )
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </section>
+        <ListingReviews
+          target="collection"
+          slug={slug}
+          isAuthor={data.ownerId === session?.user.id}
         />
-      ) : null}
-
-      <ListingRatingSummary target="collection" slug={slug} />
-
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-        <div className="space-y-4 md:col-span-2">
-          {markdownBody ? (
-            <Panel>
-              <h3 className="font-fraktur text-xl text-parchment mb-3">{t('About')}</h3>
-              <Fleuron />
-              <Markdown source={markdownBody} className="mt-4" />
-            </Panel>
-          ) : null}
-
-          {screenshots && screenshots.length > 0 ? (
-            <Panel>
-              <h3 className="font-fraktur text-xl text-parchment mb-3">{t('Gallery')}</h3>
-              <Fleuron />
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {screenshots.map((shot, i) => (
-                  <button
-                    key={shot.url}
-                    type="button"
-                    onClick={() => setLightboxIdx(i)}
-                    className="group block w-full text-left"
-                  >
-                    <div className="aspect-video overflow-hidden rounded border border-oxblood/30 bg-pitch">
-                      <CachedImage
-                        src={shot.url}
-                        alt={shot.caption || t('Screenshot {n}', { n: i + 1 })}
-                        loading="lazy"
-                        thumb={640}
-                        className="h-full w-full object-cover transition-opacity group-hover:opacity-90"
-                      />
-                    </div>
-                    {shot.caption ? (
-                      <p className="mt-1 truncate text-xs text-ash">{shot.caption}</p>
-                    ) : null}
-                  </button>
-                ))}
-              </div>
-            </Panel>
-          ) : null}
-
-          {mods.length > 0 ? (
-            <Panel>
-              <h3 className="font-fraktur text-xl text-parchment mb-3">{t('Mods')}</h3>
-              <Fleuron />
-              <ul className="mt-4 divide-y divide-oxblood/20">
-                {mods.map((m) => {
-                  const inProfile = isInstalled(m.slug);
-                  return (
-                    <li key={m.id} className="flex items-center justify-between gap-4 py-3">
-                      <div className="min-w-0 flex-1">
-                        <button
-                          type="button"
-                          onClick={() => navigate({ to: '/mod/$slug', params: { slug: m.slug } })}
-                          className="font-serif-italic text-lg text-parchment hover:text-gilt text-left"
-                        >
-                          {m.name}
-                        </button>
-                        <p className="font-mono text-xs text-ash">
-                          {m.author ?? t('unknown')}
-                          {m.latestVersion ? ` · v${m.latestVersion}` : ''}
-                        </p>
-                        {m.summary ? (
-                          <p className="font-serif-italic text-sm text-smoke mt-1 line-clamp-1">
-                            {m.summary}
-                          </p>
-                        ) : null}
-                      </div>
-                      {inProfile && !installing[m.slug] ? (
-                        <InstalledState />
-                      ) : (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="primary"
-                          onClick={() => installOne(m.slug)}
-                          disabled={installAllRunning || installing[m.slug]}
-                          aria-label={t('Install')}
-                        >
-                          {installing[m.slug] ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Download className="h-3.5 w-3.5" aria-hidden />
-                          )}
-                        </Button>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </Panel>
-          ) : mods.length === 0 ? (
-            <Panel>
-              <h3 className="font-fraktur text-xl text-parchment mb-3">{t('Mods')}</h3>
-              <Fleuron />
-              <p className="mt-4 font-serif-italic text-ash">
-                {t('This collection has no mods yet.')}
-              </p>
-            </Panel>
-          ) : null}
-          <ListingReviews
-            target="collection"
-            slug={slug}
-            isAuthor={data.ownerId === session?.user.id}
-          />
-        </div>
-
-        <aside className="space-y-4">
-          <Panel>
-            <h4 className="font-mono text-ash mb-3">{t('Facts')}</h4>
-            <dl className="space-y-2 text-sm">
-              <Row k={t('Mods')} v={String(modCount)} />
-              <Row k={t('Updated')} v={new Date(updatedAt).toLocaleDateString(t.tag)} />
-              {ownerName ? <Row k={t('Author')} v={ownerName} /> : null}
-            </dl>
-          </Panel>
-        </aside>
-      </div>
-
-      {installError ? (
-        <div className="ember-banner flex items-center gap-3 px-4 py-3">
-          <span className="font-serif-italic text-base text-crimson flex-1">{installError}</span>
-          <Button type="button" size="sm" onClick={() => setInstallError(null)}>
-            {t('dismiss')}
-          </Button>
-        </div>
-      ) : null}
-
-      {lightboxIdx != null && screenshots ? (
-        <ScreenshotLightbox
-          shots={screenshots}
-          idx={lightboxIdx}
-          onClose={() => setLightboxIdx(null)}
-          onPrev={() => setLightboxIdx((lightboxIdx - 1 + screenshots.length) % screenshots.length)}
-          onNext={() => setLightboxIdx((lightboxIdx + 1) % screenshots.length)}
-        />
-      ) : null}
+      </RegistryDetailLayout>
     </div>
   );
 }
 
 function Row({ k, v }: { k: string; v: string }) {
   return (
-    <div className="flex items-baseline justify-between gap-3">
-      <dt className="font-mono text-ash">{k}</dt>
-      <dd>
-        <StatPill value={v} className="tracking-normal" />
-      </dd>
+    <div>
+      <dt>{k}</dt>
+      <dd>{v}</dd>
     </div>
   );
 }

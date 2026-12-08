@@ -2,11 +2,12 @@
 
 import { Button, Spinner, buttonVariants } from '@rsmm/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { HeartOff, Loader2 } from 'lucide-react';
+import { HeartOff } from 'lucide-react';
 import Link from 'next/link';
 import { api } from '../../../lib/api';
 import { useSession } from '../../../lib/auth-client';
 import { ListingCard } from '../../components/listing-card';
+import { SessionLoading, SignInGate } from '../../components/session-gate';
 
 export default function FollowedModsPage() {
   const { data: session, isPending: sessionLoading } = useSession();
@@ -26,30 +27,11 @@ export default function FollowedModsPage() {
   });
 
   if (sessionLoading) {
-    return (
-      <main className="container mx-auto px-6 py-16">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-        </div>
-      </main>
-    );
+    return <SessionLoading />;
   }
 
   if (!session) {
-    return (
-      <main className="container mx-auto px-6 py-16">
-        <div className="mx-auto max-w-md text-center">
-          <h1 className="text-3xl font-bold tracking-tight">Sign in required</h1>
-          <p className="mt-2 text-sm text-muted-foreground">Sign in to see the mods you follow.</p>
-          <Link
-            href={{ pathname: '/auth/signin' }}
-            className="mt-6 inline-flex h-10 items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            Sign in
-          </Link>
-        </div>
-      </main>
-    );
+    return <SignInGate title="Sign in to see followed mods" />;
   }
 
   const items = follows.data?.items ?? [];
