@@ -26,7 +26,11 @@ import {
   isModInstalledInProfile,
   resolveInstallTarget,
 } from '../lib/profile-mods';
-import { registryGalleryLabels, registryMediaLabels } from '../lib/registry-labels';
+import {
+  registryCardLabels,
+  registryGalleryLabels,
+  registryMediaLabels,
+} from '../lib/registry-labels';
 import { activeProfile, useApp } from '../store';
 
 export const Route = createFileRoute('/collection/$slug')({
@@ -272,7 +276,7 @@ function CollectionDetailPage() {
         navigationLabel={t('On this page')}
         navigation={
           <>
-            <a href="#about">{t('About')}</a>
+            {markdown ? <a href="#about">{t('About')}</a> : null}
             <a href="#included-mods">
               {t('Mods')}
               <span>{mods.length}</span>
@@ -326,7 +330,10 @@ function CollectionDetailPage() {
             ) : null}
             {installError ? (
               <div role="alert" className="ember-banner mt-3 px-4 py-2 text-sm text-ash">
-                {installError}
+                <p className="mb-2">{installError}</p>
+                <Button type="button" size="sm" onClick={() => setInstallError(null)}>
+                  {t('dismiss')}
+                </Button>
               </div>
             ) : null}
             <div className="mod-facts">
@@ -339,10 +346,12 @@ function CollectionDetailPage() {
           </div>
         }
       >
-        <section id="about" className="mod-section" aria-labelledby="collection-about-heading">
-          <h2 id="collection-about-heading">{t('About')}</h2>
-          <Markdown source={markdown} className="mod-description" />
-        </section>
+        {markdown ? (
+          <section id="about" className="mod-section" aria-labelledby="collection-about-heading">
+            <h2 id="collection-about-heading">{t('About')}</h2>
+            <Markdown source={markdown} className="mod-description" />
+          </section>
+        ) : null}
         <section id="included-mods" className="mod-section" aria-labelledby="collection-mods">
           <h2 id="collection-mods">{t('Mods')}</h2>
           {mods.length === 0 ? (
@@ -354,7 +363,9 @@ function CollectionDetailPage() {
                   key={m.id}
                   view="list"
                   headingLevel={3}
-                  listing={m}
+                  listing={m.nsfw ? { ...m, imageUrl: null } : m}
+                  labels={registryCardLabels(t, m)}
+                  locale={t.tag}
                   privateOnly={hasPrivateOnlyTag(m.tags)}
                   onOpen={() => navigate({ to: '/mod/$slug', params: { slug: m.slug } })}
                   actions={

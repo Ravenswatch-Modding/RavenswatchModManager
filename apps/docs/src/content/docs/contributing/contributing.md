@@ -50,7 +50,6 @@ the [security policy](https://github.com/Ravenswatch-Modding/RavenswatchModManag
 Search existing issues first. Use the bug report form and include your OS, RSMM
 version and the `rsmm doctor` output.
 
-## Support the project
+## No paid tier
 
-RSMM is free and MIT-licensed; there is no paid tier and nothing is held back for
-donors. You can [help cover hosting costs](https://rsmm.me/support).
+RSMM is free and MIT-licensed. There is no paid tier.

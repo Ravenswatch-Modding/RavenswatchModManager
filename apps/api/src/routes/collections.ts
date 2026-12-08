@@ -236,6 +236,7 @@ collectionsRouter.get('/:slug', zValidator('param', slugParamSchema), async (c) 
       rating: schema.mods.rating,
       tags: schema.mods.tags,
       featured: schema.mods.featured,
+      nsfw: schema.mods.nsfw,
       ownerId: schema.mods.ownerId,
       latestVersion: sql<string | null>`(
         select ${schema.modVersions.version}
@@ -295,6 +296,7 @@ collectionsRouter.get('/:slug', zValidator('param', slugParamSchema), async (c) 
       rating: m.rating != null ? Number(m.rating) : null,
       tags: m.tags ?? [],
       featured: m.featured,
+      nsfw: m.nsfw,
       ownerId: m.ownerId,
     })),
   });
