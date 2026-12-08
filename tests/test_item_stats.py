@@ -196,6 +196,23 @@ def test_a_step_shows_a_card_number_as_a_percentage():
     assert modes == [1, 0]
 
 
+def test_a_round_step_writes_the_damage_number_display_mode():
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    ent = _copy("Rare", "Increase_Shield", "Increase_Crit_M",
+                steps=[{"round": "Descripton Format.obj_4"}])
+    c = EntityFile(ent, "x").component("Descripton Format")
+    modes = [c.body[f.offset + f.size - 8] for f in EF.fields(c) if f.name in ("obj_4", "obj_5")]
+    assert modes[0] == 2
+
+
+def test_set_format_mode_rejects_a_mode_it_cannot_name():
+    from rsmm.engine.entity_graph_edit import EntityEditError, EntityFile
+    ent = _copy("Rare", "Increase_Shield", "Increase_Crit_M", steps=[])
+    with pytest.raises(EntityEditError, match="display mode"):
+        EntityFile(ent, "x").set_format_mode("Descripton Format", "obj_4", 3)
+
+
 def test_dropping_a_super_effect_refuses_super_text_and_bases_without_one():
     with pytest.raises(ValueError, match="drop super_description"):
         _copy("Rare", "Increase_Shield", "Increase_Shiel2", super_effect=False,

@@ -25,6 +25,7 @@ ability:remove_physics
 ability:replace_subobject
 ability:retarget
 ability:retarget_targets
+ability:round
 ability:scale_by_talent
 ability:scale_with_level
 ability:set

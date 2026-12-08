@@ -1391,7 +1391,8 @@ class EntityFile:
         p[pos:pos] = self._picker(target)
         struct.pack_into("<I", p, at + f.offset, len(f.items) + 1)
 
-    def add_format_slot(self, comp: str, target: str, *, percent: bool = True) -> int:
+    def add_format_slot(self, comp: str, target: str, *, percent: bool = True,
+                        round: bool = False) -> int:
         """Append a value slot to the String Format ``comp``, reading ``target``.
 
         Returns the new slot's index: the ``{N}`` the card text uses for it.
@@ -1403,14 +1404,15 @@ class EntityFile:
               u32 0
               BEGIN oCEntityCpntValuePicker { flags, picker, accessor, union } END
               u32 display mode      (1: shown x100, as a percentage; 0: plain;
-                                     2 on damage numbers)
+                                     2: the mode shipped damage numbers use,
+                                     set by ``round``)
             END
 
         The new slot is WRITTEN in that layout (u32 0, a picker reading
         ``target``, a decimal fallback of 0), not copied from another slot: a
         rebuilt card has none, and the slot copied from another card could hold a
         plain number with no reference to re-point (Kintaro, 2026-10-23).
-        ``percent`` sets the trailing flag.
+        ``percent`` sets the trailing flag; ``round`` writes 2 instead.
         """
         c = self.component(comp)
         if not c.cls.endswith("StringFormatValueSettings"):
@@ -1439,7 +1441,7 @@ class EntityFile:
         picker = (_B + struct.pack("<I", ci("oCEntityCpntValuePicker")) + b"\x01\x00"
                   + self._picker(target) + struct.pack("<I", acc) + union + _E)
         slot = (_B + struct.pack("<II", entry, 1 if is_int else 0) + picker
-                + struct.pack("<I", 1 if percent else 0) + _E)
+                + struct.pack("<I", 2 if round else 1 if percent else 0) + _E)
 
         at = len(self.objects[c.index - 1]) - len(c.body)
         end = (slots[-1].offset + slots[-1].size) if slots else (count_f.offset + count_f.size)
@@ -1505,12 +1507,15 @@ class EntityFile:
         at = len(self.objects[c.index - 1]) - len(c.body) + f.offset + acc.offset
         self.objects[c.index - 1][at:at + 4] = want
 
-    def set_format_mode(self, comp: str, slot: str, percent: bool) -> None:
+    def set_format_mode(self, comp: str, slot: str, mode: int) -> None:
         """Show String Format ``comp``'s slot ``slot`` (its field name, e.g.
-        ``obj_4``) as a percentage (x100) or as the plain number: the slot's
+        ``obj_4``) in display ``mode``: 0 the plain number, 1 a percentage
+        (x100), 2 the mode shipped damage numbers use. This is the slot's
         trailing display mode (see :meth:`add_format_slot`). A shield's card
         shows its value plain, so a copy turned into a 0.3 crit bonus read
         "+0%" until its slot was switched (2026-10-20)."""
+        if mode not in (0, 1, 2):
+            raise EntityEditError(f"display mode {mode!r} is not 0 (plain), 1 (percent) or 2")
         c = self.component(comp)
         if not c.cls.endswith("StringFormatValueSettings"):
             raise EntityEditError(f"{c.name!r} is a {c.cls}, not a String Format")
@@ -1524,7 +1529,7 @@ class EntityFile:
             raise EntityEditError(f"{c.name!r}: unexpected slot layout; refusing to guess")
         at = len(self.objects[c.index - 1]) - len(c.body)
         struct.pack_into("<I", self.objects[c.index - 1], at + f.offset + f.size - 8,
-                         1 if percent else 0)
+                         int(mode))
 
     def clear_format_slots(self, comp: str) -> int:
         """Remove every value slot from the String Format ``comp``; returns how

@@ -1220,6 +1220,15 @@ value   = true
 A card slot shows its number plain or x100 as a percentage; a shield's shows
 it plain, so a stat that is a fraction needs a `percent` step.
 
+A `round` step writes the display mode shipped damage numbers use. The slot
+shows the number the way damage numbers show. Use it for a computed value that
+would otherwise print as `29.9993`.
+
+```toml
+[[content.steps]]
+round = "Descripton Format.obj_4"
+```
+
 ### A timed bonus (`effect`)
 
 The recipe above, in one line, on any base item:

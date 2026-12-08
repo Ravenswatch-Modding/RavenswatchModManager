@@ -43,6 +43,9 @@ One step per table::
     percent = "Descripton Format.obj_4"   a card slot shown x100 as a percentage
     value = true                          (false: the plain number)
 
+    round = "Descripton Format.obj_4"     a card slot shown the way damage
+                                          numbers are (display mode 2)
+
     retarget = "My Spawner Value"         point the part's link into ANOTHER
     node = "Heroes\\Hero_Kintaro\\Hero_Kintaro_Special_Delayed_AOE.entity.ot|Radius"
                                           entity at that node (a spawner value's
@@ -199,7 +202,7 @@ from .entity_graph_edit import _TEXT_EMPTY, EntityEditError, EntityFile, id_list
 
 MAX_NUMBERED_EDITS = 10_000
 
-_OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "add_subobject",
+_OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "round", "add_subobject",
         "replace_subobject", "switch_off", "override", "retarget", "retarget_targets", "event",
         "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip", "sound_volume",
         "add_selector", "unlink_reads", "add_physics", "set_physics", "remove_physics",
@@ -598,10 +601,10 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
     for n, step in flat:
         if not isinstance(step, dict):
             raise AbilityEditError(f"ability step {n} is not a table")
-        # `percent` is also scale_by_talent's / talent_number's bool option;
-        # only a slot name (a string) makes it the percent step.
+        # `percent` and `round` are also talent_number's bool options (`percent`
+        # is scale_by_talent's too); only a slot name (a string) makes either a step.
         ops = [op for op in _OPS
-               if op in step and not (op == "percent" and isinstance(step[op], bool))]
+               if op in step and not (op in ("percent", "round") and isinstance(step[op], bool))]
         if len(ops) != 1:
             raise AbilityEditError(f"ability step {n} needs exactly one of {', '.join(_OPS)}")
         unknown = set(step) - _KEYS
@@ -745,6 +748,10 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                     if not isinstance(step.get("value", True), bool):
                         raise AbilityEditError("percent takes value = true or false")
                     ef.set_format_mode(part, fld, step.get("value", True))
+                elif op == "round":
+                    if step.get("value", True) is not True:
+                        raise AbilityEditError("round takes value = true")
+                    ef.set_format_mode(part, fld, 2)
                 else:
                     base, _, idx = fld.partition("[")
                     if idx:
@@ -925,6 +932,9 @@ def _talent_number(ef: EntityFile, step: dict, seed: str) -> EntityFile:
     if not step.get("talent") or "values" not in step:
         raise AbilityEditError("talent_number needs talent = <name> and values = [...]")
     talent, name = str(step["talent"]), str(step["talent_number"])
+    rounded = bool(step.get("round", False))
+    if rounded and step.get("percent"):
+        raise AbilityEditError("talent_number: round and percent cannot both be set")
     raw = ef.to_bytes()
     if step.get("flag"):
         raw, _ = TS.add_flag(raw, talent=talent, seed=seed)
@@ -936,7 +946,8 @@ def _talent_number(ef: EntityFile, step: dict, seed: str) -> EntityFile:
     w.value_of(name, w.rarity(sel, TW.link_to(out, ctl.name), TA.normalise_values(step["values"]),
                               whole=whole), whole=whole)
     if fmt:
-        out.add_format_slot(fmt.name, sel, percent=bool(step.get("percent", False)))
+        out.add_format_slot(fmt.name, sel, percent=bool(step.get("percent", False)),
+                            round=rounded)
     return out
 
 
