@@ -2339,6 +2339,9 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     # summon's `burst`. Its identities are its own (restamped when written).
     extra_targets: set[str] = set()
     made_entities: list[bytes] = []
+    # (id, source stem, source bytes, own ref): checked once `frame.edits`
+    # has run, since its `entity = ...` steps may still re-point their links.
+    unchecked: list[tuple[str, str, bytes, str]] = []
     # One built from another of its own ("own:Bomb") comes after that one.
     for eid, spec in sorted(_table(frame.get("entities"), "frame.entities", hid).items(),
                             key=lambda kv: (str((kv[1] or {}).get("from", "")
@@ -2367,12 +2370,14 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         try:
             res = AE.apply({src_stem: src_raw}, [dict(st) for st in spec.get("edits") or []],
                            main=src_stem, seed=f"{mod_id}:{hid}:entity:{eid}",
-                           own_cache=True)
+                           own_cache=True, check=False)
         except AE.AbilityEditError as e:
             raise ContentError(f"hero {hid}: entities.{eid}: {e}") from e
-        for w in res.warnings:
-            print(f"warning: hero {hid}: entities.{eid}: {w}", file=sys.stderr)
         ref = f"{folder}\\{scope}_{eid}.entity.ot"
+        # One made from another of its own is judged against the shipped entity
+        # that one came from: the other's bytes are unchecked yet.
+        root = next((u for u in unchecked if u[3] == src_ref), None)
+        unchecked.append((str(eid), *(root[1:3] if root else (src_stem, src_raw)), ref))
         own_projectiles[ref] = res.files[src_stem]
         own_ref[str(eid)] = ref
         made_entities.append(res.files[src_stem])
@@ -2564,6 +2569,24 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                                  copies=kit_copies, read=read, seed=f"{mod_id}:{hid}")
         except HK.KitError as e:
             raise ContentError(f"hero {hid}: {e}") from e
+    # Each entity of its own against what it was made from, as finally written
+    # (its source restamped as it was, so the parts it kept keep their GUIDs).
+    if unchecked:
+        from ...engine import entity_check as CK
+
+        def own_read(ref: str):
+            return own_projectiles.get(ref) or CK._corpus_reader(ref)
+        for eid, stem, src_raw, ref in unchecked:
+            src = PC.restamp_entity_guids(src_raw, H.entity_rel(ref))
+            issues = CK.check(own_projectiles[ref], src, name=stem, read=own_read)
+            errs = list(CK.errors(issues))
+            if errs:
+                raise ContentError(
+                    f"hero {hid}: entities.{eid}: the ability edits to {stem} do not hold "
+                    "together:\n  " + "\n  ".join(map(str, errs)))
+            for i in issues:
+                if not i.error and "no preload cache" not in i.message:
+                    print(f"warning: hero {hid}: entities.{eid}: {stem}: {i}", file=sys.stderr)
     # Range discs last (hero_ability.add_indicator says why).
     if any(ab.indicator for ab in abilities):
         from ...engine.entity_graph_edit import EntityFile as _EF

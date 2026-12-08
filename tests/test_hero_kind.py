@@ -2228,6 +2228,46 @@ def test_a_scratch_heros_edits_reach_its_own_parts_and_entities(tmp_path):
     assert any(seed in bytes(ef.objects[i]) for i in ids)
 
 
+@needs_corpus
+@needs_install
+def test_an_own_entity_is_checked_after_frame_edits_repoint_it(tmp_path):
+    """A Hero_Common tester cloned in `entities.Orb` keeps its test's link to
+    Character_Common's Deathdoor state, which the orb does not inherit.
+    Bloodwolf 0.9.6 re-points it from `frame.edits` (`entity = ...`); the check
+    judges the orb as finally written, so that builds, and the clone left
+    alone still fails, as does an entity made from the orb ("own:Orb") that
+    keeps the link the orb's own fix never reached."""
+    from rsmm.engine.entity_graph_edit import EntityFile
+    skills = "Characters\\Heroes\\RED\\Animations\\Skills\\"
+    tester = "Orb Spread Tester"
+    repoint = [{"entity": "Hero_Solo_Orb", "link": f"{tester}.test", "to": ""}]
+
+    def hero(edits: list[dict], **more: dict) -> list:
+        return heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Red", "mesh": "Characters\\Heroes\\RED\\RED_wolf_GEO.fbx",
+            "material": "Characters\\Heroes\\RED\\Textures\\M_RED_Wolf.mat.ot",
+            "entities": {"Orb": {"from": "Heroes/Hero_Carmilla/Hero_Carmilla_Power_Orb",
+                                 "edits": [{"clone": {
+                                     "Teleport Out From Deathdoor Or Regular Tester": tester},
+                                     "from": "Hero_Common"}]}, **more},
+            "abilities": {"power": {"clip": skills + "RED_Wolf_Pimary_Bite_In.fbx",
+                                    "duration": 0.9,
+                                    "hits": [{"at": 0.45, "radius": 3, "damage": 250}]}},
+            "edits": edits}}), tmp_path / "assets")
+
+    with pytest.raises(ContentError) as left:
+        hero([])
+    errors = str(left.value).split("\n  ")[1:]
+    assert "entities.Orb" in str(left.value)
+    assert len(errors) == 1 and tester in errors[0] and "Deathdoor" in errors[0], errors
+    files = hero(repoint)
+    orb = next(p for p in files if p.name == "Hero_Solo_Orb.entity.ot.EntitySettingsResource.gen")
+    assert EntityFile(orb.read_bytes(), "Hero_Solo_Orb").component(tester)
+    with pytest.raises(ContentError) as child:
+        hero(repoint, Child={"from": "own:Orb"})
+    assert "entities.Child" in str(child.value) and "Deathdoor" in str(child.value)
+
+
 def test_kit_form_reads_the_lock_and_the_old_spellings():
     """B1 (#202): `form = { lock = "alt" | "base" }`; "wolf" and "human" were
     one mod's words for the same and still read."""
