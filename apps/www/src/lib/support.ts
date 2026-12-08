@@ -1,6 +1,12 @@
 import { maxSupportAmount, minimumCnySupport } from './support-options';
 
+// Stripe closed the account on 2026-12-08 after a card-testing attempt and is
+// reviewing it. Keep checkout off, in the page and in /support/session, until
+// the review passes and the session route has a rate limit and a captcha.
+const checkoutPaused = true;
+
 export function stripeSupportConfig() {
+  if (checkoutPaused) return null;
   const publishableKey = process.env.RSMM_STRIPE_PUBLISHABLE_KEY?.trim();
   const secretKey = process.env.RSMM_STRIPE_SECRET_KEY?.trim();
   const mode = publishableKey?.match(/^pk_(test|live)_/)?.[1];
