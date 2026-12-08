@@ -264,15 +264,11 @@ export default function TermsPage() {
           announce it at least 30 days in advance where we can, so you can download your content.
         </p>
         <p>
-          You can support the running costs with a voluntary contribution on the{' '}
+          RSMM does not accept contributions at the moment. The{' '}
           <a href="/support" className={link}>
             Support page
-          </a>
-          . A contribution is a gift: you get no goods, services, features or other rights in
-          return, and RSMM is not a registered charity, so contributions are not tax deductible.
-          Contributions are made on Ko-fi and handled by Ko-fi under its own terms; you can cancel a
-          monthly contribution on Ko-fi at any time. If you contributed by mistake, contact us
-          within 14 days at the address in the legal notice and we will refund it.
+          </a>{' '}
+          shows what the service costs to run.
         </p>
       </LegalSection>
 

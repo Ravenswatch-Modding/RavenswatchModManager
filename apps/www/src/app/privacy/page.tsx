@@ -299,15 +299,6 @@ export default async function PrivacyPage() {
             not upload anything you would not want scanned.
           </li>
           <li>An SMTP provider — delivery of the email described in section 5</li>
-          <li>
-            Ko-fi — the Support page links to Ko-fi, where contributions are made under Ko-fi&apos;s
-            own terms and privacy policy. We receive what Ko-fi shares with page owners, such as the
-            name, message and amount you choose to give. See{' '}
-            <a href="https://more.ko-fi.com/privacy" className="underline underline-offset-2">
-              Ko-fi&apos;s privacy policy
-            </a>
-            .
-          </li>
           {ADS_ENABLED && <li>Google AdSense — advertising on this website only (section 9)</li>}
         </ul>
         <p>

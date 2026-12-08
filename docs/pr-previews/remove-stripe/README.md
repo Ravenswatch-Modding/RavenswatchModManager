@@ -6,4 +6,4 @@ After: this branch on a local `next dev` server, with no `RSMM_FUNDING_SNAPSHOT`
 Both captured with headless Chrome at 1280 × 900.
 
 - `support-before.png`: the contribution card with the paused notice.
-- `support-after.png`: the card with the Ko-fi button; the meter shows the annual goal.
+- `support-after.png`: the card says contributions are closed; the meter shows the annual goal.

@@ -1,4 +1,4 @@
-import { Card, CardContent, CardHeader, buttonVariants } from '@rsmm/ui';
+import { Card, CardContent, CardHeader } from '@rsmm/ui';
 import { ChevronDown } from 'lucide-react';
 import type { Metadata } from 'next';
 import { annualHostingGoalCents, fundingSnapshot, hostingBudget, usd } from '../../lib/funding';
@@ -74,15 +74,8 @@ export default async function SupportPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              Contributions go through Ko-fi, which handles the payment.
+              RSMM isn&apos;t taking contributions right now. Thank you for wanting to help.
             </p>
-            <a
-              href="https://ko-fi.com/ovilli"
-              rel="noopener"
-              className={buttonVariants({ className: 'w-full' })}
-            >
-              Contribute on Ko-fi
-            </a>
           </CardContent>
         </Card>
       </div>
