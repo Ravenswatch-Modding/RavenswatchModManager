@@ -13,4 +13,4 @@ Before is `main` (`4c7d5120`), captured from rsmm.me. After is `c75001c8` runnin
 | [After: desktop card, collapsed](desktop-progress-collapsed.png) | 1440 × 900, the card closed above Launch Modded (earlier capture) |
 | [After: desktop supporter](desktop-supporter-hidden.png) | After "I already contributed": the card is gone, matching the `main` sidebar |
 
-The desktop shots use the Library preview (`?preview=library`) in a browser. See the [Stripe owner handoff](../../support-funding.md) for setup.
+The desktop shots use the Library preview (`?preview=library`) in a browser. See [supporter funding](../../support-funding.md).

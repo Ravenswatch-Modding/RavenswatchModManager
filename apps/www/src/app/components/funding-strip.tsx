@@ -7,24 +7,6 @@ import { FundingMeter } from './funding-meter';
 
 const dismissalKey = 'rsmm-funding-strip-dismissed';
 const dismissalDurationMs = 7 * 24 * 60 * 60 * 1000;
-const supporterKey = 'rsmm-supporter-until';
-const supporterDurationMs = 365 * 24 * 60 * 60 * 1000;
-
-/** Remember a completed contribution so the banner stops asking for a year. */
-export function markSupporter() {
-  try {
-    localStorage.setItem(supporterKey, String(Date.now() + supporterDurationMs));
-  } catch {
-    // Storage can be unavailable in some browsers.
-  }
-}
-
-/** Renders nothing; marks this browser as a supporter once mounted. */
-export function MarkSupporter() {
-  useEffect(markSupporter, []);
-  return null;
-}
-
 /**
  * Loads its total in the browser from /support/progress, so the root layout
  * never waits on the API and pages keep their own caching.
@@ -50,11 +32,6 @@ export function FundingStrip() {
       let expiresAt = 0;
       try {
         const now = Date.now();
-        const supporterUntil = Number(localStorage.getItem(supporterKey));
-        if (supporterUntil > now && supporterUntil <= now + supporterDurationMs) {
-          setDismissedUntil(supporterUntil);
-          return;
-        }
         const stored = localStorage.getItem(dismissalKey);
         const maxExpiry = now + dismissalDurationMs;
         if (stored === 'true') {
@@ -71,8 +48,7 @@ export function FundingStrip() {
     }
 
     function handleStorage(event: StorageEvent) {
-      if (event.key === dismissalKey || event.key === supporterKey || event.key === null)
-        syncDismissal();
+      if (event.key === dismissalKey || event.key === null) syncDismissal();
     }
 
     syncDismissal();
@@ -81,8 +57,7 @@ export function FundingStrip() {
   }, []);
 
   useEffect(() => {
-    // setTimeout overflows past ~24.8 days and would fire at once; the yearlong supporter mark waits for a reload.
-    if (!dismissedUntil || dismissedUntil - Date.now() > 2 ** 31 - 1) return;
+    if (!dismissedUntil) return;
     const timer = window.setTimeout(() => setDismissedUntil(0), dismissedUntil - Date.now());
     return () => window.clearTimeout(timer);
   }, [dismissedUntil]);

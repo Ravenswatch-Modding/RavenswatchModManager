@@ -1,4 +1,3 @@
-import { getApiUrl } from './api-url';
 export const hostingBudget = {
   currency: 'USD',
   updated: '2026-12-04',
@@ -24,25 +23,9 @@ export type FundingSnapshot = {
   asOf: string;
 };
 
-/** Total kept in the database by the API's Stripe webhook. Null when unavailable. */
-async function storedFundingSnapshot(refresh: boolean): Promise<FundingSnapshot | null> {
-  try {
-    const query = refresh ? '?refresh=1' : '';
-    const response = await fetch(`${getApiUrl()}/api/support/progress${query}`, {
-      next: { revalidate: refresh ? 5 : 300 },
-      // Short: the Support page and /support/progress wait on this while they render.
-      signal: AbortSignal.timeout(3_000),
-    });
-    if (!response.ok) return null;
-    return parseSnapshot(await response.json());
-  } catch {
-    return null;
-  }
-}
-
-/** The stored total, or the manual RSMM_FUNDING_SNAPSHOT when the API has none. */
-export async function fundingSnapshot(refresh = false): Promise<FundingSnapshot | null> {
-  return (await storedFundingSnapshot(refresh)) ?? configuredFundingSnapshot();
+/** The manual RSMM_FUNDING_SNAPSHOT for this year, or null. */
+export function fundingSnapshot(): FundingSnapshot | null {
+  return configuredFundingSnapshot();
 }
 
 /** Latest verified net receipts in USD for the calendar year of `asOf`. */
