@@ -5,12 +5,17 @@
 change reaches users without a desktop release. Run from
 .github/workflows/publish-cli.yml:
 
+    python scripts/publish_cli.py stamp-next                    # per platform
     python scripts/build-sidecar.py --onedir --require-loader   # per platform
     python scripts/publish_cli.py pack --out <dir>              # per platform
     python scripts/publish_cli.py publish --archives <dir> --notes "..." [--dry-run]
 
-`publish` bumps data/cli_version.json; commit the bump, or the next app build
-embeds a stamp lower than the channel and keeps preferring the channel copy.
+`stamp-next` bumps data/cli_version.json BEFORE the build, so the frozen CLI
+reports the version it ships as: the `[requires] cli` gate reads that bundled
+file (cli_update.own_stamp). v57 was built before the bump and called itself
+v56. `publish` takes the version from the archives and writes it to the stamp;
+commit that, or the next app build embeds a stamp lower than the channel and
+keeps preferring the channel copy.
 """
 
 from __future__ import annotations
@@ -41,11 +46,33 @@ from rsmm.engine.minisign import verify  # noqa: E402
 
 ONEDIR = REPO / "dist" / "cli-onedir" / "rsmm"
 STAMP = REPO / "data" / "cli_version.json"
+#: Where build-sidecar.py --onedir puts the stamp inside the frozen CLI.
+ARCHIVE_STAMP = "_internal/data/cli_version.json"
 TAG = "cli"
 
 
 def archive_name(key: str) -> str:
     return f"rsmm-cli-{key}.tar.gz"
+
+
+def stamp_next() -> int:
+    stamp = json.loads(STAMP.read_text(encoding="utf-8"))
+    stamp["cli_version"] = int(stamp["cli_version"]) + 1
+    STAMP.write_text(json.dumps(stamp, indent=1) + "\n", encoding="utf-8")
+    print(f"stamped cli v{stamp['cli_version']} for this build")
+    return stamp["cli_version"]
+
+
+def archive_version(archive: Path) -> int:
+    """The cli_version the frozen CLI in ``archive`` reports about itself."""
+    with tarfile.open(archive, "r:gz") as tf:
+        try:
+            f = tf.extractfile(ARCHIVE_STAMP)
+        except KeyError:
+            f = None
+        if f is None:
+            sys.exit(f"{archive.name} has no {ARCHIVE_STAMP}")
+        return int(json.load(f)["cli_version"])
 
 
 def pack(out: Path) -> None:
@@ -99,13 +126,27 @@ def sign(manifest: Path) -> Path:
 
 def publish(archives: Path, notes: str, dry_run: bool) -> None:
     stamp = json.loads(STAMP.read_text(encoding="utf-8"))
-    nxt = int(stamp["cli_version"]) + 1
     platforms = {}
+    versions = set()
     for key in ("linux-x86_64", "windows-x86_64"):
         p = archives / archive_name(key)
         if not p.is_file():
             sys.exit(f"missing {p}")
         platforms[key] = {"name": p.name, "sha256": sha256(p), "size": p.stat().st_size}
+        versions.add(archive_version(p))
+    # The manifest must carry the number the shipped CLI reports, or the app
+    # shows one version while the [requires] gate checks another.
+    if len(versions) != 1:
+        sys.exit(f"archives disagree on cli_version: {sorted(versions)}")
+    nxt = versions.pop()
+    cur = int(stamp["cli_version"])
+    # The workflow (BUILT_FROM set) checks out main's unbumped stamp, so it must
+    # be cur + 1: anything else re-uses a published number. A local run's
+    # stamp-next bumped this same tree, so there it is cur.
+    allowed = (cur + 1,) if os.environ.get("BUILT_FROM") else (cur, cur + 1)
+    if nxt not in allowed:
+        sys.exit(f"archives are cli v{nxt} but the stamp is v{cur}: "
+                 "build after `publish_cli.py stamp-next` on the published stamp")
 
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True,
                             text=True, cwd=REPO).stdout.strip() or None
@@ -181,6 +222,7 @@ def _update_body(version: int, since: str, until: str, notes: str) -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("stamp-next")
     p_pack = sub.add_parser("pack")
     p_pack.add_argument("--out", type=Path, required=True)
     p_pub = sub.add_parser("publish")
@@ -188,7 +230,9 @@ if __name__ == "__main__":
     p_pub.add_argument("--notes", default="")
     p_pub.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
-    if a.cmd == "pack":
+    if a.cmd == "stamp-next":
+        stamp_next()
+    elif a.cmd == "pack":
         pack(a.out)
     else:
         publish(a.archives, a.notes, a.dry_run)
