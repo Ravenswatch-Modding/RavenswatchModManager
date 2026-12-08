@@ -95,8 +95,9 @@ def check(edited: bytes, original: bytes | None, *, name: str = "",
     issues += _class_tags(ef)
     g = ef.graph()
     before = EG.parse(original) if original else EG.EntityGraph(name, [])
-    issues += _ownership(ef, EntityFile(original, name) if original else None)
-    issues += _references(ef, g, before, read, aliases or {})
+    before_ef = EntityFile(original, name) if original else None
+    issues += _ownership(ef, before_ef)
+    issues += _references(ef, g, before, before_ef, read, aliases or {})
     issues += _resources(edited, original, read, cache_text, cache_ref)
     return issues
 
@@ -235,10 +236,60 @@ def _ancestors(data: bytes, read: Reader,
     return out
 
 
+# Only math/selector/tester sub-objects; FMod/FX/GPN/debuff donors carry harmless unused pickers.
+_SUBOBJECT_REF_CLASSES = frozenset({
+    "oCEntityCpntValueOperationsSettings",
+    "oCEntityCpntValueSelectorSettings",
+    "oCEntityCpntTesterSettings",
+})
+
+
+def _subobject_refs(ef: EntityFile, comps: list[EG.Component]) -> dict[bytes, list[EG.Ref]]:
+    """Every ``oCEntityCpntPicker`` reference held inside owned sub-objects of
+    math, selector, and tester ``comps``, keyed by component GUID."""
+    picker = next((i for i, x in enumerate(ef.cf.classes) if x.name == "oCEntityCpntPicker"), None)
+    if picker is None:
+        return {}
+    head = cooked.MARK_BEGIN + struct.pack("<I", picker)
+    children, _ = ef._subtree_index()
+    out: dict[bytes, list[EG.Ref]] = {}
+    for c in comps:
+        if c.cls not in _SUBOBJECT_REF_CLASSES:
+            continue
+        root = c.index - 1
+        todo = list(children.get(root, ()))
+        seen = {root}
+        refs: list[EG.Ref] = []
+        while todo:
+            obj = todo.pop()
+            if obj in seen:
+                continue
+            seen.add(obj)
+            todo.extend(children.get(obj, ()))
+            p = bytes(ef.objects[obj])
+            i = p.find(head)
+            while i >= 0 and i + 28 <= len(p):
+                n = struct.unpack_from("<I", p, i + 24)[0]
+                if i + 28 + n + 4 > len(p):
+                    break
+                guid = p[i + 8:i + 24]
+                if guid != _UNBOUND:
+                    refs.append(EG.Ref(guid, p[i + 28:i + 28 + n].decode("latin-1")))
+                i = p.find(head, i + 28 + n + 4)
+        if refs:
+            out[c.guid] = refs
+    return out
+
+
 def _references(ef: EntityFile, g: EG.EntityGraph, before: EG.EntityGraph,
-                read: Reader, aliases: dict[bytes, str]) -> list[Issue]:
+                before_ef: EntityFile | None, read: Reader,
+                aliases: dict[bytes, str]) -> list[Issue]:
     old = {(c.guid, r.guid) for c in before.components for r in c.refs}
     old |= {(c.guid, c.override.guid) for c in before.components if c.override}
+    if before_ef is not None:
+        for guid, sub_refs in _subobject_refs(before_ef, before.components).items():
+            old |= {(guid, r.guid) for r in sub_refs}
+    sub_by_guid = _subobject_refs(ef, g.components)
     own = g.by_guid()
     # The engine knows an override record only by the GUID it overrides, so a
     # link to the record's own GUID binds to nothing (0 such links shipped).
@@ -253,6 +304,8 @@ def _references(ef: EntityFile, g: EG.EntityGraph, before: EG.EntityGraph,
             # Reads its value ON its source entity (an item's "hero health" reads
             # the hero's Character_Common value), so the link binds there.
             links = [c.override] if c.override else []
+        elif c.guid in sub_by_guid:
+            links.extend(sub_by_guid[c.guid])
         spawned: set[bytes] = set()
         if c.cls == "oCEntityCpntSpawnerValueSettings":
             # Sets a number ON the entity it spawns (Kintaro's bear sets its

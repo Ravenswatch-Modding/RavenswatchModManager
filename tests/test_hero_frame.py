@@ -1290,3 +1290,37 @@ def test_resource_life_bar_color_show_value_and_combo_gain():
     assert gauge_val.startswith("vec4 0.2 0.6 1 1") and "<-" not in gauge_val
     lbl_parent = next(f.text for f in EF.fields(bg["Blood Label"]) if f.name == "ref_3")
     assert lbl_parent.endswith("\\Character Specific Game Ui")
+
+
+@needs_corpus
+@needs_install
+def test_add_talent_and_fill_ultimate_populate_ability_tags_obj_11():
+    """``add_talent`` and ``fill_ultimate`` populate ``obj_11`` ability tags so
+    items like Moonstone count Defense and other ability talents (#577)."""
+    import struct
+
+    from rsmm.engine import entity_fields as EF
+    icon = "Heroes\\Geppetto\\Skill Dash Deals Damage.png"
+    ef = _hero("Hero_T")
+    hc = HF.common(_read)
+
+    def tags_of(ctl: str) -> list[int]:
+        c = ef.component(ctl)
+        f = next(x for x in EF.fields(c) if x.name == "obj_11")
+        raw = bytes(c.body[f.offset:f.offset + f.size])
+        n = struct.unpack_from("<I", raw, 8)[0]
+        return list(struct.unpack_from(f"<{n}I", raw, 12))
+
+    c_def = HF.add_talent(ef, hc, "Defense Shield Charge", bank="B",
+                          name_key="n1", desc_key="d1", icon=icon, seed="t")
+    c_pas = HF.add_talent(ef, hc, "Passive Something", bank="B",
+                          name_key="n2", desc_key="d2", icon=icon, seed="t")
+    c_u1 = HF.fill_ultimate(ef, hc, "Ultimate Power 1", bank="B",
+                            name_key="n3", desc_key="d3", icon=icon, seed="t")
+    c_up = HF.fill_ultimate(ef, hc, "Ultimate 1 Upgrade 1", bank="B",
+                            name_key="n4", desc_key="d4", icon=icon, seed="t")
+    assert tags_of(c_def) == [3]
+    assert tags_of(c_pas) == []
+    assert tags_of(c_u1) == []
+    assert tags_of(c_up) == [5]
+    ef.to_bytes()

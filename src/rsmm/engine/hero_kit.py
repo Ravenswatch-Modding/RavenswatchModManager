@@ -133,6 +133,9 @@ class Copy:
     #: the hero kind cooks it onto the enemy's body mesh and material and points
     #: only this copy at them (``heros.py``).
     look: dict | None = None
+    #: Projectile_Model debuff flag slots overridden as active (STARTS_ACTIVE)
+    #: on this projectile copy, because Damage debuffs read STATE_ON, not value.
+    flags: tuple[str, ...] = ()
 
 
 @dataclass
@@ -489,8 +492,9 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
     if not aimed and needs_spawner:
         raise KitError(f"kit {slot}: this base has no spawner aiming through a 3D node "
                        "to build from (Carmilla and Sun Wukong have none)")
-    spawner = next((c for c in aimed if any("Projectile" in x for x in c.literals)),
-                   aimed[0] if aimed else None)
+    spawner = (next((c for c in aimed if c.name == "Kit Projectile Spawner"), None)
+               or next((c for c in aimed if any("Projectile" in x for x in c.literals)),
+                       aimed[0] if aimed else None))
     node = node_of(spawner) if spawner else None
     # Donors are parts of their own, never overrides (a clone keeps the
     # override mark and would REPLACE the base's part; see `empty` below).
@@ -597,6 +601,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                       # `set` works whether the copied timer's duration is a
                       # number or a link (the link becomes this number).
                       {"set": f"{tm}.duration", "value": t},
+                      {"set": f"{tm}.count", "value": 1},
                       {"link": f"{tm}.on_tick", "to": st},
                       {"link": f"{tm}.on_end", "to": ""},
                       {"link": f"{tm}.state", "to": ""},
@@ -647,7 +652,11 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
             angles, offsets = [0], []
         else:
             ent = _entity_ref(block["fire"])
-            shot = _copy_for(ent, block.get("reads") or {}, steps, ctx, slot)
+            status_flags = (tuple(PROJ_STATUS[k][0] for k in ("burn", "poison", "root", "curse")
+                                  if block.get(k))
+                            if _is_projectile(ent) else ())
+            shot = _copy_for(ent, block.get("reads") or {}, steps, ctx, slot,
+                             status_flags=status_flags)
             angles = block.get("angles") or [0]
             offsets = block.get("offsets") or []
         for what, xs in (("angles", angles), ("offsets", offsets)):
@@ -702,9 +711,19 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 for key, (flag, dur) in PROJ_STATUS.items():
                     v = block.get(key)
                     if v:
-                        setv(sp, PROJ_MODEL, key.title(), flag, 1.0)
+                        if key not in ("burn", "poison", "root", "curse"):
+                            setv(sp, PROJ_MODEL, key.title(), flag, 1.0)
                         if dur and v is not True:
                             setv(sp, PROJ_MODEL, f"{key.title()} Time", dur, float(v))
+                        if key == "root":
+                            setv(sp, PROJ_MODEL, "Root Id", "Root ID Value", 2, whole=True)
+                if _inherits(ent, b"Hero_Juliet_Spawned_Attack_Base"):
+                    if block.get("damage") is not None:
+                        setv(sp, RICOCHET_BASE, "Juliet Damage", "Damage Multiplier",
+                             float(block["damage"]) * 0.01)
+                    if block.get("stagger") is not None:
+                        setv(sp, RICOCHET_BASE, "Juliet Stagger", "Stagger Multiplier",
+                             float(block["stagger"]))
                 if block.get("ricochet"):
                     if not _inherits(ent, b"Hero_Juliet_Spawned_Attack_Base"):
                         raise KitError(f"kit {slot}: ricochet needs one of Juliet's projectiles "
@@ -929,13 +948,15 @@ def _pet_copy(ent: str, ctx: _Ctx) -> tuple[str, list[dict]]:
     return ref, steps
 
 
-def _copy_for(ent: str, overrides: dict, steps: list[dict], ctx: _Ctx, slot: str) -> str:
+def _copy_for(ent: str, overrides: dict, steps: list[dict], ctx: _Ctx, slot: str, *,
+              status_flags: tuple[str, ...] = ()) -> str:
     """The ref to fire for ``ent``: itself, or a copy of the hero's own when it
-    reads its owner (its numbers added to ``steps`` as value parts)."""
+    reads its owner (its numbers added to ``steps`` as value parts) or activates
+    ``Projectile_Model`` debuff flag slots."""
     reads = owner_reads(ent)
-    if not reads:
-        if overrides:
-            raise KitError(f"kit {slot}: {ent} reads nothing from its hero; drop `reads`")
+    if not reads and overrides:
+        raise KitError(f"kit {slot}: {ent} reads nothing from its hero; drop `reads`")
+    if not reads and not status_flags:
         return ent
     labels = {r["label"]: r for r in reads}
     bad = set(overrides) - set(labels)
@@ -963,7 +984,7 @@ def _copy_for(ent: str, overrides: dict, steps: list[dict], ctx: _Ctx, slot: str
                        "rename": {donor: part}},
                       {"set": f"{part}.value", "value": v}])
         parts[r["part"]] = part
-    ctx.copies.append(Copy(ent, ref, parts))
+    ctx.copies.append(Copy(ent, ref, parts, flags=status_flags))
     return ref
 
 
@@ -2263,6 +2284,18 @@ def build_copy(copy: Copy, main: bytes, main_ref: str) -> bytes:
         ef.set_value(gv, "template[1]", main_ref)
         label = f"[Value] {main_stem}\\" + (f"{v.group}\\" if v.group else "") + v.name
         point(ef, gv, "value", v.guid, label)
+    if copy.flags:
+        from . import hero_frame as HF
+        pm_raw = CK._corpus_reader(PROJ_MODEL)
+        if pm_raw is None:
+            raise KitError(f"{PROJ_MODEL} is not in the game files")
+        pm = EntityFile(pm_raw, "Projectile_Model")
+        have = {c.name for c in ef.graph().components}
+        for flag_name in copy.flags:
+            if flag_name not in have:
+                HF.fill_slot(ef, pm, flag_name, seed=f"{stem}:{flag_name}")
+                have.add(flag_name)
+            HF.set_starts_active(ef, flag_name, True)
     return ef.to_bytes()
 
 

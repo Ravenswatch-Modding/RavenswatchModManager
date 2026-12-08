@@ -215,7 +215,7 @@ _KEYS = {*_OPS, "value", "to", "entity", "as", "as_new", "suffix", "from", "rena
          "donor_index", "donor", "replace_ref", "node", "from_kind", "condition", "talent",
          "values", "tag", "flag", "factor", "base", "status", "switch", "duration", "amount",
          "accessor", "text", "inputs", "count", "radius", "hit", "parent", "preset",
-         "start"}
+         "start", "int"}
 
 #: `targets`: Kintaro's quest lightning carries the whole pick-targets set,
 #: linked among itself (computer -> traverser -> radius, computer -> max
@@ -932,7 +932,9 @@ def _talent_number(ef: EntityFile, step: dict, seed: str) -> EntityFile:
     out = EntityFile(raw, ef.name)
     w = TW.TalentWriter(out, f"{seed}:num:{name}", f"Skill {talent}")
     sel = f"{name} Selector"
-    w.value_of(name, w.rarity(sel, TW.link_to(out, ctl.name), TA.normalise_values(step["values"])))
+    whole = bool(step.get("int", False))
+    w.value_of(name, w.rarity(sel, TW.link_to(out, ctl.name), TA.normalise_values(step["values"]),
+                              whole=whole), whole=whole)
     if fmt:
         out.add_format_slot(fmt.name, sel, percent=bool(step.get("percent", False)))
     return out

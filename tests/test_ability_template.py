@@ -458,3 +458,20 @@ def test_release_is_refused_when_two_slots_share_a_lent_entry():
     HA.build(ef, hc, HA.Ability.parse("attack", {"template": "Merlin: Secondary Secondary"}),
              seed="t", read=_read)
     HA.build(ef, hc, HA.Ability.parse("special", with_rel), seed="t", read=_read)
+
+
+@needs_corpus
+def test_lent_button_keeps_donor_cooldown_unless_overridden():
+    """``template`` copies the donor controller's literal cooldown (``value_4``)
+    when ``cooldown`` is omitted, and explicit ``cooldown`` overrides it."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+
+    def cd_of(spec: dict) -> str:
+        ef, hc = _hero(), HF.common(_read)
+        HA.build(ef, hc, HA.Ability.parse("defense", spec), seed="t", read=_read)
+        ctl = ef.component(HA.CONTROLLERS["defense"])
+        return next(f.text for f in EF.fields(ctl) if f.name == "value_4")
+
+    assert cd_of({"template": "Beowulf: Defensive"}) == "f32 6"
+    assert cd_of({"template": "Beowulf: Defensive", "cooldown": 3}) == "f32 3"

@@ -123,3 +123,17 @@ def test_a_link_to_an_override_records_own_guid_is_an_error():
     issues = CK.errors(_check(ef))
     assert [i.where for i in issues] == ["Piper PHYSIC"]
     assert "own GUID" in issues[0].message
+
+
+@needs
+def test_a_dead_donor_link_inside_nested_subobjects_is_an_error():
+    """Cloning Beowulf's Ultimate 1 Operation into another hero without its
+    referenced Beowulf parts leaves dead Hero_Beowulf GUIDs inside nested
+    ``oCEntityCpntNodeSettings`` sub-objects (#577)."""
+    beo_rel = "EntitySettings/Heroes/Hero_Beowulf/Hero_Beowulf.entity.ot.EntitySettingsResource.gen"
+    beo = EE.EntityFile(corpus.read(beo_rel), "Hero_Beowulf")
+    ef = EE.EntityFile(corpus.read(PIPER), "Hero_Piper")
+    op = "Ultimate 1 Supposed Damage Per Second Operation"
+    ef.clone([beo.component(op).path], seed="b", source=beo)
+    errs = [i for i in CK.errors(_check(ef)) if i.where == op]
+    assert any("Hero_Beowulf" in i.message for i in errs)

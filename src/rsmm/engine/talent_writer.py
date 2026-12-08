@@ -44,7 +44,7 @@ _COLLECTORS = "oCEntityCollectorSelectorSettings"
 
 #: Accessors a value picker reads another part through.
 STATE_ON, STATE_OFF = 0x0FD2832A, 0x0FD2833C
-READ_VALUE = 0x0FD2C964
+READ_VALUE, READ_INT = 0x0FD2C964, 0x0FD2C965
 #: The controller's tier bools, in the order shipped selectors test them.
 _TIER_ORDER = ("Legendary", "Epic", "Rare")
 _TIER_KEY = {name: key for key, name in TV.TIER_KEYS.items()}
@@ -102,11 +102,13 @@ class TalentWriter(P.PartWriter):
 
     # -- numbers --
 
-    def rarity(self, name: str, controller: P.Link, amounts: dict[str, float]) -> P.Link:
+    def rarity(self, name: str, controller: P.Link, amounts: dict[str, float], *,
+               whole: bool = False) -> P.Link:
         """A number per rarity of the card ``controller`` draws."""
+        num = (lambda v: P.Num.int(int(round(v)))) if whole else P.Num.f32
         entries = [self._entry(self._read(controller, _TIER_KEY[t], self._bool(False)),
-                               P.Num.f32(amounts[t])) for t in _TIER_ORDER]
-        entries.append(self._entry(self._bool(True), P.Num.f32(amounts["Common"])))
+                               num(amounts[t])) for t in _TIER_ORDER]
+        entries.append(self._entry(self._bool(True), num(amounts["Common"])))
         return self._selector(name, entries)
 
     def when(self, name: str, state: P.Link, then: P.Link, otherwise: float = 0.0) -> P.Link:
@@ -125,11 +127,16 @@ class TalentWriter(P.PartWriter):
                         self._read(then, READ_VALUE, P.Num.f32(0))),
             self._entry(self._bool(True), P.Num.f32(otherwise))])
 
-    def value_of(self, name: str, source: P.Link, *, flag: bool = False) -> P.Link:
+    def value_of(self, name: str, source: P.Link, *, flag: bool = False,
+                 whole: bool = False) -> P.Link:
         """A Value holding ``source``: its number, or (``flag``) whether that
         state is active."""
-        num = (self._read(source, STATE_ON, self._bool(False)) if flag
-               else self._read(source, READ_VALUE, P.Num.f32(0)))
+        if flag:
+            num = self._read(source, STATE_ON, self._bool(False))
+        elif whole:
+            num = self._read(source, READ_INT, P.Num.int(0))
+        else:
+            num = self._read(source, READ_VALUE, P.Num.f32(0))
         return self._add(_VALUE, name, {"value": num, "flag": 0}, flags=0x101)
 
     def multiply(self, name: str, a: P.Link, a_key: int, b: P.Link, b_key: int, *,

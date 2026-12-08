@@ -79,9 +79,9 @@ _VALUE = "oCEntityCpntValueSettings"
 #: The donor controller's switches a lent button keeps (its kind of input:
 #: held repeats, interruptible, stops movement ...); text, icons and links stay
 #: the hero's.
-CONTROLLER_SWITCHES = ("value_3", "value_5", "value_6", "value_7", "value_8", "value_9",
-                       "value_10", "value_11", "value_12", "value_14", "value_16", "value_17",
-                       "value_21", "value_22")
+CONTROLLER_SWITCHES = ("value_3", "value_4", "value_5", "value_6", "value_7", "value_8",
+                       "value_9", "value_10", "value_11", "value_12", "value_14", "value_16",
+                       "value_17", "value_21", "value_22")
 #: Where a hero's controllers come from: shipped heroes, by entity folder.
 _HEROES_DIR = "EntitySettings/Heroes/"
 

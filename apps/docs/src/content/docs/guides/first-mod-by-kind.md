@@ -1597,7 +1597,9 @@ power = { replace = true, steps = [
   `speed`. Projectiles also take `damage` (%), `lifetime` (s), `size`,
   `knockback`, `stagger`, `explode` (radius), status effects `burn`, `poison`,
   `root` (seconds) and `curse`, `vulnerable` (`true`), set per shot on the
-  generic projectile model. `ricochet` (bounces) and `ricochet_damage` (%)
+  generic projectile model (`vulnerable` sets `Projectile_Model`'s `Hero Is
+  Vulnerable` flag rather than enemy `Vulnerable`; use an `own:` projectile or
+  `add_status` for enemy `Vulnerable`). `ricochet` (bounces) and `ricochet_damage` (%)
   work on Juliet's projectiles. A projectile that reads its own hero
   (Kintaro's axe: rebounds, so it RETURNS; the Snow Queen's shard: seeking,
   each hit REFRESHING its lifetime) fires as a copy of your hero's own;
@@ -1682,6 +1684,10 @@ travel       = 1.5      # metres forward, fast at first, easing out
 travel_until = 0.35     # seconds; default 55% of the clip
 ```
 
+- `damage` in `hits` is a percentage of a normal hit (`100` deals 10 at base
+  attack). `arc` is the total cone angle in degrees centered ahead of the hero
+  (`0` = full circle); `forward` is only on `steps` (`hit` and `fire`), not
+  `hits`.
 - `stun` (seconds), `knockback` and `stagger` are fields of the hit's damage
   record; `status` puts `Rooted`, `Weak`, `Vulnerable`, `Bleed`, `Chilled` or
   `Ignite` on whoever it hits (a copy of a shipped debuff, on only while the
