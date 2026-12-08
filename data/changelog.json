@@ -1,6 +1,24 @@
 {
-  "generated": "2026-12-06",
+  "generated": "2026-12-08",
   "entries": [
+    {
+      "version": "",
+      "date": "2026-12-08",
+      "summary": "Frame hero fixes, game sound replacement, shop magical objects, and safer save and file handling.",
+      "highlights": [
+        "Frame heroes: fixed combos, animation slots, resource gauges, migration and projectiles",
+        "Frame buttons stay on for their whole duration when it outlasts the clip",
+        "Integer talent_number selectors now use the right selector mode",
+        "New sound kind replaces game sounds; R.audio plays events",
+        "Magical objects allowed in shop slots, and lint checks them",
+        "R.entity.send, an idle main tick and local_only stat modifies",
+        "Mod root overlays can no longer touch player saves",
+        "Hero Editor reads only files inside the hero's folder",
+        "Install path protection now catches 8.3 short names",
+        "The CLI reports the same version as its channel manifest"
+      ],
+      "cli_version": 58
+    },
     {
       "version": "",
       "date": "2026-12-06",
@@ -505,16 +523,6 @@
         "Camera mods: pitch, distance and look height now carry to every hero camera; cameras that appear after the first scan (or that a hero ships its own of) are picked up; the camera search runs in slices so it no longer stalls."
       ],
       "loader_version": 52
-    },
-    {
-      "version": "",
-      "date": "2026-11-06",
-      "summary": "fmod-sounds config picker: mute any in-game sound from a mod's config (categories, folders, one list per hero); multiselect config fixes",
-      "highlights": [
-        "New fmod-sounds config option source: lists every sound from the installed game, including one list per hero",
-        "Multi-choice mod settings are no longer lost when a mod saves another setting"
-      ],
-      "cli_version": 26
     }
   ]
 }
