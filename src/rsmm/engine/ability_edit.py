@@ -566,7 +566,8 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
           read=None, aliases: dict[bytes, str] | None = None,
           refs: dict[str, str] | None = None,
           clip_lengths: dict[str, float] | None = None,
-          own_cache: bool = False, lend_seed: str | None = None) -> Result:
+          own_cache: bool = False, lend_seed: str | None = None,
+          check: bool = True) -> Result:
     """Apply ``steps`` to ``files`` (entity stem -> bytes, the base family).
     ``aliases`` (alias GUID -> entity ref) lets an override reach an ancestor
     the entity inherits by alias (a hero written from scratch reaches
@@ -577,7 +578,9 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
     lists any look an effect step brings in, so no shipped cache must.
     ``lend_seed``: the seed a ``lend`` step copies under (a button's template
     lends under the hero's own), so parts a template button or an earlier
-    lend of the same donor copied are reused."""
+    lend of the same donor copied are reused. ``check=False`` skips the
+    whole-file check (:func:`entity_check.check`) for a caller that edits
+    the files again and checks the finished bytes itself."""
     read = read or CK._corpus_reader
     edits: dict[str, EntityFile] = {}
     #: (step, stem, part, {GUID: label}): links an override copied from a
@@ -789,14 +792,15 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
         return by_ref.get(ref) or edited_map.get(stem) or read(ref)
 
     for stem, edited in edited_map.items():
-        issues = CK.check(edited, files[stem], name=stem, read=check_read)
-        errs = list(CK.errors(issues))
-        if errs:
-            raise AbilityEditError(
-                f"the ability edits to {stem} do not hold together:\n  "
-                + "\n  ".join(map(str, errs)))
-        out.warnings += [f"{stem}: {i}" for i in issues
-                         if not i.error and "no preload cache" not in i.message]
+        if check:
+            issues = CK.check(edited, files[stem], name=stem, read=check_read)
+            errs = list(CK.errors(issues))
+            if errs:
+                raise AbilityEditError(
+                    f"the ability edits to {stem} do not hold together:\n  "
+                    + "\n  ".join(map(str, errs)))
+            out.warnings += [f"{stem}: {i}" for i in issues
+                             if not i.error and "no preload cache" not in i.message]
         out.resources |= CK.resource_paths(edited) - CK.resource_paths(files[stem])
         out.files[stem] = edited
     return out
