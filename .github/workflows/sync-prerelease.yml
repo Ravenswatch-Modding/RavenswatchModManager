@@ -1,0 +1,119 @@
+# Keeps each pre-release branch current with main.
+#
+# A pre-release branch (feat/additive-heroes for the Additive heroes milestone)
+# collects a milestone's PRs for an in-game pass before it merges into main.
+# Every merge to main is merged into it here, so its children build on what
+# main ships and the final merge into main carries no surprise conflicts.
+#
+# The branch's ruleset requires a PR and `ci ok`, so the merge lands through an
+# auto-merge PR from bot/sync/<branch>, like the channel bump PRs in
+# publish-loader.yml. It uses a merge commit, never squash or rebase: children
+# target the branch, and main's history must stay an ancestor of it.
+#
+# A conflict fails the run and opens nothing; merge main into the branch by hand.
+# A branch that no longer exists (its PR into main merged) is skipped.
+name: Sync pre-release branches
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One sync at a time. A later push to main replaces a run still waiting to start.
+concurrency:
+  group: sync-prerelease
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write      # push the bot/sync/* branch
+      pull-requests: write # open and auto-merge the sync PR
+      actions: write       # dispatch CI on the sync branch without the bot app
+    strategy:
+      fail-fast: false
+      matrix:
+        # Add a branch here when a milestone gets a pre-release branch, and add
+        # it to ci.yml's push and pull_request branches too.
+        target: [feat/additive-heroes]
+    env:
+      TARGET: ${{ matrix.target }}
+      SYNC: bot/sync/${{ matrix.target }}
+      # Optional bot GitHub App; see "Mint the bot token" in publish-loader.yml.
+      HAS_BOT_APP: ${{ vars.RSMM_BOT_APP_ID != '' && secrets.RSMM_BOT_PRIVATE_KEY != '' }}
+    steps:
+      - name: Refuse refs other than main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Sync pre-release branches runs on main only (dispatched on $GITHUB_REF)."
+          exit 1
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Check the branch needs main
+        id: check
+        run: |
+          if ! git ls-remote --exit-code --heads origin "$TARGET" >/dev/null; then
+            echo "$TARGET does not exist; nothing to sync."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif git merge-base --is-ancestor origin/main "origin/$TARGET"; then
+            echo "$TARGET already has main."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Merge main into the branch
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git switch -c "$SYNC" "origin/$TARGET"
+          if ! git merge --no-ff --no-edit -m "Merge main into $TARGET" origin/main; then
+            git merge --abort
+            echo "::error::main conflicts with $TARGET. Merge main into $TARGET by hand through a PR."
+            exit 1
+          fi
+
+      # Opened as the bot app, the PR runs its own CI; opened with the default
+      # GITHUB_TOKEN, its CI is held, so CI is dispatched on the branch instead.
+      - name: Mint the bot token
+        id: bot
+        if: steps.check.outputs.skip != 'true' && env.HAS_BOT_APP == 'true'
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.RSMM_BOT_APP_ID }}
+          private-key: ${{ secrets.RSMM_BOT_PRIVATE_KEY }}
+
+      - name: Open the sync PR
+        if: steps.check.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}
+          BOT_TOKEN: ${{ steps.bot.outputs.token }}
+        run: |
+          if [ -n "$BOT_TOKEN" ]; then
+            # Push as the app too: checkout persisted the GITHUB_TOKEN.
+            git config --unset-all http.https://github.com/.extraheader || true
+            git remote set-url origin "https://x-access-token:${BOT_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          fi
+          # The sync branch belongs to this workflow: a newer main replaces an
+          # unmerged older sync, and its open PR picks up the new head.
+          if ! git push --force origin "HEAD:refs/heads/${SYNC}"; then
+            # The bot app has no `workflows` permission, so GitHub refuses a
+            # push that brings a workflow file change from main.
+            echo "::error::Could not push $SYNC. If main changed a file under .github/workflows, merge main into $TARGET by hand through a PR from your own branch."
+            exit 1
+          fi
+          if [ -z "$(gh pr list --head "$SYNC" --base "$TARGET" --state open --json number --jq '.[].number')" ]; then
+            gh pr create --base "$TARGET" --head "$SYNC" \
+              --title "Merge main into $TARGET" \
+              --body "Brings \`$TARGET\` up to date with \`main\` at ${GITHUB_SHA::8}. Opened by the sync workflow, and it merges itself once \`ci ok\` passes."
+          fi
+          if ! gh pr merge "$SYNC" --auto --merge; then
+            echo "::error::Could not turn on auto-merge for $SYNC. Merge its PR into $TARGET by hand once ci ok passes."
+            exit 1
+          fi
+          if [ -z "$BOT_TOKEN" ]; then
+            gh workflow run ci.yml --ref "$SYNC"
+          fi
