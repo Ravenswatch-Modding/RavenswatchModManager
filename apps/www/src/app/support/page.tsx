@@ -96,7 +96,8 @@ export default async function SupportPage() {
                 </>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  Checkout will open once the funding account is verified.
+                  Contributions are paused while our payment account is under review. Thank you for
+                  your patience.
                 </p>
               )}
             </CardContent>
