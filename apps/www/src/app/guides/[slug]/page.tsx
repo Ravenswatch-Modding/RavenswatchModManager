@@ -215,7 +215,7 @@ export default function GuidePage({ params }: { params: Promise<{ slug: string }
       renderHere ? (
         <>
           <header className="space-y-1">
-            <h1 className="text-3xl font-bold tracking-tight">{g.title}</h1>
+            <h1 className="font-display text-4xl text-parchment">{g.title}</h1>
             <p className="text-sm text-muted-foreground">
               by {g.ownerName ?? 'unknown'}
               {g.reviewCount > 0 && g.rating != null

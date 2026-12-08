@@ -347,6 +347,8 @@ export function createApiClient(options: ApiClientOptions) {
     category: z.string().nullable(),
     authorName: z.string().nullable(),
     imageUrl: z.string().nullable(),
+    // Optional: older servers omit it.
+    takedownStatus: z.enum(['active', 'unlisted', 'hidden', 'removed']).optional(),
     updatedAt: z.string(),
     createdAt: z.string(),
     latestVersion: z.string().nullable(),

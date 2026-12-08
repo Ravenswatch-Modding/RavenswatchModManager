@@ -347,7 +347,6 @@ export const ko: Record<string, string> = {
   'Font size': '글꼴 크기',
   'From now on updates install themselves — this is the last time you have to do this.':
     '이제부터 업데이트가 저절로 설치돼요 — 이 작업은 이번이 마지막이에요.',
-  Gallery: '갤러리',
   Game: '게임',
   'Game install': '게임 설치',
   'Game install path': '게임 설치 경로',
@@ -727,14 +726,6 @@ export const ko: Record<string, string> = {
   'Sponsored content': '후원 콘텐츠',
   Status: '상태',
   'Stop watching the log file': '로그 파일 감시 중지',
-  'Not now': '지금은 안 함',
-  'Help pay for hosting': '호스팅 비용 후원',
-  'Support RSMM': 'RSMM 후원',
-  'I already contributed': '이미 후원했어요',
-  'Hosting and domain': '호스팅 및 도메인',
-  'Could not open the support page.': '후원 페이지를 열 수 없습니다.',
-  'Help cover the costs of keeping the RSMM website and mod registry online.':
-    'RSMM 웹사이트와 모드 목록 운영 비용을 지원해 주세요.',
   'System sans': '시스템 고딕',
   Tags: '태그',
   'That email is already registered. Try signing in instead.':
@@ -857,7 +848,6 @@ export const ko: Record<string, string> = {
   action: '작업',
   'ad slot offline': '광고 영역 오프라인',
   add: '추가',
-  'all installed': '모두 설치됨',
   'all sessions': '모든 세션',
   'and {url} must be in the CSP connect-src (apps/desktop/src-tauri/tauri.conf.json).':
     '그리고 {url}이(가) CSP connect-src에 있어야 해요(apps/desktop/src-tauri/tauri.conf.json).',
@@ -955,7 +945,6 @@ export const ko: Record<string, string> = {
     '{label}은(는) URL이 아니라 파일 시스템 경로여야 해요.',
   '{mod} will load again on the next launch.': '{mod}은(는) 다음 실행 때 다시 불러와져요.',
   '{name} cover': '{name} 커버',
-  '{name} cover art': '{name} 커버 아트',
   '{name} overlay closed.': '{name} 오버레이를 닫았어요.',
   '{name} overlay opened.': '{name} 오버레이를 열었어요.',
   '{name} overlay recentred.': '{name} 오버레이를 가운데로 옮겼어요.',

@@ -1,9 +1,9 @@
-import { annualHostingGoalCents, fundingSnapshot } from '../../../lib/funding';
-
+/**
+ * Contributions are closed. Installed desktop apps up to 6.2.2 still read this
+ * to draw a funding bar and hide it on `null`.
+ */
 export function GET() {
-  const snapshot = fundingSnapshot();
-  // This read-only total is public on the website and in the desktop WebView.
-  return Response.json(snapshot && { ...snapshot, goalCents: annualHostingGoalCents }, {
+  return Response.json(null, {
     headers: {
       'Access-Control-Allow-Origin': '*',
       'Cache-Control': 'public, max-age=300',

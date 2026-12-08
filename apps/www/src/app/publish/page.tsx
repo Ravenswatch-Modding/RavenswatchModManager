@@ -3,6 +3,7 @@
 import { ApiError } from '@rsmm/api-client';
 import { type ModCategory, parseModManifest } from '@rsmm/schemas';
 import { Badge, Button, Input, ProgressBar, Spinner } from '@rsmm/ui';
+import { SessionLoading, SignInGate } from '../components/session-gate';
 
 function Label({
   htmlFor,
@@ -93,7 +94,10 @@ export default function PublishPage() {
   // What choosing the archive did to the form: nothing to read, or which fields
   // it filled (and which it declined because the manifest's value is unusable).
   const [fromManifest, setFromManifest] = useState<
-    { kind: 'reading' } | { kind: 'none' } | { kind: 'filled'; filled: string[]; declined: string[] } | null
+    | { kind: 'reading' }
+    | { kind: 'none' }
+    | { kind: 'filled'; filled: string[]; declined: string[] }
+    | null
   >(null);
   // The form as it is NOW, for the async prefill below: it must only touch
   // fields the user has not already filled, judged after the archive is read.
@@ -325,31 +329,14 @@ export default function PublishPage() {
   }
 
   if (isPending) {
-    return (
-      <main className="container mx-auto px-6 py-16">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Checking session…
-        </div>
-      </main>
-    );
+    return <SessionLoading />;
   }
 
   if (!session) {
     return (
-      <main className="container mx-auto px-6 py-16">
-        <div className="mx-auto max-w-md text-center">
-          <h1 className="text-3xl font-bold tracking-tight">Sign in to publish</h1>
-          <p className="mt-3 text-sm text-muted-foreground">
-            Publishing a mod requires an account so you can manage it later.
-          </p>
-          <Link
-            href={{ pathname: '/auth/signin' }}
-            className="mt-6 inline-flex h-10 items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            Sign in
-          </Link>
-        </div>
-      </main>
+      <SignInGate title="Sign in to publish">
+        Publishing a mod requires an account so you can manage it later.
+      </SignInGate>
     );
   }
 
@@ -472,9 +459,13 @@ export default function PublishPage() {
                 id="version"
                 value={version}
                 readOnly
-                placeholder={fromManifest?.kind === 'reading' ? 'Reading archive…' : 'From manifest.toml'}
+                placeholder={
+                  fromManifest?.kind === 'reading' ? 'Reading archive…' : 'From manifest.toml'
+                }
                 aria-describedby="publish-version-hint"
-                aria-invalid={zip && fromManifest?.kind !== 'reading' && !versionValid ? true : undefined}
+                aria-invalid={
+                  zip && fromManifest?.kind !== 'reading' && !versionValid ? true : undefined
+                }
               />
               <p id="publish-version-hint" className="text-xs text-muted-foreground">
                 The registry uses the version from your archive.

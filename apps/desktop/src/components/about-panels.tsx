@@ -1,7 +1,6 @@
 import { useChangelog } from '../lib/changelog-state';
 import { useT } from '../lib/i18n-react';
 import { MonoTag } from './chrome';
-import { SupportLink } from './support-link';
 
 /**
  * The About content, as sections within Settings.
@@ -17,16 +16,6 @@ export function AboutPanels() {
 
   return (
     <div className="settings-group">
-      <section className="settings-section flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 flex-1 basis-64">
-          <h3 className="settings-section-title text-parchment">{t('Hosting and domain')}</h3>
-          <p className="text-smoke font-serif-italic">
-            {t('Help cover the costs of keeping the RSMM website and mod registry online.')}
-          </p>
-        </div>
-        <SupportLink />
-      </section>
-
       <section className="settings-section flex flex-col gap-4">
         <div className="flex items-start gap-3">
           <div>

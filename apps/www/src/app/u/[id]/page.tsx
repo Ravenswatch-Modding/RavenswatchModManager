@@ -129,7 +129,7 @@ export default function AuthorPage({ params }: { params: Promise<{ id: string }>
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <h1 className="text-3xl font-bold tracking-tight">{user.name}</h1>
+            <h1 className="font-display text-4xl text-parchment">{user.name}</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               {user.handle ? `@${user.handle}` : ''}
               {user.handle && joined ? ' · ' : ''}
