@@ -251,6 +251,30 @@ def test_talent_number_int_writes_int_selector_value_and_format_slot():
     assert last_slot.text.startswith("int ") and "Quest Count Selector" in last_slot.text
 
 
+@needs_corpus
+def test_talent_number_round_writes_the_damage_number_display_mode():
+    from rsmm.engine import corpus
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    mel = corpus.read(_MEL)
+    out = AE.apply({"Hero_Melusine": mel},
+                   [{"talent_number": "Quest Count", "talent": "Trait Dash",
+                     "values": [1.5, 2.5, 3.5, 4.5], "round": True}],
+                   main="Hero_Melusine", seed="t").files["Hero_Melusine"]
+    assert EC.check(out, mel, name="Hero_Melusine") == []
+    fmt = EntityFile(out, "Hero_Melusine").component("Skill String Desc Trait Dash")
+    f = [x for x in EF.fields(fmt) if x.name.startswith("obj_")][-1]
+    body = fmt.body[f.offset:f.offset + f.size]
+    assert struct.unpack("<I", body[-8:-4])[0] == 2
+
+
+@needs_corpus
+def test_talent_number_round_with_percent_is_refused():
+    with pytest.raises(AE.AbilityEditError, match="round.*percent"):
+        _mel_apply([{"talent_number": "Quest Count", "talent": "Trait Dash",
+                     "values": [1, 2, 3, 4], "round": True, "percent": True}])
+
+
 # --- spawned entities: owner_read (#202, from #192) -----------------------------
 
 _WISP = ("EntitySettings/Heroes/Hero_Melusine/Hero_Melusine_Wisp.entity.ot"
