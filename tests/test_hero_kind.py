@@ -2910,7 +2910,12 @@ def test_frame_fire_step_sets_moment_count_root_id_and_juliet_damage(tmp_path):
     root_id = [c for c in svs
                if any(f.name == "target_value" and "Root ID Value" in f.text for f in EF.fields(c))]
     assert len(root_id) == 1
-    assert next(f.text for f in EF.fields(root_id[0]) if f.name == "value") == "int 1"
+    assert next(f.text for f in EF.fields(root_id[0]) if f.name == "value") == "int 2"
+    kit_proj = next(p for p in files if p.name.startswith("Hero_ProjFix_Kit")
+                    and p.name.endswith(".EntitySettingsResource.gen"))
+    kef = EntityFile(kit_proj.read_bytes(), kit_proj.name)
+    root_flag = kef.component("Applies Root Debuff Flag")
+    assert root_flag.override is not None and (root_flag.flags & 0x100)
     jul_dmg = [c for c in svs
                if any(f.name == "target_value" and "Hero_Juliet_Spawned_Attack_Base" in f.text
                       and "Damage Multiplier" in f.text for f in EF.fields(c))]

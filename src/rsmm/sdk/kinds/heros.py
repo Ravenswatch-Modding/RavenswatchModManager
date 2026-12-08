@@ -868,7 +868,7 @@ def _emit_custom(mod_id: str, defn: ContentDef, out_dir: Path, base: str,
                 # off from the model parts it overrides). A pet's reads of its
                 # owner (where an attack order sends it) aimed at this hero.
                 blob = c.data
-                if c.reads:
+                if c.reads or c.flags:
                     mref = R.entity_ref(main_ref)
                     blob = HK.build_copy(c, family[H.entity_rel(mref)], mref)
                 put(H.entity_rel(c.ref), blob)
@@ -2665,7 +2665,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 from dataclasses import replace as _replace
                 blob = HK.build_copy(_replace(c, data=src_own), main, main_ref)
             else:
-                blob = c.data if c.data is not None and not c.reads else \
+                blob = c.data if c.data is not None and not c.reads and not c.flags else \
                     HK.build_copy(c, main, main_ref)
         except HK.KitError as e:
             raise ContentError(f"hero {hid}: {e}") from e
