@@ -2887,6 +2887,7 @@ def test_frame_fire_step_sets_moment_count_root_id_and_juliet_damage(tmp_path):
         "mesh": r"Characters\Heroes\Kintaro\Kintaro_GEO.fbx",
         "material": r"Characters\Heroes\Kintaro\Textures\M_Kintaro.mat.ot",
         "abilities": {
+            "attack": {"template": "Beowulf: Defensive"},
             "defense": {
                 "clip": r"Characters\Heroes\Kintaro\Animations\Kintaro_Defense.fbx",
                 "duration": 0.8,
@@ -2900,6 +2901,9 @@ def test_frame_fire_step_sets_moment_count_root_id_and_juliet_damage(tmp_path):
     }}), tmp_path)
     main = next(p for p in files if p.name == "Hero_ProjFix.entity.ot.EntitySettingsResource.gen")
     ef = EntityFile(main.read_bytes(), "Hero_ProjFix")
+    shot1 = ef.component("Kit Talent 1 Shot 1")
+    assert next(f.text for f in EF.fields(shot1) if f.name == "selector") == "(none)"
+    assert next(f.text for f in EF.fields(shot1) if f.name == "attach_mode?") == "0"
     tmr = ef.component("Kit Talent 1 Moment 1 Timer")
     assert next(f.text for f in EF.fields(tmr) if f.name == "count") == "int 1"
     svs = [c for c in ef.graph().components if c.cls == "oCEntityCpntSpawnerValueSettings"]

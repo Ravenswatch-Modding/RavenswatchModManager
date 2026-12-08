@@ -489,8 +489,9 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
     if not aimed and needs_spawner:
         raise KitError(f"kit {slot}: this base has no spawner aiming through a 3D node "
                        "to build from (Carmilla and Sun Wukong have none)")
-    spawner = next((c for c in aimed if any("Projectile" in x for x in c.literals)),
-                   aimed[0] if aimed else None)
+    spawner = (next((c for c in aimed if c.name == "Kit Projectile Spawner"), None)
+               or next((c for c in aimed if any("Projectile" in x for x in c.literals)),
+                       aimed[0] if aimed else None))
     node = node_of(spawner) if spawner else None
     # Donors are parts of their own, never overrides (a clone keeps the
     # override mark and would REPLACE the base's part; see `empty` below).
