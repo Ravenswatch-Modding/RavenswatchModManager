@@ -515,7 +515,7 @@ def set_charges(ef: EntityFile, hero_common: EntityFile, slot: str, n: int) -> N
 #: knobs: its card, icons, cooldown (default: the donor button's) and the
 #: copied state letting the button go starts (``release``).
 TEMPLATE_KEYS = {"template", "clips", "values", "cooldown", "bank", "name_key", "desc_key",
-                 "icon", "icon_disabled", "release"}
+                 "icon", "icon_disabled", "release", "omit"}
 
 
 def _parse_template(cls, slot: str, raw: dict) -> Ability:

@@ -226,7 +226,7 @@ _KEYS = {*_OPS, "value", "to", "entity", "as", "as_new", "suffix", "from", "rena
          "values", "tag", "flag", "factor", "base", "status", "switch", "duration", "amount",
          "status_damage",
          "accessor", "text", "inputs", "count", "radius", "hit", "parent", "preset",
-         "start", "int", "bank"}
+         "start", "int", "bank", "omit"}
 
 #: `targets`: Kintaro's quest lightning carries the whole pick-targets set,
 #: linked among itself (computer -> traverser -> radius, computer -> max
@@ -587,7 +587,11 @@ def _lend(ef: EntityFile, step: dict, seed: str, read) -> None:
         raise AbilityEditError("lend needs from = <the shipped hero> (Piper)")
     if not any(c.name == HF.KIT_EVENT for c in ef.graph().components):
         raise AbilityEditError("lend is for a hero made with frame and no base")
-    tpl = AT.Template(str(step["from"]).removeprefix("Hero_"), str(step["lend"]))
+    omit = step.get("omit") or []
+    if not isinstance(omit, (list, tuple)) or not set(omit) <= set(AT.OMIT_LAYERS):
+        raise AbilityEditError(f"omit is a list of {', '.join(AT.OMIT_LAYERS)}, not {omit!r}")
+    tpl = AT.Template(str(step["from"]).removeprefix("Hero_"), str(step["lend"]),
+                      omit=tuple(omit))
     try:
         AT.lend(ef, HF.common(read, "Hero_Common"), read, tpl, slot_ctl="",
                 seed=seed, sink=HF.KIT_EVENT, part=True)
