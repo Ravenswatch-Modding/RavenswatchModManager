@@ -74,6 +74,7 @@ ALT_CONTROLLERS = {
 _CONTROLLER = "oCDtEntityCpntAbilityControllerSettings"
 _SPAWNER = "oCEntityCpntEntitySpawnerSettings"
 _GET_VALUE = "oCEntityCpntGetValueSettings"
+_SPAWNER_VALUE = "oCEntityCpntSpawnerValueSettings"
 _ANIMATIC = "oCEntityCpntAnimaticSettings"
 _VALUE = "oCEntityCpntValueSettings"
 #: The donor controller's switches a lent button keeps (its kind of input:
@@ -339,6 +340,28 @@ def _with_read_targets(fam: Family, read, parts: list[tuple[str, EG.Component]])
                     parts.append(hit)
 
 
+def _with_spawner_values(fam: Family, parts: list[tuple[str, EG.Component]]) -> None:
+    """Add to ``parts`` the donor's spawner values that feed a lent spawner,
+    and what they reach. Such a part links to the spawner (its refs are the
+    spawner, then its value source) and nothing links to it, so the walk never
+    finds it. Without them the spawned entity keeps its own defaults: Beowulf's
+    Shockwave has "Empowered Value" 1, so it was always empowered and burned on
+    every cast. Talent parts stay behind, and so does a stale value that names
+    an entity its spawner never spawns (Beowulf's older Wyrm Ultimate 1)."""
+    seen = {c.guid: c for _, c in parts}
+    for c in fam.main.graph().components:
+        if c.cls != _SPAWNER_VALUE or c.guid in seen or not c.refs or not lendable(c) \
+                or c.refs[0].guid not in seen:
+            continue
+        spawner = seen[c.refs[0].guid]
+        if spawned_entity(c) != spawned_entity(spawner):
+            continue
+        for hit in walk(fam, c):
+            if hit[1].guid not in seen:
+                seen[hit[1].guid] = hit[1]
+                parts.append(hit)
+
+
 _LISTENER = "oCEntityCpntNamedEventListenerSettings"
 
 
@@ -442,6 +465,7 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
         before = len(parts)
         _with_read_targets(fam, read, parts)
         _with_listeners(fam, entry, parts)
+        _with_spawner_values(fam, parts)
         if len(parts) == before:
             break
     bases = _Bases.load(read, hc)
