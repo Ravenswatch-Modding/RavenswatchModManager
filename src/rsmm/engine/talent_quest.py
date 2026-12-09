@@ -1,0 +1,270 @@
+"""A frame hero talent's ``quest`` and ``proc`` keys (#627).
+
+``quest = { count = "kill", by = "power", times = 20, reward = { add_stats = [...] } }``:
+count something while the talent is owned; at ``times`` the quest is complete
+and the reward's stats apply from then on. It is Red's quest, the shape Blood
+Wolf rebuilt by hand for each of its quest talents (playtested there): Red's
+counter (named events count it up), a complete state the counter switches on
+when full, and a gate that counts only while the talent is owned and the quest
+is not complete. Each count also fires Hero_Common's quest feedback.
+
+``proc = { on = "hit", by = "attack", cooldown = 3, hits = [...] }``: each
+time it happens while the talent is owned, at most once every ``cooldown``
+seconds (Romeo's Love Shield gate, as ``add_stats``' ``cooldown``), the hits
+land as a talent action's do.
+
+What counts (``count`` / ``on``) is a damage record's own event, as the
+shipped quests hear it: "hit" is its ``on_hit`` (each enemy a hit lands on),
+"kill" its ``on_kill``. ``by`` names whose records: a button's (the records
+the hero's buttons write, by the ability they count as), or ``bleed`` for the
+Bleed damage over time (Character_Common's record, overridden in the hero's
+own file, as Blood Wolf does). Records in entities the hero spawns
+(projectiles, summons) are not heard.
+
+The parts are written into the hero's file in two places. ``talent_effects``
+writes each talent's own machinery (``quest`` / ``proc_trigger`` here), ending
+in a part the source fires. The source has to reach inherited parts, so it is
+a list of edit steps (:func:`source_steps`) run with the frame's edits.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import struct
+
+from . import entity_fields as EF
+from . import entity_graph as EG
+from . import entity_parts as P
+from . import talent_writer as TW
+from .entity_graph_edit import EntityFile
+
+QUEST_KEYS = frozenset({"count", "by", "times", "reward"})
+PROC_KEYS = frozenset({"on", "by", "cooldown", "hits"})
+REWARD_KEYS = frozenset({"add_stats"})
+#: What a source hears: the damage record field it hooks.
+EVENTS = {"hit": "ref_32", "kill": "ref_33"}    # a damage record's on_hit / on_kill
+BUTTONS = ("attack", "power", "special", "defense", "trait", "ultimate", "dash")
+BY = (*BUTTONS, "bleed")
+#: The Bleed damage over time's record (Character_Common, "Debuff Bleed").
+BLEED_RECORD = "Bleed Damage"
+CHARACTER_COMMON = "Character_Common/Character_Common"
+
+#: Red's quest parts the counter and its count-up event are copied from.
+RED = "Heroes\\Hero_Red\\Hero_Red.entity.ot"
+_RED_GROUP = "Skill Primary Wolf Quest"
+_RED_COUNTER = "Skill Primary Wolf Quest Proc Counter"
+_RED_INC = "PRIMARY_WOLF_QUEST_PROC_COUNTER_INC Event Sender"
+#: Hero_Common's quest feedback, which every shipped quest fires.
+_ON_PROC, _ON_COMPLETE = "Event On Quest Proc", "Event On Quest Complete"
+
+
+class QuestError(ValueError):
+    pass
+
+
+def _by(spec: dict, where: str) -> list[str]:
+    by = spec.get("by", list(BUTTONS))
+    by = [by] if isinstance(by, str) else by
+    if not isinstance(by, list) or not by or not all(b in BY for b in by):
+        raise QuestError(f"{where}.by is one of {', '.join(BY)}, or a list of them")
+    return list(by)
+
+
+def parse_quest(spec, where: str) -> dict:
+    """``spec`` checked: ``{count, by, times, reward}``."""
+    if not isinstance(spec, dict) or set(spec) - QUEST_KEYS:
+        raise QuestError(f"{where} is {{ count = \"kill\" | \"hit\", by = <button | bleed>, "
+                         "times = <n>, reward = { add_stats = [...] } }")
+    if spec.get("count") not in EVENTS:
+        raise QuestError(f"{where}.count is one of {', '.join(EVENTS)}")
+    times = spec.get("times")
+    if not isinstance(times, int) or isinstance(times, bool) or not 1 <= times <= 9999:
+        raise QuestError(f"{where}.times is a whole number from 1 to 9999")
+    reward = spec.get("reward") or {}
+    if not isinstance(reward, dict) or set(reward) - REWARD_KEYS:
+        raise QuestError(f"{where}.reward is {{ add_stats = [...] }}")
+    for e in reward.get("add_stats") or []:
+        if not isinstance(e, dict) or not e.get("stat"):
+            raise QuestError(f"{where}.reward.add_stats: each is {{ stat, values, percent }}")
+        if extra := set(e) - {"stat", "values", "percent"}:
+            raise QuestError(f"{where}.reward.add_stats: a reward is always on once the quest "
+                             f"is done; no {', '.join(sorted(extra))}")
+    return {"count": spec["count"], "by": _by(spec, where), "times": times,
+            "add_stats": list(reward.get("add_stats") or [])}
+
+
+def parse_proc(spec, where: str) -> dict:
+    """``spec`` checked: ``{on, by, cooldown, hits}``."""
+    if not isinstance(spec, dict) or set(spec) - PROC_KEYS:
+        raise QuestError(f"{where} is {{ on = \"hit\" | \"kill\", by = <button | bleed>, "
+                         "cooldown = <seconds>, hits = [...] }")
+    if spec.get("on") not in EVENTS:
+        raise QuestError(f"{where}.on is one of {', '.join(EVENTS)}")
+    cd = spec.get("cooldown", 0)
+    if not isinstance(cd, int | float) or isinstance(cd, bool) or not 0 <= cd <= 600:
+        raise QuestError(f"{where}.cooldown is seconds from 0 to 600")
+    if not spec.get("hits"):
+        raise QuestError(f"{where} needs hits = [...]")
+    return {"on": spec["on"], "by": _by(spec, where), "cooldown": float(cd),
+            "hits": spec["hits"]}
+
+
+def complete_state(talent: str) -> str:
+    return f"State {talent} Quest Complete"
+
+
+def _event_names(scope: str, talent: str) -> tuple[str, str]:
+    """The counter's count-up / count-down event names: as long as Red's (35
+    characters; the counter's bytes are rewritten in place, as Blood Wolf
+    does) and unique to the hero and talent."""
+    h = hashlib.sha1(f"{scope}\0{talent}".encode()).hexdigest()[:24].upper()
+    return f"RSMM_Q_{h}_INC", f"RSMM_Q_{h}_DEC"
+
+
+def _lstr(s: str) -> bytes:
+    return struct.pack("<I", len(s)) + s.encode("latin-1")
+
+
+def _common(hero_common: EntityFile, name: str) -> P.Link:
+    c = next((c for c in hero_common.graph().components if c.name == name), None)
+    if c is None:
+        raise QuestError(f"Hero_Common has no {name!r}")
+    return P.Link(c.guid, f"[State] Hero_Common\\{c.group}\\{c.name}")
+
+
+def add_complete_state(ef: EntityFile, hero_common: EntityFile, talent: str,
+                       seed: str) -> str:
+    """The quest's complete state, written before the reward's stats hang off it."""
+    w = TW.TalentWriter(ef, f"{seed}:complete", f"Skill {talent}")
+    w.state(complete_state(talent), activates=[_common(hero_common, _ON_COMPLETE)],
+            flags=TW.PERSISTENT)
+    return complete_state(talent)
+
+
+def quest(ef: EntityFile, hero_common: EntityFile, *, talent: str, owned: str, times: int,
+          scope: str, seed: str, read) -> str:
+    """Red's quest on ``talent``: a counter of ``times`` the owned state holds,
+    full -> the complete state (``add_complete_state``). Returns the gate a
+    source fires: it counts one while the talent is owned and not complete."""
+    red_raw = read(RED)
+    if red_raw is None:
+        raise QuestError("Hero_Red is not readable: the quest counter is copied from it")
+    red = EntityFile(red_raw, "Hero_Red")
+    counter, inc = f"{talent} Quest Counter", f"{talent} Quest Inc Sender"
+    ef.clone([f"{_RED_GROUP}\\{_RED_COUNTER}", f"{_RED_GROUP}\\{_RED_INC}"],
+             rename={_RED_COUNTER: counter, _RED_INC: inc}, group={_RED_GROUP: f"Skill {talent}"},
+             seed=f"{seed}:quest", source=red)
+    up, down = _event_names(scope, talent)
+    ef.set_value(counter, "bytes_6", (_lstr(up) + _lstr(down)).hex(" "))
+    ef.set_ref(counter, "ref_3", complete_state(talent))    # on full
+    ef.set_ref(counter, "value_5", None)          # its max: Red's reads a selector
+    ef.set_value(counter, "value_5", times)
+    ef.set_value(inc, "event", up)
+    ctl = f"Skill Controller {talent}"
+    ef.set_ref(ctl, "value_7", counter)           # the card's "n / times"
+    ef.set_value(ctl, "value_8", times)
+    ef.add_ref(owned, "while_active", counter)
+    w = TW.TalentWriter(ef, f"{seed}:quest", f"Skill {talent}")
+    proc = w.state(f"Event On {talent} Quest Proc",
+                   activates=[TW.link_to(ef, inc), _common(hero_common, _ON_PROC)])
+    gate = f"{talent} Quest Count Tester"
+    w.gate(gate, on=TW.link_to(ef, owned), off=TW.link_to(ef, complete_state(talent)),
+           then=proc)
+    return gate
+
+
+def trigger_name(talent: str, kind: str, spec: dict) -> str:
+    """The part a ``quest`` / ``proc`` source fires (what ``quest`` and
+    ``proc_trigger`` return), named before they run."""
+    if kind == "quest":
+        return f"{talent} Quest Count Tester"
+    tag = f"Skill {talent} Proc"
+    return f"{tag} Cooldown Tester" if spec["cooldown"] > 0 else f"{tag} Tester"
+
+
+def proc_trigger(ef: EntityFile, *, talent: str, owned: str, fires: str,
+                 cooldown: float, seed: str) -> str:
+    """The part a proc's source fires: it fires state ``fires`` while the
+    talent is owned, at most once every ``cooldown`` seconds when one is given."""
+    from .talent_add_stat import _add_limiter
+    w = TW.TalentWriter(ef, f"{seed}:proc", f"Skill {talent}")
+    tag = f"Skill {talent} Proc"
+    if cooldown > 0:
+        return _add_limiter(w, owned=owned, restart=TW.link_to(ef, fires),
+                            seconds=cooldown, tag=tag)
+    # `fires` is a one-frame event, so testing it off passes every time but a
+    # second proc in the same frame
+    w.gate(f"{tag} Tester", on=TW.link_to(ef, owned), off=TW.link_to(ef, fires),
+           then=TW.link_to(ef, fires))
+    return f"{tag} Tester"
+
+
+def _records(graph: EG.EntityGraph, ef: EntityFile, by: list[str]) -> list[str]:
+    """The hero's own damage records of buttons ``by`` (by the ability each
+    counts as, its ``ability_type``)."""
+    from .hero_ability import DAMAGE_TYPE
+    want = {DAMAGE_TYPE[b] for b in by if b in DAMAGE_TYPE}
+    out = []
+    for c in graph.components:
+        if c.cls != "oCDtEntityCpntDamageSettings" or c.override or c.name == BLEED_RECORD:
+            continue
+        try:
+            kind = ef.get_value(c.name, "value_35")    # the ability it counts as
+        except Exception:      # noqa: BLE001 - a record that reads its type elsewhere
+            continue
+        if kind in want:
+            out.append(c.name)
+    return out
+
+
+def _slot(c: EG.Component, field: str) -> str | None:
+    """The label of what a record's event slot points at now, or None."""
+    f = next((x for x in EF.fields(c) if x.name == field), None)
+    if f is None or "<-" not in f.text:
+        return None
+    return f.text.split("<-", 1)[1].strip()
+
+
+def source_steps(main: bytes, scope: str,
+                 sources: list[tuple[str, str, list[str], str]]) -> list[dict]:
+    """Edit steps that make each source's ``fires`` (a part ``talent_effects``
+    wrote) run each time a damage record of its ``by`` reports its event (hit /
+    kill). Sources are ``(label, event, by, fires)``. Each one gets an event
+    state of its own; a record's slot switches on one state, which switches on
+    every source that hears it: the state already in the slot when the hero
+    has one there, else a new one per record."""
+    ef = EntityFile(main, scope)
+    graph = ef.graph()
+    own = {c.name: c for c in graph.components}
+    steps: list[dict] = []
+    hub: dict[tuple[str, str], str] = {}        # (record, field) -> the state it fires
+    overridden = BLEED_RECORD in own
+    for label, event, by, fires in sources:
+        field = EVENTS[event]
+        mine = f"Event On {label} {event.title()}"
+        steps += [{"event": mine}, {"add_link": f"{mine}.activates", "to": fires}]
+        records = _records(graph, ef, by)
+        if "bleed" in by:
+            if not overridden:
+                steps.append({"override": BLEED_RECORD, "from": CHARACTER_COMMON})
+                overridden = True
+            records.append(BLEED_RECORD)
+        if not records:
+            raise QuestError(f"{label}: no damage record of {', '.join(by)} to hear")
+        for r in records:
+            if (r, field) not in hub:
+                now = _slot(own[r], field) if r in own else None
+                if now is None:
+                    hub[(r, field)] = f"Event On {r} {event.title()}"
+                    steps += [{"event": hub[(r, field)]},
+                              {"link": f"{r}.{field}", "to": hub[(r, field)]}]
+                else:
+                    name = now.rsplit("\\", 1)[-1]
+                    if not (name in own and own[name].cls.endswith("StateSettings")):
+                        raise QuestError(f"{label}: {r}.{field} already switches on {now}, "
+                                         "which is not a state of the hero's own")
+                    hub[(r, field)] = name
+            link = {"add_link": f"{hub[(r, field)]}.activates", "to": mine}
+            if link not in steps:
+                steps.append(link)
+    return steps

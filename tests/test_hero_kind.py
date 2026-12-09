@@ -1353,6 +1353,64 @@ def test_a_scratch_heros_talents_take_effects(tmp_path):
 
 @needs_corpus
 @needs_install
+def test_a_scratch_heros_quest_and_proc_talents(tmp_path):
+    """`quest`: Red's counter on the talent, counted by the power's kills while
+    the quest is open, its reward on the complete state; `proc`: hits fired by
+    the power's hits at most once every cooldown; `bleed` overrides the Bleed
+    record so its kills are heard (#627)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
+        "frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "abilities": {"power": {
+                "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+                "duration": 0.9, "hits": [{"at": 0.3}]}},
+            "talents": [
+                {"name": "Power Hunger", "description": "• +{0}",
+                 "quest": {"count": "kill", "by": ["power", "bleed"], "times": 12, "reward": {
+                     "add_stats": [{"stat": "Max health", "values": 0.1}]}}},
+                {"name": "Power Echo",
+                 "proc": {"on": "hit", "by": "power", "cooldown": 3,
+                          "hits": [{"at": 0.1, "radius": 2}]}}]}}),
+        tmp_path / "assets")
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    g = {c.name: c for c in EG.parse(main.read_bytes(), "Hero_Solo").components}
+
+    def field(part, name):
+        return next(f.text for f in EF.fields(g[part]) if f.name == name)
+    counter = "Power Hunger Quest Counter"
+    assert field(counter, "value_5").startswith("int 12")
+    assert "State Power Hunger Quest Complete" in field(counter, "ref_3")
+    up = bytes.fromhex(field(counter, "bytes_6"))[4:39].decode()
+    assert up.startswith("RSMM_Q_") and up.endswith("_INC")
+    assert up in field("Power Hunger Quest Inc Sender", "event")
+    assert counter in field("Skill Controller Power Hunger", "value_7")
+    assert counter in field("Skill Power Hunger", "while_active")
+    # the reward hangs off the complete state, not the owned one
+    done = field("State Power Hunger Quest Complete", "while_active")
+    assert "Modifier" in done and "Modifier" not in field("Skill Power Hunger", "while_active")
+    # the power's kills and Bleed's kills both reach the quest's gate
+    assert "Bleed Damage" in g and g["Bleed Damage"].override
+    hears = "Event On Power Hunger Quest Kill"
+    assert "Power Hunger Quest Count Tester" in field(hears, "activates")
+    for rec in ("Bleed Damage", "Power Ability Hit 1 Damage"):
+        hub = field(rec, "ref_33").rsplit("\\", 1)[-1]
+        assert hears in field(hub, "activates")
+    # the proc: the power's hits fire its cooldown gate, which fires its hits
+    assert "Power Echo Proc Hit 1 Timer" in field("Skill Power Echo Proc", "activates")
+    hub = field("Power Ability Hit 1 Damage", "ref_32").rsplit("\\", 1)[-1]
+    assert "Event On Power Echo Proc Hit" in field(hub, "activates")
+    assert "Skill Power Echo Proc Cooldown Tester" in field("Event On Power Echo Proc Hit",
+                                                            "activates")
+    # the proc's own hits count as no ability's, so they don't fire it again
+    own_hit = field("Power Echo Proc Hit 1 Damage", "ref_32").rsplit("\\", 1)[-1]
+    assert "Event On Power Echo Proc Hit" not in field(own_hit, "activates")
+
+
+@needs_corpus
+@needs_install
 def test_a_scratch_hero_only_rank_locks_talents_with_an_explicit_rank(tmp_path):
     """Regular talents default to open; explicit talent and book locks still work."""
     from rsmm.engine import herodef_frame as HDF
