@@ -262,6 +262,7 @@ rsmm restore --all   # undo everything
 - `enabled = true` must be in the manifest, or `rsmm apply` skips the mod. Examples ship with it off.
 - No line about the mod in the log usually means the loader isn't installed or the mod is off. `rsmm doctor` checks the loader.
 - First prove one complete path in game. Check the qualifying action, an action that should have no effect, and how the behavior resets or expires. If runtime cost matters, measure how often the handler runs and how much work it does.
+- In a clone, `data/frame_proof.json` lists which frame-hero features were seen in game and which are built but unplayed. Check it before you build on one, and say in your report when you use an unplayed feature.
 - Lint passing means the mod is well formed. It doesn't mean it works. Only the game shows that, and the author is usually the one playing, so tell them exactly what to do in game and what they should see.
 - Report honestly: say what was linted, what was seen in game and by whom, and what is untested.
 - Before explaining a bug, settle what the author actually saw. Ask one question if the report could mean two things.
