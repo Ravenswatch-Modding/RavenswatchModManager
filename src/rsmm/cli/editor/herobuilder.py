@@ -681,6 +681,9 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             say(str(e))
         else:
             check_hit_gains(ab.hits, where)
+            for res in sorted(ab.cost):
+                if res not in declared_resources:
+                    say(f"{where}: cost.{res}: no resource {res!r}; declare it in frame.resources")
             for sn, st in enumerate(ab.combo, 1):
                 check_hit_gains(HA._step_hits(st, f"{where}.combo[{sn}]"),
                                 f"{where}.combo[{sn}]")

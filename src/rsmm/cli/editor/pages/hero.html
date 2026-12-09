@@ -285,6 +285,7 @@ const SPEC = {
     hits: { t: "hits" }, indicator: { t: "rec", spec: "indicator" }, buffs: { t: "list", of: "buff", title: (b) => b.stat || "buff" },
     strike: { t: "rec", spec: "strike" }, combo: { t: "combo" }, steps: { t: "steps" },
     add_stats: { t: "stats" }, template: { t: "text", list: "dl-template", hint: '"<Hero>: <button>", a shipped button lent whole' },
+    cost: { t: "json", hint: '{ "Energy": 10 }: gauge the button takes; it starts only while the gauge holds that much' },
     release: { t: "text", hint: "a copied state that letting the button go starts (not on the attack)" },
     values: { t: "map", vt: "num", kph: "a part of the template", hint: "a number of the lent button to change: its name, then the new value" },
     clips: { t: "map", klist: "dl-tclip", vlist: "dl-anim", kph: "the template's clip", vph: "the clip to play instead",
