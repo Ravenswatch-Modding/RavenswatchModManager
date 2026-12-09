@@ -586,7 +586,9 @@ def _lend(ef: EntityFile, step: dict, seed: str, read) -> None:
     if not step.get("from"):
         raise AbilityEditError("lend needs from = <the shipped hero> (Piper)")
     if not any(c.name == HF.KIT_EVENT for c in ef.graph().components):
-        raise AbilityEditError("lend is for a hero made with frame and no base")
+        # a child entity (frame.entities, a summon): its own empty event, as a hero's
+        from . import talent_writer as TW
+        TW.TalentWriter(ef, f"{seed}:kit-event", "Kit").state(HF.KIT_EVENT, flags=TW.EVENT)
     omit = step.get("omit") or []
     if not isinstance(omit, (list, tuple)) or not set(omit) <= set(AT.OMIT_LAYERS):
         raise AbilityEditError(f"omit is a list of {', '.join(AT.OMIT_LAYERS)}, not {omit!r}")
