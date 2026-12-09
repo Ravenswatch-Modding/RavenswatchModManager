@@ -1336,10 +1336,21 @@ class EntityFile:
         vp = (_B + struct.pack("<I", ci("oCEntityCpntValuePicker")) + b"\x01\x00"
               + self._picker(condition) + struct.pack("<I", acc)
               + _B + struct.pack("<III?", ci("oCEntityValueUnion"), 2, 0, False) + _E + _E)
-        entry = (_B + struct.pack("<I", ci("oCEntityCpntSelectorEntrySettings"))
-                 + self._picker(target) + vp + b"\x00" + _E)
         p = self.objects[c.index - 1]
         count = struct.unpack_from("<I", p, at + f.offset)[0]
+        # An entry's last byte: 1 = picked again whenever a condition
+        # changes; 0 = kept until its target signals (a clip playing out).
+        # Shipped selectors are mostly one or the other (all 76 controller
+        # selector entries 1, clip selectors mostly 0), so the new entry
+        # follows its siblings. A 0 on a controller selector kept the button
+        # on the first stance it picked (RW Mod Studio, 2026-12-08).
+        mode = b"\x01"
+        if count:
+            first = at + f.offset + 4
+            end = cooked._find_section_end(bytes(p), first + len(_B))
+            mode = bytes(p[end - len(_E) - 1:end - len(_E)])
+        entry = (_B + struct.pack("<I", ci("oCEntityCpntSelectorEntrySettings"))
+                 + self._picker(target) + vp + mode + _E)
         p[at + f.offset + 4:at + f.offset + 4] = entry
         struct.pack_into("<I", p, at + f.offset, count + 1)
 
