@@ -557,3 +557,19 @@ def test_omit_drops_a_lent_buttons_effects_and_sounds_but_keeps_its_timing():
     assert lent.cut
     with pytest.raises(AT.TemplateError, match="omit"):
         AT.Template.parse("Red: Wolf Primary", {"omit": ["smell"]})
+
+
+def test_lend_adds_its_event_only_to_a_frame_entity():
+    """A file with no kit event is a clone hero's unless the caller says it is
+    a frame.entities child: only that one gets the event, the rest refuse."""
+    import pytest
+
+    from rsmm.engine import ability_edit as AE
+    from rsmm.engine.entity_graph_edit import EntityFile
+    ef = EntityFile(HF.main_frame("Heroes\\Hero_T\\Hero_T_FX.entity.ot",
+                                  HF.guid("Hero_T", "main")), "Hero_T")
+    with pytest.raises(AE.AbilityEditError, match="frame and no base"):
+        AE._lend(ef, {"lend": "X", "from": "Piper"}, "s", None)
+    with pytest.raises(AE.AbilityEditError, match="omit"):
+        AE._lend(ef, {"lend": "X", "from": "Piper", "omit": ["smell"]}, "s", None, child=True)
+    assert any(c.name == HF.KIT_EVENT for c in ef.graph().components)

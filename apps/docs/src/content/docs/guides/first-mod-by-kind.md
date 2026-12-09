@@ -1835,7 +1835,9 @@ travel_until = 0.35     # seconds; default 55% of the clip
   or the build fails on links to parts it doesn't have. Not played in game yet.
   `omit = ["vfx", "sfx", "anim"]` copies the button without its effects,
   sounds or animation clips (the timing stays), so you can add your own. It
-  also works on a `lend` step. Not played in game yet; `anim` is the likeliest
+  also works on a `lend` step. It cuts only the button's own parts: an entity
+  the button spawns (Piper's Secondary zone and its ground circle, a
+  projectile) keeps its own look and sound. Not played in game yet; `anim` is the likeliest
   to leave a button waiting on a clip that never ends.
   The attack button's input value is inferred from shipped basic attacks. A lent button
   that waits for a second press or a release hasn't been played on the attack slot.

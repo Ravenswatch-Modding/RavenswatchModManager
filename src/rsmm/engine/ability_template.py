@@ -117,10 +117,16 @@ class Template:
         if not isinstance(values, dict) or not all(
                 isinstance(v, (int, float, bool)) for v in values.values()):
             raise TemplateError("values is { \"<a part of the template>\" = <number> }")
-        omit = raw.get("omit") or []
-        if not isinstance(omit, (list, tuple)) or not set(omit) <= set(OMIT_LAYERS):
-            raise TemplateError(f"omit is a list of {', '.join(OMIT_LAYERS)}, not {omit!r}")
-        return cls(hero.removeprefix("Hero_"), button, dict(clips), dict(values), tuple(omit))
+        return cls(hero.removeprefix("Hero_"), button, dict(clips), dict(values),
+                   parse_omit(raw.get("omit")))
+
+
+def parse_omit(omit) -> tuple[str, ...]:
+    """A manifest's ``omit`` (a template button's or a ``lend`` step's)."""
+    omit = omit or []
+    if not isinstance(omit, (list, tuple)) or not set(omit) <= set(OMIT_LAYERS):
+        raise TemplateError(f"omit is a list of {', '.join(OMIT_LAYERS)}, not {omit!r}")
+    return tuple(omit)
 
 
 # ---- reading a donor -------------------------------------------------------------

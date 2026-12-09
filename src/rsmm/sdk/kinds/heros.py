@@ -2394,7 +2394,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         try:
             res = AE.apply({src_stem: src_raw}, [dict(st) for st in spec.get("edits") or []],
                            main=src_stem, seed=f"{mod_id}:{hid}:entity:{eid}",
-                           own_cache=True, check=False)
+                           own_cache=True, check=False, child=True)
         except AE.AbilityEditError as e:
             raise ContentError(f"hero {hid}: entities.{eid}: {e}") from e
         ref = f"{folder}\\{scope}_{eid}.entity.ot"
