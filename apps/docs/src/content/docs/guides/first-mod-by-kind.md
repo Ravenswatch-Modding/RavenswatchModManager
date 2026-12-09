@@ -1717,9 +1717,9 @@ travel_until = 0.35     # seconds; default 55% of the clip
 - `cost` makes a single-state button spend that gauge: `cost = { <Resource> =
   <amount> }`, above 0 and at most the gauge's `max`. The button starts only
   while the gauge holds at least the amount, and taking it away is part of the
-  start (never below 0). With too little gauge the button does nothing; the
-  build expects its cooldown not to start, which a test in game still has to
-  show. A combo, a passive and the dash can't have a cost.
+  start (never below 0). With too little gauge the button does nothing and
+  its cooldown does not start. A combo, a passive and the dash can't have a
+  cost.
   `requires` and a cost that scales with the gauge are not built yet.
 
   ```toml
@@ -1730,10 +1730,16 @@ travel_until = 0.35     # seconds; default 55% of the clip
   cost     = { Energy = 10 }
   ```
 
-  `cost` has not been tried in game. The gauge's display waits on `R.ui`, so to
-  see it work, log the gauge's parts from a mod's `init.lua` (tag the mod
-  `debug`, or `rsmm lint` warns about `R.debug`). Each gain and each spend
-  changes bytes of the `<Resource> Current` part, and the log shows which:
+  In game, a button with `cost = { Energy = 10 }` and a 30 Energy gauge fired
+  three times on a full gauge and refused the fourth press. The gauge's
+  display waits on `R.ui`, so to watch the amount, log the gauge's parts from
+  a mod's `init.lua`. Tag the mod `debug`, or `rsmm lint` warns about
+  `R.debug`. `R.debug` reads game memory, so the loader runs it only when
+  the player opts in: add `"RSMM_ALLOW_RAW_NATIVE"` to the list in
+  `rsmm_loader_flags.json` in the game folder, or on Linux set
+  `RSMM_ALLOW_RAW_NATIVE=1` in the game's launch options. Without it the log
+  shows `raw native access disabled`. Each gain and each spend changes bytes
+  of the `<Resource> Current` part, and the log shows which:
 
   ```lua
   local R = require "rsmm"
