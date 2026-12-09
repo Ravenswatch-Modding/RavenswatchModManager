@@ -2026,6 +2026,20 @@ edits = [
 ]
 ```
 
+A step in `[content.frame] edits` with `entity = "<Id>"` runs on one of the
+hero's own entities instead. `entities = [...]` runs the same step on each one
+named, as if it were written once per entity. Use it for a fix several of
+them need:
+
+```toml
+[content.frame]
+edits = [
+  { entities = ["Bomb", "SpreadBomb", "ClawBomb"], set = "Explosion Timer.duration", value = 0.1 },
+]
+```
+
+An `entities` step can't also have `entity`. It works with `each`.
+
 A summon step's `look` (`{ albedo = "art/x.png" }`) is
 written for a from-scratch hero too.
 

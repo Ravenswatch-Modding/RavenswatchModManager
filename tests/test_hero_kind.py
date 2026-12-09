@@ -434,6 +434,47 @@ def test_numbered_steps_reject_invalid_templates(fields, message):
         expand_numbered_steps([fields])
 
 
+def test_one_edit_runs_on_each_named_entity():
+    from rsmm.engine.ability_edit import expand_numbered_steps
+
+    steps = [{"entities": ["Bomb", "SpreadBomb"], "set": "Explosion Timer.duration", "value": 0.1},
+             {"entities": ["Bomb"], "each": [1, 2], "set": "Hit {n}.value", "value": 0}]
+    assert expand_numbered_steps(steps) == [
+        {"set": "Explosion Timer.duration", "value": 0.1, "entity": "Bomb"},
+        {"set": "Explosion Timer.duration", "value": 0.1, "entity": "SpreadBomb"},
+        {"set": "Hit 1.value", "value": 0, "entity": "Bomb"},
+        {"set": "Hit 2.value", "value": 0, "entity": "Bomb"},
+    ]
+
+
+@pytest.mark.parametrize(("fields", "message"), [
+    ({"entities": ["Bomb"], "entity": "Bomb", "set": "A.value"}, "entity or entities"),
+    ({"entities": [], "set": "A.value"}, "list of entity names"),
+    ({"entities": "Bomb", "set": "A.value"}, "list of entity names"),
+])
+def test_entities_rejects_a_bad_list(fields, message):
+    from rsmm.engine.ability_edit import AbilityEditError, expand_numbered_steps
+
+    with pytest.raises(AbilityEditError, match=message):
+        expand_numbered_steps([fields])
+
+
+@needs_corpus
+def test_one_edit_changes_every_named_entity_file():
+    from rsmm.engine import ability_edit as AE
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    bomb = corpus.read(_RED_BOMB)
+    files = {"Hero_Red": corpus.read(_RED), "Hero_Red_Bomb": bomb, "Hero_Red_SpreadBomb": bomb}
+    out = AE.apply(files, [{"entities": ["Bomb", "SpreadBomb"],
+                            "set": "Explosion Damage.bytes_30", "value": 0}],
+                   main="Hero_Red", seed="t")
+    for stem in ("Hero_Red_Bomb", "Hero_Red_SpreadBomb"):
+        ef = EntityFile(out.files[stem], stem)
+        assert next(f.text for f in EF.fields(ef.component("Explosion Damage"))
+                    if f.name == "bytes_30") == "00"
+
+
 _RED_BOMB = "EntitySettings/Heroes/Hero_Red/Hero_Red_Bomb.entity.ot.EntitySettingsResource.gen"
 _ALT_FORM = "Heroes/Hero_Common/Hero_Alt_Form_Common"
 _FORM_VALUE = "Initialize In Default Form Value"
