@@ -171,6 +171,26 @@ def _accessors(raw, comp, target):
 
 
 @needs_corpus
+def test_swap_ref_moves_links_to_the_part_an_override_overrides():
+    """Beowulf's "Secondary Ability Wind Fx Selector" overrides Hero_Beowulf_FX's,
+    and his states link to the FX part's GUID, not the override's own. Named by
+    the override, swap_ref still moves those links (#577: it moved none)."""
+    from rsmm.engine import corpus
+    raw = corpus.read("EntitySettings/Heroes/Hero_Beowulf/Hero_Beowulf.entity.ot"
+                      ".EntitySettingsResource.gen")
+    if raw is None:
+        pytest.skip("no Beowulf entity")
+    sel, state = "Secondary Ability Wind Fx Selector", "State Secondary Ability Active In"
+    fx_guid = next(c for c in EG.parse(raw).components if c.name == sel).override.guid
+    out = AE.apply({"Hero_Beowulf": raw},
+                   [{"swap_ref": state, "node": sel, "to": "Shield Mesh Selector"}],
+                   main="Hero_Beowulf", seed="t").files["Hero_Beowulf"]
+    st = next(c for c in EG.parse(out).components if c.name == state)
+    assert fx_guid not in {r.guid for r in st.refs}
+    assert any(r.path.endswith("Shield Mesh Selector") for r in st.refs)
+
+
+@needs_corpus
 def test_swap_ref_across_kinds_rewrites_the_accessor_after_the_link():
     """A read moved from a value selector to a value operation is read with the
     OPERATION's accessor; the selector's returns the wrong number in game."""

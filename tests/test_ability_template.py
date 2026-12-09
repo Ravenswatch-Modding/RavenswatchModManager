@@ -94,6 +94,35 @@ def test_scarlets_wolf_bite_is_lent_whole():
 
 
 @needs_corpus
+def test_a_cut_operand_leaves_its_value_operation():
+    """Beowulf's "Primary Ability Damage Multiplier Operation" reads 3 operands:
+    its default, a nested node (1.0 and Skill Power Double's operand) and Skill
+    Special Sends Power's operand. Lent, both talents are cut: left as their
+    own number 0 they zeroed the product (#577), so each is dropped from its
+    node and the default and the nested node's 1.0 stay."""
+    import struct
+
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine import entity_graph as EG
+    ef, _hc, lent = _lend("Beowulf: Primary", "Primary Ability Controller")
+    op = "Primary Ability Damage Multiplier Operation"
+    assert op in lent.parts
+    assert {c.split(" -> ")[1].split("\\")[1] for c in lent.cut if c.startswith(op)} \
+        == {"Skill Special Sends Power", "Skill Power Double"}
+    c = ef.component(op)
+    p = ef.objects[c.index - 1]
+    node = next(x for x in EG.tokens(c) if x.text == "oCEntityCpntNodeSettings")
+    count_at = len(p) - len(c.body) + node.offset + 12
+    assert struct.unpack_from("<I", p, count_at)[0] == 2
+    spans = AT._operand_spans(p, count_at + 4, 2)
+    assert b"Multiplier Default" in bytes(p[spans[0][0]:spans[0][1]])
+    nested = ef.objects[struct.unpack_from("<i", p, spans[1][0] + 4)[0]]
+    assert struct.unpack_from("<I", nested, 8)[0] == 1          # 1.0 alone
+    assert struct.pack("<f", 1.0) in bytes(nested) and b"Power Double" not in bytes(nested)
+    ef.to_bytes()
+
+
+@needs_corpus
 def test_a_lent_combo_links_its_button_by_the_base_slots_guid():
     ef, hc, lent = _lend("Geppetto: Basic Attack", "Basic Attack Controller")
     combo = next(n for n in lent.parts if ef.component(n).cls ==
