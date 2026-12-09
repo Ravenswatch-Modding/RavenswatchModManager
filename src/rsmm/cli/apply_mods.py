@@ -811,6 +811,24 @@ ROOT_PREFIX = "_root\\"
 _CACHE_ENC_TOKEN = cipher.encode("UsedRscCache")
 
 
+def unplaceable(assets: Path) -> list[str]:
+    """Files under ``assets`` that ``apply`` would skip: no game path, and no
+    shipped file in their folder to place a new one beside (a folder the game
+    doesn't ship). ``apply`` only warns on these, so a hero missing one part
+    applies and then misbehaves in game."""
+    dec2enc = load_asset_map()
+    index = PrefixIndex(dec2enc)
+    out = []
+    for f in sorted(assets.rglob("*")):
+        decoded = f.relative_to(assets).as_posix()
+        if not f.is_file() or is_skippable_asset(decoded):
+            continue
+        if not (dec2enc.get(decoded) or resolve_special(decoded, dec2enc, index=index)
+                or synthesize_encoded(decoded, dec2enc, index=index)):
+            out.append(decoded)
+    return out
+
+
 def synthesize_encoded(decoded: str, dec2enc: dict[str, str], *,
                        index: PrefixIndex | None = None) -> str | None:
     """Derive the `_Cooking` encoded path for a *new* decoded asset that

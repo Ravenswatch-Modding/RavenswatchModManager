@@ -1324,3 +1324,15 @@ def test_add_talent_and_fill_ultimate_populate_ability_tags_obj_11():
     assert tags_of(c_u1) == []
     assert tags_of(c_up) == [5]
     ef.to_bytes()
+
+
+@needs_corpus
+def test_a_hit_after_the_button_ends_is_refused():
+    """A state's timers run only while it is on, so a hit timed past the
+    button's end never lands: the build says so instead."""
+    from rsmm.engine import hero_ability as HA
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "hits": [{"at": 1.2, "radius": 3, "damage": 100}]})
+    with pytest.raises(HA.AbilityError, match="at 1.2 s comes after the button ends"):
+        HA.build(_hero("Hero_T"), HF.common(_read), ab, seed="t")
