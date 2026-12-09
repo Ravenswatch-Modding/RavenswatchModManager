@@ -76,6 +76,11 @@ _SPAWNER = "oCEntityCpntEntitySpawnerSettings"
 _GET_VALUE = "oCEntityCpntGetValueSettings"
 _ANIMATIC = "oCEntityCpntAnimaticSettings"
 _VALUE = "oCEntityCpntValueSettings"
+#: ``omit`` layers -> the donor part classes cut from a lend: its sounds, its
+#: effects, its animation clips. Timers, states and animatics (the timing)
+#: stay, so the button keeps its shape and loses only what the layer played.
+OMIT_LAYERS = {"sfx": "oCEntityCpntFModEventSettings", "vfx": "oCEntityCpntFxSettings",
+               "anim": "oCEntityCpntAnimClipSettings"}
 #: The donor controller's switches a lent button keeps (its kind of input:
 #: held repeats, interruptible, stops movement ...); text, icons and links stay
 #: the hero's.
@@ -97,6 +102,7 @@ class Template:
     button: str                   # its controller, short: "Wolf Primary" / "Alt Primary"
     clips: dict[str, str] = field(default_factory=dict)    # old clip (name or path) -> new
     values: dict[str, object] = field(default_factory=dict)  # copied Value part -> number
+    omit: tuple[str, ...] = ()    # OMIT_LAYERS cut from the copy: "sfx", "vfx", "anim"
 
     @classmethod
     def parse(cls, spec: str, raw: dict) -> Template:
@@ -110,7 +116,10 @@ class Template:
         if not isinstance(values, dict) or not all(
                 isinstance(v, (int, float, bool)) for v in values.values()):
             raise TemplateError("values is { \"<a part of the template>\" = <number> }")
-        return cls(hero.removeprefix("Hero_"), button, dict(clips), dict(values))
+        omit = raw.get("omit") or []
+        if not isinstance(omit, (list, tuple)) or not set(omit) <= set(OMIT_LAYERS):
+            raise TemplateError(f"omit is a list of {', '.join(OMIT_LAYERS)}, not {omit!r}")
+        return cls(hero.removeprefix("Hero_"), button, dict(clips), dict(values), tuple(omit))
 
 
 # ---- reading a donor -------------------------------------------------------------
@@ -444,6 +453,11 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
         _with_listeners(fam, entry, parts)
         if len(parts) == before:
             break
+    if tpl.omit:
+        # an omitted part is never copied; every link to it then resolves to
+        # nothing and is cut below, as a link to a part the hero lacks is
+        cls_out = {OMIT_LAYERS[k] for k in tpl.omit}
+        parts = [(s_, c) for s_, c in parts if c.guid == entry.guid or c.cls not in cls_out]
     bases = _Bases.load(read, hc)
     tseed = f"{seed}:template:{tpl.hero}"
     mine = {c.guid for c in ef.graph().components}

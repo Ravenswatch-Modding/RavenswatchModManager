@@ -475,3 +475,24 @@ def test_lent_button_keeps_donor_cooldown_unless_overridden():
 
     assert cd_of({"template": "Beowulf: Defensive"}) == "f32 6"
     assert cd_of({"template": "Beowulf: Defensive", "cooldown": 3}) == "f32 3"
+
+
+@needs_corpus
+def test_omit_drops_a_lent_buttons_effects_and_sounds_but_keeps_its_timing():
+    """``omit = ["vfx", "sfx"]`` copies the button without its effects and
+    sounds; the cut links leave nothing the hero cannot reach (lend raises
+    otherwise), and the bite's timing parts stay."""
+    import pytest
+
+    from rsmm.engine import ability_template as AT
+    ef0, _, full = _lend("Red: Wolf Primary", "Primary Ability Controller")
+    cls0 = {c.name: c.cls for c in ef0.graph().components}
+    ef, _, lent = _lend("Red: Wolf Primary", "Primary Ability Controller", omit=["vfx", "sfx"])
+    cls = {c.name: c.cls for c in ef.graph().components}
+    kept = {cls[n] for n in lent.parts}
+    assert AT.OMIT_LAYERS["vfx"] in {cls0[n] for n in full.parts}
+    assert not kept & {AT.OMIT_LAYERS["vfx"], AT.OMIT_LAYERS["sfx"]}
+    assert "Wolf Primary Ability Instant Bite Tester" in lent.parts
+    assert lent.cut
+    with pytest.raises(AT.TemplateError, match="omit"):
+        AT.Template.parse("Red: Wolf Primary", {"omit": ["smell"]})
