@@ -975,6 +975,31 @@ def test_the_puss_in_boots_hero_builds(tmp_path):
 
 @needs_corpus
 @needs_install
+def test_a_frame_hero_carries_beowulfs_shield(tmp_path):
+    """``weapon.parts`` adds Beowulf's shield on the back (#577); the build's
+    wiring check passes it, and nothing links Hero_Beowulf. An unknown part
+    fails with the donor's choices."""
+    import re
+    frame = {"rig": "Hero_Sun_Wukong", "mesh": "Characters\\Heroes\\Wukong\\Wukong_GEO.fbx",
+             "material": "Characters\\Heroes\\Wukong\\Textures\\M_Wukong.mat.ot",
+             "talents": [{"name": "Attack One", "title": "One"}],
+             "weapon": {"from": "Beowulf", "parts": ["Weapon Shield Back Mesh"]}}
+    files = heros.emit("m", ContentDef(kind="hero", id="Shield", fields={"name": "Shield",
+                                                                         "frame": frame}),
+                       tmp_path / "assets")
+    main = next(p for p in files if p.name == "Hero_Shield.entity.ot.EntitySettingsResource.gen")
+    raw = main.read_bytes()
+    assert b"Weapon Shield Back Mesh Material Value" in raw
+    assert not re.findall(rb"\] Hero_Beowulf\\", raw)
+    frame["weapon"] = {"from": "Beowulf", "parts": ["Shield"]}
+    with pytest.raises(ContentError, match="Weapon Shield Back Mesh"):
+        heros.emit("m", ContentDef(kind="hero", id="Shield", fields={"name": "Shield",
+                                                                     "frame": frame}),
+                   tmp_path / "a2")
+
+
+@needs_corpus
+@needs_install
 @pytest.mark.slow
 @pytest.mark.parametrize("abilities", [
     {"trait": "Carmilla: Trait"},                 # a label-only (null GUID) link
