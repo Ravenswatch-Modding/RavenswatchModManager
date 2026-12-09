@@ -152,7 +152,7 @@ Look up every name and number instead of guessing it:
 | You need | Ask |
 |---|---|
 | When a move's hit lands, when the next combo press chains, when the hero may move again, a clip's length | `rsmm timings <Hero> --match <clip or part>`: copy `hit` into `at` / `hit_at`, `link` into `link_at`, `exit` into `exit_at` |
-| How long a button's cooldown is and how hard it hits, on every shipped hero | `rsmm numbers` for the table, `rsmm numbers <Hero>` for every part (a multiplier of x9 is `damage = 900`). `rsmm checklist` names a button far outside the shipped range |
+| How long a button's cooldown is and how hard it hits, on every shipped hero | `rsmm numbers` for the table, `rsmm numbers <Hero>` for every part (a multiplier of x9 is `damage = 900`). A cooldown the game works out is shown with each number it can take and when (`6 s with ..., 45 s`; `25-75 s by how long ... ran`). `rsmm checklist` names a button far outside the shipped range |
 | The clips a body can play | `rsmm editor --call GET "/hero/api/clips?mesh=<mesh>"`; the mesh is in `GET "/hero/api/rig?rig=Hero_<Hero>"` |
 | Every `frame` key, and the statuses, stats, triggers and shake levels it takes | `rsmm editor --call GET /hero/api/schema` (`keys`, `enums`) |
 | Sounds, effects, effect meshes and materials, pictures, enemies, weapons | `rsmm editor --call GET /hero/api/shipped` |

@@ -18,6 +18,12 @@ def _cd(n) -> str:
         return "-"
     if n.cooldown is not None:
         return f"{n.cooldown:g}"
+    if n.cooldown_text:          # every number it can be, short: "6|45", "25-75"
+        vals = list(dict.fromkeys(v.split(" s")[0] for v in n.cooldown_text.split(", ")))
+        if len(vals) > 3:
+            nums = [float(x) for v in vals for x in v.split("-")]
+            return f"{min(nums):g}-{max(nums):g}"
+        return "|".join(vals)
     return "computed" if n.cooldown_from else "-"
 
 
@@ -43,8 +49,13 @@ def main(argv: list[str] | None = None) -> int:
             n = nums.get(s)
             if n is None:
                 continue
-            cd = _cd(n) + (f" (set by {n.cooldown_from})" if n.cooldown_from else "")
-            print(f"{s.upper()}: cooldown {cd} s")
+            if n.cooldown_text:
+                cd = f"{n.cooldown_text} (set by {n.cooldown_from})"
+            elif n.cooldown_from:
+                cd = f"computed, set by {n.cooldown_from}: {n.cooldown_why}"
+            else:
+                cd = _cd(n) + " s"
+            print(f"{s.upper()}: cooldown {cd}")
             for part, v in n.damage:
                 print(f"  damage x{v:g} (damage = {v * 100:g})  {part}")
             for part, v in n.radius:
