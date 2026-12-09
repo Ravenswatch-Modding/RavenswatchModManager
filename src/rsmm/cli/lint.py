@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import logging
 import re
 import sys
 from pathlib import Path
@@ -846,57 +847,42 @@ def _lint_frame(modname: str, blocks: list[dict]) -> tuple[int, int]:
     return errs, warns
 
 
-#: Shipped hero states whose name and kind disagree (7 of 2516 in Heroes/):
-#: a lent copy of one keeps the donor's kind and must not warn.
-_STATE_NAME_EXCEPTIONS = frozenset({
-    "Event Initialize Skill Vacuum", "State Skill Passive Taunt Play Anim",
-    "Event GameModifiers Initialize", "Event Self Destruct", "State Attack Active 2",
-    "Event Skill Bomber Initialize"})
+class _Grab(logging.Handler):
+    """The warnings a build logs (a hit after its button ends ...), for
+    ``--content`` to count; ``apply`` prints the same ones."""
+
+    def __init__(self, out: list[str]):
+        super().__init__(logging.WARNING)
+        self.out = out
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.out.append(record.getMessage())
 
 
-def audit_states(assets: Path) -> list[str]:
-    """States a built mod named for one kind and made the other. ``State ...``
-    stays on while something holds it (a button running); ``Event ...`` is
-    on for one frame (a trigger). A running state built as an event ends the
-    button the frame it starts; a trigger built as a state fires once and
-    stays on, so a second press does nothing (Blood Wolf, 2026-11-13)."""
-    from rsmm.engine import entity_graph as EG
-    out = []
-    for f in sorted(assets.rglob("*.entity.ot.EntitySettingsResource.gen")):
-        try:
-            g = EG.parse(f.read_bytes(), f.name.split(".", 1)[0])
-        except Exception:   # noqa: BLE001 — the build check owns unreadable files
-            continue
-        for c in g.components:
-            if c.cls != "oCEntityCpntStateSettings" or c.name in _STATE_NAME_EXCEPTIONS:
-                continue
-            if c.name.startswith("State ") and c.is_event:
-                out.append(f"{g.name}: '{c.name}' is built as a one-frame event: whatever "
-                           "it runs switches off the frame it starts")
-            elif c.name.startswith("Event ") and not c.is_event:
-                out.append(f"{g.name}: '{c.name}' is built as a lasting state: it fires "
-                           "once and stays on, so switching it on again does nothing")
-    return out
-
-
-def _lint_emit(modname: str, entry: Path, blocks: list[dict], *, experimental: bool,
-               mod_id: str) -> tuple[int, int]:
-    """``--content``: really emit the mod's ``[[content]]`` into a scratch copy,
-    so a bad key or value inside a block (``frame.abilities...``) fails here,
-    as it would in ``apply``. Touches neither the game nor the mod's own
-    ``assets/``. Slow for a hero on a cold cache."""
+def build_findings(entry: Path, blocks: list[dict], *, experimental: bool,
+                   mod_id: str) -> tuple[list[str], list[str]]:
+    """Emit the mod's ``[[content]]`` into a scratch copy, as ``apply`` would,
+    and return (errors, warnings): what fails to build, files apply would
+    skip, the build's own warnings, and parts built as the wrong kind of
+    state. Touches neither the game nor the mod's ``assets/``. Slow for a
+    hero on a cold cache."""
     import shutil
     import tempfile
 
+    from rsmm.cli.apply_mods import audit_states, unplaceable
     from rsmm.sdk.content import ContentError, ContentRegistry, SchemaNotMined, block_id
+    errors: list[str] = []
+    warnings: list[str] = []
     if not blocks:
-        return 0, 0
-    errs = warns = 0
+        return errors, warnings
     with tempfile.TemporaryDirectory(prefix="rsmm-lint-") as tmp:
         root = Path(tmp) / "mod"
         shutil.copytree(entry, root, ignore=shutil.ignore_patterns("assets", ".git"))
         out = root / "assets"
         out.mkdir()
+        seen: list[str] = []
+        grab = _Grab(seen)
+        logging.getLogger("rsmm").addHandler(grab)
         try:
             cr = ContentRegistry(mod_id=mod_id, experimental=experimental)
             for c in blocks:
@@ -904,20 +890,28 @@ def _lint_emit(modname: str, entry: Path, blocks: list[dict], *, experimental: b
                     cr.register(c["kind"], id=block_id(c),
                                 **{k: v for k, v in c.items() if k not in ("kind", "id")})
             cr.emit(out)
-            from rsmm.cli.apply_mods import unplaceable
-            for decoded in unplaceable(out):
-                print(f"  {_T_FAIL} {_ST.bold(modname)}: {decoded}: apply would skip it "
-                      "(the game ships no file in that folder; put it in one it does)")
-                errs += 1
-            for msg in audit_states(out):
-                print(f"  {_T_WARN} {_ST.bold(modname)}: {msg}")
-                warns += 1
+            warnings += dict.fromkeys(seen)
+            errors += [f"{d}: apply would skip it (the game ships no file in that folder; "
+                       "put it in one it does)" for d in unplaceable(out)]
+            warnings += audit_states(out)
         except SchemaNotMined as e:
-            print(f"  {_T_WARN} {_ST.bold(modname)}: --content skipped, schema not mined: {e}")
+            warnings.append(f"--content skipped, schema not mined: {e}")
         except (ContentError, OSError, ValueError) as e:
-            print(f"  {_T_FAIL} {_ST.bold(modname)}: content does not build: {e}")
-            errs += 1
-    return errs, warns
+            errors.append(f"content does not build: {e}")
+        finally:
+            logging.getLogger("rsmm").removeHandler(grab)
+    return errors, warnings
+
+
+def _lint_emit(modname: str, entry: Path, blocks: list[dict], *, experimental: bool,
+               mod_id: str) -> tuple[int, int]:
+    """``--content``: :func:`build_findings`, printed."""
+    errors, warnings = build_findings(entry, blocks, experimental=experimental, mod_id=mod_id)
+    for msg in errors:
+        print(f"  {_T_FAIL} {_ST.bold(modname)}: {msg}")
+    for msg in warnings:
+        print(f"  {_T_WARN} {_ST.bold(modname)}: {msg}")
+    return len(errors), len(warnings)
 
 
 def _lint_content(modname: str, blocks: list[dict],

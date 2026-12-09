@@ -137,7 +137,7 @@ Start from a complete hero, not an empty `frame`:
 rsmm new <id> --kind hero --base Kintaro --name "Jack"
 ```
 
-That writes a hero of its own on the body of the hero you name: its clips as the mod's own files, button and talent icons, 22 talents, 7 memoir pages, and a hit on each button. It builds and applies as it stands. Then change it one part at a time, and run `rsmm lint <id> --content` after each change, so a refusal points at the part you just changed.
+That writes a hero of its own on the body of the hero you name: its clips as the mod's own files, button and talent icons, 22 talents, 7 memoir pages, and a hit on each button. It builds and applies as it stands. Nobody has played one yet, so have the player check every button before you build on it. Then change it one part at a time, and run `rsmm lint <id> --content` after each change, so a refusal points at the part you just changed.
 
 - `rsmm checklist <id>` ends with what still makes it a stand-in: talents that only add a stat, buttons that share a clip, placeholder story text. Work through that list. It is what makes a hero feel like a hero of its own.
 - A hero has 22 talents, as shipped heroes do. You can't add a 23rd. Change what the 22 do.

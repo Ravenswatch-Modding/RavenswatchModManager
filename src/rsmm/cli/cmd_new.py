@@ -342,6 +342,8 @@ def _scaffold_hero(mod_id: str, base: str, name: str | None, notes: list[str]) -
     notes.append(f"hero {hid} rebuilt from scratch on {rig}'s body; its talents are "
                  "stand-in stats and its moves plain hits, to change")
     notes += [f"left out: {n}" for n in made.get("notes", [])]
+    notes.append("not yet played in game: `rsmm apply`, then have the player go through "
+                 f"`rsmm checklist {mod_id}` before you change it")
     return None
 
 

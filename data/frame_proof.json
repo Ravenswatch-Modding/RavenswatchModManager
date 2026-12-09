@@ -139,6 +139,11 @@
    "keys": [
     "frame.resources"
    ]
+  },
+  {
+   "feature": "a hero made by `rsmm new <id> --kind hero` (the Hero tab's Rebuild it from scratch)",
+   "status": "unplayed",
+   "source": "apps/docs/src/content/docs/guides/agent-instructions.md"
   }
  ]
 }

@@ -34,7 +34,7 @@ def test_content_that_fails_to_build_is_an_error(tmp_path, monkeypatch, capsys):
 def test_audit_states_flags_a_state_built_as_an_event_and_the_reverse(tmp_path, monkeypatch):
     from types import SimpleNamespace as NS
 
-    from rsmm.cli import lint
+    from rsmm.cli import apply_mods
     from rsmm.engine import entity_graph as EG
     (tmp_path / "Hero_X.entity.ot.EntitySettingsResource.gen").write_bytes(b"")
     st = "oCEntityCpntStateSettings"
@@ -44,7 +44,7 @@ def test_audit_states_flags_a_state_built_as_an_event_and_the_reverse(tmp_path, 
              NS(cls=st, name="Event Self Destruct", is_event=False),   # shipped like this
              NS(cls="oCEntityCpntTimerSettings", name="State Timer", is_event=True)]
     monkeypatch.setattr(EG, "parse", lambda raw, name: NS(name="Hero_X", components=comps))
-    out = lint.audit_states(tmp_path)
+    out = apply_mods.audit_states(tmp_path)
     assert len(out) == 2
     assert "'State Power' is built as a one-frame event" in out[0]
     assert "'Event Hit' is built as a lasting state" in out[1]

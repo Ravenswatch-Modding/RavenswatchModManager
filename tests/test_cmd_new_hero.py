@@ -45,3 +45,31 @@ def test_a_body_it_cannot_use_is_refused_before_anything_is_written(cmd_new, tmp
     assert cmd_new.main(["m1", "--kind", "hero", "--base", "Merlin"]) == 2
     assert not (tmp_path / "m1").exists()
     assert "Kintaro" in capsys.readouterr().err
+
+
+_BODIES = ("Aladdin", "Beowulf", "Carmilla", "Geppetto", "Juliet", "Kintaro", "Melusine",
+           "Piper", "Red", "Romeo", "Snow_Queen", "Sun_Wukong")
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("body", _BODIES)
+def test_every_body_scaffolds_a_hero_that_builds_clean(body, tmp_path, monkeypatch):
+    """The real thing, where the game is installed: `rsmm new --kind hero` on
+    each shipped body, then the build `lint --content` runs. Run after a
+    change to the hero build: `pytest -m slow -k every_body -n auto`."""
+    from rsmm.cli.editor import herobuilder as HB
+    if "Hero_" + body not in HB.rigs():
+        pytest.skip("no game install")
+    monkeypatch.setenv("RSMM_MODS_DIR", str(tmp_path))
+    import rsmm.engine.paths as paths
+
+    importlib.reload(paths)
+    cmd_new = importlib.reload(importlib.import_module("rsmm.cli.cmd_new"))
+    mid = "s-" + body.lower().replace("_", "-")
+    assert cmd_new.main([mid, "--kind", "hero", "--base", body]) == 0
+    from rsmm.cli import lint
+    from rsmm.cli.apply_mods import Mod
+    mod = Mod(tmp_path / mid)
+    errors, warnings = lint.build_findings(mod.root, mod.content_blocks,
+                                           experimental=mod.experimental, mod_id=mod.id)
+    assert (errors, warnings) == ([], [])

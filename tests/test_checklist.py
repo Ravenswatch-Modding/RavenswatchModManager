@@ -69,3 +69,20 @@ def test_thin_spots_name_what_still_feels_like_a_stand_in():
     assert "attack and trait play the same clip A_Hit.fbx" in out
     empty = CL.thin_spots({"frame": {}})
     assert any("0 talents" in x for x in empty) and any("0 page(s)" in x for x in empty)
+
+
+def test_build_findings_go_under_their_button_and_ends_uses_its_numbers():
+    hero = {"kind": "hero", "id": "H", "frame": {"abilities": {
+        "power": {"clip": "X\\A.fbx", "duration": 0.9, "cooldown": 6, "hits": []},
+        "special": {"clip": "X\\B.fbx", "hold": True}}}}
+    lines = CL.checklist([hero], lambda h: [], lambda c: [], findings=[
+        "ability power: a hit at 1.2 s comes after the button ends",
+        "Hero_H: 'State Special Ability' is built as a one-frame event",
+        "Hero_H: 'Event Other' is built as a lasting state"])
+    text = "\n".join(lines)
+    power = text.index("POWER"), text.index("SPECIAL")
+    assert power[0] < text.index("BUILD: ability power") < power[1]
+    assert text.index("BUILD: Hero_H: 'State Special") > power[1]
+    assert "  BUILD: Hero_H: 'Event Other'" in text
+    assert "ends after 0.9 s" in text and "greys out for 6 s" in text
+    assert "ends when you let go" in text

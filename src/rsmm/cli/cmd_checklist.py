@@ -110,8 +110,38 @@ def thin_spots(c: dict) -> list[str]:
     return out
 
 
-def checklist(blocks: list[dict], catalog, unplayed, cuts=None) -> list[str]:
+def _ends(ab: dict) -> str:
+    """What to watch for when a button ends, in its own numbers."""
+    if ab.get("hold"):
+        how = "it ends when you let go"
+    elif ab.get("loop"):
+        how = f"it loops for {ab['duration']:g} s" if ab.get("duration") else "it loops, then ends"
+    elif ab.get("duration"):
+        how = f"it ends after {ab['duration']:g} s"
+    else:
+        how = "it ends with its clip"
+    cd = ab.get("cooldown")
+    cool = (f", and the button greys out for {cd:g} s" if isinstance(cd, (int, float)) and cd > 0
+            else ", and its cooldown shows")
+    return (f"{how}, you can move straight after{cool}. Press it twice in a row: "
+            "the second press works too")
+
+
+def _for_slot(slot: str, findings: list[str]) -> list[str]:
+    """The build findings about one button: the build names it ("ability
+    power: ...") or its parts carry its word ("State Power Ability")."""
+    from rsmm.engine import hero_ability as HA
+    word = f" {HA.slot_word(slot)} "
+    return [f for f in findings if f.startswith(f"ability {slot}:") or word in f.replace("'", " ")]
+
+
+def checklist(blocks: list[dict], catalog, unplayed, cuts=None,
+              findings: list[str] | None = None) -> list[str]:
+    """``findings``: what building the mod reported (``lint.build_findings``);
+    each is shown under the button it is about, the rest under the hero."""
     lines: list[str] = []
+    findings = list(findings or [])
+    placed: set[str] = set()
     for c in blocks:
         frame = c.get("frame")
         if c.get("kind") != "hero" or not isinstance(frame, dict):
@@ -130,7 +160,10 @@ def checklist(blocks: list[dict], catalog, unplayed, cuts=None) -> list[str]:
             lines.append(f"  {slot.upper()} ({ab.get('name') or ab.get('template') or slot}):")
             body = _template_lines(ab, catalog, cuts) if ab.get("template") else _own_lines(ab)
             lines += [f"    - {x}" for x in body]
-            lines.append("    - check: it ends, you can move again, its cooldown shows")
+            mine = _for_slot(slot, findings)
+            placed.update(mine)
+            lines += [f"    - BUILD: {x}" for x in mine]
+            lines.append(f"    - check: {_ends(ab)}")
         raw = json.dumps(frame)
         for eid in frame.get("entities") or {}:
             lines.append(f"  entity {eid}: spawned by a button above; watch for it"
@@ -140,6 +173,9 @@ def checklist(blocks: list[dict], catalog, unplayed, cuts=None) -> list[str]:
         for r in unplayed(c):
             lines.append(f"  unproven: {r['feature']} ({r['source']}): report exactly "
                          "what you see")
+        rest = [f for f in findings if f not in placed]
+        lines += [f"  BUILD: {x}" for x in rest]
+        placed.update(rest)
         thin = thin_spots(c)
         if thin:
             lines.append("  still a stand-in (works, but won't feel like a hero of its own):")
@@ -178,7 +214,13 @@ def main(argv: list[str] | None = None) -> int:
         except AT.TemplateError:
             return []
 
-    print("\n".join(checklist(mod.content_blocks, catalog, lint.unplayed_in, cuts)
+    errors, warnings = lint.build_findings(mod.root, mod.content_blocks,
+                                           experimental=mod.experimental, mod_id=mod.id)
+    if errors:
+        print("It does not build, so there is nothing to play yet:\n"
+              + "\n".join(f"  - {e}" for e in errors))
+        return 1
+    print("\n".join(checklist(mod.content_blocks, catalog, lint.unplayed_in, cuts, warnings)
                     or ["no [[content]] to check in game"]))
     return 0
 

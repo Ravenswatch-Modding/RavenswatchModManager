@@ -811,6 +811,39 @@ ROOT_PREFIX = "_root\\"
 _CACHE_ENC_TOKEN = cipher.encode("UsedRscCache")
 
 
+#: Shipped hero states whose name and kind disagree (7 of 2516 in Heroes/):
+#: a lent copy of one keeps the donor's kind and must not warn.
+_STATE_NAME_EXCEPTIONS = frozenset({
+    "Event Initialize Skill Vacuum", "State Skill Passive Taunt Play Anim",
+    "Event GameModifiers Initialize", "Event Self Destruct", "State Attack Active 2",
+    "Event Skill Bomber Initialize"})
+
+
+def audit_states(assets: Path) -> list[str]:
+    """States a built mod named for one kind and made the other. ``State ...``
+    stays on while something holds it (a button running); ``Event ...`` is
+    on for one frame (a trigger). A running state built as an event ends the
+    button the frame it starts; a trigger built as a state fires once and
+    stays on, so a second press does nothing (Blood Wolf, 2026-11-13)."""
+    from rsmm.engine import entity_graph as EG
+    out = []
+    for f in sorted(assets.rglob("*.entity.ot.EntitySettingsResource.gen")):
+        try:
+            g = EG.parse(f.read_bytes(), f.name.split(".", 1)[0])
+        except Exception:   # noqa: BLE001 — the build check owns unreadable files
+            continue
+        for c in g.components:
+            if c.cls != "oCEntityCpntStateSettings" or c.name in _STATE_NAME_EXCEPTIONS:
+                continue
+            if c.name.startswith("State ") and c.is_event:
+                out.append(f"{g.name}: '{c.name}' is built as a one-frame event: whatever "
+                           "it runs switches off the frame it starts")
+            elif c.name.startswith("Event ") and not c.is_event:
+                out.append(f"{g.name}: '{c.name}' is built as a lasting state: it fires "
+                           "once and stays on, so switching it on again does nothing")
+    return out
+
+
 def unplaceable(assets: Path) -> list[str]:
     """Files under ``assets`` that ``apply`` would skip: no game path, and no
     shipped file in their folder to place a new one beside (a folder the game
@@ -1320,6 +1353,8 @@ def emit_content_blocks(mods: list[Mod], game_dir: Path | None = None) -> int:
         logging.getLogger("rsmm").addHandler(cap)
         try:
             written = cr.emit(out_dir)
+            for msg in audit_states(out_dir):
+                logging.getLogger("rsmm.hero").warning(msg)
             total += len(written)
             new_rel = sorted(
                 str(p.relative_to(out_dir).as_posix()) for p in written
