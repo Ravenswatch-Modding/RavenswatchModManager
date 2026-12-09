@@ -2546,6 +2546,11 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                      **proj_by_stem}
         try:
             steps = [own_values(e) for e in AE.expand_numbered_steps(edits)]
+            # A card's hero name, as shipped cards write it, is this hero's own
+            # (its cards read the frame bank, which has no "Hero_Name").
+            steps = [{**s, "talent_text": f"{scope}_Name"}
+                     if s.get("talent_text") == "Hero_Name" and not s.get("bank") else s
+                     for s in steps]
             res = AE.apply(edit_files, steps, main=scope,
                            seed=f"{mod_id}:{hid}:edits", read=edit_read,
                            lend_seed=f"{mod_id}:{hid}",
@@ -2609,6 +2614,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         main = HF.link_overrides_by_base(main, scope, read)
     except HF.FrameError as e:
         raise ContentError(f"hero {hid}: {e}") from e
+    _check_card_slots(main, scope, pairs, hid)
     _no_effect([main, fx], put, art)
     from ...engine import vfx_writer as _VW
     own_fx_assets.add(_VW.NO_EFFECT)
@@ -2861,6 +2867,46 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     _check_scratch(hid, entities, app, H.Alias(alias, scope, main_ref), lines,
                    copy_blobs, copy_origins)
     return written
+
+
+#: A card text's number or text placeholder (``{0}``, inside ``&{0}~`` markup).
+_PLACEHOLDER = re.compile(r"\{(\d+)\}")
+
+
+def _check_card_slots(main: bytes, scope: str, pairs: dict[str, str], hid: str) -> None:
+    """Each card the manifest writes text for has a slot for every ``{N}`` it
+    uses: the game shows nothing where the slot is missing (#577: a card copied
+    from Beowulf's said ``{1}`` and had one slot). A slot no ``{N}`` shows is
+    only warned about."""
+    from ...engine import entity_fields as EF
+    from ...engine.entity_graph_edit import EntityFile
+    ef = EntityFile(main, scope)
+    problems = []
+    for c in ef.graph().components:
+        if not c.cls.endswith("StringFormatValueSettings"):
+            continue
+        own = next((f.text for f in EF.fields(c) if f.name == "value_2"), "") or ""
+        m = re.match(r"text 'Text' '[^']*' '([^']+)'", own)
+        if m is None or m.group(1) not in pairs:
+            continue
+        used = {int(n) for n in _PLACEHOLDER.findall(pairs[m.group(1)])}
+        have = len(ef._format_slots(c)[0])
+        missing = sorted(n for n in used if n >= have)
+        if missing:
+            problems.append(f"{c.name}: its text uses {', '.join(f'{{{n}}}' for n in missing)} "
+                            f"but it has {have} slot(s) ({{0}} to {{{have - 1}}})"
+                            if have else
+                            f"{c.name}: its text uses "
+                            f"{', '.join(f'{{{n}}}' for n in missing)} but it has no slot")
+        unused = [n for n in range(have) if n not in used]
+        if unused:
+            print(f"warning: hero {hid}: {c.name}: slot(s) "
+                  f"{', '.join(f'{{{n}}}' for n in unused)} are not in its text",
+                  file=sys.stderr)
+    if problems:
+        raise ContentError(f"hero {hid}: a card shows nothing where its text has no slot "
+                           "(add one with talent_number or talent_text, or change the "
+                           "text):\n  " + "\n  ".join(problems))
 
 
 def _check_scratch(hid: str, entities: dict[str, bytes], app: str, own_alias,
