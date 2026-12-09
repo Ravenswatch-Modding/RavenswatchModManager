@@ -253,6 +253,7 @@ Lint doesn't catch all of these, but leave them alone too:
 rsmm lint <id>       # fix every error; explain every warning you leave
 rsmm diff <id>       # what it changes, and what it overlaps
 rsmm apply           # install every enabled mod
+rsmm entity-graph --mod <id> [<entity>]  # after apply: what the mod built (parts, links), not the donor
 rsmm install-loader  # Lua mods only; needed again after a restore
 rsmm run             # start the game
 rsmm log -n 80       # look for "init failed" and "[lua] <id>"
@@ -262,6 +263,7 @@ rsmm restore --all   # undo everything
 - `enabled = true` must be in the manifest, or `rsmm apply` skips the mod. Examples ship with it off.
 - No line about the mod in the log usually means the loader isn't installed or the mod is off. `rsmm doctor` checks the loader.
 - First prove one complete path in game. Check the qualifying action, an action that should have no effect, and how the behavior resets or expires. If runtime cost matters, measure how often the handler runs and how much work it does.
+- `rsmm entity-graph --mod <id>` lists the entities the mod built, and with an entity name and `--group` shows its parts and links. Use it to confirm a `template`, `lend` or `omit` copied what you meant before asking the author to play.
 - Lint passing means the mod is well formed. It doesn't mean it works. Only the game shows that, and the author is usually the one playing, so tell them exactly what to do in game and what they should see.
 - Report honestly: say what was linted, what was seen in game and by whom, and what is untested.
 - Before explaining a bug, settle what the author actually saw. Ask one question if the report could mean two things.
