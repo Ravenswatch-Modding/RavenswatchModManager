@@ -110,7 +110,8 @@ def _report_unknown(mod_s: str, where: str, block: dict, allowed,
     return len(bad)
 
 
-def lint_one(entry: Path, *, translations: bool = False) -> tuple[int, int]:
+def lint_one(entry: Path, *, translations: bool = False,
+             content: bool = False) -> tuple[int, int]:
     """Return (errors, warnings)."""
     mf = entry / "manifest.toml"
     mod_s = _ST.bold(entry.name)
@@ -390,6 +391,10 @@ def lint_one(entry: Path, *, translations: bool = False) -> tuple[int, int]:
                            mod_root=entry, mod_id=m.get("id") or entry.name)
     errs += ce
     warns += cw
+    if content:
+        errs += _lint_emit(entry.name, entry, t.get("content", []) or [],
+                           experimental=bool(m.get("experimental", False)),
+                           mod_id=m.get("id") or entry.name)
     errs += _lint_poi_components(entry.name, entry, t.get("content", []) or [])
 
     # stray discovery scripts — a mod ships data, not code
@@ -766,6 +771,39 @@ def _lint_ability_edits(mod_s: str, where: str, kind: str, block: dict) -> tuple
             errs += 1
         warns += _lint_numbered_runs(mod_s, f"{where}.{path}", steps)
     return errs, warns
+
+
+def _lint_emit(modname: str, entry: Path, blocks: list[dict], *, experimental: bool,
+               mod_id: str) -> int:
+    """``--content``: really emit the mod's ``[[content]]`` into a scratch copy,
+    so a bad key or value inside a block (``frame.abilities...``) fails here,
+    as it would in ``apply``. Touches neither the game nor the mod's own
+    ``assets/``. Slow for a hero on a cold cache."""
+    import shutil
+    import tempfile
+
+    from rsmm.sdk.content import ContentError, ContentRegistry, SchemaNotMined, block_id
+    if not blocks:
+        return 0
+    errs = 0
+    with tempfile.TemporaryDirectory(prefix="rsmm-lint-") as tmp:
+        root = Path(tmp) / "mod"
+        shutil.copytree(entry, root, ignore=shutil.ignore_patterns("assets", ".git"))
+        out = root / "assets"
+        out.mkdir()
+        try:
+            cr = ContentRegistry(mod_id=mod_id, experimental=experimental)
+            for c in blocks:
+                if c.get("kind") and block_id(c):
+                    cr.register(c["kind"], id=block_id(c),
+                                **{k: v for k, v in c.items() if k not in ("kind", "id")})
+            cr.emit(out)
+        except SchemaNotMined as e:
+            print(f"  {_T_WARN} {_ST.bold(modname)}: --content skipped, schema not mined: {e}")
+        except (ContentError, OSError, ValueError) as e:
+            print(f"  {_T_FAIL} {_ST.bold(modname)}: content does not build: {e}")
+            errs += 1
+    return errs
 
 
 def _lint_content(modname: str, blocks: list[dict],
@@ -1392,6 +1430,9 @@ def main() -> int:
     ap.add_argument("--translations", action="store_true",
                     help="also require EN/ZH-S coverage and matching brace placeholders "
                          "(optional; ordinary lint and publishing do not require translations)")
+    ap.add_argument("--content", action="store_true",
+                    help="also build each [[content]] block in a scratch copy and report "
+                         "what apply would reject (a bad frame key or value); slower")
     args = ap.parse_args()
 
     if not MODS_DIR.is_dir():
@@ -1419,7 +1460,7 @@ def main() -> int:
 
     total_e = total_w = 0
     for c in candidates:
-        e, w = lint_one(c, translations=args.translations)
+        e, w = lint_one(c, translations=args.translations, content=args.content)
         total_e += e
         total_w += w
 
