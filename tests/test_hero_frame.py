@@ -488,7 +488,14 @@ def test_a_button_cost_gates_and_spends_the_gauge():
     mark = b"\x11\x11\xbb\xaa" + struct.pack("<I", back._class_index("oCCombinerCpntTestSettings"))
     at = p.find(mark) + len(mark)
     assert p[at:at + 2] == b"\x00\x01" and struct.unpack_from("<I", p, at + 2)[0] == 2
-    test = bytes(back.objects[struct.unpack_from("<I", p, at + 10)[0]])
+    first, mine = struct.unpack_from("<2I", p, at + 6)
+    # The wiring check pins a sub-object by its neighbours in the owner's id
+    # list, so the test must follow the copied hook's own (a real emit hit
+    # "sub-object #512 has 214 possible owners" when it came first).
+    assert mine == first + 1
+    from rsmm.engine import entity_check as EC
+    assert [i for i in EC._ownership(back, None) if i.error] == []
+    test = bytes(back.objects[mine])
     assert struct.unpack_from("<I", test)[0] == back._class_index("oCEntityCpntFloatTestSettings")
     assert struct.unpack_from("<I", test, len(test) - 4)[0] == HR._AT_LEAST
     assert struct.pack("<f", 10.0) in test

@@ -338,16 +338,24 @@ def cost(ef: GE.EntityFile, hero_common: GE.EntityFile, slot: str, costs: dict[s
     if hook is None:
         raise ResourceError(f"the {slot} button has no enable hook to hold a cost")
     spend = f"Event {tag} Spend"
-    tests: list[int] = []
-    for res, amount in sorted(costs.items()):
+    tops = {}
+    for res in sorted(costs):
         if not any(c.name == event(res) for c in ef.graph().components):
             raise ResourceError(f"no resource {res!r}; declare it in frame.resources")
-        top = float(ef.get_value(f"{res} Max", "value"))
-        if amount > top:
-            raise ResourceError(f"cost.{res} = {amount:g}: more than the resource's max "
-                                f"({top:g}), so it could never be paid")
+        tops[res] = float(ef.get_value(f"{res} Max", "value"))
+        if costs[res] > tops[res]:
+            raise ResourceError(f"cost.{res} = {costs[res]:g}: more than the resource's max "
+                                f"({tops[res]:g}), so it could never be paid")
+    # The hook's copy first, then the tests straight after it in one run: the
+    # ownership check pins a sub-object by its neighbours (ids are handed out in
+    # serialization order, and the combiner lists them in that order), so a test
+    # made earlier, or with parts between two tests, has a number 200 other
+    # places spell (#512) and no owner it can be told from.
+    fill_slot(ef, hero_common, hook, seed=f"{seed}:cost")
+    tests = [_at_least(TW.TalentWriter(ef, f"{seed}:cost:{res}", group(res)), res, costs[res])
+             for res in sorted(costs)]
+    for res, amount in sorted(costs.items()):
         w = TW.TalentWriter(ef, f"{seed}:cost:{res}", group(res))
-        tests.append(_at_least(w, res, amount))
         if not any(c.name == spend for c in ef.graph().components):
             w.state(spend, mode=0)
             ef.add_ref(state, "activates", spend)
@@ -358,7 +366,6 @@ def cost(ef: GE.EntityFile, hero_common: GE.EntityFile, slot: str, costs: dict[s
             w._read(TW.link_to(ef, spend), TW.STATE_ON, w._bool(False)), _read(w, store)))
         for part in (diff, store, f"{res} Current"):
             ef.add_ref(spend, "activates", part)
-    fill_slot(ef, hero_common, hook, seed=f"{seed}:cost")
     c = ef.component(hook)
     p = ef.objects[c.index - 1]
     mark = P._B + struct.pack("<I", ef._class_index(_COMBINER))
