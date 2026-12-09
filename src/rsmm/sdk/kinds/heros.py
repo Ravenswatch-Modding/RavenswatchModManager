@@ -2034,9 +2034,13 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     wspec = frame.get("weapon")
     if wspec is not None:
         if not isinstance(wspec, dict) or not wspec.get("from") or \
-                set(wspec) - {"from", "mesh", "material", "model", "albedo"}:
+                set(wspec) - {"from", "mesh", "material", "model", "albedo", "parts"}:
             raise ContentError(f"hero {hid}: weapon is {{ from = <shipped hero>, mesh = <fbx>, "
-                               "material = <mat.ot>, model = <glb>, albedo = <png> }")
+                               "material = <mat.ot>, model = <glb>, albedo = <png>, "
+                               "parts = [<donor weapon part>, ...] }")
+        w_parts = wspec.get("parts") or []
+        if not isinstance(w_parts, list) or not all(isinstance(x, str) for x in w_parts):
+            raise ContentError(f"hero {hid}: weapon.parts is a list of part names")
         from ...engine.entity_graph_edit import EntityFile as _WEF
         wref = f"Heroes\\Hero_{wspec['from']}\\Hero_{wspec['from']}.entity.ot"
         wraw = read(wref)
@@ -2083,7 +2087,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 w_mat = f"{w_here}\\Textures\\M_{scope}_Weapon.mat.ot"
                 put(PC.art_cooked_path(w_mat), PC.clone_material(donor_mat_raw, repoint, roots))
                 art += [f"3D|{w_tex}|oCTexture", f"3D|{w_mat}|oCMaterial"]
-        weapon = (donor_ef, w_mesh, w_mat)
+        weapon = (donor_ef, w_mesh, w_mat, tuple(w_parts))
 
     rig_ef: list = []
 

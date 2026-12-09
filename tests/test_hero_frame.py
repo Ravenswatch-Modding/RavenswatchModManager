@@ -676,6 +676,41 @@ def test_romeos_hand_weapon_is_lent():
 
 
 @needs_corpus
+def test_a_donors_other_weapon_parts_are_copied_only_when_named():
+    """Beowulf's shield hangs on his back as a weapon part of his own (#577).
+    ``parts`` copies it like the hand weapon: hung on the shared Character
+    Mesh, its material read from a Value of the hero's own, no link left into
+    Hero_Beowulf. Without ``parts`` nothing else is copied: Aladdin's lamp
+    stays his."""
+    import re
+
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    cc = HF.common(_read, "Character_Common")
+    hc = HF.common(_read)
+    beo = EntityFile(_read("Heroes\\Hero_Beowulf\\Hero_Beowulf.entity.ot"), "Hero_Beowulf")
+    shield = "Weapon Shield Back Mesh"
+    assert shield in HF.weapon_parts(beo)
+    ef = _hero("Hero_T")
+    HF.add_weapon(ef, beo, cc, seed="t", hero_common=hc, parts=[shield])
+    out = ef.to_bytes()
+    assert not re.findall(rb"\] Hero_Beowulf\\", out)
+    w = {f.name: f.text for f in EF.fields(ef.component(shield))}
+    assert any("Character_Common\\Base\\Character Mesh" in v for v in w.values())
+    assert any("Weapon Shield Back Mesh Material Value" in v for v in w.values())
+    assert b"M_BeowulfAcc.mat.ot" in out
+    assert shield in {f.name: f.text for f in
+                      EF.fields(ef.component(HF.PREVIEW_STATE))}["while_active"]
+
+    ala = EntityFile(_read("Heroes\\Hero_Aladdin\\Hero_Aladdin.entity.ot"), "Hero_Aladdin")
+    plain = _hero("Hero_T")
+    HF.add_weapon(plain, ala, cc, seed="t")
+    assert not any(c.name == "Lamp Mesh" for c in plain.graph().components)
+    with pytest.raises(HF.FrameError, match="Lamp Mesh"):
+        HF.add_weapon(_hero("Hero_T"), ala, cc, seed="t", parts=["Shield"])
+
+
+@needs_corpus
 @needs_install
 def test_an_ability_plays_its_own_sound():
     """``sound`` copies a shipped FMod event part into the hero as its own
