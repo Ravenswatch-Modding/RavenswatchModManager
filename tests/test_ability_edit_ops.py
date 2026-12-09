@@ -289,6 +289,58 @@ def test_talent_number_round_writes_the_damage_number_display_mode():
 
 
 @needs_corpus
+def test_a_card_text_slot_is_written_as_beowulfs_hero_name_slot():
+    """Beowulf's "Skill String Desc Defense Dash" shows the hero's name as {0}
+    through a text slot (#577). The slot RSMM writes is that one, byte for
+    byte (with the row Beowulf's carries)."""
+    from rsmm.engine import corpus
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    raw = corpus.read("EntitySettings/Heroes/Hero_Beowulf/Hero_Beowulf.entity.ot"
+                      ".EntitySettingsResource.gen")
+    if raw is None:
+        pytest.skip("no Beowulf entity")
+    ef = EntityFile(raw, "Hero_Beowulf")
+    fmt = "Skill String Desc Defense Dash"
+    c = ef.component(fmt)
+    shipped = next(f for f in EF.fields(c) if f.name == "obj_4")
+    assert ef.add_format_text_slot(fmt, "Hero_Beowulf_Common~GAM.xls", "Hero_Name", row=0) == 2
+    c = ef.component(fmt)
+    new = ef._format_slots(c)[0][-1]
+    assert c.body[new.offset:new.offset + new.size] == \
+        ef.component(fmt).body[shipped.offset:shipped.offset + shipped.size]
+    assert EC.check(ef.to_bytes(), raw, name="Hero_Beowulf") == []
+
+
+@needs_corpus
+def test_talent_text_puts_a_text_before_a_number_on_the_card():
+    """``talent_text`` then ``talent_number``: the card's {0} is the text (in
+    the bank of the card's own text) and {1} the number."""
+    from rsmm.engine import corpus
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    mel = corpus.read(_MEL)
+    fmt_name = "Skill String Desc Trait Dash"
+    before = len(EntityFile(mel, "Hero_Melusine")._format_slots(
+        EntityFile(mel, "Hero_Melusine").component(fmt_name))[0])
+    out = AE.apply({"Hero_Melusine": mel},
+                   [{"talent_text": "Hero_Name", "talent": "Trait Dash"},
+                    {"talent_number": "Dash Stacks", "talent": "Trait Dash",
+                     "values": [1, 2, 3, 4]}],
+                   main="Hero_Melusine", seed="t").files["Hero_Melusine"]
+    assert EC.check(out, mel, name="Hero_Melusine") == []
+    ef = EntityFile(out, "Hero_Melusine")
+    fmt = ef.component(fmt_name)
+    slots = ef._format_slots(fmt)[0]
+    assert len(slots) == before + 2
+    bank = next(f.text for f in EF.fields(fmt) if f.name == "value_2").split("'")[3]
+    assert slots[before].text == f"text 'Text' '{bank}' 'Hero_Name'"
+    assert "Dash Stacks Selector" in slots[before + 1].text
+    with pytest.raises(AE.AbilityEditError, match="talent = <name>"):
+        _mel_apply([{"talent_text": "Hero_Name"}])
+
+
+@needs_corpus
 def test_talent_number_round_with_percent_is_refused():
     with pytest.raises(AE.AbilityEditError, match="round.*percent"):
         _mel_apply([{"talent_number": "Quest Count", "talent": "Trait Dash",

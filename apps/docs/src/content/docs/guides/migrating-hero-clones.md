@@ -34,7 +34,7 @@ Remove `base` and `own_entity` (a frame hero always owns its entities). Add `[co
 
 - **`rig`** (`"Hero_Piper"`, `"Hero_Kintaro"`, etc.) lends only assets and shared layout: on-foot animation slots, hero sounds, bone layers (move split and physics), and fallback UI art.
 - **`mesh`** and **`material`** set the hero's body mesh and material. Picking a `rig` in `rsmm editor --tab hero` fills these in automatically.
-- Move **`model`**, **`albedo`**, **`portrait`**, and **`weapons`** inside `[content.frame]`, renaming `weapons` to `[content.frame.weapon]` (`from`, `model`, `albedo`, `mesh`, `material`).
+- Move **`model`**, **`albedo`**, **`portrait`**, and **`weapons`** inside `[content.frame]`, renaming `weapons` to `[content.frame.weapon]` (`from`, `model`, `albedo`, `mesh`, `material`, `parts`). `frame.weapon` copies only the donor's hand weapon. List any other weapon part of the donor's in `parts`, for example `parts = ["Weapon Shield Back Mesh"]` for Beowulf's shield on his back. A wrong name fails the build and lists the donor's parts. `model`, `albedo`, `mesh` and `material` change the hand weapon only.
 
 ### 3. Port each button (`[content.frame.abilities.<slot>]`)
 
