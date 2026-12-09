@@ -107,6 +107,30 @@ def thin_spots(c: dict) -> list[str]:
         if len(set(slots)) > 1:
             out.append(f"{' and '.join(sorted(set(slots)))} play the same clip {clip}: "
                        "give each button a move of its own")
+    out += off_balance(frame)
+    return out
+
+
+def off_balance(frame: dict) -> list[str]:
+    """Buttons whose cooldown or strongest hit is outside every shipped hero's
+    range for that button (`rsmm numbers`). Nothing without the game's files."""
+    from rsmm.engine import hero_numbers as HN
+    out = []
+    for slot, ab in (frame.get("abilities") or {}).items():
+        if not isinstance(ab, dict):
+            continue
+        cds, dmg = HN.shipped_range(slot)
+        cd = ab.get("cooldown")
+        if cds and slot != "attack" and isinstance(cd, (int, float)) and not (
+                cds[0] / 2 <= cd <= cds[1] * 2):
+            out.append(f"ability {slot}: cooldown {cd:g} s; shipped heroes use "
+                       f"{cds[0]:g}-{cds[1]:g} s (`rsmm numbers`)")
+        hits = [*(ab.get("hits") or []),
+                *(h for st in ab.get("combo") or [] for h in st.get("hits") or [])]
+        top = max((h.get("damage", 0) for h in hits if isinstance(h, dict)), default=0)
+        if dmg and top and isinstance(top, (int, float)) and top / 100 > dmg[1] * 1.5:
+            out.append(f"ability {slot}: a hit of damage {top:g} (x{top / 100:g}); the "
+                       f"strongest shipped {slot} hit is x{dmg[1]:g} (`rsmm numbers`)")
     return out
 
 

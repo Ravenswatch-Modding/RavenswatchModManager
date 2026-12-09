@@ -613,6 +613,12 @@ def recreate(req: Request) -> dict:
     root = _root(req, str(b.get("mod") or ""))
     base = hero(req)                          # its effects, its buttons on its own clips
     frame = base["frame"]
+    # Its cooldowns: the shipped hero's own (`rsmm numbers`), where it has one.
+    from rsmm.engine import hero_numbers as HN
+    for slot, n in HN.hero_numbers(rig_name).items():
+        ab = frame["abilities"].get(slot)
+        if ab is not None and slot != "attack" and n.cooldown and n.cooldown > 0:
+            ab["cooldown"] = n.cooldown
     start_clips = {k: a.get("clip", "") for k, a in frame["abilities"].items()}
     rig = HB.rig(rig_name)
     mesh, material = rig["mesh"], rig["material"]
