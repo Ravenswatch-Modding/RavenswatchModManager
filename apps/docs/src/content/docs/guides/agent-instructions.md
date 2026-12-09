@@ -254,6 +254,7 @@ rsmm lint <id>       # fix every error; explain every warning you leave
 rsmm lint <id> --content  # also builds the [[content]] blocks, so a bad frame key fails here, not in apply
 rsmm diff <id>       # what it changes, and what it overlaps
 rsmm apply           # install every enabled mod
+rsmm entity-graph --mod <id> [<entity>]  # after apply: what the mod built (parts, links), not the donor
 rsmm install-loader  # Lua mods only; needed again after a restore
 rsmm run             # start the game
 rsmm log -n 80       # look for "init failed" and "[lua] <id>"
@@ -265,6 +266,7 @@ rsmm restore --all   # undo everything
 - First prove one complete path in game. Check the qualifying action, an action that should have no effect, and how the behavior resets or expires. If runtime cost matters, measure how often the handler runs and how much work it does.
 - Plain `rsmm lint` reads the manifest's shape and the files an earlier `apply` emitted. It does not check keys inside a `[[content]]` block such as `frame.abilities`; a typo there passes. Add `--content` to build the block in a scratch copy and report what `apply` would reject (slower on a cold cache).
 - In a clone, `data/frame_proof.json` lists which frame-hero features were seen in game and which are built but unplayed. Check it before you build on one, and say in your report when you use an unplayed feature.
+- `rsmm entity-graph --mod <id>` lists the entities the mod built, and with an entity name and `--group` shows its parts and links. Use it to confirm a `template`, `lend` or `omit` copied what you meant before asking the author to play.
 - Lint passing means the mod is well formed. It doesn't mean it works. Only the game shows that, and the author is usually the one playing, so tell them exactly what to do in game and what they should see.
 - Report honestly: say what was linted, what was seen in game and by whom, and what is untested.
 - Before explaining a bug, settle what the author actually saw. Ask one question if the report could mean two things.
