@@ -141,11 +141,24 @@ That writes a hero of its own on the body of the hero you name: its clips as the
 
 - `rsmm checklist <id>` ends with what still makes it a stand-in: talents that only add a stat, buttons that share a clip, placeholder story text. Work through that list. It is what makes a hero feel like a hero of its own.
 - A hero has 22 talents, as shipped heroes do. You can't add a 23rd. Change what the 22 do.
-- Give each button its own clip. Run `rsmm editor --call GET "/hero/api/clips?mesh=<mesh>"` to list a body's clips.
+- Give each button its own clip, and time its hits by `rsmm timings`: a hit at the clip's impact feels right, one guessed doesn't. `rsmm new` already uses the shipped times for the body's own clips.
 - Lending a shipped button (`template`) brings the donor's look and sound with it, and anything it spawns keeps its own. Read `rsmm templates <Hero> --button <B> --cuts` before you choose one.
 - Don't use `base = "<Hero>"` for a new hero. That copies the shipped hero whole and is the older path.
 - A paid DLC hero (Merlin) can't be the body.
 - `rsmm editor --call GET /routes` lists the Hero tab's routes, with what each one takes. `POST /hero/api/build` builds a hero block without saving it.
+
+Look up every name and number instead of guessing it:
+
+| You need | Ask |
+|---|---|
+| When a move's hit lands, when the next combo press chains, when the hero may move again, a clip's length | `rsmm timings <Hero> --match <clip or part>`: copy `hit` into `at` / `hit_at`, `link` into `link_at`, `exit` into `exit_at` |
+| The clips a body can play | `rsmm editor --call GET "/hero/api/clips?mesh=<mesh>"`; the mesh is in `GET "/hero/api/rig?rig=Hero_<Hero>"` |
+| Every `frame` key, and the statuses, stats, triggers and shake levels it takes | `rsmm editor --call GET /hero/api/schema` (`keys`, `enums`) |
+| Sounds, effects, effect meshes and materials, pictures, enemies, weapons | `rsmm editor --call GET /hero/api/shipped` |
+| What a `fire` step can shoot | `rsmm editor --call GET /hero/api/projectiles` |
+| Which shipped buttons can be lent, and what each copies, spawns or loses | `rsmm templates <Hero> --button <B> --cuts` |
+| What a shipped or built entity is made of | `rsmm entity-graph <entity>`, or `--mod <id>` for what your mod built |
+| Which features were seen working in game | `data/frame_proof.json` |
 
 ## Producers and consumers
 
