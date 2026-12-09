@@ -238,6 +238,9 @@ class Ability:
     #: A lent button (``template``): the copied state its button's release
     #: starts ("State Ultimate 2 Primary Out" casts Cataclysm on release).
     release: str = ""
+    #: Gauge the button costs (#622): resource -> amount. It starts only while
+    #: the gauge holds that much, and takes it as it starts.
+    cost: dict = field(default_factory=dict)
 
     @classmethod
     def parse(cls, slot: str, raw: dict) -> Ability:
@@ -351,6 +354,14 @@ class Ability:
             if isinstance(b["seconds"], bool) or not isinstance(b["seconds"], (int, float)) \
                     or not 0 < b["seconds"] <= 120:
                 raise AbilityError(f"ability {slot}: buff {b['stat']!r} lasts 0..120 seconds")
+        from . import hero_resource as HR
+        try:
+            cost = HR.parse_cost(raw.get("cost"), f"ability {slot}")
+        except HR.ResourceError as e:
+            raise AbilityError(str(e)) from e
+        if cost and (combo or passive or slot not in HR.COST_HOOKS):
+            raise AbilityError(f"ability {slot}: cost is for a single-state button "
+                               "(not a combo, a passive or the dash)")
         return cls(slot, str(raw.get("clip", "")),
                    float(raw.get("cooldown", 0.0 if passive else
                                  -1.0 if slot == "dash" else 1.0)),
@@ -363,7 +374,7 @@ class Ability:
                     else float(intang)),
                    dict(strike) if strike else None,
                    passive=passive, loop=bool(raw.get("loop")), charges=charges,
-                   buffs=[dict(b) for b in buffs], hold=bool(raw.get("hold")))
+                   buffs=[dict(b) for b in buffs], hold=bool(raw.get("hold")), cost=cost)
 
 
 BUFF_KEYS = {"stat", "value", "seconds"}
@@ -373,7 +384,7 @@ ABILITY_KEYS = frozenset({"clip", "cooldown", "duration", "hits", "bank", "name_
                           "desc_key", "indicator", "sound", "variant", "combo",
                           "icon", "icon_disabled", "root_motion", "moving",
                           "intangible", "strike", "passive", "loop", "charges",
-                          "buffs", "hold"})
+                          "buffs", "hold", "cost"})
 
 #: The Hero Controller's per-button input signal, read through these
 #: accessors (its accessor table, FUN_14039f0f0: one bool each, 0x20 apart at
@@ -1666,6 +1677,13 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
             ef.add_ref(state, "on_enter?", f"{tag} Look At")
         if ab.buffs:
             add_buffs(ef, w, ab, tag=tag, state=state)
+        if ab.cost:
+            from . import hero_resource as HR
+            try:
+                HR.cost(ef, hero_common, ab.slot, ab.cost, tag=tag, state=state,
+                        seed=f"{seed}:{ab.slot}")
+            except (HR.ResourceError, HF.FrameError, EntityEditError) as e:
+                raise AbilityError(f"ability {ab.slot}: cost: {e}") from e
         # The rush's root motion stops at an enemy only while the detector
         # its selector reads is held on (see IN_RANGE_DETECTOR).
         if ab.root_motion is None or ab.strike:

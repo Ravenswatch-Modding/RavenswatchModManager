@@ -92,6 +92,29 @@ bar of its own.
    Gauge Off` = false, `<R> Gauge Extra` = 0). The hero overrides `Life Bar
    Entity to spawn` with the default entry renamed, and preloads the life bar.
 
-Not covered: `on_crit` (no crit-only impact event found yet), and spending or
-reading the resource from another button (a cost tester like `Can Use Blood
-Condition` before a button's state).
+### A button's `cost` (#622, `hero_resource.cost`)
+
+Carmilla's own gate (`Primary Ability Blood Use Tester`) holds four
+`SimpleBoolTest`s (input, state, flag) and no value comparison; her `Can Use
+Blood Condition` is empty in the hero file. The comparison is built from
+`oCEntityCpntFloatTestSettings` instead (as `item_effect._float_test`): two
+value pickers and a `u32` operator. Operators seen in the 13 heroes: 2 (>) and
+5 (<=) are used by built tests; 4 is read as >= (Hit Points against Carmilla's
+Life Tap cost, a hold timer against its minimum hold) and 3 as < (Hit Points
+against a threshold), both inferred from part names, not proven.
+
+1. Gate: Hero_Common's `Enable <X> Condition` (the controller's enabled bool,
+   `value_15`) ANDs `Flag Disable All Abilities` with `Child Enable <X>
+   Condition`, a hook that holds one constant-true test. The hero overrides the
+   hook (`fill_slot`) and its combiner becomes every-of [constant true,
+   `<R> Current` >= cost]. A disabled button does not start.
+2. Spend: `Event <button> Spend`, activated by the button's state, activates
+   `<button> <R> Cost Difference` (subtract, snapshot), `Cost Store` (max with
+   0, snapshot) and `<R> Current`. `<R> Current Selector` gets a first entry
+   (spend event on -> Cost Store).
+
+Not covered: `on_crit` (no crit-only impact event found yet), `requires` (a
+button that needs gauge without spending it) and a cost that scales with the
+gauge. A cost is for a single-state button: not a combo, passive or the dash.
+Nothing here is tried in game, and the byte of the `<R> Current` instance that
+holds the amount is not measured.
