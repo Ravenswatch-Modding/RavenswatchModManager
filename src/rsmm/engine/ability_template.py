@@ -620,8 +620,9 @@ def _drop_operand(ef: EntityFile, c: EG.Component, pk: _Pick) -> bool:
     the node has others. Left as its own number (0), a cut operand of a
     product made the whole product 0: Beowulf's lent "Primary Ability Damage
     Multiplier Operation" (#577) reads its talents directly and through a
-    nested node. Dropped, it changes nothing whether the node sums, multiplies
-    or subtracts it, as the game reads an absent talent."""
+    nested node. Dropping a later operand is neutral for a sum, a product or
+    a difference; the operation codes' meanings are not known, so a FIRST
+    operand (the one a difference starts from) is left as before."""
     if not c.cls.endswith("ValueOperationsSettings"):
         return False
     p = ef.objects[pk.obj]
@@ -646,7 +647,7 @@ def _drop_operand(ef: EntityFile, c: EG.Component, pk: _Pick) -> bool:
     if spans is None or bytes(p[spans[-1][1]:spans[-1][1] + len(tail)]) != tail \
             or (not tail and spans[-1][1] != len(p)):
         return False
-    hit = next(((a, b) for a, b in spans if a <= pk.a < b), None)
+    hit = next(((a, b) for a, b in spans[1:] if a <= pk.a < b), None)
     # only an operand read through its picker (no nested node of its own)
     if hit is None or struct.unpack_from("<i", p, hit[0] + 4)[0] != -1:
         return False

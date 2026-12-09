@@ -172,9 +172,9 @@ dash = "none"
 
 ## What the build catches in a migration
 
-- **A lent button's talent operands.** A lent value operation drops each operand that read a talent of the donor's, so the result is what the donor's is without that talent. Before, the operand became 0 and a product of it (Beowulf's "Primary Ability Damage Multiplier Operation") was 0.
+- **A lent button's talent operands.** A lent value operation drops each operand after the first that read a talent of the donor's, so the result is what the donor's is without that talent. Before, the operand became 0 and a product of it (Beowulf's "Primary Ability Damage Multiplier Operation") was 0.
 - **Reads of the donor hero in `frame.entities`.** An entity copied from a donor's spawn (Beowulf's Shockwave) still reads parts of the donor hero, which is not its owner, so it reads nothing. The build prints a warning for each such read. Read the number from your hero with an `owner_read` step in that entity's `edits`.
-- **Links into the hero's own entities.** The build's wiring check now covers `frame.entities` and `projectiles`. A spawner value or a read whose link no longer matches the entity, for example after its GUIDs were restamped, fails the build.
+- **The hero's own entities in the wiring check.** The build's whole-file wiring check now also runs over `frame.entities` and `projectiles`, not only the main files and lent copies.
 - **`swap_ref` on an effect override.** A hero's effect selectors (Beowulf's "Secondary Ability Wind Fx Selector") override parts of its `_FX` file, and its states link the `_FX` part. `swap_ref` with `node` naming the override now moves those links too.
 
 ## Where to go next
