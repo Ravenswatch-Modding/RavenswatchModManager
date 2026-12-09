@@ -135,6 +135,100 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
         ("value_9", "value")],
 }
 
+#: Readable names for the positional fields of classes without a SCHEMA, the
+#: ones hero mods edit most (#628). A field keeps its positional name
+#: (``value_28``), so manifests that use it still build; the readable name is
+#: an alias for it wherever a manifest names a field, and what entity-graph
+#: shows. Each reading comes from what the shipped corpus links into the slot
+#: or holds there (counts over every shipped part of the class, 2026-12-09);
+#: ``tests/test_entity_fields.py`` checks every alias names a field of that
+#: kind on every shipped part. A slot without clear evidence keeps only its
+#: positional name; a name ending in ``?`` is a reading, as in SCHEMAS.
+ALIASES: dict[str, dict[str, str]] = {
+    # 479 shipped records, one layout.
+    "oCDtEntityCpntDamageSettings": {
+        "base_damage": "value_2",       # <- Character Controller x224, Level Damage Selector
+        "knockback": "value_4",         # <- Pushback Value Selector x12
+        "impulse_radius": "value_9",    # <- Impact Radius x8, Splash Radius Value
+        "linear_impulse": "value_10",   # <- Impact Linear Impulse x8
+        "radial_impulse": "value_11",   # <- Impact Radial Impulse x8
+        "network_prediction": "value_16",   # <- Network Prediction x18
+        "stun": "value_27",             # seconds; <- Stun Duration Selector x10
+        "damage": "value_28",           # x a normal hit; <- Damage Multiplier Value x11
+        "stagger": "value_31",          # <- Stagger Power Selector x10
+        "on_hit": "ref_32",             # <- Event On Character Impact x13
+        "on_kill": "ref_33",            # <- Event On Character Killed x15
+        "ability_type": "value_35",     # 0 basic .. 6 dash; <- Modifier Type Selector x12
+        "debuffs": "bytes_36",          # the statuses a hit puts on (add_subobject)
+    },
+    # 157 shipped controllers.
+    "oCDtEntityCpntAbilityControllerSettings": {
+        "state": "ref_2",               # <- State Secondary Ability x13, ...
+        "cooldown": "value_4",          # seconds; <- Secondary Ability Cooldown Value
+        "freeze_cooldown": "value_5",   # <- Freeze Primary Cooldown Condition
+        "duration": "value_6",          # -1 x153; <- Defensive Ability Duration Selector
+        "charges": "value_7",           # <- Ultimate Ability Max Charges Counter x32
+        "interruptible": "value_8",     # <- Dash Ability Interruptible Condition
+        "disable_move": "value_9",      # <- Secondary Ability Disable Hero Move State x6
+        "snap_direction?": "value_10",  # <- Secondary Ability Snap Direction Condition
+        "consume_charge": "value_11",   # <- Consume Charge Condition x6
+        "hold_repeats": "value_14",     # basic-attack input: held repeats it
+        "enabled": "value_15",          # <- Enable Basic Attack Condition x19, ...
+        "has_cooldown?": "value_16",    # <- Trait Ability Has Cooldown Condition
+        "desc_format": "value_18",      # <- Primary Ability Desc Format
+        "name": "value_19",             # 'Ability_Human_Power_Name'
+        "alternate_input": "value_21",  # <- Trait Ability Use Alternate Input Condition
+    },
+    # 421 shipped talent controllers.
+    "oCDtEntityCpntSkillControllerSettings": {
+        "state": "ref_3",               # <- Skill Ultimate Power 1 x14, ...
+        "quest_count": "value_7",       # <- Skill Power Quest Proc Counter
+        "quest_max": "value_8",         # <- Skill Primary Wolf Quest Objective Count Selector
+        "desc_format": "ref_10",        # <- Skill String Desc ... (String Format)
+        "cooldown": "value_12",         # <- Skill Passive Taunt Cooldown Value
+        "cooldown_timer": "value_13",   # <- Skill Passive Taunt Cooldown Timer
+    },
+    # 123 shipped counters.
+    "oCEntityCpntCounterSettings": {
+        "start": "value_2",             # int 0 x116; <- Trait Ability Default Charges Selector
+        "on_full": "ref_3",             # <- State Skill Primary Wolf Quest Complete
+        "max": "value_5",               # <- Waves Count, Quest Objective Count Selector
+        "events": "bytes_6",            # the INC / DEC event names
+    },
+    # 2470 shipped animatics.
+    "oCEntityCpntAnimaticSettings": {
+        "player": "ref_2",              # <- Main Anim Player x1809
+        "root_motion": "value_7",       # <- Ability In Range Root Motion Value Selector x75
+        "speed": "value_9",             # <- Basic Attack Speed Modifier Listener x72
+    },
+    # Character_Common's: one damage record per damage over time it deals.
+    "oCDtEntityCpntRemoteDamageOwnerSettings": {
+        "ignite": "ref_2", "bleed": "ref_3", "poison": "ref_4", "ignite_explosion": "ref_5",
+        "lightning_explode": "ref_6", "lightning_bolt": "ref_7", "rose_seed": "ref_8",
+        "rose_seed_2?": "ref_9", "chilled": "ref_10",
+    },
+}
+_ALIAS_OF = {cls: {v: k for k, v in names.items()} for cls, names in ALIASES.items()}
+
+
+def canonical(cls: str, name: str) -> str:
+    """``name`` (a field, maybe with ``[i]`` after it) with a readable alias
+    of class ``cls`` replaced by the positional name it stands for."""
+    base, sep, rest = name.partition("[")
+    return ALIASES.get(cls, {}).get(base, base) + sep + rest
+
+
+def readable(cls: str, name: str) -> str:
+    """The readable alias of positional field ``name``, or ``name``."""
+    return _ALIAS_OF.get(cls, {}).get(name, name)
+
+
+def named(c: EG.Component, name: str) -> Field | None:
+    """``c``'s field ``name``, positional or readable."""
+    want = canonical(c.cls, name)
+    return next((x for x in fields(c) if x.name == want), None)
+
+
 _OBJ_KIND = {"oCEntityCpntValuePicker": "value", "oCEntityCpntPicker": "ref"}
 
 

@@ -469,9 +469,12 @@ class EntityFile:
     def _field(self, comp: str, field: str) -> tuple[EG.Component, EF.Field, int]:
         c = self.component(comp)
         fs = {f.name: f for f in EF.fields(c)}
-        base, _, idx = field.partition("[")
+        base, _, idx = EF.canonical(c.cls, field).partition("[")
         if base not in fs:
-            raise EntityEditError(f"{c.name!r} has no field {base!r}; have {', '.join(fs)}")
+            have = ", ".join(f"{EF.readable(c.cls, n)} ({n})" if EF.readable(c.cls, n) != n
+                             else n for n in fs)
+            raise EntityEditError(f"{c.name!r} has no field {field.partition('[')[0]!r}; "
+                                  f"have {have}")
         f = fs[base]
         if idx:
             f = f.items[int(idx.rstrip("]"))]
@@ -483,7 +486,7 @@ class EntityFile:
         Returns the component, the item and ``n``."""
         base, _, idx = field.partition("[")
         c = self.component(comp)
-        f = next((x for x in EF.fields(c) if x.name == base), None)
+        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
         i, n = (int(x) for x in idx.rstrip("]").split("]["))
         if f is None or not 0 <= i < len(f.items) or f.items[i].kind != "obj":
             raise EntityEditError(f"{field!r}: {c.name!r} has no object entry {i} in {base!r}")
@@ -516,7 +519,7 @@ class EntityFile:
             return struct.unpack_from("<f", self.objects[sub], 4)[0]
         if idx:
             c = self.component(comp)
-            f = next((x for x in EF.fields(c) if x.name == base), None)
+            f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
             if f is not None and f.kind == "obj" and not f.items:
                 return self._get_obj_literal(c, f, int(idx.rstrip("]")), field)
         c, f, at = self._field(comp, field)
@@ -560,7 +563,7 @@ class EntityFile:
             return
         if idx:
             c = self.component(comp)
-            f = next((x for x in EF.fields(c) if x.name == base), None)
+            f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
             if f is not None and f.kind == "obj" and not f.items:
                 if isinstance(value, str):
                     self._set_obj_string(c, f, int(idx.rstrip("]")), value, field)
@@ -773,7 +776,7 @@ class EntityFile:
                           f"{c.name}.{field}")
             return
         c = self.component(comp)
-        fo = next((x for x in EF.fields(c) if x.name == base), None)
+        fo = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
         item, _, nth = idx.partition("][")
         if nth and fo is not None and fo.kind == "obj[]":
             i, n = int(item), int(nth.rstrip("]"))
@@ -1119,7 +1122,7 @@ class EntityFile:
         a true/false read of that component (a debuff's "is it on"). Returns the
         new sub-object's id. Fails closed on a donor that owns sub-objects."""
         c = self.component(owner)
-        f = next((x for x in EF.fields(c) if x.name == list_field), None)
+        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, list_field)), None)
         if f is None:
             raise EntityEditError(f"{owner!r} has no field {list_field!r}")
         pad, tail = id_list_bounds(c, f)
@@ -1143,7 +1146,7 @@ class EntityFile:
         changes. Fails closed on an entry that owns sub-objects, which would be
         left behind unreferenced."""
         c = self.component(owner)
-        f = next((x for x in EF.fields(c) if x.name == list_field), None)
+        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, list_field)), None)
         if f is None:
             raise EntityEditError(f"{owner!r} has no field {list_field!r}")
         pad, tail = id_list_bounds(c, f)
@@ -1165,7 +1168,7 @@ class EntityFile:
         ``switch`` writes) becomes a literal false, whatever it read before.
         Removing the entry instead would orphan its sub-object. Returns the id."""
         c = self.component(owner)
-        f = next((x for x in EF.fields(c) if x.name == list_field), None)
+        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, list_field)), None)
         if f is None:
             raise EntityEditError(f"{owner!r} has no field {list_field!r}")
         pad, tail = id_list_bounds(c, f)
