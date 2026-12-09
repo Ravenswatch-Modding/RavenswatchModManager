@@ -14,3 +14,10 @@ def test_every_entry_is_well_formed_and_unique():
         assert r["status"] in ("seen", "unplayed") and r["source"], r
         if r["status"] == "seen":
             assert re.fullmatch(r"\d{4}-\d\d-\d\d", r.get("as_of", "")), r
+
+
+def test_unplayed_keys_are_dotted_paths():
+    for r in json.loads(DATA.read_text(encoding="utf-8"))["features"]:
+        for k in r.get("keys", []):
+            assert r["status"] == "unplayed", r
+            assert re.fullmatch(r"[a-z_*]+(\[\])?(\.[a-z_*]+(\[\])?)*", k), r

@@ -391,6 +391,9 @@ def lint_one(entry: Path, *, translations: bool = False,
                            mod_root=entry, mod_id=m.get("id") or entry.name)
     errs += ce
     warns += cw
+    fe, fw = _lint_frame(entry.name, t.get("content", []) or [])
+    errs += fe
+    warns += fw
     if content:
         errs += _lint_emit(entry.name, entry, t.get("content", []) or [],
                            experimental=bool(m.get("experimental", False)),
@@ -770,6 +773,67 @@ def _lint_ability_edits(mod_s: str, where: str, kind: str, block: dict) -> tuple
             print(f"  {_T_FAIL} {mod_s}: {where}.{path}: {e}")
             errs += 1
         warns += _lint_numbered_runs(mod_s, f"{where}.{path}", steps)
+    return errs, warns
+
+
+def _frame_hits(node, path: list[str]):
+    """Yield every value a dotted key path reaches in a manifest table: ``*``
+    is any key, a ``[]`` suffix walks a list (``frame.edits[].lend``)."""
+    if not path:
+        yield node
+        return
+    head, rest = path[0], path[1:]
+    many = head.endswith("[]")
+    key = head[:-2] if many else head
+    keys = list(node) if key == "*" and isinstance(node, dict) else [key]
+    for k in keys:
+        if not isinstance(node, dict) or k not in node:
+            continue
+        child = node[k]
+        for item in (child if many and isinstance(child, list) else [child]):
+            yield from _frame_hits(item, rest)
+
+
+def _lint_frame(modname: str, blocks: list[dict]) -> tuple[int, int]:
+    """A frame hero's table, checked without building it: a key ``frame`` does
+    not take, a ``template`` button key it does not take, and a feature
+    ``data/frame_proof.json`` lists as built but not seen in game (a warning:
+    say so when you report)."""
+    import json
+
+    from rsmm.engine import hero_ability as HA
+    from rsmm.engine.paths import DATA_DIR
+    from rsmm.sdk.kinds import heros
+    errs = warns = 0
+    mod_s = _ST.bold(modname)
+    try:
+        proof = json.loads((DATA_DIR / "frame_proof.json").read_text("utf-8"))
+        unplayed = [r for r in proof["features"] if r["status"] == "unplayed" and r.get("keys")]
+    except (OSError, ValueError, KeyError):
+        unplayed = []        # not in a clone: the registry is not there
+    for n, c in enumerate(blocks, 1):
+        frame = c.get("frame")
+        if c.get("kind") != "hero" or not isinstance(frame, dict):
+            continue
+        where = f"content #{n} (hero {c.get('id')})"
+        bad = sorted(set(frame) - heros._SCRATCH_FIELDS)
+        if bad:
+            print(f"  {_T_FAIL} {mod_s}: {where}: frame has no {', '.join(bad)}; it takes "
+                  f"{', '.join(sorted(heros._SCRATCH_FIELDS))}")
+            errs += 1
+        abilities = frame.get("abilities")
+        for slot, ab in (abilities.items() if isinstance(abilities, dict) else []):
+            extra = sorted(set(ab) - HA.TEMPLATE_KEYS) if isinstance(ab, dict) \
+                and ab.get("template") is not None else []
+            if extra:
+                print(f"  {_T_FAIL} {mod_s}: {where}: abilities.{slot} is a template button; "
+                      f"it takes {', '.join(sorted(HA.TEMPLATE_KEYS))}, not {', '.join(extra)}")
+                errs += 1
+        for r in unplayed:
+            if any(next(_frame_hits(c, k.split(".")), None) is not None for k in r["keys"]):
+                print(f"  {_T_WARN} {mod_s}: {where}: {r['feature']} is built but not seen in "
+                      f"game ({r['source']}); say so in your report")
+                warns += 1
     return errs, warns
 
 

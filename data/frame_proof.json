@@ -1,5 +1,5 @@
 {
- "_about": "What frame-hero features were seen working in game, and what is built but unplayed. Source of truth for agents; keep it in step with the docs. status: seen | unplayed. Add as_of (YYYY-MM-DD) when a feature moves to seen.",
+ "_about": "What frame-hero features were seen working in game, and what is built but unplayed. Source of truth for agents; keep it in step with the docs. status: seen | unplayed. Add as_of (YYYY-MM-DD) when a feature moves to seen. keys: manifest paths (frame.edits[].lend; * any key, [] a list) that make `rsmm lint` warn while the feature is unplayed.",
  "features": [
   {
    "feature": "hero select registration and run start",
@@ -104,7 +104,10 @@
   {
    "feature": "release stun disarm",
    "status": "unplayed",
-   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md"
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md",
+   "keys": [
+    "frame.abilities.*.release"
+   ]
   },
   {
    "feature": "lent button waiting on press/release in the attack slot",
@@ -119,7 +122,10 @@
   {
    "feature": "frame.edits lend",
    "status": "unplayed",
-   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md"
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md",
+   "keys": [
+    "frame.edits[].lend"
+   ]
   },
   {
    "feature": "custom statuses on hits",
@@ -129,19 +135,10 @@
   {
    "feature": "Carmilla-donor frame.resources life-bar gauge",
    "status": "unplayed",
-   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md"
-  },
-  {
-   "feature": "omit on template and lend",
-   "status": "unplayed",
-   "source": "PR #610",
-   "note": "anim may leave a button waiting on a clip that never ends"
-  },
-  {
-   "feature": "lend inside frame.entities",
-   "status": "unplayed",
-   "source": "PR #611",
-   "note": "source entity must inherit Character_Common"
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md",
+   "keys": [
+    "frame.resources"
+   ]
   }
  ]
 }
