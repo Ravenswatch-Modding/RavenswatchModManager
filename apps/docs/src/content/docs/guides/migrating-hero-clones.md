@@ -170,6 +170,13 @@ dash = "none"
 - **Preloading extra shipped assets (`borrow`) and swapping arbitrary strings (`references`):** A frame hero automatically builds its preload cache from every asset its entities, `frame.edits`, and `frame.entities` reference; use `set` / `set_effect` in `frame.edits` instead of `references`.
 - **`outfits` with custom meshes, `transform`, `placeholder`, `hide`:** If your clone mod relies on these today, keep it on `base` until their frame counterparts are added (or split alternate-rig outfits to shipped-skin `frame.skins`).
 
+## What the build catches in a migration
+
+- **A lent button's talent operands.** A lent value operation drops each operand that read a talent of the donor's, so the result is what the donor's is without that talent. Before, the operand became 0 and a product of it (Beowulf's "Primary Ability Damage Multiplier Operation") was 0.
+- **Reads of the donor hero in `frame.entities`.** An entity copied from a donor's spawn (Beowulf's Shockwave) still reads parts of the donor hero, which is not its owner, so it reads nothing. The build prints a warning for each such read. Read the number from your hero with an `owner_read` step in that entity's `edits`.
+- **Links into the hero's own entities.** The build's wiring check now covers `frame.entities` and `projectiles`. A spawner value or a read whose link no longer matches the entity, for example after its GUIDs were restamped, fails the build.
+- **`swap_ref` on an effect override.** A hero's effect selectors (Beowulf's "Secondary Ability Wind Fx Selector") override parts of its `_FX` file, and its states link the `_FX` part. `swap_ref` with `node` naming the override now moves those links too.
+
 ## Where to go next
 
 - [Updating existing frame heroes](/guides/frame-hero-compatibility/) — compatibility changes for heroes already written with `frame`.

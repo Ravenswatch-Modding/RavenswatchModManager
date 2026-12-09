@@ -671,9 +671,9 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
             elif op == "swap_ref":
                 if not step.get("node") or not step.get("to"):
                     raise AbilityEditError("swap_ref needs node = <old part> and to = <new part>")
-                old = _source(ef, step, read).component(str(step["node"])).guid
-                ef.swap_refs(str(step["swap_ref"]), old, str(step["to"]),
-                             subobjects=True, cross_kind=True)
+                for old in _swap_node(ef, step, read):
+                    ef.swap_refs(str(step["swap_ref"]), old, str(step["to"]),
+                                 subobjects=True, cross_kind=True)
             elif op == "append_operand":
                 if not step.get("to"):
                     raise AbilityEditError("append_operand needs to = <part>")
@@ -1091,6 +1091,31 @@ def _add_status(ef: EntityFile, step: dict, seed: str) -> None:
         TS.add_status(ef, donor, donor_raw, damage=dmg, status=status,
                       switch=str(step["switch"]), talent=str(step["talent"]), seed=seed,
                       duration=step.get("duration"), amount=step.get("amount"))
+
+
+def _swap_node(ef: EntityFile, step: dict, read) -> list[bytes]:
+    """The GUIDs a link to ``swap_ref``'s ``node`` may carry: its own and, for
+    an override, the GUID of the part it overrides, which is what shipped
+    links name (#577: Beowulf's "Secondary Ability Wind Fx Selector"
+    overrides Hero_Beowulf_FX's, and his states link to that one). A part only
+    the hero's ``_FX`` file has gets an error giving the ``from`` to write."""
+    src = _source(ef, step, read)
+    node = str(step["node"])
+    try:
+        c = src.component(node)
+        return [c.guid, *([c.override.guid] if c.override is not None
+                          and any(c.override.guid) else [])]
+    except EntityEditError:
+        if src is ef or not src.name.startswith("Hero_"):
+            raise
+        fx_ref = f"Heroes\\{src.name}\\{src.name}_FX.entity.ot"
+        raw = read(fx_ref)
+        if raw is not None and any(c.name == node for c in EntityFile(
+                raw, f"{src.name}_FX").graph().components):
+            raise AbilityEditError(
+                f"swap_ref: {node!r} is in {src.name}_FX, not {src.name}: write "
+                f"from = \"Heroes/{src.name}/{src.name}_FX\"") from None
+        raise
 
 
 def _source(ef: EntityFile, step: dict, read) -> EntityFile:

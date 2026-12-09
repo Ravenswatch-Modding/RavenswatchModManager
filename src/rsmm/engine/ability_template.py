@@ -610,9 +610,84 @@ def _alt(name: str, path: str, bases: _Bases) -> tuple[bytes, str] | None:
     return None
 
 
+#: The class of a value operation's node: in the part itself and in the
+#: nested nodes it owns as sub-objects.
+_NODE = "oCEntityCpntNodeSettings"
+
+
+def _drop_operand(ef: EntityFile, c: EG.Component, pk: _Pick) -> bool:
+    """Remove the operand that ``pk`` reads from its value operation node, when
+    the node has others. Left as its own number (0), a cut operand of a
+    product made the whole product 0: Beowulf's lent "Primary Ability Damage
+    Multiplier Operation" (#577) reads its talents directly and through a
+    nested node. Dropped, it changes nothing whether the node sums, multiplies
+    or subtracts it, as the game reads an absent talent."""
+    if not c.cls.endswith("ValueOperationsSettings"):
+        return False
+    p = ef.objects[pk.obj]
+    classes = [x.name for x in ef.cf.classes]
+    if pk.obj == c.index - 1:
+        toks = EG.tokens(c)
+        node = next((x for x in toks if x.kind == "object" and x.text == _NODE), None)
+        if node is None:
+            return False
+        count_at = _body_at(ef, c) + node.offset + 12      # after BEGIN, class, op id
+        tail = _E                                           # then the node's own end
+    else:
+        # a nested node, a sub-object: u32 class, u32 op id, u32 count, operands
+        ci = struct.unpack_from("<I", p, 0)[0] if len(p) >= 12 else -1
+        if not 0 <= ci < len(classes) or classes[ci] != _NODE:
+            return False
+        count_at, tail = 8, b""
+    count = struct.unpack_from("<I", p, count_at)[0]
+    if count < 2:
+        return False
+    spans = _operand_spans(p, count_at + 4, count)
+    if spans is None or bytes(p[spans[-1][1]:spans[-1][1] + len(tail)]) != tail \
+            or (not tail and spans[-1][1] != len(p)):
+        return False
+    hit = next(((a, b) for a, b in spans if a <= pk.a < b), None)
+    # only an operand read through its picker (no nested node of its own)
+    if hit is None or struct.unpack_from("<i", p, hit[0] + 4)[0] != -1:
+        return False
+    del p[hit[0]:hit[1]]
+    struct.pack_into("<I", p, count_at, count - 1)
+    return True
+
+
+def _operand_spans(p: bytearray, at: int, count: int) -> list[tuple[int, int]] | None:
+    """``count`` operands from ``at``: each u32, i32 nested node id (-1: none),
+    then a value picker object, BEGIN to its matching END."""
+    spans = []
+    for _ in range(count):
+        if bytes(p[at + 8:at + 12]) != _B:
+            return None
+        depth, i = 0, at + 8
+        while i < len(p):
+            mark = bytes(p[i:i + 4])
+            if mark == _B:
+                depth += 1
+                i += 8                                      # BEGIN + class
+                continue
+            if mark == _E:
+                depth -= 1
+                i += 4
+                if depth == 0:
+                    break
+                continue
+            i += 1
+        else:
+            return None
+        spans.append((at, i))
+        at = i
+    return spans
+
+
 def _cut(ef: EntityFile, c: EG.Component, pk: _Pick, sink: str, bloc: bool) -> None:
     buf = ef.objects[pk.obj]
     from . import cooked
+    if _drop_operand(ef, c, pk):
+        return
     if bytes(buf[pk.a - 2:pk.a]) == b"\x01\x00" \
             and bytes(buf[pk.b + 4:pk.b + 8]) == cooked.MARK_BEGIN:
         # a number slot reading a part: back to its own number (the slot is

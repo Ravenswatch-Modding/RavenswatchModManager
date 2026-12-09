@@ -948,6 +948,23 @@ def test_a_frame_hero_holds_no_other_heros_parts(tmp_path):
             "base": "Kintaro", "frame": True, "kit": {"dash": "none"}}), tmp_path / "a2")
 
 
+@needs_corpus
+@needs_install
+def test_an_own_entity_reading_its_donor_hero_is_named(tmp_path, capsys):
+    """Beowulf's Shockwave copied as an entity of a frame hero's own reads its
+    damage multiplier from Hero_Beowulf, which is not its owner, so it reads
+    nothing and dealt no damage (#577). The build names each such read."""
+    frame = {"rig": "Hero_Sun_Wukong", "mesh": "Characters\\Heroes\\Wukong\\Wukong_GEO.fbx",
+             "material": "Characters\\Heroes\\Wukong\\Textures\\M_Wukong.mat.ot",
+             "talents": [{"name": "Attack One", "title": "One"}],
+             "entities": {"Wave": {"from": "Heroes/Hero_Beowulf/Hero_Beowulf_Shockwave"}}}
+    heros.emit("m", ContentDef(kind="hero", id="Wave", fields={"name": "Wave", "frame": frame}),
+               tmp_path / "assets")
+    err = capsys.readouterr().err
+    assert "Owner Damage Multiplier Get Value Store reads" in err
+    assert "owner_read" in err
+
+
 def _puss(tmp_path, abilities, weapon="Romeo"):
     """The Puss in Boots mod's shape (built with the editor only, 2026-11-21):
     Wukong rig, a lent hand weapon, lent buttons."""

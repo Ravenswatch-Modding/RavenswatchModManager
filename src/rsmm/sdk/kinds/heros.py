@@ -2858,14 +2858,22 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     put(RC.cache_path_for(_rel(hid)), RC.render(sorted(lines)))
     for ref in (skin_ref, lowres_ref, *alternate_refs):
         put(RC.cache_path_for(H.entity_rel(ref)), RC.render(sorted(lines - {_self_line(hid)})))
+    # Its own entities too (`frame.entities`, `projectiles`): a hero's spawner
+    # value naming one of them binds in it, and a read in one names its owner.
+    # Left out, links restamping moved passed unseen (#577).
+    own_copies = {ref: _EA.group_class_runs(blob) for ref, blob in own_projectiles.items()}
+    own_origins = {ref: PC.restamp_entity_guids(src, H.entity_rel(ref))
+                   for _eid, _stem, src, ref in unchecked}
     _check_scratch(hid, entities, app, H.Alias(alias, scope, main_ref), lines,
-                   copy_blobs, copy_origins)
+                   {**copy_blobs, **own_copies}, {**copy_origins, **own_origins},
+                   warn_reads=set(own_origins))
     return written
 
 
 def _check_scratch(hid: str, entities: dict[str, bytes], app: str, own_alias,
                    lines: set[str], copies: dict[str, bytes] | None = None,
-                   copy_origins: dict[str, bytes] | None = None) -> None:
+                   copy_origins: dict[str, bytes] | None = None,
+                   warn_reads: set[str] | None = None) -> None:
     """Every file of a hero written from scratch, checked as a whole new file
     (engine/entity_check.py): it holds together, each link reaches a part it
     inherits (through parent paths AND aliases: its FX file reaches Hero_Common
@@ -2911,6 +2919,22 @@ def _check_scratch(hid: str, entities: dict[str, bytes], app: str, own_alias,
                 print(f"warning: hero {hid}: {stem}: {i.where}: {i.message}", file=sys.stderr)
         for c in EG.parse(blob, stem).components:
             if c.cls != "oCEntityCpntGetValueSettings" or not c.refs:
+                continue
+            # A read of another hero's part in an entity of its own made from
+            # that hero's spawn: it reads an owner this hero is not, so it reads
+            # nothing. Right for a talent the hero lacks, wrong for a base
+            # number (#577: Beowulf's Shockwave read its damage multiplier
+            # that way and dealt none). Lent copies keep such reads on
+            # purpose, so only the entities a manifest copies are named.
+            foreign = [lit for lit in c.literals if lit.startswith("Heroes\\Hero_")
+                       and lit.endswith(".entity.ot") and lit not in all_files
+                       and "Hero_Common" not in lit]
+            if foreign and ref in (warn_reads or ()) \
+                    and any(r.guid != CK._UNBOUND for r in c.refs):
+                print(f"warning: hero {hid}: {stem}: {c.name} reads {c.refs[0].path} from "
+                      f"{foreign[0]}, which is not this hero, so it reads nothing; "
+                      "if this hero should supply it, read it with an owner_read step",
+                      file=sys.stderr)
                 continue
             targets = [lit for lit in c.literals if lit in all_files]
             if not targets:
