@@ -475,3 +475,21 @@ def test_lent_button_keeps_donor_cooldown_unless_overridden():
 
     assert cd_of({"template": "Beowulf: Defensive"}) == "f32 6"
     assert cd_of({"template": "Beowulf: Defensive", "cooldown": 3}) == "f32 3"
+
+
+@needs_corpus
+def test_the_catalog_says_what_a_button_copies_and_spawns():
+    """Piper's Secondary: its ground zone is a spawned entity (the lend keeps
+    pointing at it), and its own parts include effects, a sound and a clip."""
+    from rsmm.engine import ability_template as AT
+    e = next(x for x in AT.catalog(_read, ["Piper"]) if "Secondary" in x.names)
+    assert any(s.endswith("Hero_Piper_Fortissimo_Zone.entity.ot") for s in e.spawns)
+    assert e.layers["effects"] and e.layers["sounds"] and e.layers["clips"]
+    assert e.parts >= sum(e.layers.values())
+
+
+@needs_corpus
+def test_a_trial_lend_lists_what_the_copy_cuts():
+    from rsmm.cli.cmd_templates import trial_cuts
+    cuts = trial_cuts("Piper", "Secondary")
+    assert cuts and any("Skill Secondary Chill" in c for c in cuts)

@@ -6,7 +6,7 @@ Every `rsmm` subcommand, auto-generated from the dispatch table (`rsmm.cli._disp
 Do not edit by hand — run `rsmm docs-gen` after adding or renaming a subcommand. For task-oriented prose, see the [CLI guide](/reference/cli/).
 :::
 
-**67 commands.**
+**68 commands.**
 
 | Command | Module | Summary |
 |---|---|---|
@@ -16,6 +16,7 @@ Do not edit by hand — run `rsmm docs-gen` after adding or renaming a subcomman
 | `rsmm backend` | `rsmm.cli.cmd_backend` | rsmm backend - point the game at a self-hosted online backend. |
 | `rsmm build` | `rsmm.cli.build` | rsmm build — full pipeline. |
 | `rsmm changelog` | `rsmm.cli.cmd_changelog` | `rsmm changelog` — read the release-notes channel. |
+| `rsmm checklist` | `rsmm.cli.cmd_checklist` | `rsmm checklist <mod>` — what to press in game, and what should happen. |
 | `rsmm cmd` | `rsmm.cli.console_cmd` | rsmm cmd — send /commands to the in-game console runtime. |
 | `rsmm collection` | `rsmm.cli.cmd_collection` | rsmm collection <subcommand> — manage mod collections. |
 | `rsmm compat` | `rsmm.cli.compat` | Manifest compatibility graph. |

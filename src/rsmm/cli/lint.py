@@ -794,6 +794,20 @@ def _frame_hits(node, path: list[str]):
             yield from _frame_hits(item, rest)
 
 
+def unplayed_in(block: dict) -> list[dict]:
+    """The ``data/frame_proof.json`` features a content block uses that are
+    built but not seen in game (none outside a clone: the file is not there)."""
+    import json
+
+    from rsmm.engine.paths import DATA_DIR
+    try:
+        rows = json.loads((DATA_DIR / "frame_proof.json").read_text("utf-8"))["features"]
+    except (OSError, ValueError, KeyError):
+        return []
+    return [r for r in rows if r["status"] == "unplayed" and any(
+        next(_frame_hits(block, k.split(".")), None) is not None for k in r.get("keys", []))]
+
+
 def _lint_frame(modname: str, blocks: list[dict]) -> tuple[int, int]:
     """A frame hero's table, checked without building it: a key ``frame`` does
     not take, a ``template`` button key it does not take, and a feature
@@ -803,18 +817,10 @@ def _lint_frame(modname: str, blocks: list[dict]) -> tuple[int, int]:
               if c.get("kind") == "hero" and isinstance(c.get("frame"), dict)]
     if not heroes:
         return 0, 0
-    import json
-
     from rsmm.engine import hero_ability as HA
-    from rsmm.engine.paths import DATA_DIR
     from rsmm.sdk.kinds import heros
     errs = warns = 0
     mod_s = _ST.bold(modname)
-    try:
-        proof = json.loads((DATA_DIR / "frame_proof.json").read_text("utf-8"))
-        unplayed = [r for r in proof["features"] if r["status"] == "unplayed" and r.get("keys")]
-    except (OSError, ValueError, KeyError):
-        unplayed = []        # not in a clone: the registry is not there
     for n, c in heroes:
         frame = c["frame"]
         where = f"content #{n} (hero {c.get('id')})"
@@ -831,11 +837,10 @@ def _lint_frame(modname: str, blocks: list[dict]) -> tuple[int, int]:
                 print(f"  {_T_FAIL} {mod_s}: {where}: abilities.{slot} is a template button; "
                       f"it takes {', '.join(sorted(HA.TEMPLATE_KEYS))}, not {', '.join(extra)}")
                 errs += 1
-        for r in unplayed:
-            if any(next(_frame_hits(c, k.split(".")), None) is not None for k in r["keys"]):
-                print(f"  {_T_WARN} {mod_s}: {where}: {r['feature']} is built but not seen in "
-                      f"game ({r['source']}); say so in your report")
-                warns += 1
+        for r in unplayed_in(c):
+            print(f"  {_T_WARN} {mod_s}: {where}: {r['feature']} is built but not seen in "
+                  f"game ({r['source']}); say so in your report")
+            warns += 1
     return errs, warns
 
 

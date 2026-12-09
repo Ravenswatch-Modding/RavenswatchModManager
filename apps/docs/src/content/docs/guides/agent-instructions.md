@@ -255,6 +255,7 @@ rsmm lint <id> --content  # also builds the [[content]] blocks: bad values and u
 rsmm diff <id>       # what it changes, and what it overlaps
 rsmm apply           # install every enabled mod
 rsmm entity-graph --mod <id> [<entity>]  # after apply: what the mod built (parts, links), not the donor
+rsmm checklist <id>  # what to press in game and what should happen: hand this to the player
 rsmm install-loader  # Lua mods only; needed again after a restore
 rsmm run             # start the game
 rsmm log -n 80       # look for "init failed" and "[lua] <id>"
@@ -267,6 +268,8 @@ rsmm restore --all   # undo everything
 - Plain `rsmm lint` checks the manifest's shape and, for a frame hero, the keys `frame` and a `template` button take. It warns when you use a feature `data/frame_proof.json` marks as built but not seen in game. It does not build the block, so a bad value deeper in `frame` passes. Add `--content` to build the content in a scratch copy and report what `apply` would reject, including links the hero can't reach (slower on a cold cache).
 - In a clone, `data/frame_proof.json` lists which frame-hero features were seen in game and which are built but unplayed. `rsmm lint` warns on the unplayed ones a manifest uses. Say in your report which unplayed features you relied on.
 - `rsmm entity-graph --mod <id>` lists the entities the mod built, and with an entity name and `--group` shows its parts and links. Use it to confirm a `template`, `lend` or `omit` copied what you meant before asking the author to play.
+- Before you lend a button, `rsmm templates <Hero> --button <B>` shows what it copies (effects, sounds, clips) and which separate entities it spawns. A spawned entity (a zone, a projectile) keeps its own look and sound whatever you do to the button. Add `--cuts` to see which links a lend drops: a `Skill ...` group is a donor talent and is expected; anything else is behaviour the lent button loses, the first place to look when it misbehaves.
+- `rsmm checklist <id>` writes the in-game test plan from the manifest: each button's source, the clip it plays, what it shows, and which features are unproven. Give it to the player instead of writing your own, and add what it can't know.
 - Lint passing means the mod is well formed. It doesn't mean it works. Only the game shows that, and the author is usually the one playing, so tell them exactly what to do in game and what they should see.
 - Report honestly: say what was linted, what was seen in game and by whom, and what is untested.
 - Before explaining a bug, settle what the author actually saw. Ask one question if the report could mean two things.

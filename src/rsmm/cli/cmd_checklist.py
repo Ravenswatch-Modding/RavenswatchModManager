@@ -1,0 +1,147 @@
+"""`rsmm checklist <mod>` — what to press in game, and what should happen.
+
+Written from the manifest (and, for a lent button, the shipped button it
+copies), so an author or agent can hand the player an exact test plan
+instead of guessing what a build will look like:
+
+    rsmm checklist my-hero
+
+Each frame hero button gets a line on where it comes from, what it plays
+and shows, and what to check. A feature ``data/frame_proof.json`` marks as
+built but not seen in game is named, so the report says what is unproven.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+_SLOTS = ("attack", "power", "special", "defense", "trait", "ultimate", "ultimate2", "dash")
+
+
+def _stem(ref: str) -> str:
+    return ref.replace("/", "\\").rsplit("\\", 1)[-1].removesuffix(".entity.ot")
+
+
+def _template_lines(ab: dict, catalog, cuts=None) -> list[str]:
+    spec = str(ab["template"])
+    hero, _, button = (x.strip() for x in spec.partition(":"))
+    try:
+        entry = next((e for e in catalog(hero.removeprefix("Hero_")) if button in e.names), None)
+    except Exception:  # noqa: BLE001 - no game data: say what the manifest says
+        entry = None
+    out = [f"lent from {spec}"]
+    if entry is None:
+        return [*out, "(no game data here to say more about the donor button)"]
+    if ab.get("clips"):
+        out.append("plays " + ", ".join(_stem(v) for v in ab["clips"].values()))
+    elif entry.clips:
+        out.append(f"plays the donor's clip {_stem(entry.clips[0])}: on another rig it can "
+                   "slide or look like a different move (remap it with `clips`)")
+    omit = ab.get("omit") or []
+    if omit:
+        names = {"vfx": "effects", "sfx": "sounds", "anim": "animation clips"}
+        gone = ", ".join(names.get(k, k) for k in omit)
+        out.append(f"omit = {list(omit)}: the cast's own {gone} should be gone")
+    for s in entry.spawns:
+        out.append(f"shows {_stem(s)}: a separate entity, its own look and sound stay"
+                   + (" (omit does not reach it)" if omit else ""))
+    lost = [w.split(":")[0] for w, _ in (cuts(hero.removeprefix("Hero_"), entry.button)
+                                         if cuts else []) if not w.startswith("Skill ")]
+    if lost:
+        out.append(f"loses donor-only parts it used ({', '.join(lost)}): if it misbehaves, "
+                   "start there (rsmm templates ... --cuts)")
+    return out
+
+
+def _own_lines(ab: dict) -> list[str]:
+    out = []
+    if ab.get("clip"):
+        out.append(f"plays {_stem(str(ab['clip']))}")
+    for st in ab.get("combo") or []:
+        out.append(f"combo step {_stem(str(st.get('clip', '?')))}")
+    for h in ab.get("hits") or []:
+        bits = [f"at {h.get('at')} s", f"radius {h.get('radius', 3)}",
+                f"damage {h.get('damage', 100)}%"]
+        kb = h.get("knockback")
+        if kb:
+            bits.append("pulls enemies in" if kb < 0 else f"knockback {kb}")
+        bits += [f"{k} {h[k]}" for k in ("stun", "stagger", "status") if h.get(k)]
+        out.append("hit " + ", ".join(bits))
+    if ab.get("steps"):
+        out.append(f"{len(ab['steps'])} step(s): watch each one fire")
+    return out
+
+
+def checklist(blocks: list[dict], catalog, unplayed, cuts=None) -> list[str]:
+    lines: list[str] = []
+    for c in blocks:
+        frame = c.get("frame")
+        if c.get("kind") != "hero" or not isinstance(frame, dict):
+            if c.get("kind"):
+                lines.append(f"{c['kind']} {c.get('id', '')}: check it in game as its "
+                             "kind's guide says")
+            continue
+        lines.append(f"Hero {c.get('name') or c.get('id')}: pick it on the hero select "
+                     "screen and start a run")
+        abilities = frame.get("abilities") or {}
+        for slot in sorted(abilities, key=lambda s: _SLOTS.index(s) if s in _SLOTS else 99):
+            ab = abilities[slot]
+            if not isinstance(ab, dict):
+                lines.append(f"  {slot.upper()}: {ab}")
+                continue
+            lines.append(f"  {slot.upper()} ({ab.get('name') or ab.get('template') or slot}):")
+            body = _template_lines(ab, catalog, cuts) if ab.get("template") else _own_lines(ab)
+            lines += [f"    - {x}" for x in body]
+            lines.append("    - check: it ends, you can move again, its cooldown shows")
+        raw = json.dumps(frame)
+        for eid in frame.get("entities") or {}:
+            lines.append(f"  entity {eid}: spawned by a button above; watch for it"
+                         if f"own:{eid}" in raw else
+                         f"  entity {eid}: nothing spawns it, so there is nothing to see; "
+                         "it only has to build and apply")
+        for r in unplayed(c):
+            lines.append(f"  unproven: {r['feature']} ({r['source']}): report exactly "
+                         "what you see")
+    return lines
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="rsmm checklist", description=__doc__.split("\n\n")[0])
+    ap.add_argument("mod", help="a mod under mods/")
+    args = ap.parse_args(argv)
+
+    from rsmm.cli import lint
+    from rsmm.cli._suggest import UnknownMod, resolve_mod
+    from rsmm.cli.apply_mods import Mod
+    from rsmm.cli.cmd_templates import _read
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine.paths import mods_dir
+    try:
+        mod = Mod(mods_dir() / resolve_mod(args.mod, mods_dir()))
+    except (UnknownMod, FileNotFoundError, ValueError) as e:
+        print(e, file=sys.stderr)
+        return 1
+    cache: dict[str, list] = {}
+
+    def catalog(hero: str):
+        if hero not in cache:
+            cache[hero] = AT.catalog(_read, [hero])
+        return cache[hero]
+
+    from rsmm.cli.cmd_templates import _cut_groups, trial_cuts
+
+    def cuts(hero: str, button: str):
+        try:
+            return _cut_groups(trial_cuts(hero, button))
+        except AT.TemplateError:
+            return []
+
+    print("\n".join(checklist(mod.content_blocks, catalog, lint.unplayed_in, cuts)
+                    or ["no [[content]] to check in game"]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
