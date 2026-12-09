@@ -799,6 +799,10 @@ def _lint_frame(modname: str, blocks: list[dict]) -> tuple[int, int]:
     not take, a ``template`` button key it does not take, and a feature
     ``data/frame_proof.json`` lists as built but not seen in game (a warning:
     say so when you report)."""
+    heroes = [(n, c) for n, c in enumerate(blocks, 1)
+              if c.get("kind") == "hero" and isinstance(c.get("frame"), dict)]
+    if not heroes:
+        return 0, 0
     import json
 
     from rsmm.engine import hero_ability as HA
@@ -811,10 +815,8 @@ def _lint_frame(modname: str, blocks: list[dict]) -> tuple[int, int]:
         unplayed = [r for r in proof["features"] if r["status"] == "unplayed" and r.get("keys")]
     except (OSError, ValueError, KeyError):
         unplayed = []        # not in a clone: the registry is not there
-    for n, c in enumerate(blocks, 1):
-        frame = c.get("frame")
-        if c.get("kind") != "hero" or not isinstance(frame, dict):
-            continue
+    for n, c in heroes:
+        frame = c["frame"]
         where = f"content #{n} (hero {c.get('id')})"
         bad = sorted(set(frame) - heros._SCRATCH_FIELDS)
         if bad:

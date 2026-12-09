@@ -162,7 +162,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...] = (
     )),
     ("authoring", (
         ("new",      "<id>",                       "scaffold mods/<id>/"),
-        ("lint",     "[<id>]",                     "validate manifests + asset paths"),
+        ("lint",     "[<id>] [--content]",         "validate manifests + asset paths"),
         ("test",     "[<id>] [--record]",          "diff build.py output vs checked-in fixture"),
         ("compat",   "",                           "analyze requires/conflicts/replaces graph"),
         ("diff",     "<id> [--all] [--json]",      "game files a mod changes + overlaps"),
@@ -202,7 +202,8 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...] = (
         ("export-character", "<hero> [-o out.glb]", "rigged mesh + animations for Blender"),
         ("export-model", "<name|glob> | --all [-o dir]", "any 3D model as glTF"),
         ("import-character", "<edited.glb> --mod <id>", "edited clips + body back into a mod"),
-        ("entity-graph", "<hero|entity> [--group G]", "an entity's components and links"),
+        ("entity-graph", "<hero|entity> | --mod <id> [<entity>] [--group G]",
+                         "an entity's components and links (--mod: what a mod built)"),
         ("unify",    "",                           "normalize an asset tree"),
         ("decode",   "<cooked-file>",              "dump oCTextSaver structure"),
         ("symbols",  "<gen|list|audit|events|…>",  "the engine symbol map"),
