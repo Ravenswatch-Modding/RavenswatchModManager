@@ -129,6 +129,24 @@ Aim for mods that feel built into the game: its own menus, key bindings and even
 
 Ship only files the author made or changed. `rsmm pack` refuses unmodified game files, and mods that unlock paid content (DLC heroes, outfits) are not accepted.
 
+### A new hero
+
+Start from a complete hero, not an empty `frame`:
+
+```sh
+rsmm new <id> --kind hero --base Kintaro --name "Jack"
+```
+
+That writes a hero of its own on the body of the hero you name: its clips as the mod's own files, button and talent icons, 22 talents, 7 memoir pages, and a hit on each button. It builds and applies as it stands. Then change it one part at a time, and run `rsmm lint <id> --content` after each change, so a refusal points at the part you just changed.
+
+- `rsmm checklist <id>` ends with what still makes it a stand-in: talents that only add a stat, buttons that share a clip, placeholder story text. Work through that list. It is what makes a hero feel like a hero of its own.
+- A hero has 22 talents, as shipped heroes do. You can't add a 23rd. Change what the 22 do.
+- Give each button its own clip. Run `rsmm editor --call GET "/hero/api/clips?mesh=<mesh>"` to list a body's clips.
+- Lending a shipped button (`template`) brings the donor's look and sound with it, and anything it spawns keeps its own. Read `rsmm templates <Hero> --button <B> --cuts` before you choose one.
+- Don't use `base = "<Hero>"` for a new hero. That copies the shipped hero whole and is the older path.
+- A paid DLC hero (Merlin) can't be the body.
+- `rsmm editor --call GET /routes` lists the Hero tab's routes, with what each one takes. `POST /hero/api/build` builds a hero block without saving it.
+
 ## Producers and consumers
 
 This is the idea behind RSMM's design. Use it to decide where each part of a feature goes.

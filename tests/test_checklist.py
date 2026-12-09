@@ -54,3 +54,18 @@ def test_cut_groups_split_talents_from_donor_only_parts():
         "C -> [Ui] Hero_P\\UI\\Bar"]))
     assert got == {"Skill Chill: a donor talent; it won't change this button": 2,
                    "UI: donor-only, the button loses it": 1}
+
+
+def test_thin_spots_name_what_still_feels_like_a_stand_in():
+    stat = {"add_stats": [{"stat": "Armour", "values": [1, 2, 3, 4]}]}
+    hero = {"kind": "hero", "id": "H", "memoirs": [{"text": "Write your hero's story here."}],
+            "frame": {"talents": [stat, stat, {"actions": [{"on": "power"}]}],
+                      "abilities": {"attack": {"combo": [{"clip": "X\\\\A_Hit.fbx"}]},
+                                    "trait": {"clip": "X\\\\A_Hit.fbx"}}}}
+    out = "\n".join(CL.thin_spots(hero))
+    assert "2 of 3 talents only add a stat" in out
+    assert "3 talents; a shipped hero has 22" in out
+    assert "1 still placeholder" in out
+    assert "attack and trait play the same clip A_Hit.fbx" in out
+    empty = CL.thin_spots({"frame": {}})
+    assert any("0 talents" in x for x in empty) and any("0 page(s)" in x for x in empty)

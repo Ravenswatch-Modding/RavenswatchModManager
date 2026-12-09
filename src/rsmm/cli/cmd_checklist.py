@@ -74,6 +74,42 @@ def _own_lines(ab: dict) -> list[str]:
     return out
 
 
+#: Shipped heroes all carry this many talents and memoir pages.
+_TALENTS, _MEMOIRS = 22, 7
+_PLACEHOLDER = ("write your hero's story", "describe your", "todo", "lorem")
+
+
+def thin_spots(c: dict) -> list[str]:
+    """What still makes a frame hero feel like a stand-in, from its manifest:
+    talents that only add a stat, placeholder story text, buttons sharing one
+    clip, fewer talents or pages than a shipped hero."""
+    frame = c.get("frame") or {}
+    out = []
+    talents = [t for t in frame.get("talents") or [] if isinstance(t, dict)]
+    flat = [t for t in talents if t.get("add_stats") and not t.get("actions")]
+    if talents and len(flat) * 2 > len(talents):
+        out.append(f"{len(flat)} of {len(talents)} talents only add a stat: give the "
+                   "signature ones an effect (`actions`: a hit, a status, a summon on a button)")
+    if len(talents) < _TALENTS:
+        out.append(f"{len(talents)} talents; a shipped hero has {_TALENTS}")
+    pages = [m for m in c.get("memoirs") or [] if isinstance(m, dict)]
+    stub = [m for m in pages if any(p in str(m.get("text", "")).lower() for p in _PLACEHOLDER)]
+    if stub or len(pages) < _MEMOIRS:
+        out.append(f"memoirs: {len(pages)} page(s), {len(stub)} still placeholder text; "
+                   f"a shipped hero has {_MEMOIRS} written pages")
+    by_clip: dict[str, list[str]] = {}
+    for slot, ab in (frame.get("abilities") or {}).items():
+        if isinstance(ab, dict):
+            for clip in [ab.get("clip"), *[st.get("clip") for st in ab.get("combo") or []]]:
+                if clip:
+                    by_clip.setdefault(_stem(str(clip)), []).append(slot)
+    for clip, slots in by_clip.items():
+        if len(set(slots)) > 1:
+            out.append(f"{' and '.join(sorted(set(slots)))} play the same clip {clip}: "
+                       "give each button a move of its own")
+    return out
+
+
 def checklist(blocks: list[dict], catalog, unplayed, cuts=None) -> list[str]:
     lines: list[str] = []
     for c in blocks:
@@ -104,6 +140,10 @@ def checklist(blocks: list[dict], catalog, unplayed, cuts=None) -> list[str]:
         for r in unplayed(c):
             lines.append(f"  unproven: {r['feature']} ({r['source']}): report exactly "
                          "what you see")
+        thin = thin_spots(c)
+        if thin:
+            lines.append("  still a stand-in (works, but won't feel like a hero of its own):")
+            lines += [f"    - {x}" for x in thin]
     return lines
 
 
