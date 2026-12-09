@@ -2012,6 +2012,12 @@ steps = [ { summon = "Enemies/Wolves/Standard_Wolf_Dire", lifetime = 20, burst =
 It gets identities of its own and is preloaded with the hero, with whatever
 its edits brought in.
 
+Don't give one a `Remote Damage Owner` of its own (a `clone` from
+`Character_Common`). That part owns the Bleed, Burn and Poison it deals. When
+the entity despawns, enemies it hit still point at it, and the next such hit
+on them crashes the game. No shipped bomb, projectile or zone has one; the
+damage over time belongs to the hero. The build warns when one does.
+
 `[content.frame] edits = [ ... ]` runs the same edit steps on the hero's own
 main entity once it is built: copy a part from a shipped hero, override a
 part of the shared base (`override` + `from = "Character_Common/Character_Common"`),
