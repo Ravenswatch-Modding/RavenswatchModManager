@@ -693,7 +693,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 else:
                     steps.append({"set": f"{nd}.obj_4[3]", "value": float(offsets[n_shot])})
             if block.get("speed") is not None:
-                steps.append({"set": f"{sp}.speed?", "value": float(block["speed"])})
+                steps.append({"set": f"{sp}.launch_speed", "value": float(block["speed"])})
             if _is_projectile(ent):
                 for key, (target, _, _, scale) in PROJ_VALUES.items():
                     if block.get(key) is not None:
@@ -773,7 +773,7 @@ def _inherits(ent: str, needle: bytes) -> bool:
 def _obj_ref_slots(c: EG.Component, fld: str) -> list[str]:
     """Every link slot of an object field, empty ones (``"(none)"``) included,
     in the order ``link Part.fld[n]`` numbers them."""
-    f = next((x for x in EF.fields(c) if x.name == fld), None)
+    f = EF.named(c, fld)
     if f is None:
         return []
     sub = EG.Component(0, c.cls, "", "", b"", None,
@@ -783,7 +783,7 @@ def _obj_ref_slots(c: EG.Component, fld: str) -> list[str]:
 
 def _obj_refs(c: EG.Component, fld: str) -> list[str]:
     """The names an object field's links point at, in order."""
-    f = next((x for x in EF.fields(c) if x.name == fld), None)
+    f = EF.named(c, fld)
     return re.findall(r"<- \[[^\]]+\] ([^<']+?)(?=\s+<-|\s+'|$)", f.text) if f else []
 
 
@@ -1205,11 +1205,27 @@ def _pets(spec, g: EG.EntityGraph, alt: tuple[str, ...], ctx: _Ctx,
               {"add_link": f"{trigger}.activates", "to": "Kit Pet Centre"},
               {"add_link": f"{trigger}.activates", "to": "Kit Pet Attack Order"}]
     if talent is not None and not upgrade:
-        # The button keeps its ability (and its own end); the talent holds off
-        # what the slot block added to it. Without the talent the order goes
-        # to no pet, which does nothing.
+        # The button keeps its ability (and its own end); what the slot block
+        # added to it (Pam's summon) runs only until the talent is picked:
+        # each press restarts a tester of the talent's state (off, then on: a
+        # tester tests when switched on), and only its false side runs them.
+        # Without the talent the order goes to no pet, which does nothing.
+        # (This once sat in the talent's On Exit Activate list, then named
+        # disables_while_active?, which never ran while the talent was owned.)
         built = [s["to"] for s in earlier if s.get("add_link") == f"{trigger}.activates"]
-        steps += [{"add_link": f"{talent}.disables_while_active?", "to": b} for b in built]
+        gate, press = "Kit Pet Summon Gate", "Kit Pet Summon Press"
+        steps += [{"clone": ["Teleport Out From Deathdoor Or Regular Tester"],
+                   "from": "Hero_Common",
+                   "rename": {"Teleport Out From Deathdoor Or Regular Tester": gate}},
+                  {"link": f"{gate}.test", "to": str(talent)},
+                  {"link": f"{gate}.on_true", "to": ""},
+                  _trigger_step(_empty_event(g), press),
+                  {"link": f"{gate}.on_false", "to": press},
+                  {"add_link": f"{trigger}.on_enter_deactivate", "to": gate},
+                  {"add_link": f"{trigger}.activates", "to": gate}]
+        for b in built:
+            steps += [{"remove_link": f"{trigger}.activates", "to": b},
+                      {"add_link": f"{press}.activates", "to": b}]
     elif spec.get("keep_ability"):
         # Caller keeps the button's authored ability (clip, end timer, moving
         # split) instead of stripping it for a bare Kit Pet Order Timer.
@@ -1290,7 +1306,7 @@ def _take_button(trigger: str, button: str, g: EG.EntityGraph,
         raise KitError(f"kit pets: this base has no timer to end the {button} order with")
     end, tm = f"{tag} End", f"{tag} Timer"
     steps += [_trigger_step(empty, end),
-              {"add_link": f"{end}.deactivates?", "to": trigger},
+              {"add_link": f"{end}.on_enter_deactivate", "to": trigger},
               {"clone": [timer.name], "rename": {timer.name: tm}},
               {"set": f"{tm}.duration", "value": hold},
               {"link": f"{tm}.on_tick", "to": ""},
@@ -1324,7 +1340,7 @@ def _recall(g: EG.EntityGraph) -> tuple[str, list[dict]]:
     if combat is None:
         combat = "Child State Can Fight"
         steps.append({"override": combat, "from": "Character_Common/Character_Common"})
-    steps.append({"add_link": f"{combat}.disables_while_active?", "to": "Kit Pet Recall Order"})
+    steps.append({"add_link": f"{combat}.on_exit_activate", "to": "Kit Pet Recall Order"})
     return combat, steps
 
 
@@ -1403,7 +1419,7 @@ def _counter(g: EG.EntityGraph, start: str) -> list[dict]:
     if timer is None:
         raise KitError("kit pets: this base has no timer to count them with")
     steps += [_trigger_step(empty, "Kit Pet Recount"),
-              {"add_link": "Kit Pet Recount.deactivates?", "to": "Kit Pet Alive Listener"},
+              {"add_link": "Kit Pet Recount.on_enter_deactivate", "to": "Kit Pet Alive Listener"},
               {"add_link": "Kit Pet Recount.activates", "to": "Kit Pet Alive Listener"},
               {"clone": [timer.name], "rename": {timer.name: "Kit Pet Recount Timer"}},
               {"set": "Kit Pet Recount Timer.duration", "value": 0.5},
@@ -1668,7 +1684,7 @@ def _tune_attack(out: dict[str, bytes], model_ref: str, attack: str, tuning: tup
     names = [x.name for x in ef.cf.classes]
 
     def ref_name(c, fld: str) -> str | None:
-        f = next((x for x in EF.fields(c) if x.name == fld), None)
+        f = EF.named(c, fld)
         t = (f.text if f else "").split(" <- ")[-1].strip() if f and "<-" in f.text else ""
         return t.rsplit("\\", 1)[-1].strip() if t else None
 
@@ -2001,7 +2017,7 @@ def _summon_end(out: dict[str, bytes], model_ref: str, variant_ref: str, lifetim
         # 2026-11-05).
         ender = [t for t, on in (("Kit Burst Timer", on_hit), ("Kit Life Timer",
                                                                 lifetime is not None)) if on]
-        steps += [{"add_link": "Child Behaviour Dying.deactivates?", "to": t} for t in ender]
+        steps += [{"add_link": "Child Behaviour Dying.on_enter_deactivate", "to": t} for t in ender]
     # NPC_Common's wandering search looks for heroes (the hero layer), and
     # neither Ally_Model nor a pet base overrides it: a summon that went to
     # wander after spawning never found an enemy. Its own copy, flipped below.

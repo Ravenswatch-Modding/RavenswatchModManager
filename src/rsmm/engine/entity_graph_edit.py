@@ -95,6 +95,14 @@ def _text_payload_size(p: bytes | bytearray, at: int) -> int | None:
     return i - at
 
 
+#: A String Format slot's trailing u32, the number format (FUN_1406dbbc0; the
+#: editor's names at 0x140f73ac8, exe 2026-10-12). Ratio is x100 as an int with
+#: no "%" sign; Int truncates (1.9 -> 1), Int up is ceil; nothing rounds to
+#: nearest. 7 is deprecated and acts as 5.
+FORMAT_MODES = ("Raw", "Ratio", "Int", "mm:ss", "hh:mm:ss", "Abs ratio", "Int up",
+                "Abs percent", "%.01f", "%.02f", "At most 1 digit", "At most 2 digits")
+
+
 class EntityEditError(ValueError):
     pass
 
@@ -469,9 +477,12 @@ class EntityFile:
     def _field(self, comp: str, field: str) -> tuple[EG.Component, EF.Field, int]:
         c = self.component(comp)
         fs = {f.name: f for f in EF.fields(c)}
-        base, _, idx = field.partition("[")
+        base, _, idx = EF.canonical(c.cls, field).partition("[")
         if base not in fs:
-            raise EntityEditError(f"{c.name!r} has no field {base!r}; have {', '.join(fs)}")
+            have = ", ".join(f"{EF.readable(c.cls, n)} ({n})" if EF.readable(c.cls, n) != n
+                             else n for n in fs)
+            raise EntityEditError(f"{c.name!r} has no field {field.partition('[')[0]!r}; "
+                                  f"have {have}")
         f = fs[base]
         if idx:
             f = f.items[int(idx.rstrip("]"))]
@@ -483,7 +494,7 @@ class EntityFile:
         Returns the component, the item and ``n``."""
         base, _, idx = field.partition("[")
         c = self.component(comp)
-        f = next((x for x in EF.fields(c) if x.name == base), None)
+        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
         i, n = (int(x) for x in idx.rstrip("]").split("]["))
         if f is None or not 0 <= i < len(f.items) or f.items[i].kind != "obj":
             raise EntityEditError(f"{field!r}: {c.name!r} has no object entry {i} in {base!r}")
@@ -516,7 +527,7 @@ class EntityFile:
             return struct.unpack_from("<f", self.objects[sub], 4)[0]
         if idx:
             c = self.component(comp)
-            f = next((x for x in EF.fields(c) if x.name == base), None)
+            f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
             if f is not None and f.kind == "obj" and not f.items:
                 return self._get_obj_literal(c, f, int(idx.rstrip("]")), field)
         c, f, at = self._field(comp, field)
@@ -560,7 +571,7 @@ class EntityFile:
             return
         if idx:
             c = self.component(comp)
-            f = next((x for x in EF.fields(c) if x.name == base), None)
+            f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
             if f is not None and f.kind == "obj" and not f.items:
                 if isinstance(value, str):
                     self._set_obj_string(c, f, int(idx.rstrip("]")), value, field)
@@ -773,7 +784,7 @@ class EntityFile:
                           f"{c.name}.{field}")
             return
         c = self.component(comp)
-        fo = next((x for x in EF.fields(c) if x.name == base), None)
+        fo = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
         item, _, nth = idx.partition("][")
         if nth and fo is not None and fo.kind == "obj[]":
             i, n = int(item), int(nth.rstrip("]"))
@@ -1119,7 +1130,7 @@ class EntityFile:
         a true/false read of that component (a debuff's "is it on"). Returns the
         new sub-object's id. Fails closed on a donor that owns sub-objects."""
         c = self.component(owner)
-        f = next((x for x in EF.fields(c) if x.name == list_field), None)
+        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, list_field)), None)
         if f is None:
             raise EntityEditError(f"{owner!r} has no field {list_field!r}")
         pad, tail = id_list_bounds(c, f)
@@ -1143,7 +1154,7 @@ class EntityFile:
         changes. Fails closed on an entry that owns sub-objects, which would be
         left behind unreferenced."""
         c = self.component(owner)
-        f = next((x for x in EF.fields(c) if x.name == list_field), None)
+        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, list_field)), None)
         if f is None:
             raise EntityEditError(f"{owner!r} has no field {list_field!r}")
         pad, tail = id_list_bounds(c, f)
@@ -1165,7 +1176,7 @@ class EntityFile:
         ``switch`` writes) becomes a literal false, whatever it read before.
         Removing the entry instead would orphan its sub-object. Returns the id."""
         c = self.component(owner)
-        f = next((x for x in EF.fields(c) if x.name == list_field), None)
+        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, list_field)), None)
         if f is None:
             raise EntityEditError(f"{owner!r} has no field {list_field!r}")
         pad, tail = id_list_bounds(c, f)
@@ -1336,10 +1347,21 @@ class EntityFile:
         vp = (_B + struct.pack("<I", ci("oCEntityCpntValuePicker")) + b"\x01\x00"
               + self._picker(condition) + struct.pack("<I", acc)
               + _B + struct.pack("<III?", ci("oCEntityValueUnion"), 2, 0, False) + _E + _E)
-        entry = (_B + struct.pack("<I", ci("oCEntityCpntSelectorEntrySettings"))
-                 + self._picker(target) + vp + b"\x00" + _E)
         p = self.objects[c.index - 1]
         count = struct.unpack_from("<I", p, at + f.offset)[0]
+        # An entry's last byte: 1 = picked again whenever a condition
+        # changes; 0 = kept until its target signals (a clip playing out).
+        # Shipped selectors are mostly one or the other (all 76 controller
+        # selector entries 1, clip selectors mostly 0), so the new entry
+        # follows its siblings. A 0 on a controller selector kept the button
+        # on the first stance it picked (RW Mod Studio, 2026-12-08).
+        mode = b"\x01"
+        if count:
+            first = at + f.offset + 4
+            end = cooked._find_section_end(bytes(p), first + len(_B))
+            mode = bytes(p[end - len(_E) - 1:end - len(_E)])
+        entry = (_B + struct.pack("<I", ci("oCEntityCpntSelectorEntrySettings"))
+                 + self._picker(target) + vp + mode + _E)
         p[at + f.offset + 4:at + f.offset + 4] = entry
         struct.pack_into("<I", p, at + f.offset, count + 1)
 
@@ -1403,16 +1425,17 @@ class EntityFile:
             BEGIN oCStringFormatEntryPicker
               u32 0
               BEGIN oCEntityCpntValuePicker { flags, picker, accessor, union } END
-              u32 display mode      (1: shown x100, as a percentage; 0: plain;
-                                     2: the mode shipped damage numbers use,
-                                     set by ``round``)
+              u32 number format     (FORMAT_MODES: 0 plain, 1 x100 as a
+                                     percentage, 2 whole number, set by
+                                     ``round``)
             END
 
         The new slot is WRITTEN in that layout (u32 0, a picker reading
         ``target``, a decimal fallback of 0), not copied from another slot: a
         rebuilt card has none, and the slot copied from another card could hold a
         plain number with no reference to re-point (Kintaro, 2026-10-23).
-        ``percent`` sets the trailing flag; ``round`` writes 2 instead.
+        ``percent`` sets the trailing format to 1 (else 0); ``round`` writes 2
+        instead, which truncates (1.9 shows 1): no format rounds to nearest.
         """
         c = self.component(comp)
         if not c.cls.endswith("StringFormatValueSettings"):
@@ -1546,13 +1569,14 @@ class EntityFile:
 
     def set_format_mode(self, comp: str, slot: str, mode: int) -> None:
         """Show String Format ``comp``'s slot ``slot`` (its field name, e.g.
-        ``obj_4``) in display ``mode``: 0 the plain number, 1 a percentage
-        (x100), 2 the mode shipped damage numbers use. This is the slot's
+        ``obj_4``) in number format ``mode``, an index into FORMAT_MODES:
+        0 the plain number, 1 x100, 2 a truncated whole number. This is the slot's
         trailing display mode (see :meth:`add_format_slot`). A shield's card
         shows its value plain, so a copy turned into a 0.3 crit bonus read
         "+0%" until its slot was switched (2026-10-20)."""
-        if mode not in (0, 1, 2):
-            raise EntityEditError(f"display mode {mode!r} is not 0 (plain), 1 (percent) or 2")
+        if mode not in range(len(FORMAT_MODES)):
+            raise EntityEditError(f"display mode {mode!r} is not a number format "
+                                  f"0..{len(FORMAT_MODES) - 1}")
         c = self.component(comp)
         if not c.cls.endswith("StringFormatValueSettings"):
             raise EntityEditError(f"{c.name!r} is a {c.cls}, not a String Format")
@@ -1836,7 +1860,9 @@ def _rewrite_header(p: bytes, name: str, group: str) -> bytes:
 @cache
 def id_list_pad(cls: str, field: str) -> int:
     """Bytes before the ``u32 count`` of id list ``field``: a Gpn traverser's
-    ``bytes_3`` holds 4 of its own ahead of the list (the PR #149 kit edits)."""
+    ``bytes_3`` starts with its GPN layer (u32: 0 Default, 0x0F9E2000 Detection,
+    0x1724391E Detection Heroes, 0x0FF91FC7 Power Up, 0x15B5BE15 Interaction,
+    0x1AFFBE54 Proximity) ahead of the list (the PR #149 kit edits)."""
     return 4 if cls == "oCEntityCpntGpnTraverserSettings" and field == "bytes_3" else 0
 
 

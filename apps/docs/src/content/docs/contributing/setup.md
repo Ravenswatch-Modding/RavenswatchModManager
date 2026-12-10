@@ -141,6 +141,8 @@ python3 scripts/gen_function_patterns.py      # Pattern DB
 python3 scripts/test_pattern_resolve.py --all # Validate patterns
 ```
 
+On Windows, the `rsmm.cmd` launcher in the repo root runs the `rsmm` script with `py -3`, or with `python` if `py` is missing. It does not use `.venv`. If `rsmm.cmd` comes before `.venv\Scripts` on your PATH, `rsmm install-loader` can report `No module named 'capstone'` even when `capstone` is installed in `.venv`. Run `.venv\Scripts\rsmm.exe install-loader` instead.
+
 ## IDE setup
 
 Open the workspace in VS Code. Install the CMake Tools and Python extensions. Point the Python interpreter to `.venv`.
