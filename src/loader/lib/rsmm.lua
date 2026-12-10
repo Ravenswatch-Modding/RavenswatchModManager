@@ -3168,6 +3168,17 @@ if R.ui then
     if ok and type(x) == "table" then R.ui.menus = x end
 end
 
+-- Lives in rsmm/hud.lua. Bars mods draw on the in-run HUD; the loader hides them
+-- outside a run. Soft-fails to available() == false on a loader without
+-- I.ui_hud_*.
+--
+--   local g = R.ui.hud.gauge{ x, y, w, h, color = "#rrggbb", show_value = true }
+--   g:set(cur, max) / g:show() / g:hide() / g:remove()
+if R.ui then
+    local ok, x = _submodule_fn("hud", { R = R, I = I })
+    if ok and type(x) == "table" then R.ui.hud = x end
+end
+
 -- Lives in rsmm/mods_menu.lua. The Settings > Mods page (installed mods, their
 -- Off/On rows and schema fields) is a core feature, not a mod: only the
 -- loader-owned state mounts it, so it exists whether or not any mod is installed.

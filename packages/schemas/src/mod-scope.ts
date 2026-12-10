@@ -41,6 +41,7 @@ export const CLIENT_CALLS: ReadonlySet<string> = new Set([
   'entity.hp',
   'entity.hp_frac',
   'entity.max_hp',
+  'entity.part',
   'stat.get',
   'stat.cached',
   'stat.keys',

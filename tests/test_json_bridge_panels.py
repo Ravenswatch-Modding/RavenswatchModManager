@@ -29,7 +29,7 @@ def mods(tmp_path, monkeypatch):
     return root
 
 
-def _mod(root, mod_id, *, enabled=True, assets=(), extra=""):
+def _mod(root, mod_id, *, enabled=True, assets=(), extra="", body=None):
     d = root / mod_id
     (d / "assets").mkdir(parents=True)
     (d / "manifest.toml").write_text(
@@ -38,7 +38,7 @@ def _mod(root, mod_id, *, enabled=True, assets=(), extra=""):
     for rel in assets:
         p = d / "assets" / rel
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_bytes(b"x")
+        p.write_bytes(mod_id.encode() if body is None else body)
     return d
 
 
@@ -49,6 +49,16 @@ def test_two_mods_writing_one_asset_conflict(mods, capsys):
     files = [c for c in _out(capsys) if c["type"] == "file"]
     assert files == [{"type": "file", "path": "3D/Characters/Hero.fbx.Geometry.gen",
                       "modIds": ["a", "b"]}]
+
+
+def test_two_mods_shipping_the_identical_file_do_not_conflict(mods, capsys):
+    """The SDK writes RSMM_No_Effect into every frame hero: two heroes ship the
+    same bytes, so whichever wins changes nothing (Blood Wolf + Spin2Win)."""
+    rel = "FX/Settings/FX/Common_FX/RSMM_No_Effect.vfx.ot.ScheduledVfxSettings.gen"
+    _mod(mods, "a", assets=[rel], body=b"same")
+    _mod(mods, "b", assets=[rel], body=b"same")
+    json_bridge.cmd_conflicts()
+    assert [c for c in _out(capsys) if c["type"] == "file"] == []
 
 
 @pytest.mark.parametrize("rel", [

@@ -235,36 +235,35 @@ def _renumber_vector(ef, fix) -> None:
         struct.pack_into(f"<{len(new)}I", ef.trailer, off + 4, *new)
 
 
-class _HeadersHidden:
-    """Mask the header and tail of every PHYSIC ``bytes_4`` while pointers are
-    looked for. Their numbers are not pointers, but a collision group of 16 or
-    a mask of 8 reads as one: in a skin entity, where the PHYSIC copy and its
-    volumes sit at the start of the file, they were "shifted" with the objects
-    and the character flew off in game (RW Mod Studio, 2026-11-30). The list
-    counts stay visible: they are how the vectors are found."""
+class _ListsOnly:
+    """While pointers are looked for, read a PHYSIC part only at its volume
+    and constraint lists (counts and ids): nothing else in it is an object
+    id. Its header held a collision group of 16 or a mask of 8 that read as
+    pointers and were "shifted" with the objects, and the character flew off
+    in game (RW Mod Studio, 2026-11-30). Its own fields did too: ``_legacy``
+    (0) and ``mode`` (1) read one byte off as 256, so in a file past 256
+    objects deleting a body was refused as "object #256 is still referenced"
+    and inserting one wrote 1 into ``_legacy`` (Boss_Roc_Bird, RW Mod Studio
+    2026-12-08). Masking those bytes instead changes how the part parses."""
 
     def __init__(self, ef):
         self.ef = ef
-        self.saved: list = []
 
     def __enter__(self):
+        lists = {}
         for c in self.ef.graph().components:
-            if c.cls != PHYSIC_CLS:
-                continue
-            b, lo, hi = _bytes4(self.ef, c.path)
-            head, vids, cids, tail = parse_lists(b)
-            self.saved.append((c.path, head, tail))
-            self.ef.objects[c.index - 1][lo:hi] = encode_lists(
-                b"\xff" * len(head), vids, cids, b"\xff" * len(tail))
+            if c.cls == PHYSIC_CLS:
+                _b, lo, hi = _bytes4(self.ef, c.path)
+                lists[c.index - 1] = (lo + HEAD_LEN, hi - TAIL_LEN)
+        spans = self.ef._spans
+        self.ef._spans = lambda o, *a: (lists[o],) if o in lists else spans(o, *a)
+        self.ef._pointers_key = None
         _reset(self.ef)
         return self
 
     def __exit__(self, *_exc):
-        for path, head, tail in self.saved:
-            b, lo, hi = _bytes4(self.ef, path)
-            _h, vids, cids, _t = parse_lists(b)
-            self.ef.objects[self.ef.component(path).index - 1][lo:hi] = encode_lists(
-                head, vids, cids, tail)
+        del self.ef._spans
+        self.ef._pointers_key = None
         _reset(self.ef)
 
 
@@ -286,7 +285,7 @@ def _pointers(ef):
 
 
 def _insert_object(ef, at: int, payload: bytes) -> None:
-    with _HeadersHidden(ef):
+    with _ListsOnly(ef):
         owned, ambiguous = _pointers(ef)
         if any(x >= at for x in ambiguous):
             raise PhysicsError(f"object #{at}: objects after it have unclear owners; not inserted")
@@ -301,7 +300,7 @@ def _insert_object(ef, at: int, payload: bytes) -> None:
 
 
 def _delete_object(ef, x: int) -> None:
-    with _HeadersHidden(ef):
+    with _ListsOnly(ef):
         owned, ambiguous = _pointers(ef)
         if any(y > x for y in ambiguous):
             raise PhysicsError(f"object #{x}: objects after it have unclear owners; not removed")
