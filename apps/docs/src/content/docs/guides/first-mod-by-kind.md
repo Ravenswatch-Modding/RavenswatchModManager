@@ -1962,6 +1962,12 @@ the next step, `exit_at` is when movement (or, on the last step, restarting the
 chain) can begin, and `duration` overrides the clip's total length (`attack`
 does not use `cooldown` when `combo` is set).
 
+The build checks two timing rules. `exit_at` may not go past the step's length.
+On every step but the last, `duration` must be at least `exit_at` + 0.5 s, so
+the next press can chain while the step still plays. Left out, `hit_at` is 35%
+of the clip's length, `link_at` is `hit_at` + 0.1 s and `exit_at` is `hit_at` +
+0.2 s.
+
 A talent's `actions` also fire on `attack` and `trait` now, beside `dash`,
 `power`, `special`, `defense` and `ultimate`.
 
