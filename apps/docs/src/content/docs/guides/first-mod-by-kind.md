@@ -1444,13 +1444,15 @@ give one value per index. A range can expand to at most 10,000 edits.
   same field. A name ending in `?` is a best guess from the shipped data. A
   field name the part doesn't have fails the build, and the error lists the
   names it does have. After `rsmm apply`, `rsmm lint` lists the positional
-  names in your manifest that have a readable one.
+  names in your manifest that have a readable one. `snap_direction?`,
+  `has_cooldown?` and `alternate_input` (now `use_alternate_input`) are
+  former names that still work.
 
   | Part | Readable names |
   |---|---|
   | Damage record | `base_damage`, `knockback`, `impulse_radius`, `linear_impulse`, `radial_impulse`, `network_prediction`, `stun`, `damage`, `stagger`, `on_hit`, `on_kill`, `ability_type`, `debuffs` |
-  | Ability controller | `state`, `cooldown`, `freeze_cooldown`, `duration`, `charges`, `interruptible`, `disable_move`, `snap_direction?`, `consume_charge`, `hold_repeats`, `enabled`, `has_cooldown?`, `desc_format`, `name`, `alternate_input` |
-  | Talent controller | `state`, `quest_count`, `quest_max`, `desc_format`, `cooldown`, `cooldown_timer` |
+  | Ability controller | `ability_type`, `state`, `send_end_event`, `cooldown`, `freeze_cooldown`, `duration`, `charges`, `interruptible`, `disable_move`, `snap_direction`, `consume_charge`, `ignore_input`, `alternate_input_icons`, `hold_repeats`, `enabled`, `has_cooldown`, `background?`, `desc_format`, `name`, `flags`, `use_alternate_input`, `show_alternate_glyph`, `skill_controller`, `has_display_max_cooldown`, `display_max_cooldown`, `show_counter`, `counter`, `send_used_event`, `can_be_cursed`, `direction_source`, `custom_direction`, `stop_on_release`, `finish_when_removed?`, `type_from_flags`, `type_label`, `on_used` |
+  | Talent controller | `hero_controller`, `state`, `skill_type`, `name`, `icon`, `quest_count`, `quest_max`, `highlight?`, `desc_format`, `tips`, `cooldown`, `cooldown_timer`, `on_rarity_changed`, `before_upgrade`, `after_upgrade`, `on_chosen`, `locked`, `locked_text` |
   | Counter | `start`, `on_full`, `max`, `events` |
   | Animation | `player`, `root_motion`, `speed` |
   | Damage-over-time owner | `ignite`, `bleed`, `poison`, `ignite_explosion`, `lightning_explode`, `lightning_bolt`, `rose_seed`, `rose_seed_2?`, `chilled` |
