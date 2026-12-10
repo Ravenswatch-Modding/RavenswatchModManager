@@ -47,3 +47,16 @@ def test_clean_mod_has_no_matches(tmp_path):
 def test_lines_collapse_runs():
     m = [("a.toml", n, "") for n in (1, 2, 3, 7)] + [("b.toml", 4, "")]
     assert _lines(m) == "a.toml: 1-3, 7; b.toml: 4"
+
+
+def test_a_bad_include_does_not_crash_the_scan(tmp_path):
+    """lint runs the scan on every mod: an include outside the mod or a file
+    that is not UTF-8 is lint's manifest check to report, not a traceback."""
+    mod = tmp_path / "mod"
+    mod.mkdir()
+    (tmp_path / "outside.toml").write_text('x = [{ set = "A.value_3", value = 1 }]\n')
+    (mod / "manifest.toml").write_text('include = ["../outside.toml"]\nx = "value_9"\n')
+    assert [r.id for r in scan(mod)] == []           # the include is refused, not read
+    (mod / "bad.toml").write_bytes(b"\xff\xfe x = 1\n")
+    (mod / "manifest.toml").write_text('include = ["bad.toml"]\n')
+    assert scan(mod) == []
