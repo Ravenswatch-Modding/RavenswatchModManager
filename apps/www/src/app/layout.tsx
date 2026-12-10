@@ -23,21 +23,9 @@ import './globals.css';
 // failed production deploys on 2026-11-16 and 11-17. Same families, weights and
 // styles as before; the latin subset is what the site used. next/font needs
 // literal arguments here, so the file lists are written out.
-const fraktur = localFont({
-  src: [
-    {
-      path: '../../node_modules/@fontsource/unifrakturcook/files/unifrakturcook-latin-700-normal.woff2',
-      weight: '700',
-      style: 'normal',
-    },
-  ],
-  display: 'swap',
-  variable: '--font-fraktur',
-});
-// Headings: Alegreya, a calligraphic serif with a storybook feel that stays
+// Headings and wordmark: Alegreya, a calligraphic serif with a storybook feel that stays
 // legible at size. Text and UI: Alegreya Sans, its sans companion, which holds
 // up at small sizes on a dark background where the old Garamond went thin.
-// Blackletter is kept for the wordmark only.
 const display = localFont({
   src: [
     {
@@ -235,7 +223,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`dark ${fraktur.variable} ${display.variable} ${body.variable} ${mono.variable}`}
+      className={`dark ${display.variable} ${body.variable} ${mono.variable}`}
     >
       <body className="flex min-h-screen flex-col">
         {/* Sitewide structured data: Organization (logo in knowledge panel) +
@@ -299,7 +287,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     alt="Ravenswatch Mod Manager"
                     className="h-8 w-8 rounded-md object-cover"
                   />
-                  <span className="font-fraktur text-lg text-foreground">
+                  <span className="font-display text-lg text-foreground">
                     Ravenswatch Mod Manager
                   </span>
                 </Link>
