@@ -373,11 +373,15 @@ def test_the_check_reads_quest_and_proc_talents(mods):
         {"name": "Power Hunger", "quest": {"count": "kill", "by": "nope", "times": 5}},
         {"name": "Attack Echo", "proc": {"on": "hit", "cooldown": 3}},
         {"name": "Attack Late", "quest": {"count": "kill", "times": 5, "reward": {
-            "add_stats": [{"stat": "Max health", "values": 0.1, "seconds": 3}]}}}]
+            "add_stats": [{"stat": "Max health", "values": 0.1, "seconds": 3}]}}},
+        {"name": "Attack Safe", "quest": {"count": "kill", "times": 5, "reward": {
+            "add_stats": [{"stat": "Invulnerable", "values": 1}]}}}]
     got = "\n".join(HB.problems(nyx, mods / "m"))
     assert "frame.talents[0].quest.by is one of" in got
     assert "frame.talents[1].proc needs hits" in got
     assert "always on once the quest is done; no seconds" in got
+    assert ("frame.talents[3].quest.reward.add_stats: Invulnerable is held only for a while"
+            in got)
     nyx["frame"]["talents"] = [
         {"name": "Power Hunger", "quest": {"count": "kill", "by": ["power", "bleed"], "times": 5,
                                            "reward": {"add_stats": [{"stat": "Max health",

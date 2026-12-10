@@ -3160,3 +3160,28 @@ def test_a_quest_reward_charge_pays_out_on_completion(tmp_path):
     assert not any("CHARGES_COUNTER" in t for t in owned.values())
     assert "COUNTER_INC" in done["activates"]
     assert any("COUNTER_DEC" in t for f, t in done.items() if f != "activates")
+
+
+@needs_corpus
+@needs_install
+def test_a_quest_reward_bleed_bonus_waits_for_completion(tmp_path):
+    """More bleed damage is read through a bonus that tests the owned state,
+    not through a part the owned state holds, so moving lists left it on from
+    the pick. Its bonus tests the complete state too."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": {"power": {
+            "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+            "duration": 0.9, "hits": [{"at": 0.3}]}},
+        "talents": [{"name": "Power Hunger", "description": "• +{0}", "quest": {
+            "count": "kill", "by": ["power"], "times": 12,
+            "reward": {"add_stats": [{"stat": "More bleed damage", "values": 0.2}]}}}]}}),
+        tmp_path / "assets")
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    g = {c.name: c for c in EG.parse(main.read_bytes(), "Hero_Solo").components}
+    bonus = "\n".join(f.text for f in EF.fields(
+        g["Skill Power Hunger Added More Bleed Damage Bonus"]))
+    assert "State Power Hunger Quest Complete" in bonus

@@ -116,6 +116,31 @@ def test_a_written_cooldown_gate_is_romeos(wukong):
     assert shape(out, tag) == shape(romeo, "Skill Special Invulnerable Active Tester")
 
 
+def test_a_proc_with_no_cooldown_tests_only_the_owned_state(wukong):
+    """Its gate is the two-test gate with the `off` test gone: a hit on five
+    enemies in one frame fires it five times (#627)."""
+    from rsmm.engine import talent_quest as TQ
+    from rsmm.engine import talent_writer as TW
+    g = EG.parse(wukong)
+    ctl = next(c for c in g.components if c.name == "Skill Controller Trait Fire")
+    owned = TA.owned_state(g, ctl, "Trait Fire").name
+    ef = EntityFile(wukong, "Hero_SunWukong")
+    fires = "Skill Trait Fire Proc"
+    TW.TalentWriter(ef, "s", "Skill Trait Fire").state(fires)
+    name = TQ.proc_trigger(ef, talent="Trait Fire", owned=owned, fires=fires, cooldown=0,
+                           seed="s")
+    assert name == TQ.trigger_name("Trait Fire", "proc", {"cooldown": 0.0})
+    TW.TalentWriter(ef, "t", "Skill Trait Fire").gate(
+        "Two Test Gate", on=TW.link_to(ef, owned), off=TW.link_to(ef, fires),
+        then=TW.link_to(ef, fires))
+    out = ef.to_bytes()
+    one, two = shape(out, name, targets=True), shape(out, "Two Test Gate", targets=True)
+    assert one[:2] == two[:2]
+    assert one[2].count("oCEntityCpntSimpleBoolTestSettings") == 1
+    assert two[2].count("oCEntityCpntSimpleBoolTestSettings") == 2
+    assert f"<{owned}>" in one[2]
+
+
 def test_written_flag_reader_and_multiply_are_the_shipped_ones():
     mel, caster = entity("Melusine"), entity("Melusine", "Hero_Melusine_Power_Caster_Model")
     hero, flag = TS.add_flag(mel, talent="Attack Speed")
