@@ -2238,7 +2238,7 @@ nothing) but changes the game. Declare `deterministic-shared` or
 For Lua, the client-only calls are the whole of `R.log`,
 `R.on`/`R.on_match`/`R.off`/`R.once`, `R.overlay`, `R.config`, `R.kv`, `R.schedule`,
 `R.exp`, `R.health`, `R.i18n`, `R.damage`, `R.camera`, `R.audio`, `R.input` and `R.ui`,
-plus these reads: `R.entity.hero`/`ready`/`capture_enabled`/`hp`/`hp_frac`/`max_hp`,
+plus these reads: `R.entity.hero`/`ready`/`capture_enabled`/`hp`/`hp_frac`/`max_hp`/`part`,
 `R.stat.get`/`cached`/`keys`/`names`/`key`, `R.hp.get`/`frac`/`max`,
 `R.game.get`/`flag`/`cached`/`ready`/`describe`,
 `R.events.known`/`count`/`category`, `R.net.peers`,

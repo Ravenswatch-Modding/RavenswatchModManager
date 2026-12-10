@@ -991,6 +991,72 @@ do
     I.write_u64(ENTITY + 0x78, saved_link or 0)
 end
 
+-- 7a2. R.entity.part: a hero file's value part, found by name ---------------
+-- entity = *(hero+0x8), components at entity+0x190 (count +0x198), settings at
+-- part+0x10, name at settings+0xe8, value type at part+0xb0 (0 = f32).
+do
+    -- 300 slots, parts last: a real hero has thousands of components, past
+    -- R.entity.components' 256 cap (which hid every part in game, 2026-12-09).
+    local N = 300
+    local ENT, ARR = scratch(0x200), scratch(N * 8)
+    local CUR, MAX, FLAG = scratch(0xc0), scratch(0xc0), scratch(0xc0)
+    local FILL = scratch(0xc0)
+    local function part(c, name, vtype)
+        local st, s = scratch(0x100), scratch(#name + 1)
+        for i = 1, #name do I.write_u8(s + i - 1, name:byte(i)) end
+        I.write_u64(c + 0x10, st)
+        I.write_u64(st + 0xe8, s)
+        I.write_u8(c + 0xb0, vtype)
+    end
+    part(CUR, "Energy Current", 0)
+    part(MAX, "Energy Max", 0)
+    part(FLAG, "Energy Gauge Off", 2)
+    part(FILL, "Some Other Part", 0)
+    for i = 0, N - 4 do I.write_u64(ARR + i * 8, FILL) end
+    I.write_u64(ARR + (N - 3) * 8, CUR)
+    I.write_u64(ARR + (N - 2) * 8, MAX)
+    I.write_u64(ARR + (N - 1) * 8, FLAG)
+    I.write_u64(ENT + 0x190, ARR)
+    I.write_u32(ENT + 0x198, N)
+    local values, tag, calls = { [CUR] = 12.5, [MAX] = 30.0 }, 4, 0
+    engine["EntityCpntValue_Evaluate"] = function(c, out)
+        calls = calls + 1
+        I.write_u64(out + 0x08, tag)
+        I.write_f32(out + 0x10, values[c] or 0)
+        return out
+    end
+    local saved_owner = I.read_u64(HERO + 0x08)
+    I.write_u64(HERO + 0x08, ENT)
+    local real_rtti = R.rtti.name
+    R.rtti.name = function(p)
+        if p == ENT then return "oCEntity" end
+        if p == CUR or p == MAX or p == FLAG then return "oCEntityCpntValue" end
+        return real_rtti(p)
+    end
+
+    check(about(R.entity.part("Energy Current") or -1, 12.5), "part reads the evaluated value")
+    check(about(R.entity.part("Energy Max") or -1, 30), "part finds a part by its settings name")
+    values[CUR] = 20.0
+    check(about(R.entity.part("Energy Current") or -1, 20), "part evaluates again on each read")
+    local n = calls
+    check(R.entity.part("Energy Gauge Off") == nil and calls == n,
+          "a part that is not an f32 is refused before the call")
+    check(R.entity.part("No Such Part") == nil and calls == n, "a missing part reads nil, no call")
+    tag = 0
+    check(R.entity.part("Energy Current") == nil, "a non-inline result reads nil")
+    tag = 4
+    R.rtti.name = function(p) if p == ENT then return "oCEntity" end return "oCSomethingElse" end
+    n = calls
+    check(R.entity.part("Energy Current") == nil and calls == n,
+          "a part that is not oCEntityCpntValue is never called")
+    R.rtti.name = function() return "oCSomethingElse" end
+    check(R.entity.part("Energy Current") == nil and calls == n, "a hero +0x8 that is not an entity reads nil")
+
+    R.rtti.name = real_rtti
+    engine["EntityCpntValue_Evaluate"] = nil
+    I.write_u64(HERO + 0x08, saved_owner or 0)
+end
+
 -- 7b. the ctor hook must be armed at `setup`, not on first read -------------
 -- Regression guard for session 974f: the level component is constructed once
 -- at run start, so a hook installed lazily (on the first R.xp read, ~61s in)

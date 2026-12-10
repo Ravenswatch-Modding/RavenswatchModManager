@@ -223,6 +223,7 @@ R.entity.hp
 R.entity.hp_frac
 R.entity.invalidate_capture
 R.entity.max_hp
+R.entity.part
 R.entity.ready
 R.entity.send
 R.entity.value
