@@ -79,3 +79,15 @@ def test_corrected_aliases_keep_their_former_names():
                           ("alternate_input", "use_alternate_input", "value_21")):
         assert EF.canonical(cls, old) == EF.canonical(cls, new) == pos
         assert EF.readable(cls, pos) == new
+
+
+def test_the_damage_records_former_names_still_resolve():
+    """Three damage aliases moved to the names of the fields' meaning; the
+    former names keep building."""
+    cls = "oCDtEntityCpntDamageSettings"
+    for old, new, pos in (("base_damage", "flat_damage", "value_2"),
+                          ("damage", "damage_multiplier", "value_28"),
+                          ("on_kill", "on_character_killed", "ref_33")):
+        assert EF.canonical(cls, old) == EF.canonical(cls, new) == pos
+        assert EF.readable(cls, pos) == new
+    assert EF.canonical(cls, "on_kill_or_destroy") == "ref_14"

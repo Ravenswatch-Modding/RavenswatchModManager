@@ -1439,18 +1439,21 @@ give one value per index. A range can expand to at most 10,000 edits.
 
   Some parts have readable field names: damage records, ability and talent
   controllers, counters, animations and the damage-over-time owner. On those
-  parts, `--show` prints `damage (value_28)`. A step can name the field
-  either way: `"Bleed Damage.damage"` and `"Bleed Damage.value_28"` are the
+  parts, `--show` prints `damage_multiplier (value_28)`. A step can name the field
+  either way: `"Bleed Damage.damage_multiplier"` and `"Bleed Damage.value_28"` are the
   same field. A name ending in `?` is a best guess from the shipped data. A
   field name the part doesn't have fails the build, and the error lists the
   names it does have. After `rsmm apply`, `rsmm lint` lists the positional
   names in your manifest that have a readable one. `snap_direction?`,
   `has_cooldown?` and `alternate_input` (now `use_alternate_input`) are
-  former names that still work.
+  former names that still work, and so are the damage record's `base_damage`
+  (now `flat_damage`), `damage` (now `damage_multiplier`) and `on_kill` (now
+  `on_character_killed`; `on_kill_or_destroy` is the base class's kill event,
+  props included).
 
   | Part | Readable names |
   |---|---|
-  | Damage record | `base_damage`, `knockback`, `impulse_radius`, `linear_impulse`, `radial_impulse`, `network_prediction`, `stun`, `damage`, `stagger`, `on_hit`, `on_kill`, `ability_type`, `debuffs` |
+  | Damage record | `flat_damage`, `pushback_scale`, `knockback`, `pushback_duration`, `pushback_direction_mix`, `full_force_distance`, `zero_force_distance`, `impulse_radius`, `linear_impulse`, `radial_impulse`, `impulse_rotation?`, `on_damage_dealt`, `on_kill_or_destroy`, `only_damage_master`, `network_prediction`, `pull_start_speed`, `pull_target`, `displacement_mode`, `pull_max_speed`, `pull_duration`, `pull_acceleration`, `pull_slow_down_distance`, `pull_snap_on_timeout`, `pull_deceleration`, `hit_feedback?`, `stun`, `damage_multiplier`, `on_impact_no_effect`, `use_owner_base_damage`, `stagger`, `on_hit`, `on_character_killed`, `on_non_character_impact`, `ability_type`, `debuffs`, `can_crit`, `stopped_by_intangible`, `can_be_blocked`, `interrupts_interaction`, `on_first_hit`, `pet_damage`, `on_blocked`, `ignore_invincible`, `ignore_armour`, `ignore_status_effects`, `on_hit_method?`, `ignore_shield`, `owner`, `delayed_damage_ratio`, `extra_values` |
   | Ability controller | `ability_type`, `state`, `send_end_event`, `cooldown`, `freeze_cooldown`, `duration`, `charges`, `interruptible`, `disable_move`, `snap_direction`, `consume_charge`, `ignore_input`, `alternate_input_icons`, `hold_repeats`, `enabled`, `has_cooldown`, `background?`, `desc_format`, `name`, `flags`, `use_alternate_input`, `show_alternate_glyph`, `skill_controller`, `has_display_max_cooldown`, `display_max_cooldown`, `show_counter`, `counter`, `send_used_event`, `can_be_cursed`, `direction_source`, `custom_direction`, `stop_on_release`, `finish_when_removed?`, `type_from_flags`, `type_label`, `on_used` |
   | Talent controller | `hero_controller`, `state`, `skill_type`, `name`, `icon`, `quest_count`, `quest_max`, `highlight?`, `desc_format`, `tips`, `cooldown`, `cooldown_timer`, `on_rarity_changed`, `before_upgrade`, `after_upgrade`, `on_chosen`, `locked`, `locked_text` |
   | Counter | `start`, `on_full`, `max`, `events` |

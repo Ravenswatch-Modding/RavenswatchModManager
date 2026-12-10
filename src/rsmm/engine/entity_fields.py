@@ -175,20 +175,61 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
 #: positional name; a name ending in ``?`` is a reading, as in SCHEMAS.
 ALIASES: dict[str, dict[str, str]] = {
     # 479 shipped records, one layout.
+    # The base class's fields (oCEntityCpntBasicDamageSettings v22, Serialize
+    # 0x14081c8f0: value_2..value_26), then the Dt class's (v23, 0x1403cbb50:
+    # value_27..bytes_51). Record build 0x1403cd950, hit result 0x1403ce3e0
+    # (RE report, exe 2026-10-12).
     "oCDtEntityCpntDamageSettings": {
-        "base_damage": "value_2",       # <- Character Controller x224, Level Damage Selector
-        "knockback": "value_4",         # <- Pushback Value Selector x12
-        "impulse_radius": "value_9",    # <- Impact Radius x8, Splash Radius Value
-        "linear_impulse": "value_10",   # <- Impact Linear Impulse x8
-        "radial_impulse": "value_11",   # <- Impact Radial Impulse x8
-        "network_prediction": "value_16",   # <- Network Prediction x18
-        "stun": "value_27",             # seconds; <- Stun Duration Selector x10
-        "damage": "value_28",           # x a normal hit; <- Damage Multiplier Value x11
-        "stagger": "value_31",          # <- Stagger Power Selector x10
-        "on_hit": "ref_32",             # <- Event On Character Impact x13
-        "on_kill": "ref_33",            # <- Event On Character Killed x15
-        "ability_type": "value_35",     # 0 basic .. 6 dash; <- Modifier Type Selector x12
+        "flat_damage": "value_2",       # unused when use_owner_base_damage is on (heroes)
+        "pushback_scale": "bytes_3",    # f32 factor on knockback: 100 in 473 records, 0 = none
+        "knockback": "value_4",         # push away from the hit; negative pulls (vacuum)
+        "pushback_duration": "value_5",  # s; 0 = one impulse
+        "pushback_direction_mix": "value_6",  # 0 away from the impact, 1 along the attack
+        "full_force_distance": "value_7",   # m: linear falloff to zero_force_distance
+        "zero_force_distance": "value_8",
+        "impulse_radius": "value_9",    # m, physics impulse on props
+        "linear_impulse": "value_10",
+        "radial_impulse": "value_11",
+        "impulse_rotation?": "bytes_12",    # vec3
+        "on_damage_dealt": "ref_13",    # the hit dealt > 0
+        "on_kill_or_destroy": "ref_14",  # any target, props too (on_character_killed: characters)
+        "only_damage_master": "value_15",  # names from parts that set them
+        "network_prediction": "value_16",
+        "pull_start_speed": "value_17",  # m/s; the pull_* fields need displacement_mode 1
+        "pull_target": "value_18",      # vec3 world point
+        "displacement_mode": "bytes_19",  # u32: 0 pushback, 1 pull to target (5 records)
+        "pull_max_speed": "value_20",
+        "pull_duration": "value_21",
+        "pull_acceleration": "value_22",  # 0 = no pull
+        "pull_slow_down_distance": "value_23",
+        "pull_snap_on_timeout": "value_24",
+        "pull_deceleration": "value_25",
+        "hit_feedback?": "value_26",    # off on self, over-time, fake and taunt damage
+        "stun": "value_27",             # seconds
+        "damage_multiplier": "value_28",  # x the owner's base damage (use_owner_base_damage)
+        "on_impact_no_effect": "ref_29",  # the target ignores it (invincible / intangible)
+        "use_owner_base_damage": "bytes_30",  # u8: damage = owner base x damage_multiplier
+        "stagger": "value_31",
+        "on_hit": "ref_32",             # every landing on a character
+        "on_character_killed": "ref_33",
+        "on_non_character_impact": "ref_34",
+        "ability_type": "value_35",     # 0 basic .. 6 dash: whose attack power / crit counts
         "debuffs": "bytes_36",          # the statuses a hit puts on (add_subobject)
+        "can_crit": "value_37",
+        "stopped_by_intangible": "value_38",
+        "can_be_blocked": "value_39",
+        "interrupts_interaction": "value_40",
+        "on_first_hit": "ref_41",       # the first landing per character only
+        "pet_damage": "value_42",       # a kill counts as KilledByPet
+        "on_blocked": "ref_43",
+        "ignore_invincible": "value_44",
+        "ignore_armour": "value_45",
+        "ignore_status_effects": "value_46",  # no per-debuff bonus or delayed-damage ratio
+        "on_hit_method?": "obj_47",     # empty in every shipped record
+        "ignore_shield": "value_48",
+        "owner": "obj_49",              # selects the attacker whose stats count
+        "delayed_damage_ratio": "value_50",  # share sent to the delayed pool (Kintaro)
+        "extra_values": "bytes_51",     # empty in every shipped record
     },
     # 157 shipped controllers. Serialize 0x1402c2650 (v33); the names past the
     # corpus readings are its field order (RE report, exe 2026-10-12).
@@ -315,6 +356,11 @@ RENAMED: dict[str, dict[str, str]] = {
         "ref_7": "while_false",
     },
     # Former readable aliases (#636) the field order corrected.
+    "oCDtEntityCpntDamageSettings": {
+        "base_damage": "value_2",
+        "damage": "value_28",
+        "on_kill": "ref_33",
+    },
     "oCDtEntityCpntAbilityControllerSettings": {
         "snap_direction?": "value_10",
         "has_cooldown?": "value_16",
