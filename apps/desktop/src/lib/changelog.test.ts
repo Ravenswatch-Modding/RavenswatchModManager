@@ -261,7 +261,8 @@ describe('breaking changes', () => {
     const breaking: ChangelogEntry['breaking'] = [
       { target: 'R.foo.bar', kind: 'r', effect: 'load_error', replacement: 'R.foo.baz' },
     ];
-    const merged = mergeEntries([{ ...ENTRIES[0], breaking }], []);
-    expect(merged[0].breaking).toEqual(breaking);
+    const entry: ChangelogEntry = { version: '5.0.3', date: '2026-08-21', highlights: ['d'], breaking };
+    const merged = mergeEntries([entry], []);
+    expect(merged[0]?.breaking).toEqual(breaking);
   });
 });
