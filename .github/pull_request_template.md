@@ -28,3 +28,4 @@ was observed and by whom. Identify anything untested. -->
 - [ ] `rsmm symbols gen` run if `data/symbols.json` changed
 - [ ] No game files, no hardcoded engine addresses, nothing that unlocks paid content
 - [ ] Adds `R.*` surface or a manifest op? Name the mod that consumes it
+- [ ] Removes or changes an `R.*` path, event, manifest key, loader flag or json_bridge command? Add the `breaking` label and an entry in `data/changelog_pending.json`
