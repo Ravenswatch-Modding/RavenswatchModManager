@@ -409,6 +409,38 @@ def test_a_dropped_combo_step_passes_the_wiring_check():
 
 
 @needs_corpus
+def test_lent_spawner_gets_the_values_that_feed_it():
+    """Beowulf's Primary Ability Effect Spawner is fed by spawner-value parts
+    nothing links to. Lent without them the Shockwave spawned with its own
+    defaults (Empowered Value 1): always empowered, burning every cast
+    (RSMM #616). Talent values on the same spawner stay behind."""
+    from rsmm.engine import entity_check as CK
+    ef, _hc, lent = _lend("Beowulf: Primary", "Primary Ability Controller")
+    parts = set(lent.parts)
+    assert {"Primary Ability Damage Coeff Spawner Value",
+            "Primary Ability Empowered Spawner Value",
+            "Primary Ability Lifetime Spawner Value",
+            "Primary Ability Move Speed Spawner Value",
+            "Primary Ability Empowered Spawn Value Selector"} <= parts
+    assert not {"Skill Power Double AP Spawner Value",
+                "Skill Power End AOE Damage Multiplier Spawner Value",
+                "Skill Power Trail Damage Multiplier Spawner Value",
+                "Skill Power Trail Duration Spawner Value"} & parts
+    value = ef.component("Primary Ability Empowered Spawner Value")
+    spawner = ef.component("Primary Ability Effect Spawner")
+    assert value.refs[0].guid == spawner.guid
+    assert [i for i in CK._ownership(ef, None) if i.error] == []
+
+
+@needs_corpus
+def test_a_stale_spawner_value_is_left_behind():
+    """"Ultimate Power 1 Use Alternate Clip Spawner Value" names the older
+    Wyrm Ultimate 1 entity, which its spawner (the _v2 one) never spawns."""
+    _ef, _hc, lent = _lend("Beowulf: Ultimate 1", "Ultimate Power 1 Controller")
+    assert "Ultimate Power 1 Use Alternate Clip Spawner Value" not in lent.parts
+
+
+@needs_corpus
 def test_lend_disambiguates_duplicate_names_within_one_donor_batch():
     """Two parts in different groups of the same donor sharing a name do not
     collide or overwrite each other's rename in ``AT.lend``."""
