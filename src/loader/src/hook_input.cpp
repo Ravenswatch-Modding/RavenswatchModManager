@@ -11,6 +11,7 @@
 
 #include "hook_input.h"
 #include "hook_keybinds.h"   // keybinds_on_poll
+#include "hook_hud.h"        // hud_on_main_poll
 #include "hook_util.h"
 #include "loader.h"
 #include "mem_safe.h"
@@ -477,6 +478,7 @@ void detour_poll(void* mgr, const void* frame_time) {
     g_real(mgr, frame_time);
     // Mod keybinds: registration on the first polls, then presses (hook_keybinds.cpp).
     keybinds_on_poll();
+    hud_on_main_poll();
 
     const ULONGLONG now = GetTickCount64();
     if (now - g_main_tick_at >= kMainTickMs && script_has_handler(kMainTickEvent)
