@@ -313,6 +313,12 @@ def lint_one(entry: Path, *, translations: bool = False) -> tuple[int, int]:
     # raw assets/ overrides a declarative block could replace
     warns += _lint_patchable(entry.name, entry)
 
+    # hand-built edits a frame hero key replaces: a pointer, not a warning
+    from rsmm.cli.cmd_suggest import scan as _suggest_scan
+    if n_sug := len({m[:2] for r in _suggest_scan(entry) for m in r.matches}):
+        print(f"  {_ST.dim('[INFO]')} {mod_s}: {n_sug} hand-built line(s) match a shorter key; "
+              f"see {_ST.accent('rsmm suggest ' + entry.name)}")
+
     # [[patch]] blocks. Everything that makes a patch do nothing is an ERROR:
     # merge skips an unknown name, a field the value does not have, or a
     # non-number, and the mod installs looking fine.
