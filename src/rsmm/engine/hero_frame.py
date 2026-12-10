@@ -1063,11 +1063,14 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                     # then what it hung on the owned state moves to the same
                     # list of the complete one: every list, not only what it
                     # holds (a charge's sender sits in `activates`, and left on
-                    # the owned state it paid out when the talent was picked)
+                    # the owned state it paid out when the talent was picked).
+                    # Stats that test the owned state where they are read
+                    # (Bleed's, crit-to-damage) test the complete one too.
                     before = _lists(raw, scope, owned)
                     raw, _added = TA.add_stat(
                         raw, talent=talent, stat=e["stat"], values=e.get("values"),
-                        percent=e.get("percent", True), seed=f"{seed}:{talent}:reward")
+                        percent=e.get("percent", True), seed=f"{seed}:{talent}:reward",
+                        requires=done)
                     ef = EntityFile(raw, scope)
                     guid = {r.path.strip(): r.guid for r in ef.component(owned).refs}
                     for fld, labels in _lists(raw, scope, owned).items():

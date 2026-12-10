@@ -1932,7 +1932,8 @@ proc = { on = "hit", by = "attack", cooldown = 3, hits = [ { at = 0.1, radius = 
   entities the hero spawns (projectiles, summons) are not heard yet.
 - A quest's reward takes `add_stats` with `stat`, `values` and `percent`.
   The reward is always on once the quest is done, so `during`, `after` and
-  `on` are refused there.
+  `on` are refused there. So are `Invulnerable`, `Intangible` and
+  `Concealed`, which last only for a while.
 - A proc rolls no chance yet.
 
 Both are unproven in game (2026-12-09).

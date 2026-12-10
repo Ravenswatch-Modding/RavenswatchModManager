@@ -558,7 +558,8 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
              seed: str = "", during: str | None = None, after: str | None = None,
              seconds: float | None = None, cooldown: float | None = None,
              next_ability: str | None = None, on: str | None = None,
-             state_name: str | None = None) -> tuple[bytes, AddedStat]:
+             state_name: str | None = None,
+             requires: str | None = None) -> tuple[bytes, AddedStat]:
     """Return ``raw`` (the hero entity holding ``talent``) with the stat bonus added.
 
     Every part is written (``talent_writer``); nothing is read from another
@@ -593,7 +594,13 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     on exit is ``disables_while_active?`` (named before this was known):
     DEFENSE's "Just Exit Timer", the dash's "Exit Event Sender" and Romeo's Love
     Shield cooldown, which starts as the shield ends, all sit there (survey
-    2026-10-08)."""
+    2026-10-08).
+
+    ``requires`` (a state's name: a quest's complete state) is a state the
+    bonus also waits for. Most stats apply through parts the owned state
+    holds, which the caller moves to that state. More bleed damage, Bleed
+    duration and Convert crit into damage instead test the owned state where
+    they are read, so they test ``requires`` there too."""
     # Invulnerable, Intangible and Concealed are not stats: the window (or the
     # ability's in-use state) holds Character_Common's state, through a tester
     # the talent's owned state runs, so it never applies without the talent.
@@ -697,6 +704,8 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     hook = None
     if sum(bool(x) for x in (during, after, on)) > 1:
         raise AddStatError("give one of 'during', 'after' or 'on', not several")
+    if requires is not None and (during or after or on):
+        raise AddStatError("'requires' does not combine with 'during', 'after' or 'on'")
     if during:
         cond_state = ability_state(graph, during)
         tag += f" During {during.upper()}"
@@ -785,6 +794,8 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
             cond_state = win
         elif cond_state is not None:
             cond_state = TW.link_to(ef, cond_state.name)
+        if requires is not None and (more_bleed or bleed_dur or crit_to_damage):
+            cond_state = TW.link_to(ef, requires)
         if cond_state is not None and not invulnerable and not more_bleed and not bleed_dur:
             amount = w.when(new_cond, cond_state, number)      # else 0
         if invulnerable:

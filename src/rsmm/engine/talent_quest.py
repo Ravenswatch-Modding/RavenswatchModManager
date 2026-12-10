@@ -35,6 +35,7 @@ import struct
 from . import entity_fields as EF
 from . import entity_graph as EG
 from . import entity_parts as P
+from . import talent_add_stat as TA
 from . import talent_writer as TW
 from .entity_graph_edit import EntityFile
 
@@ -89,6 +90,10 @@ def parse_quest(spec, where: str) -> dict:
         if extra := set(e) - {"stat", "values", "percent"}:
             raise QuestError(f"{where}.reward.add_stats: a reward is always on once the quest "
                              f"is done; no {', '.join(sorted(extra))}")
+        if held := TA.held_state(e["stat"]):
+            raise QuestError(f"{where}.reward.add_stats: {held} is held only for a while "
+                             "(during, after or on), and a reward is always on once the "
+                             "quest is done")
     return {"count": spec["count"], "by": _by(spec, where), "times": times,
             "add_stats": list(reward.get("add_stats") or [])}
 
@@ -192,10 +197,10 @@ def proc_trigger(ef: EntityFile, *, talent: str, owned: str, fires: str,
     if cooldown > 0:
         return _add_limiter(w, owned=owned, restart=TW.link_to(ef, fires),
                             seconds=cooldown, tag=tag)
-    # `fires` is a one-frame event, so testing it off passes every time but a
-    # second proc in the same frame
-    w.gate(f"{tag} Tester", on=TW.link_to(ef, owned), off=TW.link_to(ef, fires),
-           then=TW.link_to(ef, fires))
+    # only the owned test: each enemy a hit lands on fires it, however many
+    # land in one frame; the proc's own hits count as no ability's, so they
+    # never fire it again
+    w.gate_on(f"{tag} Tester", on=TW.link_to(ef, owned), then=TW.link_to(ef, fires))
     return f"{tag} Tester"
 
 
