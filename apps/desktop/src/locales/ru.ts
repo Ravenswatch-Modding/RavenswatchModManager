@@ -807,6 +807,8 @@ export const ru: Record<string, string> = {
   'Uninstall this mod': 'Удалить этот мод',
   'Uninstall {name}': 'Удалить {name}',
   'Unsaved config changes. Discard them?': 'Несохранённые изменения конфигурации. Отменить их?',
+  'Breaking changes for mods in this update:': 'Критические изменения для модов в этом обновлении:',
+  'Install this loader update?': 'Установить это обновление загрузчика?',
   'Up to date with the loader channel.': 'Соответствует каналу загрузчика.',
   Update: 'Обновить',
   'Update all': 'Обновить все',

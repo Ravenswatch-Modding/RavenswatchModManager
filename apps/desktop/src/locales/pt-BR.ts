@@ -806,6 +806,8 @@ export const ptBR: Record<string, string> = {
   'Uninstall this mod': 'Desinstalar este mod',
   'Uninstall {name}': 'Desinstalar {name}',
   'Unsaved config changes. Discard them?': 'Alterações de configuração não salvas. Descartá-las?',
+  'Breaking changes for mods in this update:': 'Mudanças incompatíveis para mods nesta atualização:',
+  'Install this loader update?': 'Instalar esta atualização do carregador?',
   'Up to date with the loader channel.': 'Em dia com o canal do loader.',
   Update: 'Atualizar',
   'Update all': 'Atualizar tudo',

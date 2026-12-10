@@ -803,6 +803,8 @@ export const ja: Record<string, string> = {
   'Uninstall this mod': 'このModをアンインストール',
   'Uninstall {name}': '{name} をアンインストール',
   'Unsaved config changes. Discard them?': '保存されていない設定の変更があります。破棄しますか？',
+  'Breaking changes for mods in this update:': 'このアップデートでMODに影響する破壊的変更:',
+  'Install this loader update?': 'このローダーのアップデートをインストールしますか？',
   'Up to date with the loader channel.': 'ローダーチャンネルと同じバージョンです。',
   Update: '更新',
   'Update all': 'すべて更新',
