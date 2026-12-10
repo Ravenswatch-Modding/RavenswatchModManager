@@ -69,3 +69,13 @@ def test_lint_suggests_the_names_the_last_apply_noted(tmp_path, capsys):
         ["Bleed Damage.value_28 -> damage"]), encoding="utf-8")
     assert lint._lint_field_names(tmp_path) == 1
     assert "Bleed Damage.value_28 -> damage" in capsys.readouterr().out
+
+
+def test_corrected_aliases_keep_their_former_names():
+    """Aliases the controller's field order corrected still resolve."""
+    cls = "oCDtEntityCpntAbilityControllerSettings"
+    for old, new, pos in (("has_cooldown?", "has_cooldown", "value_16"),
+                          ("snap_direction?", "snap_direction", "value_10"),
+                          ("alternate_input", "use_alternate_input", "value_21")):
+        assert EF.canonical(cls, old) == EF.canonical(cls, new) == pos
+        assert EF.readable(cls, pos) == new

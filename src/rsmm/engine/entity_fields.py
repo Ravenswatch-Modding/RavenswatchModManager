@@ -119,8 +119,13 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
         # Update 6 (2026-10-12): Serialize (0x140728540) gained one more
         # version-gated picker read after the bool.
         ("on_tick_deactivate", "ref", TAIL)],
-    # Fire 0x14077f470. Shipped wiring agrees: deactivate_on_false names the
-    # same part as on_true on 20 of its 92 users (a toggle pair).
+    # Serialize 0x14077e9d0 (v5) reads on_true +0x198, deactivate_on_false
+    # +0x1d8, on_false +0x218, deactivate_on_true +0x258, test +0xf8, then
+    # while_true +0x118 and while_false +0x158 (v5+); the runtime link
+    # 0x14077f0a0 puts them at +0x78/+0x80/+0x88/+0x90/+0x68/+0x70, and fire
+    # 0x14077f470 switches those as named (RE report, exe 2026-10-12).
+    # Activation evaluates and, unless the part is one-frame, re-evaluates on
+    # an input change; deactivation leaves what it switched as it is.
     "oCEntityCpntTesterSettings": [
         ("on_true", "ref"), ("deactivate_on_false", "ref"), ("on_false", "ref"),
         ("deactivate_on_true", "ref"),
@@ -185,32 +190,66 @@ ALIASES: dict[str, dict[str, str]] = {
         "ability_type": "value_35",     # 0 basic .. 6 dash; <- Modifier Type Selector x12
         "debuffs": "bytes_36",          # the statuses a hit puts on (add_subobject)
     },
-    # 157 shipped controllers.
+    # 157 shipped controllers. Serialize 0x1402c2650 (v33); the names past the
+    # corpus readings are its field order (RE report, exe 2026-10-12).
     "oCDtEntityCpntAbilityControllerSettings": {
+        "ability_type": "bytes_1",      # u32 < 10: button, HUD cell, cooldown stat
         "state": "ref_2",               # <- State Secondary Ability x13, ...
+        "send_end_event": "value_3",    # bool: an event with the flags as it ends
         "cooldown": "value_4",          # seconds; <- Secondary Ability Cooldown Value
         "freeze_cooldown": "value_5",   # <- Freeze Primary Cooldown Condition
-        "duration": "value_6",          # -1 x153; <- Defensive Ability Duration Selector
-        "charges": "value_7",           # <- Ultimate Ability Max Charges Counter x32
+        "duration": "value_6",          # max s, < 0 = none; <- Defensive Ability Duration
+        "charges": "value_7",           # max; <- Ultimate Ability Max Charges Counter x32
         "interruptible": "value_8",     # <- Dash Ability Interruptible Condition
         "disable_move": "value_9",      # <- Secondary Ability Disable Hero Move State x6
-        "snap_direction?": "value_10",  # <- Secondary Ability Snap Direction Condition
-        "consume_charge": "value_11",   # <- Consume Charge Condition x6
-        "hold_repeats": "value_14",     # basic-attack input: held repeats it
+        "snap_direction": "value_10",   # turn to the direction source on start
+        "consume_charge": "value_11",   # spends a charge (and starts the cooldown) at the end
+        "ignore_input": "value_12",     # answers no button
+        "alternate_input_icons": "bytes_13",  # u32 second button (-1 = Right Stick), icons
+        "hold_repeats": "value_14",     # pressed again if still held at the end
         "enabled": "value_15",          # <- Enable Basic Attack Condition x19, ...
-        "has_cooldown?": "value_16",    # <- Trait Ability Has Cooldown Condition
+        "has_cooldown": "value_16",     # off: no recharge timer, charges only from events
+        "background?": "value_17",      # runs beside the current ability, spends nothing
         "desc_format": "value_18",      # <- Primary Ability Desc Format
         "name": "value_19",             # 'Ability_Human_Power_Name'
-        "alternate_input": "value_21",  # <- Trait Ability Use Alternate Input Condition
+        "flags": "obj_20",              # custom flags added to the ability's events
+        "use_alternate_input": "value_21",  # <- Trait Ability Use Alternate Input Condition
+        "show_alternate_glyph": "value_22",
+        "skill_controller": "ref_23",   # the talent the ability belongs to
+        "has_display_max_cooldown": "bytes_24",
+        "display_max_cooldown": "value_25",
+        "show_counter": "bytes_26",
+        "counter": "value_27",          # int on the HUD cell
+        "send_used_event": "value_28",  # ABILITY_USED as it starts
+        "can_be_cursed": "value_29",
+        "direction_source": "bytes_30",  # u32: 0 move stick?, 1 aim, 2 custom_direction
+        "custom_direction": "value_31",
+        "stop_on_release": "value_32",
+        "finish_when_removed?": "bytes_33",
+        "type_from_flags": "value_34",  # cooldown category from `flags`
+        "type_label": "value_35",       # the button's HUD / book label
+        "on_used": "obj_36",            # method run after the charge / cooldown step
     },
-    # 421 shipped talent controllers.
+    # 421 shipped talent controllers. Serialize 0x1402e6db0 (v17).
     "oCDtEntityCpntSkillControllerSettings": {
+        "hero_controller": "ref_2",
         "state": "ref_3",               # <- Skill Ultimate Power 1 x14, ...
+        "skill_type": "bytes_4",        # u32: 0 starter, 1 regular, 2 ultimate, 3 upgrade
+        "name": "value_5",
+        "icon": "bytes_6",              # 2 strings, then u8 is-quest (29 quest talents)
         "quest_count": "value_7",       # <- Skill Power Quest Proc Counter
         "quest_max": "value_8",         # <- Skill Primary Wolf Quest Objective Count Selector
+        "highlight?": "value_9",
         "desc_format": "ref_10",        # <- Skill String Desc ... (String Format)
+        "tips": "obj_11",
         "cooldown": "value_12",         # <- Skill Passive Taunt Cooldown Value
         "cooldown_timer": "value_13",   # <- Skill Passive Taunt Cooldown Timer
+        "on_rarity_changed": "obj_14",
+        "before_upgrade": "obj_15",     # Sandman upgrade, before the rarity changes
+        "after_upgrade": "obj_16",
+        "on_chosen": "obj_17",          # the player picked it (after `state` is on)
+        "locked": "value_18",
+        "locked_text": "value_19",
     },
     # 123 shipped counters.
     "oCEntityCpntCounterSettings": {
@@ -274,6 +313,12 @@ RENAMED: dict[str, dict[str, str]] = {
         "ref_4": "deactivate_on_true",
         "ref_6": "while_true",
         "ref_7": "while_false",
+    },
+    # Former readable aliases (#636) the field order corrected.
+    "oCDtEntityCpntAbilityControllerSettings": {
+        "snap_direction?": "value_10",
+        "has_cooldown?": "value_16",
+        "alternate_input": "value_21",
     },
     "oCEntityCpntModifierSettings": {
         "value_4": "stack_duration_factor",
