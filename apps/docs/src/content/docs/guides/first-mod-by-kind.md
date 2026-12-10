@@ -1444,13 +1444,15 @@ give one value per index. A range can expand to at most 10,000 edits.
   same field. A name ending in `?` is a best guess from the shipped data. A
   field name the part doesn't have fails the build, and the error lists the
   names it does have. After `rsmm apply`, `rsmm lint` lists the positional
-  names in your manifest that have a readable one.
+  names in your manifest that have a readable one. `snap_direction?`,
+  `has_cooldown?` and `alternate_input` (now `use_alternate_input`) are
+  former names that still work.
 
   | Part | Readable names |
   |---|---|
   | Damage record | `base_damage`, `knockback`, `impulse_radius`, `linear_impulse`, `radial_impulse`, `network_prediction`, `stun`, `damage`, `stagger`, `on_hit`, `on_kill`, `ability_type`, `debuffs` |
-  | Ability controller | `state`, `cooldown`, `freeze_cooldown`, `duration`, `charges`, `interruptible`, `disable_move`, `snap_direction?`, `consume_charge`, `hold_repeats`, `enabled`, `has_cooldown?`, `desc_format`, `name`, `alternate_input` |
-  | Talent controller | `state`, `quest_count`, `quest_max`, `desc_format`, `cooldown`, `cooldown_timer` |
+  | Ability controller | `ability_type`, `state`, `send_end_event`, `cooldown`, `freeze_cooldown`, `duration`, `charges`, `interruptible`, `disable_move`, `snap_direction`, `consume_charge`, `ignore_input`, `alternate_input_icons`, `hold_repeats`, `enabled`, `has_cooldown`, `background?`, `desc_format`, `name`, `flags`, `use_alternate_input`, `show_alternate_glyph`, `skill_controller`, `has_display_max_cooldown`, `display_max_cooldown`, `show_counter`, `counter`, `send_used_event`, `can_be_cursed`, `direction_source`, `custom_direction`, `stop_on_release`, `finish_when_removed?`, `type_from_flags`, `type_label`, `on_used` |
+  | Talent controller | `hero_controller`, `state`, `skill_type`, `name`, `icon`, `quest_count`, `quest_max`, `highlight?`, `desc_format`, `tips`, `cooldown`, `cooldown_timer`, `on_rarity_changed`, `before_upgrade`, `after_upgrade`, `on_chosen`, `locked`, `locked_text` |
   | Counter | `start`, `on_full`, `max`, `events` |
   | Animation | `player`, `root_motion`, `speed` |
   | Damage-over-time owner | `ignite`, `bleed`, `poison`, `ignite_explosion`, `lightning_explode`, `lightning_bolt`, `rose_seed`, `rose_seed_2?`, `chilled` |
@@ -1486,6 +1488,21 @@ give one value per index. A range can expand to at most 10,000 edits.
     and point the node's angle at a value of your own
     (`link = "Attack Shoot 3d Node 02 Copy.obj_4[5]"`).
   - `add_link = "Part.list"` + `to`, and `remove_link = "Part.list[i]"`.
+
+    A state's lists, in the order the game runs them: on entry it switches
+    off `on_enter_deactivate`, switches on `activates`, then
+    `on_spawn_activate` or `no_spawn_activate` (both deprecated by the game),
+    and holds `while_active` on while the state lasts. On exit it switches
+    off `while_active` and `on_exit_deactivate`, then switches on
+    `on_exit_activate`.
+
+    Some fields had guessed names until their meaning was found, and the
+    old names still work: `deactivates?`, `list_2`, `on_exit?`,
+    `disables_while_active?` and `on_enter?` on a state; a tester's `ref_2`,
+    `ref_4`, `ref_6` and `ref_7` (`deactivate_on_false`,
+    `deactivate_on_true`, `while_true`, `while_false`); a timer's `bias?`,
+    `state` and `ref_tail?` (`random_deviation`, `on_end_deactivate`,
+    `on_tick_deactivate`). `--show` prints the current names.
   - `override = "Part"` + `from = "<ancestor entity>"`: the hero's own
     version of a part it INHERITS (from `Hero_Common`, `Hero_Alt_Form_Common`,
     ...). The copy replaces the ancestor's part; a `clone` would be a second

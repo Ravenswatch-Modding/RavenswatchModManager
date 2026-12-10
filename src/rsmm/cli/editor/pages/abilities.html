@@ -243,26 +243,41 @@ const TYPES = {
 const FIELDS = {
   duration: "How long it lasts, or how long a timer waits (seconds).",
   count: "How many times the timer fires.",
-  "bias?": "An extra delay or offset (meaning not certain).",
+  random_deviation: "A random amount added to or taken from the wait (seconds).",
   on_tick: "What the timer starts every time it fires.",
   on_end: "What the timer starts when it is done.",
   state: "The phase this runs in: it only works while that phase is active.",
+  on_end_deactivate: "What the timer switches off when it is done.",
+  on_tick_deactivate: "What the timer switches off every time it fires.",
   "paused?": "When yes, the timer is paused (meaning not certain).",
   activates: "What this phase switches on when it starts.",
   while_active: "What stays on only while this phase is active.",
-  "on_enter?": "What starts when this phase begins (meaning not certain).",
-  "on_exit?": "What starts when this phase ends (meaning not certain).",
-  "deactivates?": "What this phase switches off (meaning not certain).",
-  "disables_while_active?": "What is switched off while this phase is active (meaning not certain).",
+  on_enter_deactivate: "What this phase switches off when it starts.",
+  on_exit_activate: "What this phase switches on when it ends.",
+  on_exit_deactivate: "What this phase switches off when it ends.",
+  on_spawn_activate: "Switched on at start, on the machine that spawned the hero (old list).",
+  no_spawn_activate: "Switched on at start, on the other machines (old list).",
   value: "The number itself.",
   on_true: "What runs when the check is true.",
   on_false: "What runs when the check is false.",
+  deactivate_on_true: "What is switched off when the check is true.",
+  deactivate_on_false: "What is switched off when the check is false.",
+  while_true: "What stays on while the check is true.",
+  while_false: "What stays on while the check is false.",
   test: "The condition that is checked.",
   template: "What gets created (a projectile, zone or pet file).",
   position: "Where it is created.",
-  "speed?": "How fast it moves (meaning not certain).",
+  launch_speed: "How fast it is sent off along its launch direction.",
+  launch_direction: "The direction it is sent off in (with the launch speed).",
+  placement: "Where it lives: in the world, attached to a node, or in the game UI.",
   event: "The name of the signal.",
   on_event: "What starts when the signal arrives.",
+  on_event_deactivate: "What is switched off when the signal arrives.",
+  on_entity_hit: "What starts for each new target the zone hits.",
+  on_miss: "What starts when the zone found nothing.",
+  on_update: "What runs every frame while the zone is on.",
+  hit_once: "When yes, each target is hit once per activation.",
+  hit_interval: "Seconds between hits on the same target (0: only after it leaves and comes back).",
   payload: "A number sent along with the signal.",
   min: "Lowest possible number.", max: "Highest possible number.",
   amount: "How strong the change is.",
@@ -697,14 +712,24 @@ function drawNumbers() {
 // OFF are followed (a phase switching parts on, a timer firing, a check
 // branching, a signal arriving); a link a part merely reads is a number chip.
 const REL = {   // field -> [connector icon, words], in the order they are told
-  "on_enter?": ["play", "As it begins"], activates: ["play", "At start"], while_active: ["repeat", "While on"],
+  activates: ["play", "At start"], on_spawn_activate: ["play", "At start"],
+  no_spawn_activate: ["play", "At start"], while_active: ["repeat", "While on"],
   on_tick: ["timer", "Each time"], on_end: ["arrow", "Then"], on_event: ["arrow", "Then"],
+  on_entity_hit: ["arrow", "On each hit"], on_miss: ["x", "On a miss"],
+  on_update: ["repeat", "Every frame"],
   on_true: ["check", "If yes"], on_false: ["x", "If no"],
-  "on_exit?": ["stop", "At end"], "deactivates?": ["ban", "Stops"], "disables_while_active?": ["lock", "Blocks"],
+  while_true: ["repeat", "While yes"], while_false: ["repeat", "While no"],
+  on_exit_activate: ["stop", "At end"],
+  on_enter_deactivate: ["ban", "Stops at start"], on_exit_deactivate: ["ban", "Stops at end"],
+  on_end_deactivate: ["ban", "Then stops"], on_tick_deactivate: ["ban", "Stops each time"],
+  on_event_deactivate: ["ban", "Then stops"],
+  deactivate_on_true: ["ban", "If yes, stops"], deactivate_on_false: ["ban", "If no, stops"],
 };
-const REL_ORDER = ["At start", "As it begins", "While on", "Each time", "Then", "If yes", "If no", "At end", "Stops", "Blocks"];
-// A part that names the phase it runs in (a timer's `state`) is told under that phase.
-const RUNS_IN = new Set(["state", "while_state?"]);
+const REL_ORDER = ["At start", "While on", "Each time", "Every frame", "Then", "On each hit",
+  "On a miss", "If yes", "If no", "While yes", "While no", "At end", "Stops at start",
+  "Stops each time", "Then stops", "If yes, stops", "If no, stops", "Stops at end"];
+// A part that names the phase it runs in (a controller's `state`) is told under that phase.
+const RUNS_IN = new Set(["state"]);
 const RUNS = ["repeat", "While on"];
 // One line-icon set (24x24, stroked, Lucide-style) drawn inline, so it looks the
 // same on every system; emoji did not.

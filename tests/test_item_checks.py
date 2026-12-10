@@ -132,7 +132,7 @@ def test_an_effect_on_dash_and_without_percent():
     ent = _build(effect=_effect(on="dash", percent=False, refresh=False))
     state = {f.name: f.text for f in EF.fields(EntityFile(ent, "x").component("On Trigger Effect"))}
     assert state["activates"].endswith("Crit Chance Modifier Timer Effect")
-    assert "Timer" not in (state.get("deactivates?") or "")        # no restart
+    assert "Timer" not in (state.get("on_enter_deactivate") or "")        # no restart
     assert _slots(ent)[0] == ("Crit Chance Value Operation Effect", 0)
 
 
@@ -404,7 +404,7 @@ def test_no_allies_nearby_effects_build_and_describe():
             {"stat": "Armour", "amount": 8, "percent": False, "during": "no_allies_nearby",
              "height": [-1, 2]}]
     parsed = IE.parse_effects(effs)
-    assert [(e.radius, e.height) for e in parsed][::2] == [(8.0, (-0.5, 1.5)), (3.0, (-0.5, 1.5))]
+    assert [(e.radius, e.height) for e in parsed][::2] == [(8.0, None), (3.0, None)]
     assert IE.describe(parsed[:1]) == "• With no living ally nearby, #+{0}%@ #Crit chance@"
     for bad, msg in (({"during": "night", "radius": 5}, "radius only applies"),
                      ({"during": "no_allies_nearby", "height": [1, 0]}, "height must be"),

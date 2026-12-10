@@ -181,17 +181,19 @@ class TalentWriter(P.PartWriter):
         STAY on (an ability running, a talent owned) takes ``flags=PERSISTENT``,
         as 1049 of 1049 shipped "State ..." states do."""
         return self._add(_STATE, name, {
-            "activates": list(activates), "deactivates?": list(deactivates), "list_2": [],
-            "on_exit?": [], "disables_while_active?": [], "on_enter?": [],
+            "activates": list(activates), "on_enter_deactivate": list(deactivates),
+            "on_spawn_activate": [], "no_spawn_activate": [], "on_exit_activate": [],
+            "on_exit_deactivate": [],
             "while_active": list(while_active)}, flags=flags, mode=mode)
 
     def timer(self, name: str, seconds: float, ends: P.Link) -> P.Link:
         """A timer of ``seconds`` that switches ``ends`` off when it runs out."""
         c = self.ef.cf.classes[self.ci(_TIMER)]
-        tail = {"ref_tail?": _NONE} if (c.version_major, c.version_minor) >= _TIMER_TAIL_AT \
-            else {}
+        new = (c.version_major, c.version_minor) >= _TIMER_TAIL_AT
+        tail = {"on_tick_deactivate": _NONE} if new else {}
         return self._add(_TIMER, name, {
-            "bias?": P.Num.f32(0), "count": P.Num.int(1), "on_tick": _NONE, "on_end": _NONE,
+            "random_deviation": P.Num.f32(0), "count": P.Num.int(1), "on_tick": _NONE,
+            "on_end": _NONE,
             "state": ends, "paused?": self._bool(False), "duration": P.Num.f32(seconds),
             "flag": 0, **tail}, flags=0x1)
 

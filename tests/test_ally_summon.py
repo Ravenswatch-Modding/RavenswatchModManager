@@ -104,7 +104,7 @@ def test_a_kit_pets_block_follows_piper_and_takes_the_trait(tmp_path):
     # The state ends itself again, or the trait stays in use (locked).
     timer = {f.name: f.text for f in EF.fields(hero.component("Kit Pet Order Timer"))}
     assert timer["on_end"].strip().endswith("\\Kit Pet Order End")
-    assert refs("Kit Pet Order End", "deactivates?") == ["State Trait Ability"]
+    assert refs("Kit Pet Order End", "on_enter_deactivate") == ["State Trait Ability"]
     # Piper's "alive / max" counter over the icon: alive through a whole-number
     # copy of her pet listener's count (the listener itself reads a position).
     alive = {f.name: f.text for f in EF.fields(hero.component("Kit Pet HUD Alive Label"))}
@@ -129,7 +129,7 @@ def test_a_kit_pets_block_follows_piper_and_takes_the_trait(tmp_path):
     # The spread runs the spawner per spot; switching it on too made two pets.
     assert "Kit Pet Spread Pos" in refs("Kit Pet Spawn", "activates")
     assert "Kit Pet Spawner" not in refs("Kit Pet Spawn", "activates")
-    assert "Kit Pet Recall Order" in refs("Child State Is In Combat", "disables_while_active?")
+    assert "Kit Pet Recall Order" in refs("Child State Is In Combat", "on_exit_activate")
     assert next(f.text for f in EF.fields(hero.component("Trait Ability Controller"))
                 if f.name == "value_4") == "f32 0"
 
@@ -137,7 +137,8 @@ def test_a_kit_pets_block_follows_piper_and_takes_the_trait(tmp_path):
 @needs_corpus
 def test_a_talent_gated_pets_block_waits_for_the_talent(tmp_path):
     """Pam's starter talent: the special summons until the talent is picked;
-    then the wolves follow and the special orders them instead."""
+    then the wolves follow and the special orders them instead. Each press
+    restarts a tester of the talent; only its false side summons."""
     from rsmm.engine import entity_fields as EF
     from rsmm.engine.entity_graph_edit import EntityFile
     from rsmm.sdk.content import ContentDef
@@ -155,8 +156,18 @@ def test_a_talent_gated_pets_block_waits_for_the_talent(tmp_path):
         f = next(x for x in EF.fields(hero.component(part)) if x.name == fld)
         return [i.text.strip().rsplit("\\", 1)[-1] for i in f.items]
     pressed = refs(when, "activates")
-    assert "Kit Special Shot 1" in pressed and "Kit Pet Attack Order" in pressed
-    assert "Kit Special Shot 1" in refs("Skill Secondary Ignite", "disables_while_active?")
+    assert "Kit Pet Attack Order" in pressed and "Kit Special Shot 1" not in pressed
+    assert "Kit Pet Summon Gate" in pressed
+    assert "Kit Pet Summon Gate" in refs(when, "on_enter_deactivate")
+    from rsmm.engine import entity_graph as EG
+    tester, f_test, at = hero._field("Kit Pet Summon Gate", "test")
+    gate = {f.name: f.text for f in EF.fields(tester)}
+    picker = next(i for i, k in enumerate(hero.cf.classes) if k.name == "oCEntityCpntPicker")
+    test_sub = bytes(hero.objects[hero._pointee(tester, f_test, at)])
+    assert any("Skill Secondary Ignite" in r.path for _p, r in EG._pickers(test_sub, picker))
+    assert gate["on_true"] == "(none)"
+    assert gate["on_false"].rstrip().endswith("Kit Pet Summon Press")
+    assert "Kit Special Shot 1" in refs("Kit Pet Summon Press", "activates")
     assert {"Kit Pet Spread Pos", "Kit Pet Alive Listener"} <= set(
         refs("Skill Secondary Ignite", "activates"))
     assert "Kit Pet Spread Pos" not in refs("Child Event Initialize", "activates")
@@ -311,8 +322,8 @@ def test_a_bomber_pet_spawns_per_press_and_fights_on_its_own(tmp_path):
     # that switched them back on after dying and the wolf burst forever).
     dying = next(c for c in model.components if c.name == "Child Behaviour Dying")
     fields = {f.name: f.text for f in EF.fields(dying)}
-    assert "Kit Life Timer" in fields["deactivates?"]
-    assert "Kit Life Timer" not in fields["disables_while_active?"]
+    assert "Kit Life Timer" in fields["on_enter_deactivate"]
+    assert "Kit Life Timer" not in fields["on_exit_activate"]
     # Its "Targetable" flag (what enemies' target searches require) reads
     # Character_Common's "Is Alive Condition", not Sun Wukong's clone's hero
     # condition (Behaviour Default, which an NPC never enters: no enemy ever

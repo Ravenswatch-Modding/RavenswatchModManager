@@ -95,6 +95,14 @@ def _text_payload_size(p: bytes | bytearray, at: int) -> int | None:
     return i - at
 
 
+#: A String Format slot's trailing u32, the number format (FUN_1406dbbc0; the
+#: editor's names at 0x140f73ac8, exe 2026-10-12). Ratio is x100 as an int with
+#: no "%" sign; Int truncates (1.9 -> 1), Int up is ceil; nothing rounds to
+#: nearest. 7 is deprecated and acts as 5.
+FORMAT_MODES = ("Raw", "Ratio", "Int", "mm:ss", "hh:mm:ss", "Abs ratio", "Int up",
+                "Abs percent", "%.01f", "%.02f", "At most 1 digit", "At most 2 digits")
+
+
 class EntityEditError(ValueError):
     pass
 
@@ -1417,16 +1425,17 @@ class EntityFile:
             BEGIN oCStringFormatEntryPicker
               u32 0
               BEGIN oCEntityCpntValuePicker { flags, picker, accessor, union } END
-              u32 display mode      (1: shown x100, as a percentage; 0: plain;
-                                     2: the mode shipped damage numbers use,
-                                     set by ``round``)
+              u32 number format     (FORMAT_MODES: 0 plain, 1 x100 as a
+                                     percentage, 2 whole number, set by
+                                     ``round``)
             END
 
         The new slot is WRITTEN in that layout (u32 0, a picker reading
         ``target``, a decimal fallback of 0), not copied from another slot: a
         rebuilt card has none, and the slot copied from another card could hold a
         plain number with no reference to re-point (Kintaro, 2026-10-23).
-        ``percent`` sets the trailing flag; ``round`` writes 2 instead.
+        ``percent`` sets the trailing format to 1 (else 0); ``round`` writes 2
+        instead, which truncates (1.9 shows 1): no format rounds to nearest.
         """
         c = self.component(comp)
         if not c.cls.endswith("StringFormatValueSettings"):
@@ -1523,13 +1532,14 @@ class EntityFile:
 
     def set_format_mode(self, comp: str, slot: str, mode: int) -> None:
         """Show String Format ``comp``'s slot ``slot`` (its field name, e.g.
-        ``obj_4``) in display ``mode``: 0 the plain number, 1 a percentage
-        (x100), 2 the mode shipped damage numbers use. This is the slot's
+        ``obj_4``) in number format ``mode``, an index into FORMAT_MODES:
+        0 the plain number, 1 x100, 2 a truncated whole number. This is the slot's
         trailing display mode (see :meth:`add_format_slot`). A shield's card
         shows its value plain, so a copy turned into a 0.3 crit bonus read
         "+0%" until its slot was switched (2026-10-20)."""
-        if mode not in (0, 1, 2):
-            raise EntityEditError(f"display mode {mode!r} is not 0 (plain), 1 (percent) or 2")
+        if mode not in range(len(FORMAT_MODES)):
+            raise EntityEditError(f"display mode {mode!r} is not a number format "
+                                  f"0..{len(FORMAT_MODES) - 1}")
         c = self.component(comp)
         if not c.cls.endswith("StringFormatValueSettings"):
             raise EntityEditError(f"{c.name!r} is a {c.cls}, not a String Format")
@@ -1813,7 +1823,9 @@ def _rewrite_header(p: bytes, name: str, group: str) -> bytes:
 @cache
 def id_list_pad(cls: str, field: str) -> int:
     """Bytes before the ``u32 count`` of id list ``field``: a Gpn traverser's
-    ``bytes_3`` holds 4 of its own ahead of the list (the PR #149 kit edits)."""
+    ``bytes_3`` starts with its GPN layer (u32: 0 Default, 0x0F9E2000 Detection,
+    0x1724391E Detection Heroes, 0x0FF91FC7 Power Up, 0x15B5BE15 Interaction,
+    0x1AFFBE54 Proximity) ahead of the list (the PR #149 kit edits)."""
     return 4 if cls == "oCEntityCpntGpnTraverserSettings" and field == "bytes_3" else 0
 
 
