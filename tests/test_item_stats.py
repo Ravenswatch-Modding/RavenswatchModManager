@@ -153,7 +153,7 @@ def test_steps_scope_an_on_hit_modifier_to_a_timer():
     assert "Modifier" not in hit["activates"] and "State Is In Cooldown" in hit["activates"]
     window = _refs(ent, "State Is In Cooldown")["while_active"]
     assert "Shield Reload Timer" in window and window.endswith("\\Modifier")
-    assert _refs(ent, "Shield Reload Timer")["state"].endswith("\\State Is In Cooldown")
+    assert _refs(ent, "Shield Reload Timer")["on_end_deactivate"].endswith("\\State Is In Cooldown")
     mod = _refs(ent, "Modifier")
     assert mod["duration"] == "f32 0"
     assert mod["amount"].endswith("\\Shield Value")
@@ -210,7 +210,7 @@ def test_set_format_mode_rejects_a_mode_it_cannot_name():
     from rsmm.engine.entity_graph_edit import EntityEditError, EntityFile
     ent = _copy("Rare", "Increase_Shield", "Increase_Crit_M", steps=[])
     with pytest.raises(EntityEditError, match="display mode"):
-        EntityFile(ent, "x").set_format_mode("Descripton Format", "obj_4", 3)
+        EntityFile(ent, "x").set_format_mode("Descripton Format", "obj_4", 12)
 
 
 def test_dropping_a_super_effect_refuses_super_text_and_bases_without_one():
@@ -235,7 +235,7 @@ def test_parts_cloned_from_another_item_link_to_each_other_by_this_items_name():
         {"link": "Crit Chance Modifier P.amount", "to": "Shield Value"},
     ])
     assert b"Dash_Crit_Chance\\" not in ent
-    assert _refs(ent, "Crit Chance Modifier Active Tester P")["ref_6"] \
+    assert _refs(ent, "Crit Chance Modifier Active Tester P")["while_true"] \
         == "<- [Modifier] Increase_Crit_M\\Crit Chance Modifier P"
 
 

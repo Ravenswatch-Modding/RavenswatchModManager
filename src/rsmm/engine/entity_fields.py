@@ -20,6 +20,12 @@ each slot (a Timer's slot 7 references "... Duration" / "... Delay" /
 "... Cooldown" values in 420 of 1033 timers). A name ending in ``?`` is a
 reading of that evidence, not a proven meaning. Anything not listed gets a
 mechanical name (``ref_3``), so every class is still fully addressable.
+
+Comments naming a field's editor meaning (Random Deviation, On Exit Deactivate,
+...) come from an external RE report on exe 2026-10-12 (each class's
+Serialize and fire code, checked against the whole corpus). The State lists
+were re-checked here in Ghidra; the rest are as reported, not yet re-checked
+or seen in game.
 """
 
 from __future__ import annotations
@@ -47,13 +53,19 @@ BASE_BYTES = sum(_PRIM[k] for _n, k in BASE)
 TAIL = "@tail"
 
 SCHEMAS: dict[str, list[tuple[str, ...]]] = {
-    # FUN_14076beb0: seven ref lists (FUN_1402f2740). [0] is what an event or
-    # state switches on (4767 users), [6] what runs while the state is active
-    # (4219: "State Idle -> Idle Clip"); the other five are rarer readings.
+    # FUN_14076beb0: seven ref lists (FUN_1402f2740), in serialized order:
+    # +0xf8 On Enter Activate, +0x128 On Enter Deactivate, +0x108 On Spawn
+    # Activate and +0x118 No Spawn Activate (both deprecated: 0x1407794a0 warns
+    # when they are not empty), +0x138 On Exit Activate, +0x148 On Exit
+    # Deactivate, +0x158 active while the state is. Runtime 2026-10-12: enter
+    # (0x140779a10) deactivates +0x128, activates +0xf8, then +0x108 or +0x118,
+    # then +0x158; exit (0x140779af0) deactivates +0x158 and +0x148, then
+    # activates +0x138. Former guesses (still accepted, RENAMED): deactivates?,
+    # list_2, on_exit?, disables_while_active?, on_enter?.
     "oCEntityCpntStateSettings": [
-        ("activates", "ref[]"), ("deactivates?", "ref[]"), ("list_2", "ref[]"),
-        ("on_exit?", "ref[]"), ("disables_while_active?", "ref[]"), ("on_enter?", "ref[]"),
-        ("while_active", "ref[]")],
+        ("activates", "ref[]"), ("on_enter_deactivate", "ref[]"), ("on_spawn_activate", "ref[]"),
+        ("no_spawn_activate", "ref[]"), ("on_exit_activate", "ref[]"),
+        ("on_exit_deactivate", "ref[]"), ("while_active", "ref[]")],
     # FUN_140781060. With broadcast set the target collector is not written.
     "oCEntityCpntNamedEventSenderSettings": [
         ("event", "str"), ("broadcast", "bool"), ("targets", "obj", "!broadcast"),
@@ -61,24 +73,32 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
         ("payload", "value"), ("flag_1c2", "bool")],
     # FUN_140782200.
     "oCEntityCpntNamedEventListenerSettings": [
-        ("event", "str"), ("on_event", "ref"), ("while_state?", "ref"), ("flag_190", "bool"),
+        ("event", "str"), ("on_event", "ref"), ("on_event_deactivate", "ref"), ("flag_190", "bool"),
         ("mode_191", "u32")],
-    # FUN_14072e2f0, latest version (the file's class version is >= 0x15).
+    # FUN_14072e2f0 (FUN_14072cac0 in exe 2026-10-12), latest version (class
+    # version >= 0x15). placement: 0 World, 1 Attach To Node, 2 Game Ui;
+    # launch_direction: a locator whose +Z times launch_speed is the spawned
+    # entity's initial velocity (not a target position); global_scene spawns
+    # into the UI modal scene.
     "oCEntityCpntEntitySpawnerSettings": [
-        ("template", "obj"), ("position", "obj"), ("attach_mode?", "u32"),
-        ("attach_node?", "ref"), ("transform", "obj"), ("target_position?", "obj"),
-        ("speed?", "value"), ("game_ui", "ref"), ("ui_window", "obj"), ("selector", "ref"),
-        ("spawner_values", "ref[]"), ("flag_19f0", "bool"), ("value_19f8", "value"),
-        ("flag_1b8", "bool")],
+        ("template", "obj"), ("position", "obj"), ("placement", "u32"),
+        ("attach_node?", "ref"), ("transform", "obj"), ("launch_direction", "obj"),
+        ("launch_speed", "value"), ("game_ui", "ref"), ("ui_window", "obj"), ("selector", "ref"),
+        ("spawner_values", "ref[]"), ("sectorizable", "bool"), ("sectorized", "value"),
+        ("global_scene", "bool")],
     # FUN_14075b8e0: mode, entries (FUN_14076f110), two bools, default value.
     "oCEntityCpntValueSelectorSettings": [
         ("mode", "u32"), ("entries", "obj[]"), ("flag_f8", "bool"), ("flag_f9", "bool"),
         ("default", "value")],
     # FUN_14083b040 (class version >= 11): three pickers, a bool, a value, then
-    # the attack sub-objects it owns (oCEntityGpnAttackSettings).
+    # the attack sub-objects it owns (oCEntityGpnAttackSettings). on_entity_hit
+    # fires per new target, on_miss when the first run found nothing, on_update
+    # every frame while active; hit_once = each target once per activation;
+    # hit_interval in s (0 = again only after leaving and re-entering the zone).
+    # A Gpn Attack's third link is a generic On Hit activation, not a Modifier.
     "oCEntityCpntZoneAttackSettings": [
-        ("ref_1c0", "ref"), ("ref_200", "ref"), ("ref_180", "ref"), ("flag_f8", "bool"),
-        ("value_100", "value"), ("attacks", "ids")],
+        ("on_entity_hit", "ref"), ("on_miss", "ref"), ("on_update", "ref"), ("hit_once", "bool"),
+        ("hit_interval", "value"), ("attacks", "ids")],
     "oCEntityCpntValueSettings": [("value", "value"), ("flag", "bool")],
     # A sound event. Only its volume is named (a decimal value: 1 on 1687 of
     # 1693 shipped events, 0.8 / 0.9 / 5 on a few, one read from a get-value);
@@ -94,14 +114,17 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
     "oCGameEventListenerEntityCpntSettings": [
         ("listener", "obj"), ("ref_3", "ref"), ("ref_4", "ref"), ("ref_5", "ref")],
     "oCEntityCpntTimerSettings": [
-        ("bias?", "value"), ("count", "value"), ("on_tick", "ref"), ("on_end", "ref"),
-        ("state", "ref"), ("paused?", "value"), ("duration", "value"), ("flag", "bool"),
+        ("random_deviation", "value"), ("count", "value"), ("on_tick", "ref"), ("on_end", "ref"),
+        ("on_end_deactivate", "ref"), ("paused?", "value"), ("duration", "value"), ("flag", "bool"),
         # Update 6 (2026-10-12): Serialize (0x140728540) gained one more
         # version-gated picker read after the bool.
-        ("ref_tail?", "ref", TAIL)],
+        ("on_tick_deactivate", "ref", TAIL)],
+    # Fire 0x14077f470. Shipped wiring agrees: deactivate_on_false names the
+    # same part as on_true on 20 of its 92 users (a toggle pair).
     "oCEntityCpntTesterSettings": [
-        ("on_true", "ref"), ("ref_2", "ref"), ("on_false", "ref"), ("ref_4", "ref"),
-        ("test", "obj"), ("ref_6", "ref"), ("ref_7", "ref")],
+        ("on_true", "ref"), ("deactivate_on_false", "ref"), ("on_false", "ref"),
+        ("deactivate_on_true", "ref"),
+        ("test", "obj"), ("while_true", "ref"), ("while_false", "ref")],
     "oCEntityCpntValueOperationSettings": [
         ("op_type?", "u32"), ("a", "value"), ("op?", "u32"), ("flag?", "u32"), ("b", "value")],
     "oCEntityCpntValueOperationsSettings": [("operations", "obj")],
@@ -110,8 +133,9 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
         ("max_int", "value"), ("flag", "value")],
     "oCEntityCpntModifierSettings": [
         ("modifier_id", "u32"), ("duration", "value"), ("amount", "value"),
-        ("targets", "obj"), ("value_4", "value"), ("sources?", "obj"), ("id", "value"),
-        ("flag", "bool")],
+        ("targets", "obj"), ("stack_duration_factor", "value"), ("sources?", "obj"),
+        ("instance_id", "value"),
+        ("apply_to_stats", "bool")],
     "oCEntityCpntGetValueSettings": [
         ("source", "obj"), ("template", "obj"), ("value", "ref"), ("method", "obj")],
     "oCEntityCpntSpawnerValueSettings": [
@@ -211,11 +235,61 @@ ALIASES: dict[str, dict[str, str]] = {
 _ALIAS_OF = {cls: {v: k for k, v in names.items()} for cls, names in ALIASES.items()}
 
 
+#: Former names of renamed fields, per class: the names manifests and older
+#: code used before each field's meaning was known (RE report on exe
+#: 2026-10-12). They still resolve through :func:`canonical`.
+RENAMED: dict[str, dict[str, str]] = {
+    "oCEntityCpntStateSettings": {
+        "deactivates?": "on_enter_deactivate",
+        "list_2": "on_spawn_activate",
+        "on_exit?": "no_spawn_activate",
+        "disables_while_active?": "on_exit_activate",
+        "on_enter?": "on_exit_deactivate",
+    },
+    "oCEntityCpntNamedEventListenerSettings": {
+        "while_state?": "on_event_deactivate",
+    },
+    "oCEntityCpntEntitySpawnerSettings": {
+        "attach_mode?": "placement",
+        "target_position?": "launch_direction",
+        "speed?": "launch_speed",
+        "flag_19f0": "sectorizable",
+        "value_19f8": "sectorized",
+        "flag_1b8": "global_scene",
+    },
+    "oCEntityCpntZoneAttackSettings": {
+        "ref_1c0": "on_entity_hit",
+        "ref_200": "on_miss",
+        "ref_180": "on_update",
+        "flag_f8": "hit_once",
+        "value_100": "hit_interval",
+    },
+    "oCEntityCpntTimerSettings": {
+        "bias?": "random_deviation",
+        "state": "on_end_deactivate",
+        "ref_tail?": "on_tick_deactivate",
+    },
+    "oCEntityCpntTesterSettings": {
+        "ref_2": "deactivate_on_false",
+        "ref_4": "deactivate_on_true",
+        "ref_6": "while_true",
+        "ref_7": "while_false",
+    },
+    "oCEntityCpntModifierSettings": {
+        "value_4": "stack_duration_factor",
+        "id": "instance_id",
+        "flag": "apply_to_stats",
+    },
+}
+
+
 def canonical(cls: str, name: str) -> str:
-    """``name`` (a field, maybe with ``[i]`` after it) with a readable alias
-    of class ``cls`` replaced by the positional name it stands for."""
+    """``name`` (a field, maybe with ``[i]`` after it) as the field is called
+    now: a readable alias of class ``cls`` becomes the positional name it
+    stands for (ALIASES), a former name its new one (RENAMED)."""
     base, sep, rest = name.partition("[")
-    return ALIASES.get(cls, {}).get(base, base) + sep + rest
+    base = ALIASES.get(cls, {}).get(base, base)
+    return RENAMED.get(cls, {}).get(base, base) + sep + rest
 
 
 def readable(cls: str, name: str) -> str:
@@ -227,6 +301,7 @@ def named(c: EG.Component, name: str) -> Field | None:
     """``c``'s field ``name``, positional or readable."""
     want = canonical(c.cls, name)
     return next((x for x in fields(c) if x.name == want), None)
+
 
 
 _OBJ_KIND = {"oCEntityCpntValuePicker": "value", "oCEntityCpntPicker": "ref"}

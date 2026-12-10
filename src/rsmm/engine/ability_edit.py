@@ -43,8 +43,8 @@ One step per table::
     percent = "Descripton Format.obj_4"   a card slot shown x100 as a percentage
     value = true                          (false: the plain number)
 
-    round = "Descripton Format.obj_4"     a card slot shown the way damage
-                                          numbers are (display mode 2)
+    round = "Descripton Format.obj_4"     a card slot shown as a whole number,
+                                          truncated: 1.9 shows 1 (format 2)
 
     retarget = "My Spawner Value"         point the part's link into ANOTHER
     node = "Heroes\\Hero_Kintaro\\Hero_Kintaro_Special_Delayed_AOE.entity.ot|Radius"
@@ -319,7 +319,9 @@ def _read(ef: EntityFile, step: dict) -> None:
 #: shipped label that shows one: Play_Book_Page, Recap_Book_Page, Tuto_Page_7).
 _LABEL_READS_FORMAT = 0x13800d8d
 #: String Format input types (the oCDynamicTypePicker tag): 0 decimal, 1 int,
-#: 5 text (Character_Common "Alive Flags String Format").
+#: 5 text (Character_Common "Alive Flags String Format"). Only the tag's LOW
+#: BYTE means anything: 538 of 1515 shipped inputs carry garbage high bytes
+#: (00 cd cd cd), so a reader must mask with 0xff before comparing.
 _FORMAT_INPUT_TYPES = {"number": 0, "int": 1, "text": 5}
 
 
