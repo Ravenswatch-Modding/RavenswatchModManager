@@ -28,3 +28,11 @@ def test_frame_hits_walks_stars_and_lists():
     assert list(lint._frame_hits(node, "frame.abilities.*.omit".split("."))) == [1]
     assert list(lint._frame_hits(node, "frame.edits[].lend".split("."))) == [1]
     assert list(lint._frame_hits(node, "frame.nope".split("."))) == []
+
+
+def test_a_template_button_takes_the_keys_the_kind_reads_first(capsys):
+    """name, description and steps are taken off a button before the template
+    parser sees it, so lint must not refuse them (the build accepts them)."""
+    assert lint._lint_frame("m", _hero(rig="Hero_Kintaro", abilities={"power": {
+        "template": "Red: Wolf Primary", "name": "Howl", "description": "A howl.",
+        "steps": [{"summon": "x"}]}})) == (0, 0)
