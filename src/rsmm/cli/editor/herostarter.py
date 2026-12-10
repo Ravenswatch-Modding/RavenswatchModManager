@@ -367,31 +367,18 @@ def pick_clips(paths: list[str]) -> dict[str, str]:
     return out
 
 
-def combo_step(clip: str, radius: float, damage: float, timing=None) -> dict:
-    """A combo step timed on its own clip: the shipped hero's hit, link and
-    exit when ``timing`` (a ``clip_timeline.Timeline`` of this clip) has them,
-    else fractions of the clip. The next press must still have a tail to
-    chain from after the exit (the build wants ~0.5 s of clip)."""
+def combo_step(clip: str, radius: float, damage: float) -> dict:
+    """A combo step timed on its own clip: the next press must still have a
+    tail to chain from after the exit (the build wants ~0.5 s of clip)."""
     from rsmm.engine import hero_frame as HF
     n = HF.clip_length(clip) or 1.0
     hit, link, leave = (round(min(v, n * f), 2) for v, f in ((0.25, 0.35), (0.35, 0.45),
                                                               (0.5, 0.6)))
-    if timing is not None and timing.active_at is not None:
-        hit = round(timing.active_at, 2)
-        link = round(timing.link_at, 2) if timing.link_at is not None else round(hit + 0.1, 2)
-        leave = round(timing.exit_at, 2) if timing.exit_at is not None else round(link + 0.1, 2)
-        link, leave = max(link, hit), max(leave, link)
     out = {"clip": clip, "hit_at": hit, "link_at": link, "exit_at": leave,
            "hits": [{"radius": radius, "damage": damage, "fx": "fx:Slash", "shake": "light"}]}
     if n < leave + 0.55:
         out["duration"] = round(leave + 0.55, 2)
     return out
-
-
-def _timing(rig: str, clip: str):
-    """The shipped timeline of ``clip`` on hero ``rig``, or None."""
-    from rsmm.engine import clip_timeline as CT
-    return CT.by_clip(rig).get(clip.rsplit("\\", 1)[-1].removesuffix(".fbx"))
 
 
 def hero(req: Request) -> dict:
@@ -438,20 +425,12 @@ def hero(req: Request) -> dict:
     def length(key: str) -> float:
         return HF.clip_length(clips[key]) or 1.0
 
-    rig_name = str(b.get("rig") or "")
-    first_hit = {"power": 0.3, "special": 0.25, "defense": 0.2, "trait": 0.3, "ultimate": 0.4}
-
     def at(key: str, t: float) -> float:
-        """``t`` s in, moved so the first hit lands when the shipped hero's
-        does on this clip (``rsmm timings``), kept inside the clip (a hit
-        after the button ends never lands)."""
-        tl = _timing(rig_name, clips[key])
-        if tl is not None and tl.active_at is not None and key in first_hit:
-            t += tl.active_at - first_hit[key]
-        return round(max(0.0, min(t, length(key) * 0.9)), 2)
+        """``t`` s in, kept inside the clip (a hit after the button ends never lands)."""
+        return round(min(t, length(key) * 0.7), 2)
 
     def step(key: str, radius: float, damage: float) -> dict:
-        return combo_step(clips[key], radius, damage, _timing(rig_name, clips[key]))
+        return combo_step(clips[key], radius, damage)
     abilities = {
         "attack": {**card("Strike", "• A quick two-hit combo"), "cooldown": 0.1, "combo": [
             step("attack1", 2.5, 140), step("attack2", 2.8, 180)]},
@@ -613,12 +592,6 @@ def recreate(req: Request) -> dict:
     root = _root(req, str(b.get("mod") or ""))
     base = hero(req)                          # its effects, its buttons on its own clips
     frame = base["frame"]
-    # Its cooldowns: the shipped hero's own (`rsmm numbers`), where it has one.
-    from rsmm.engine import hero_numbers as HN
-    for slot, n in HN.hero_numbers(rig_name).items():
-        ab = frame["abilities"].get(slot)
-        if ab is not None and slot != "attack" and n.cooldown and n.cooldown > 0:
-            ab["cooldown"] = n.cooldown
     start_clips = {k: a.get("clip", "") for k, a in frame["abilities"].items()}
     rig = HB.rig(rig_name)
     mesh, material = rig["mesh"], rig["material"]
@@ -640,8 +613,7 @@ def recreate(req: Request) -> dict:
     if len(chain) >= HA.COMBO_STEPS:
         damage = [140, 160, 200, 260]
         frame["abilities"]["attack"]["combo"] = [
-            combo_step(c, 2.5 + 0.2 * n, damage[min(n, len(damage) - 1)],
-                       _timing(rig_name, c))
+            combo_step(c, 2.5 + 0.2 * n, damage[min(n, len(damage) - 1)])
             for n, c in enumerate(chain)]
 
     # Every move it plays, written out as its own clip; the buttons play those.
