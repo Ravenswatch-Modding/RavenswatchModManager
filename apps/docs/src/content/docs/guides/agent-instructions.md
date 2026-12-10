@@ -129,6 +129,38 @@ Aim for mods that feel built into the game: its own menus, key bindings and even
 
 Ship only files the author made or changed. `rsmm pack` refuses unmodified game files, and mods that unlock paid content (DLC heroes, outfits) are not accepted.
 
+### A new hero
+
+Start from a complete hero, not an empty `frame`:
+
+```sh
+rsmm new <id> --kind hero --base Kintaro --name "Jack"
+```
+
+That writes a hero of its own on the body of the hero you name: its clips as the mod's own files, button and talent icons, 22 talents, 7 memoir pages, and a hit on each button. It builds and applies as it stands. Nobody has played one yet, so have the player check every button before you build on it. Then change it one part at a time, and run `rsmm lint <id> --content` after each change, so a refusal points at the part you just changed.
+
+- `rsmm checklist <id>` ends with what still makes it a stand-in: talents that only add a stat, buttons that share a clip, placeholder story text. Work through that list. It is what makes a hero feel like a hero of its own.
+- A hero has 22 talents, as shipped heroes do. You can't add a 23rd. Change what the 22 do.
+- Give each button its own clip, and time its hits by `rsmm timings`: a hit at the clip's impact feels right, one guessed doesn't. `rsmm new` already uses the shipped times and cooldowns of the body it copies.
+- Lending a shipped button (`template`) brings the donor's look and sound with it, and anything it spawns keeps its own. Read `rsmm templates <Hero> --button <B> --cuts` before you choose one.
+- Don't use `base = "<Hero>"` for a new hero. That copies the shipped hero whole and is the older path.
+- A paid DLC hero (Merlin) can't be the body.
+- `rsmm editor --call GET /routes` lists the Hero tab's routes, with what each one takes. `POST /hero/api/build` builds a hero block without saving it.
+
+Look up every name and number instead of guessing it:
+
+| You need | Ask |
+|---|---|
+| When a move's hit lands, when the next combo press chains, when the hero may move again, a clip's length | `rsmm timings <Hero> --match <clip or part>`: copy `hit` into `at` / `hit_at`, `link` into `link_at`, `exit` into `exit_at` |
+| How long a button's cooldown is and how hard it hits, on every shipped hero | `rsmm numbers` for the table, `rsmm numbers <Hero>` for every part (a multiplier of x9 is `damage = 900`). A cooldown the game works out is shown with each number it can take and when (`6 s with ..., 45 s`; `25-75 s by how long ... ran`). `rsmm checklist` names a button far outside the shipped range |
+| The clips a body can play | `rsmm editor --call GET "/hero/api/clips?mesh=<mesh>"`; the mesh is in `GET "/hero/api/rig?rig=Hero_<Hero>"` |
+| Every `frame` key, and the statuses, stats, triggers and shake levels it takes | `rsmm editor --call GET /hero/api/schema` (`keys`, `enums`) |
+| Sounds, effects, effect meshes and materials, pictures, enemies, weapons | `rsmm editor --call GET /hero/api/shipped` |
+| What a `fire` step can shoot | `rsmm editor --call GET /hero/api/projectiles` |
+| Which shipped buttons can be lent, and what each copies, spawns or loses | `rsmm templates <Hero> --button <B> --cuts` |
+| What a shipped or built entity is made of | `rsmm entity-graph <entity>`, or `--mod <id>` for what your mod built |
+| Which features were seen working in game | `data/frame_proof.json` |
+
 ## Producers and consumers
 
 This is the idea behind RSMM's design. Use it to decide where each part of a feature goes.
@@ -251,8 +283,11 @@ Lint doesn't catch all of these, but leave them alone too:
 
 ```sh
 rsmm lint <id>       # fix every error; explain every warning you leave
+rsmm lint <id> --content  # also builds the [[content]] blocks: bad values and unreachable links fail here, not in apply
 rsmm diff <id>       # what it changes, and what it overlaps
 rsmm apply           # install every enabled mod
+rsmm entity-graph --mod <id> [<entity>]  # after apply: what the mod built (parts, links), not the donor
+rsmm checklist <id>  # what to press in game and what should happen: hand this to the player
 rsmm install-loader  # Lua mods only; needed again after a restore
 rsmm run             # start the game
 rsmm log -n 80       # look for "init failed" and "[lua] <id>"
@@ -262,6 +297,11 @@ rsmm restore --all   # undo everything
 - `enabled = true` must be in the manifest, or `rsmm apply` skips the mod. Examples ship with it off.
 - No line about the mod in the log usually means the loader isn't installed or the mod is off. `rsmm doctor` checks the loader.
 - First prove one complete path in game. Check the qualifying action, an action that should have no effect, and how the behavior resets or expires. If runtime cost matters, measure how often the handler runs and how much work it does.
+- Plain `rsmm lint` checks the manifest's shape and, for a frame hero, the keys `frame` and a `template` button take. It warns when you use a feature `data/frame_proof.json` marks as built but not seen in game. It does not build the block, so a bad value deeper in `frame` passes. Add `--content` to build the content in a scratch copy and report what `apply` would reject, including links the hero can't reach (slower on a cold cache). It also fails a built file `apply` would skip (a folder the game doesn't ship), and warns when a part named `State ...` is built as a one-frame event (the button ends the frame it starts) or one named `Event ...` as a lasting state (it fires once and never again).
+- In a clone, `data/frame_proof.json` lists which frame-hero features were seen in game and which are built but unplayed. `rsmm lint` warns on the unplayed ones a manifest uses. Say in your report which unplayed features you relied on.
+- `rsmm entity-graph --mod <id>` lists the entities the mod built, and with an entity name and `--group` shows its parts and links. Use it to confirm a `template`, `lend` or `omit` copied what you meant before asking the author to play.
+- Before you lend a button, `rsmm templates <Hero> --button <B>` shows what it copies (effects, sounds, clips) and which separate entities it spawns. A spawned entity (a zone, a projectile) keeps its own look and sound whatever you do to the button. Add `--cuts` to see which links a lend drops: a `Skill ...` group is a donor talent and is expected; anything else is behaviour the lent button loses, the first place to look when it misbehaves.
+- `rsmm checklist <id>` writes the in-game test plan from the manifest: each button's source, the clip it plays, what it shows, and which features are unproven. Give it to the player instead of writing your own, and add what it can't know.
 - Lint passing means the mod is well formed. It doesn't mean it works. Only the game shows that, and the author is usually the one playing, so tell them exactly what to do in game and what they should see.
 - Report honestly: say what was linted, what was seen in game and by whom, and what is untested.
 - Before explaining a bug, settle what the author actually saw. Ask one question if the report could mean two things.

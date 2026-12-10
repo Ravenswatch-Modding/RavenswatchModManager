@@ -1,0 +1,149 @@
+{
+ "_about": "What frame-hero features were seen working in game, and what is built but unplayed. Source of truth for agents; keep it in step with the docs. status: seen | unplayed. Add as_of (YYYY-MM-DD) when a feature moves to seen. keys: manifest paths (frame.edits[].lend; * any key, [] a list) that make `rsmm lint` warn while the feature is unplayed.",
+ "features": [
+  {
+   "feature": "hero select registration and run start",
+   "status": "seen",
+   "as_of": "2026-12-06",
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md"
+  },
+  {
+   "feature": "body mesh and multi-submesh material slots",
+   "status": "seen",
+   "as_of": "2026-12-06",
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md"
+  },
+  {
+   "feature": "dash = \"none\"",
+   "status": "seen",
+   "as_of": "2026-12-06",
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md"
+  },
+  {
+   "feature": "frame.hooks",
+   "status": "seen",
+   "as_of": "2026-12-06",
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md"
+  },
+  {
+   "feature": "lent buttons with spawned-entity owner reads",
+   "status": "seen",
+   "as_of": "2026-12-06",
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md"
+  },
+  {
+   "feature": "slot input re-pointing",
+   "status": "seen",
+   "as_of": "2026-12-06",
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md",
+   "note": "including Red: Alt Ultimate Power 1"
+  },
+  {
+   "feature": "held attack repeat",
+   "status": "seen",
+   "as_of": "2026-12-06",
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md"
+  },
+  {
+   "feature": "Juliet's lent listener",
+   "status": "seen",
+   "as_of": "2026-12-06",
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md"
+  },
+  {
+   "feature": "release timeout disarm",
+   "status": "seen",
+   "as_of": "2026-12-06",
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md"
+  },
+  {
+   "feature": "lent button keeps the donor's cooldown",
+   "status": "seen",
+   "as_of": "2026-12-08",
+   "source": "issue #587 (Skigim, PR #590/#591)",
+   "note": "Beowulf: Defensive keeps 6 s"
+  },
+  {
+   "feature": "frame.skins slot matching on irregular material names",
+   "status": "seen",
+   "as_of": "2026-12-08",
+   "source": "issue #587 (Skigim, PR #590/#591)"
+  },
+  {
+   "feature": "integer talent_number slots (int = true)",
+   "status": "seen",
+   "as_of": "2026-12-08",
+   "source": "issue #587 (Skigim, PR #590/#591)",
+   "note": "renders 20 at Epic"
+  },
+  {
+   "feature": "ability tags on frame talent controllers",
+   "status": "seen",
+   "as_of": "2026-12-08",
+   "source": "issue #587 (Skigim, PR #590/#591)",
+   "note": "Moonstone counts a Defense starter talent"
+  },
+  {
+   "feature": "fire with no trait block fires once",
+   "status": "seen",
+   "as_of": "2026-12-08",
+   "source": "issue #587 (Skigim, PR #590/#591)"
+  },
+  {
+   "feature": "root flag on Projectile_Model",
+   "status": "seen",
+   "as_of": "2026-12-08",
+   "source": "issue #587 (Skigim, PR #590/#591)"
+  },
+  {
+   "feature": "Juliet projectile damage and stagger",
+   "status": "seen",
+   "as_of": "2026-12-08",
+   "source": "issue #587 (Skigim, PR #590/#591)"
+  },
+  {
+   "feature": "release stun disarm",
+   "status": "unplayed",
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md",
+   "keys": [
+    "frame.abilities.*.release"
+   ]
+  },
+  {
+   "feature": "lent button waiting on press/release in the attack slot",
+   "status": "unplayed",
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md"
+  },
+  {
+   "feature": "Beowulf's and Geppetto's lent listeners",
+   "status": "unplayed",
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md"
+  },
+  {
+   "feature": "frame.edits lend",
+   "status": "unplayed",
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md",
+   "keys": [
+    "frame.edits[].lend"
+   ]
+  },
+  {
+   "feature": "custom statuses on hits",
+   "status": "unplayed",
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md"
+  },
+  {
+   "feature": "Carmilla-donor frame.resources life-bar gauge",
+   "status": "unplayed",
+   "source": "apps/docs/src/content/docs/guides/migrating-hero-clones.md",
+   "keys": [
+    "frame.resources"
+   ]
+  },
+  {
+   "feature": "a hero made by `rsmm new <id> --kind hero` (the Hero tab's Rebuild it from scratch)",
+   "status": "unplayed",
+   "source": "apps/docs/src/content/docs/guides/agent-instructions.md"
+  }
+ ]
+}

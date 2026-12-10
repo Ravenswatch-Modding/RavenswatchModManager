@@ -1,0 +1,30 @@
+"""`rsmm lint` checks a frame hero's table without building it."""
+from rsmm.cli import lint
+
+
+def _hero(**frame):
+    return [{"kind": "hero", "id": "H", "frame": frame}]
+
+
+def test_an_unknown_frame_key_and_a_bad_template_key_are_errors(capsys):
+    errs, _ = lint._lint_frame("m", _hero(rigg="x", abilities={"power": {
+        "template": "Piper: Secondary", "omti": ["vfx"]}}))
+    out = capsys.readouterr().out
+    assert errs == 2 and "frame has no rigg" in out and "not omti" in out
+
+
+def test_a_clean_frame_passes_and_a_plain_button_may_have_other_keys(capsys):
+    assert lint._lint_frame("m", _hero(rig="Hero_Kintaro", abilities={
+        "special": {"name": "Whirl", "hits": []}})) == (0, 0)
+
+
+def test_an_unplayed_feature_warns(capsys):
+    _, warns = lint._lint_frame("m", _hero(edits=[{"lend": "X", "from": "Piper"}]))
+    assert warns == 1 and "built but not seen in game" in capsys.readouterr().out
+
+
+def test_frame_hits_walks_stars_and_lists():
+    node = {"frame": {"abilities": {"a": {"omit": 1}, "b": {}}, "edits": [{"lend": 1}, {}]}}
+    assert list(lint._frame_hits(node, "frame.abilities.*.omit".split("."))) == [1]
+    assert list(lint._frame_hits(node, "frame.edits[].lend".split("."))) == [1]
+    assert list(lint._frame_hits(node, "frame.nope".split("."))) == []

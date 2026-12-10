@@ -885,6 +885,15 @@ class Entry:
     entry: str
     clips: list[str]
     values: dict[str, str]        # copied Value part -> its number
+    parts: int = 0                # parts a lend copies
+    layers: dict[str, int] = field(default_factory=dict)  # LAYERS name -> parts of it
+    spawns: list[str] = field(default_factory=list)  # entities it spawns: a lend refers to
+                                                   # these, it does not copy their parts
+
+
+#: The look/sound parts of a button, by class: what a modder replaces first.
+LAYERS = {"effects": "oCEntityCpntFxSettings", "sounds": "oCEntityCpntFModEventSettings",
+          "clips": "oCEntityCpntAnimClipSettings"}
 
 
 def catalog(read, heroes: list[str] | None = None) -> list[Entry]:
@@ -917,5 +926,9 @@ def catalog(read, heroes: list[str] | None = None) -> list[Entry]:
                     f = next((x for x in EF.fields(p) if x.name == "value"), None)
                     if f is not None and "<-" not in f.text:
                         values[p.name] = f.text
-            out.append(Entry(hero, names[0], names, entry.name, clips, values))
+            layers = {k: sum(p.cls == cls for p in parts) for k, cls in LAYERS.items()}
+            spawns = sorted({e for p in parts if p.cls == _SPAWNER
+                             for e in [spawned_entity(p)] if e})
+            out.append(Entry(hero, names[0], names, entry.name, clips, values,
+                             len(parts), layers, spawns))
     return out

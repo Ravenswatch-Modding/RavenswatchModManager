@@ -25,6 +25,7 @@ chains for the basic attack (one swing per press), sounds.
 from __future__ import annotations
 
 import functools
+import logging
 import math
 import struct
 from dataclasses import dataclass, field
@@ -1628,6 +1629,15 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
     length = ab.duration if ab.duration is not None else clip_len
     if not length:
         raise AbilityError(f"ability {ab.slot}: the game has no clip {ab.clip!r}")
+    # A state's timers run only while it is on: a hit timed after the button
+    # ends never lands (a strike's hits run on the strike's own clip).
+    # ponytail: a warning for one release, then an AbilityError (mods built
+    # before 2026-12 may hold such a hit).
+    late = [h.at for h in ab.hits if h.at >= length]
+    if late and not (ab.loop or ab.hold or ab.strike):
+        logging.getLogger("rsmm.hero").warning(
+            f"ability {ab.slot}: a hit at {max(late):g} s comes after the button ends "
+            f"({length:.2f} s) and never lands; set `duration` past it or hit sooner")
     anim_len = clip_len if (ab.loop and clip_len) else length
     try:
         # The clip and the aim, laid out as the base's own dash.
