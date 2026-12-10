@@ -222,6 +222,13 @@ inline EntityComponent_RunDeactivate_fn EntityComponent_RunDeactivate() {
     return reinterpret_cast<EntityComponent_RunDeactivate_fn>(rsmm::fn_resolve(Sym::EntityComponent_RunDeactivate_Pattern));
 }
 
+// EntityCpntValue_Evaluate  (EntityCpntValue_Evaluate)
+//   oCEntityValueUnion*(oCEntityCpntValue* cpnt, oCEntityValueUnion* out, void*, void*)
+using EntityCpntValue_Evaluate_fn = void*(*)(void*, void*, void*, void*);
+inline EntityCpntValue_Evaluate_fn EntityCpntValue_Evaluate() {
+    return reinterpret_cast<EntityCpntValue_Evaluate_fn>(rsmm::fn_resolve(Sym::EntityCpntValue_Evaluate_Pattern));
+}
+
 // EntityEventTrigger_Fire  (EntityEventTrigger_Fire)
 //   void(EventTrigger* trig)
 using EntityEventTrigger_Fire_fn = void(*)(void*);

@@ -1123,6 +1123,27 @@
    "note": "Static RE 2026-11-14 on b9c3642884a8 (R.ui RE pass, Q1); proven in game 2026-11-14 (title screen = mode 4, main-menu book, tab switches, Settings > Credits, run start, pause Settings, score book, quit; each transition fired one ui:open/ui:close). BookMenu (BM, vftable 0x140f35588) runs a mode state machine at BM+0x68 = {thunk, handler qword at BM+0x70, int data at BM+0x78}. Modes: 0 main-menu book (handler FUN_1403dae70), 1 Settings opened from pause (FUN_1403db370), 2 Score (FUN_1403db490), 3 end Credits (FUN_1403db520), 4 closed/empty (LAB_1403db5b0), 5 unknown handler. Book showing = mode 0..3. Pure: reads bm+0x70 (handler) and bm+0x78 (data) and returns the index above (5 = unknown handler). Only call it on a pointer verified as a BookMenu (vftable check + readable), since the engine owns the deref."
   },
   {
+   "name": "EntityCpntValue_Evaluate",
+   "kind": "function",
+   "category": "entity",
+   "raw": "FUN_140759fa0",
+   "status": "ok",
+   "signature": "oCEntityValueUnion*(oCEntityCpntValue* cpnt, oCEntityValueUnion* out, void*, void*)",
+   "cabi": {
+    "ret": "void*",
+    "params": [
+     "void*",
+     "void*",
+     "void*",
+     "void*"
+    ]
+   },
+   "note": "Works out a value part's current value and builds it as an oCEntityValueUnion in `out` (out+0x08 = 4: inline, the value at out+0x10). An oCEntityCpntValue keeps no value of its own: cpnt+0x90 is an observable (listener array +0x98, count +0xa0, type byte +0xb0 = settings+0x170; 0 = f32) that only notifies. If cpnt+0x88 is set it copies that; otherwise it evaluates the source bound at cpnt+0x68 (FUN_140364130, bound in vf5). Called by oCEntityCpntValue::vf22 and vf28 with two arguments; the last two are forwarded unused on the f32 path, pass 0. Find a part by name: components at entity+0x190 (count +0x198), settings at cpnt+0x10, name C string at settings+0xe8. PROVEN IN GAME 2026-12-09 (build e04db5c457dd, session 0547): called on the main thread every 0.25 s for 76 s on a frame hero's four Energy value parts; Max read 30 and Current tracked gain and cost (0/30/20/10/0); no crash. Backs R.entity.part.",
+   "refs": [
+    "docs/_re/kinds/hero-resource.md"
+   ]
+  },
+  {
    "name": "EntityEventTrigger_Fire",
    "kind": "function",
    "category": "skill",
