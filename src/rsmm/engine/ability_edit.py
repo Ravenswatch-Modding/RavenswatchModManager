@@ -224,6 +224,7 @@ _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "round", "
 _KEYS = {*_OPS, "value", "to", "entity", "as", "as_new", "suffix", "from", "rename",
          "donor_index", "donor", "replace_ref", "node", "from_kind", "condition", "talent",
          "values", "tag", "flag", "factor", "base", "status", "switch", "duration", "amount",
+         "status_damage",
          "accessor", "text", "inputs", "count", "radius", "hit", "parent", "preset",
          "start", "int", "bank"}
 
@@ -1113,7 +1114,9 @@ def _add_status(ef: EntityFile, step: dict, seed: str) -> None:
     """Damage records (``add_status``, one or a list) also put ``status`` on
     whoever they hit while ``switch`` is on, for ``talent``: every status
     through ``talent_status.DONORS`` (Marked with its own ``duration``), or a
-    custom ``"<mod id>:<Name>"`` (``duration``, optional ``amount``)."""
+    custom ``"<mod id>:<Name>"`` (``duration``, optional ``amount``). A damage
+    over time (Bleed, Poison) takes ``status_damage`` (the units of a hit's
+    ``damage``) and an optional ``duration``."""
     from . import talent_status as TS
     if not step.get("status") or not step.get("switch") or not step.get("talent"):
         raise AbilityEditError("add_status needs status, switch and talent")
@@ -1124,7 +1127,8 @@ def _add_status(ef: EntityFile, step: dict, seed: str) -> None:
     for dmg in targets:
         TS.add_status(ef, donor, donor_raw, damage=dmg, status=status,
                       switch=str(step["switch"]), talent=str(step["talent"]), seed=seed,
-                      duration=step.get("duration"), amount=step.get("amount"))
+                      duration=step.get("duration"), amount=step.get("amount"),
+                      dot_damage=step.get("status_damage"))
 
 
 def _swap_node(ef: EntityFile, step: dict, read) -> list[bytes]:

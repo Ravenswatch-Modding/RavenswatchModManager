@@ -80,6 +80,14 @@ ABILITY_CONTROLLERS = {
 ABILITIES = (*ABILITY_CONTROLLERS, "DASH")
 
 
+def _read_back(line: str) -> None:
+    """What a talent's numbers do, for `rsmm apply --verbose` (RSMM_VERBOSE)."""
+    import os
+    import sys
+    if os.environ.get("RSMM_VERBOSE", "") not in ("", "0"):
+        print(line, file=sys.stderr)
+
+
 def ability_state(graph: EG.EntityGraph, ability: str, *,
                   momentary_ok: bool = False) -> EG.Component:
     """The state that is active while ``ability`` (ATTACK, POWER, SPECIAL,
@@ -608,9 +616,7 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     elif more_bleed:
         key = None
         amounts = normalise_values(values)
-        import sys
-        print(f"  talent {talent}: {SA.describe('More bleed damage', amounts, percent)}",
-              file=sys.stderr)
+        _read_back(f"  talent {talent}: {SA.describe('More bleed damage', amounts, percent)}")
     elif bleed_dur:
         key = None
         percent = False
@@ -622,15 +628,12 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
             raise AddStatError(
                 f"bleed duration reduction must leave duration above 0s "
                 f"(got {list(amounts.values())})")
-        import sys
-        print(f"  talent {talent}: {SA.describe('Bleed duration', amounts, percent)}",
-              file=sys.stderr)
+        _read_back(f"  talent {talent}: {SA.describe('Bleed duration', amounts, percent)}")
     elif crit_to_damage:
         key = None
         amounts = normalise_values(1.0 if values is None else values)
-        import sys
-        print(f"  talent {talent}: {SA.describe('Convert crit into damage', amounts, percent)}",
-              file=sys.stderr)
+        _read_back(f"  talent {talent}: "
+                   f"{SA.describe('Convert crit into damage', amounts, percent)}")
     else:
         try:
             key = resolve_stat(stat)
@@ -656,9 +659,8 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
             points_on_card = True
         # The read-back: what these numbers do, so a misread value ("x0.4"
         # meant as -60% but written 0.4) shows before anyone plays it.
-        import sys
-        print(f"  talent {talent}: {SA.describe(stat_name(key) or str(stat), amounts, percent)}",
-              file=sys.stderr)
+        _read_back(f"  talent {talent}: "
+                   f"{SA.describe(stat_name(key) or str(stat), amounts, percent)}")
         if is_charge(key):
             heard = charges_heard()
             if heard and key not in heard:

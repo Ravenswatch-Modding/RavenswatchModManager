@@ -324,6 +324,35 @@ def test_a_hit_can_stun_knock_back_stagger_and_apply_a_status():
 
 
 @needs_corpus
+def test_a_hit_bleeds_for_a_damage_of_its_own():
+    """#626: ``bleed = 30`` on a button hit is a Bleed whose amount reads the
+    hero's Level Damage x 0.3 and that lasts 5 s. The hit is the hero's own, so
+    the hero's Remote Damage Owner (Character_Common) deals it."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    ef = _hero("Hero_T")
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "hits": [{"at": 0.35, "damage": 150, "bleed": 30}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+    mod = "Skill Power Ability Bleed On Power Ability Hit 1 Damage"
+    f = {x.name: x.text for x in EF.fields(g[mod])}
+    assert f"{mod} Level Scaled" in f["amount"]
+    assert f["duration"].startswith("f32 5")
+    for bad, match in (({"bleed": 30, "status": "Rooted"}, "either bleed"),
+                       ({"status": "Rooted", "status_damage": 30}, "damage over time"),
+                       ({"status": "Bleed", "status_duration": 3}, "needs status_damage"),
+                       ({"bleed": 0}, "0..5000")):
+        with pytest.raises(HA.AbilityError, match=match):
+            HA.parse_hits([{"at": 0, **bad}], "x")
+    hit, = HA.parse_hits([{"at": 0, "status": "Poison", "status_damage": 20,
+                           "status_duration": 4}], "x")
+    assert (hit.status, hit.status_damage, hit.status_duration) == ("Poison", 20.0, 4.0)
+
+
+@needs_corpus
 def test_a_duration_past_the_clip_keeps_the_button_on():
     """#523: a 0.2 s jump clip with ``duration = 1.3``. The clip ending the
     state cut the button at 0.2 s, so later hits' statuses found their switch
