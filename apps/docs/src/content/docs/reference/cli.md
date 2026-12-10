@@ -164,6 +164,20 @@ Read the loader log file (`<game>/mods/_log.txt`).
 ./rsmm log --clear                 # Clear the log before a fresh launch
 ```
 
+### `rsmm agent`
+
+Act on a running game and read the answer: for checking a mod in game without
+a person playing it. See [Driving a run from the command line](/reference/mod-authoring/#driving-a-run-from-the-command-line).
+
+```sh
+./rsmm agent on                        # plant the rsmm-agent mod, then start the game
+./rsmm agent call state                # hero, HP, level, run, open menus
+./rsmm agent call give.by_name Some_Item
+./rsmm agent trace "^Kit " --seconds 10
+./rsmm agent call calls                # the calls it accepts
+./rsmm agent off
+```
+
 ### `rsmm overlay`
 
 Read the live HUD data a mod publishes. Overlays are **declared by mods** (an

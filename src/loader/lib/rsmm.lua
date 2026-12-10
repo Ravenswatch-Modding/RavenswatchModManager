@@ -3157,6 +3157,28 @@ do
     if ok and type(x) == "table" then R.ui = x end
 end
 
+-- Lives in rsmm/agent.lua. The rsmm-agent mod's request loop: a coding agent
+-- drives a run through `rsmm agent call ...` (allowlisted R.* calls only).
+--
+--   R.agent.serve() -> true | false, why
+do
+    local ok, x = _submodule_fn("agent", { R = R, I = I })
+    if ok and type(x) == "table" then R.agent = x end
+end
+
+-- Lives in rsmm/trace.lua. Which of the hero's parts switched on or off, and
+-- when, from the same component runners (the loader queues; the tick drains).
+--
+--   R.trace.start(pattern | {names} | nil[, {log = false}]) -> count | nil, why
+--   R.trace.events() / .stop() / .watching() / .available()
+do
+    local ok, x = _submodule_fn("trace", { R = R, I = I })
+    if ok and type(x) == "table" then
+        R.trace = x
+        R.on("tick", function() x._poll() end)
+    end
+end
+
 -- Lives in rsmm/ui_menus.lua. The game's book menu pages: a Settings entry that
 -- opens a page of categories and rows built from Lua data. Soft-fails to
 -- available() == false on a loader without I.ui_menus_*.

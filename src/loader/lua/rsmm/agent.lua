@@ -1,0 +1,114 @@
+-- R.agent — let a coding agent drive a run from outside the game.
+--
+--     R.agent.serve()   -- the rsmm-agent mod's whole init.lua
+--
+-- WHY. An agent that changed a mod could only ask a person to play it. With
+-- this, `rsmm agent call give.by_name Some_Item` grants the item in the running
+-- game and prints the answer, and `rsmm agent trace` shows which parts ran.
+--
+-- HOW. `rsmm agent on` plants the rsmm-agent mod, whose init.lua calls
+-- serve(). The CLI appends one JSON request per line to
+-- <game>/mods/_agent_in.jsonl: { "id": 1, "call": "hp.set", "args": [100] }.
+-- Each tick the loader hands the new lines over; each call runs on the main
+-- thread and its answer is appended to _agent_out.jsonl as
+-- { "id": 1, "ok": true, "result": ... } or { "id": 1, "ok": false, "error": "..." }.
+--
+-- Only the calls in CALLS can be made: the channel is a file any local process
+-- can write, so it reaches R's high-level calls and nothing else (no Lua
+-- source, no addresses). "state" answers a snapshot of the run.
+return function(env)
+
+local I, R = env.I, env.R
+local M = {}
+
+local CALLS = {
+    "give.by_name", "give.by_index", "give.random", "give.owned", "give.find",
+    "talent.grant", "talent.grant_all", "talent.list", "talent.pending",
+    "xp.grant", "xp.level", "xp.set_level",
+    "hp.get", "hp.max", "hp.set", "hp.heal", "hp.damage",
+    "shards.get", "shards.add", "shards.set",
+    "stat.get", "stat.names", "stat.modify",
+    "ability.reset_cooldown", "ability.add_charge",
+    "run.active", "run.playing", "run.next_chapter", "run.win", "run.lose",
+    "hero.name", "hero.ready", "entity.part",
+    "events.seen", "events.count", "events.list",
+    "ui.open", "ui.any",
+    "trace.start", "trace.stop", "trace.events", "trace.watching",
+}
+local ALLOWED = {}
+for _, c in ipairs(CALLS) do ALLOWED[c] = true end
+
+local function resolve(call)
+    if not ALLOWED[call] then return nil end
+    local mod, fn = call:match("^(%w+)%.([%w_]+)$")
+    local t = R[mod]
+    return type(t) == "table" and type(t[fn]) == "function" and t[fn] or nil
+end
+
+local function try(f, ...)
+    local ok, v = pcall(f, ...)
+    if ok then return v end
+end
+
+-- A snapshot an agent reads before and after its calls.
+local function state()
+    return {
+        run = try(R.run.active) or false,
+        hero = R.hero and try(R.hero.name) or nil,
+        hp = R.hp and try(R.hp.get) or nil,
+        hp_max = R.hp and try(R.hp.max) or nil,
+        level = R.xp and try(R.xp.level) or nil,
+        shards = R.shards and try(R.shards.get) or nil,
+        ui = R.ui and try(R.ui.open) or nil,
+        tracing = R.trace and try(R.trace.watching) or 0,
+    }
+end
+
+-- Results cross a JSON line: keep plain data, drop what cannot be encoded.
+local function plain(v, depth)
+    local t = type(v)
+    if t == "nil" or t == "boolean" or t == "number" or t == "string" then return v end
+    if t ~= "table" or (depth or 0) > 8 then return tostring(v) end
+    local out = {}
+    for k, x in pairs(v) do
+        if type(k) == "string" or type(k) == "number" then out[k] = plain(x, (depth or 0) + 1) end
+    end
+    return out
+end
+
+function M.handle(req)
+    local id = req.id
+    if req.bad then return { id = id, ok = false, error = "not a JSON object: " .. tostring(req.bad) } end
+    if type(req.call) ~= "string" then return { id = id, ok = false, error = "no call" } end
+    if req.call == "state" then return { id = id, ok = true, result = state() } end
+    if req.call == "calls" then return { id = id, ok = true, result = CALLS } end
+    local f = resolve(req.call)
+    if not f then return { id = id, ok = false, error = "not an agent call: " .. req.call .. " (see `calls`)" } end
+    local args = type(req.args) == "table" and req.args or {}
+    local res = table.pack(pcall(f, table.unpack(args, 1, #args)))
+    if not res[1] then return { id = id, ok = false, error = tostring(res[2]) } end
+    local result = res.n > 2 and plain({ table.unpack(res, 2, res.n) }) or plain(res[2])
+    return { id = id, ok = true, result = result }
+end
+
+local _serving = false
+
+--- Answer the CLI's requests (`rsmm agent`). The rsmm-agent mod calls this;
+--- another mod has no reason to. false + why on a loader without the channel.
+function M.serve()
+    if _serving then return true end
+    if not (I.agent_take and I.agent_put) then return false, "this loader has no agent channel (update the loader)" end
+    _serving = true
+    I.agent_put({ id = 0, ok = true, result = "ready" })
+    R.on("tick", function()
+        local reqs = I.agent_take()
+        if not reqs or #reqs == 0 then return end
+        R.schedule.next_main(function()
+            for _, req in ipairs(reqs) do I.agent_put(M.handle(req)) end
+        end)
+    end)
+    return true
+end
+
+return M
+end

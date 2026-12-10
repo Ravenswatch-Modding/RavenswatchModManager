@@ -83,7 +83,7 @@ BUILTIN = {
     "save":              "rsmm.cli.cmd_save",
     "values":            "rsmm.cli.cmd_values",
     # The module already declares prog="rsmm cmd"; it was simply never routed.
-    "cmd":               "rsmm.cli.console_cmd",
+    "agent":             "rsmm.cli.cmd_agent",
     "home":              "rsmm.cli.cmd_shell",
     "assets":            "rsmm.cli.cmd_assets",
     "decode":            "rsmm.engine.ot_decoder",
@@ -191,7 +191,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...] = (
         ("log",      "[-f] [-n N] [--grep S]",     "read the loader log"),
         ("overlay",  "[<mod>] [--watch]",          "live HUD data a mod publishes"),
         ("exp",      "[<mod>] [--json]",           "hypotheses a mod answered during a playtest"),
-        ("cmd",      "['/command'] [--tail]",      "send /commands to the in-game console"),
+        ("agent",    "on|off|call <name> [args]|trace [pattern]", "drive a running game: calls, state, part trace"),
         ("save",     "[path]... [--classes]",      "inspect profile saves (read-only)"),
         ("values",   "<snapshot|list|diff|extract>", "back up a patch's values, diff an update"),
         ("modpack",  "[--json]",                   "fingerprint of applied mods, for online play"),

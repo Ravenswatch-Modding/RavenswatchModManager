@@ -358,11 +358,31 @@ restore_options = ["Forced seed", "Dev"]
 `rsmm lint` checks each name against the options `R.options` knows.
 `examples/ExampleSeedPin` does exactly this.
 
-### ConsoleRuntime / dev_mode
+### Driving a run from the command line
 
-The bundled `mods/ConsoleRuntime/` mod ships with a `dev_mode` flag in its `manifest.toml`. Off by default. When `dev_mode = true`, ConsoleRuntime registers `/eval`, which executes arbitrary Lua inside the game process.
+`rsmm agent` lets you, or a coding agent, act on a running game and read back
+what happened. It replaces `rsmm cmd`, which needed a `ConsoleRuntime` mod that
+is no longer shipped.
 
-Toggle: edit `mods/ConsoleRuntime/manifest.toml`, set `dev_mode = true`, then `./rsmm apply` (or relaunch the game). Never ship a release with it on.
+```sh
+rsmm restore --all && rsmm apply && rsmm install-loader
+rsmm agent on                          # plants the rsmm-agent mod; then start the game
+rsmm agent call state                  # hero, HP, level, run, open menus
+rsmm agent call give.by_name Some_Item
+rsmm agent call hp.set 1
+rsmm agent trace "^Kit " --seconds 10  # which hero parts switched on and off
+rsmm agent call calls                  # every call it accepts
+rsmm agent off
+```
+
+Only an allowlist of `R.*` calls can be made. The channel does not run Lua you
+send it. `apply` and `restore --all` clear the game's `mods/` folder, so run
+`rsmm agent on` again after them. Each trace change is also written to the
+loader log as `[rsmm-trace] <seconds> on|off <part>`.
+
+A mod can use the trace itself: `R.trace.start(pattern)` watches the hero's
+parts whose name matches, and `R.trace.events()` returns `{ t, on, name }`
+records. One trace runs at a time across all mods.
 
 ---
 

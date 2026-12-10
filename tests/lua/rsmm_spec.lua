@@ -12463,6 +12463,66 @@ do
     I.camera_zoom_armed, I.camera_zoom, I.camera_zoom_reset, I.camera_zoom_factor = nil, nil, nil, nil
 end
 
+-- R.trace: which hero parts switched on or off. The loader queues changes of
+-- the watched parts; the tick drains them into timed, named events.
+do
+    check(type(R.trace) == "table", "R.trace is loaded")
+    local saved = { I.trace_watch, I.trace_take, I.trace_clear, R.entity._hero_parts }
+    I.trace_watch, I.trace_take, I.trace_clear = nil, nil, nil
+    local n0, why0 = R.trace.start("x")
+    check(n0 == nil and why0:find("update the loader"), "old loader: start is nil + why")
+    local watched, queue, clears = {}, {}, 0
+    I.trace_watch = function(p) watched[#watched + 1] = p; return true end
+    I.trace_take = function() local q = queue; queue = {}; return q, 0 end
+    I.trace_clear = function() clears = clears + 1; watched = {} end
+    R.entity._hero_parts = function()
+        return { { ptr = 0x10, name = "Kit Fire" }, { ptr = 0x20, name = "Kit Fire Done" },
+                 { ptr = 0x30, name = "Energy Max" }, { ptr = 0x40 } }
+    end
+    check(R.trace.start("^Kit ", { log = false }) == 2 and #watched == 2, "a pattern watches the matching parts")
+    check(R.trace.start({ "Energy Max" }, { log = false }) == 1 and watched[1] == 0x30, "a name list watches exact names")
+    check(R.trace.start(nil, { log = false }) == 3, "nil watches every named part")
+    queue = { { ptr = 0x10, on = true, ms = 5000 }, { ptr = 0x10, on = false, ms = 5250 } }
+    R.trace._poll()
+    local ev = R.trace.events()
+    check(#ev == 2 and ev[1].name == "Kit Fire" and ev[1].t == 0 and ev[1].on, "first change is t=0, named")
+    check(about(ev[2].t, 0.25) and ev[2].on == false, "later changes count seconds from the first")
+    R.trace.stop()
+    check(R.trace.watching() == 0 and #R.trace.events() == 2, "stop keeps what was recorded")
+    I.trace_watch, I.trace_take, I.trace_clear, R.entity._hero_parts = saved[1], saved[2], saved[3], saved[4]
+end
+
+-- R.agent: the request loop behind `rsmm agent`. Only allowlisted R.* calls
+-- answer; a request names a call and its args, the answer carries the id.
+do
+    check(type(R.agent) == "table", "R.agent is loaded")
+    local h = R.agent.handle
+    local r = h({ id = 1, call = "shards.set", args = { 7 } })
+    check(r.id == 1 and r.ok == true, "an allowlisted call answers ok")
+    check(h({ id = 2, call = "shards.get" }).result == R.shards.get(), "the result is the call's return")
+    local bad = h({ id = 3, call = "engine.call", args = { 0 } })
+    check(bad.ok == false and bad.error:find("not an agent call"), "a call off the list is refused")
+    check(h({ id = 4, call = "_G.os" }).ok == false, "paths outside R are refused")
+    check(h({ id = 5, bad = "{nope" }).ok == false, "an unparsable line is answered, not dropped")
+    local st = h({ id = 6, call = "state" })
+    check(st.ok and type(st.result) == "table" and st.result.run ~= nil, "state answers a snapshot")
+    local err = h({ id = 7, call = "trace.start", args = { 42 } })
+    check(err.ok == false and err.error:find("filter"), "an error inside the call comes back as error")
+    local saved_take, saved_put = I.agent_take, I.agent_put
+    I.agent_take, I.agent_put = nil, nil
+    local ok0, why0 = R.agent.serve()
+    check(ok0 == false and why0:find("update the loader"), "old loader: serve is false + why")
+    local inbox, outbox = {}, {}
+    I.agent_take = function() local q = inbox; inbox = {}; return q end
+    I.agent_put = function(t) outbox[#outbox + 1] = t; return true end
+    check(R.agent.serve() == true and outbox[1].result == "ready", "serve announces itself")
+    inbox = { { id = 9, call = "shards.get" } }
+    fire("tick")
+    for _ = 1, 3 do fire("rsmm:main_tick") end
+    check(outbox[2] and outbox[2].id == 9 and outbox[2].ok, "a request taken on the tick is answered on the main thread")
+    I.agent_take, I.agent_put = saved_take, saved_put
+end
+
 -- R.ui (PR #110): what the UI is showing, from the loader's component-runner
 -- detours. Armed on first use; "unknown" (nil) is never reported as "closed".
 do

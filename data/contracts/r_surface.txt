@@ -7,6 +7,9 @@ R.ability.reduce_cooldown
 R.ability.remove_charge
 R.ability.reset_cooldown
 R.ability.slots
+R.agent
+R.agent.handle
+R.agent.serve
 R.api
 R.api.expose
 R.api.has
@@ -200,6 +203,7 @@ R.engine.va
 R.entity
 R.entity._fingerprint
 R.entity._hero_identity
+R.entity._hero_parts
 R.entity._hero_pick
 R.entity._is_hero_object
 R.entity._is_live
@@ -2038,6 +2042,13 @@ R.talent.revoke
 R.talent.upgrade
 R.talent.upgrade_lowest
 R.talent.upgrade_random
+R.trace
+R.trace._poll
+R.trace.available
+R.trace.events
+R.trace.start
+R.trace.stop
+R.trace.watching
 R.ui
 R.ui.any
 R.ui.arm

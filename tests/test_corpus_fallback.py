@@ -114,7 +114,6 @@ _BROWSERS = [
     "src/rsmm/cli/cmd_enemies.py",
     "src/rsmm/cli/cmd_items.py",
     "src/rsmm/cli/cmd_schema.py",
-    "src/rsmm/cli/console_cmd.py",
     "src/rsmm/engine/magic_items.py",
 ]
 _ANY_MIRROR_PATH = re.compile(r"""["']uncooked["']""")
