@@ -1846,7 +1846,23 @@ def kind_label(cls: str) -> str:
     common among the first references to one found in the corpus. Stops early
     (a whole-corpus vote per run cost ~10 s of every `rsmm apply`), and is
     cached per class: vanilla bytes never change within a run, and one hero
-    build asks ~300 times for a handful of classes (~55 s uncached)."""
+    build asks ~300 times for a handful of classes (~55 s uncached). The cache
+    is also kept on disk, so a fresh process (each `rsmm apply`, each xdist
+    worker) skips the sweep: a cold hero build spent ~24 s here (2026-12-10)."""
+    import sys
+
+    from . import corpus, corpus_cache
+    from . import entity_strings as ES
+    label = corpus_cache.load_or_build(
+        f"kind_label.{cls}", corpus.root(), lambda: _kind_label_vote(cls),
+        code=(sys.modules[__name__], EG, cooked, ES, corpus))
+    if label is None:
+        raise EntityEditError(f"no reference in the game names a {cls}; cannot label one")
+    return label
+
+
+def _kind_label_vote(cls: str) -> str | None:
+    """:func:`kind_label`'s vote, uncached; None when nothing names a ``cls``."""
     from . import corpus
     votes: dict[str, int] = defaultdict(int)
     for rel in corpus.rels("EntitySettings/", ".EntitySettingsResource.gen"):
@@ -1862,6 +1878,4 @@ def kind_label(cls: str) -> str:
                     votes[r.kind] += 1
         if sum(votes.values()) >= 20:
             break
-    if not votes:
-        raise EntityEditError(f"no reference in the game names a {cls}; cannot label one")
-    return max(votes, key=votes.get)
+    return max(votes, key=votes.get) if votes else None
