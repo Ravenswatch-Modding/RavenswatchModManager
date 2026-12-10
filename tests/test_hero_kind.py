@@ -2943,7 +2943,7 @@ def test_frame_fire_step_sets_moment_count_root_id_and_juliet_damage(tmp_path):
     ef = EntityFile(main.read_bytes(), "Hero_ProjFix")
     shot1 = ef.component("Kit Talent 1 Shot 1")
     assert next(f.text for f in EF.fields(shot1) if f.name == "selector") == "(none)"
-    assert next(f.text for f in EF.fields(shot1) if f.name == "attach_mode?") == "0"
+    assert next(f.text for f in EF.fields(shot1) if f.name == "placement") == "0"
     tmr = ef.component("Kit Talent 1 Moment 1 Timer")
     assert next(f.text for f in EF.fields(tmr) if f.name == "count") == "int 1"
     svs = [c for c in ef.graph().components if c.cls == "oCEntityCpntSpawnerValueSettings"]
@@ -2961,3 +2961,29 @@ def test_frame_fire_step_sets_moment_count_root_id_and_juliet_damage(tmp_path):
                       and "Damage Multiplier" in f.text for f in EF.fields(c))]
     assert len(jul_dmg) == 1
     assert next(f.text for f in EF.fields(jul_dmg[0]) if f.name == "value") == "f32 2"
+
+
+@needs_corpus
+@needs_install
+def test_an_entity_of_its_own_with_a_damage_owner_is_warned_about(tmp_path, caplog):
+    """A bomb given its own Remote Damage Owner owns the Bleed it deals; once
+    it despawns, the next Bleed on an enemy it hit calls a dead component and
+    the game crashes (Blood Wolf, 2026-12-09). The shipped bomb has none."""
+    skills = "Characters\\Heroes\\RED\\Animations\\Skills\\"
+
+    def emit(edits):
+        caplog.clear()
+        heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Red", "mesh": "Characters\\Heroes\\RED\\RED_wolf_GEO.fbx",
+            "material": "Characters\\Heroes\\RED\\Textures\\M_RED_Wolf.mat.ot",
+            "entities": {"Bomb": {"from": "Heroes/Hero_Red/Hero_Red_Bomb", "edits": edits}},
+            "abilities": {"power": {"clip": skills + "RED_Wolf_Pimary_Bite_In.fbx",
+                                    "duration": 0.9,
+                                    "hits": [{"at": 0.45, "radius": 3, "damage": 250}]}},
+        }}), tmp_path / "assets")
+        return [r.getMessage() for r in caplog.records if "Remote Damage Owner" in r.getMessage()]
+
+    assert emit([]) == []
+    got = emit([{"clone": ["Remote Damage Owner"],
+                 "from": "Character_Common/Character_Common"}])
+    assert len(got) == 1 and "entities.Bomb" in got[0] and "crashes" in got[0]

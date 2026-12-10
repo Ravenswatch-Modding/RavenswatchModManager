@@ -178,6 +178,7 @@ each piece is wired the way it is. NOT YET PROVEN IN GAME.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import sys
@@ -200,6 +201,11 @@ _HERO_CLASS = "oCDtHeroDefinition"
 DLC_HEROES: Final[frozenset[str]] = frozenset({"Merlin"})
 _PAID_REF = re.compile(
     r"(?:^|[\\/_])(?:" + "|".join(sorted(DLC_HEROES)) + r")(?:[\\/_.]|$)", re.IGNORECASE)
+
+#: The component class that owns damage over time on a character. Every
+#: character inherits one from Character_Common; a hero's spawned entity
+#: (bomb, zone, thrown thing) must not get one of its own (see the warning).
+_DAMAGE_OWNER = b"oCDtEntityCpntRemoteDamageOwnerSettings"
 
 
 def _refuse_paid(hid: str, refs) -> None:
@@ -2381,6 +2387,15 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         own_projectiles[ref] = res.files[src_stem]
         own_ref[str(eid)] = ref
         made_entities.append(res.files[src_stem])
+        if _DAMAGE_OWNER in res.files[src_stem] and _DAMAGE_OWNER not in src_raw:
+            # ponytail: a warning for one release (shipped mods carry it),
+            # then a ContentError.
+            logging.getLogger("rsmm.hero").warning(
+                "hero %s: entities.%s gets a Remote Damage Owner of its own; when it "
+                "despawns, enemies it hit with Bleed, Burn or Poison still point at "
+                "it, and the next such hit on them crashes the game. Leave the "
+                "damage over time to the hero's own Remote Damage Owner (no shipped "
+                "bomb, projectile or zone has one)", hid, eid)
         # it preloads what its source does, and what its edits brought in
         extra_targets |= {*([] if spec["from"].startswith("own:") else [src_ref]),
                           *res.resources}

@@ -213,3 +213,21 @@ def test_another_tabs_save_carries_unsaved_ability_steps_into_its_mod(tmp_path):
     with pytest.raises(C.EditorError, match="custom hero"):
         C._save(_req(tmp_path, **bad))
     assert not (tmp_path / "nope").exists()                    # no half-made mod
+
+
+def test_the_graphs_link_table_names_fields_that_exist():
+    """The abilities page draws a connector per field name in its REL table:
+    a name the field layouts no longer use (a rename) silently drops links."""
+    import re
+    from pathlib import Path
+
+    from rsmm.engine import entity_fields as EF
+    page = (Path(__file__).resolve().parents[1]
+            / "src/rsmm/cli/editor/pages/abilities.html").read_text(encoding="utf-8")
+    table = page[page.index("const REL = {"):page.index("const REL_ORDER")]
+    keys = set(re.findall(r'(?:^|[\s{,])"?([a-z_?]+)"?:\s*\[', table))
+    names = {e[0] for fields in EF.SCHEMAS.values() for e in fields}
+    assert keys and keys <= names, sorted(keys - names)
+    order = page[page.index("const REL_ORDER"):page.index("const RUNS_IN")]
+    words = set(re.findall(r'\[\s*"\w+",\s*"([^"]+)"\]', table))
+    assert all(f'"{w}"' in order for w in words), sorted(w for w in words if f'"{w}"' not in order)

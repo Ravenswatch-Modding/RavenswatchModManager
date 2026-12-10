@@ -122,8 +122,12 @@ _TYPE_FIELD = "value_35"
 
 #: An ATTACK slot's controller switches, as both shipped state-driven basic
 #: attacks write them (Carmilla's and Melusine's "Basic Attack Controller" ->
-#: [State]): value_8 can be interrupted, value_11 has a cooldown, value_14 the
-#: basic-attack input (held = repeats; only basic attacks and one trait set it).
+#: [State]): value_8 can be interrupted, value_11 Consume Charge (the ability's
+#: end spends a charge and starts the cooldown; off, an attack is never held up
+#: by its cooldown), value_14 Repeat While Held (only basic attacks and one
+#: trait set it). The real "has a cooldown" switch is value_16: off, there is
+#: no recharge timer and charges come only from events. Names from the
+#: controller's Serialize (0x1402c2650, v33), exe 2026-10-12.
 #: Hero_Common's empty slot has them the other way round (False, True, False),
 #: which left a hero written from scratch unable to attack (playtest 2026-11-07).
 #: The other buttons keep the base's, as every shipped hero's do.
@@ -541,9 +545,9 @@ STRIKE_KEYS = {"clip", "duration", "after"}
 def _timer(w: P.PartWriter, name: str, seconds: float, *, on_end: P.Link = _NONE,
            ends: P.Link = _NONE) -> P.Link:
     c = w.ef.cf.classes[w.ci(_TIMER)]
-    tail = {"ref_tail?": _NONE} if (c.version_major, c.version_minor) >= (1, 9) else {}
+    tail = {"on_tick_deactivate": _NONE} if (c.version_major, c.version_minor) >= (1, 9) else {}
     return w.add(_TIMER, name, {
-        "bias?": P.Num.f32(0), "count": P.Num.int(1), "on_tick": _NONE, "on_end": on_end,
+        "random_deviation": P.Num.f32(0), "count": P.Num.int(1), "on_tick": _NONE, "on_end": on_end,
         "state": ends, "paused?": P.Num(P.BOOL, b"\x00"), "duration": P.Num.f32(seconds),
         "flag": 0, **tail}, flags=0x1, group=w.group)
 
@@ -936,7 +940,7 @@ def _cone(ef: EntityFile, pre: str, group: str, *, seed: str, degrees: float) ->
     donor = _cone_donor()
     t = donor.component(trav)
     f = next(x for x in EF.fields(t) if x.name == "bytes_3")
-    shape = struct.unpack_from("<I", t.body, f.offset + 8)[0]        # (pad 4, count 1)
+    shape = struct.unpack_from("<I", t.body, f.offset + 8)[0]        # (GPN layer, count 1)
     if donor._class(shape) != "oCEntityGpnInConeTraverserSettings":
         raise AbilityError(f"arc: {scope}'s {trav} is no longer a cone")
     a = donor.component(ang)
@@ -969,7 +973,7 @@ def _impact(ef: EntityFile, pre: str, group: str, *, seed: str, vfx: str) -> Non
 def _drop_ref(ef: EntityFile, comp: str, field: str, target: str) -> None:
     """Remove ``comp``'s ``field`` entry linking a part named ``target``."""
     c = ef.component(comp)
-    f = next(x for x in EF.fields(c) if x.name == field)
+    f = EF.named(c, field)
     for i, item in enumerate(f.text.split("  |  ")):
         if item.rstrip().endswith("\\" + target):
             ef.remove_ref(comp, field, i)
@@ -1091,7 +1095,7 @@ def _bisect_state(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, ctl: 
              source=hero_common)
     flag, tester = (n.replace("Dash Ability", tag) for n in names)
     ef.set_ref(tester, "ref_6", None)          # the dash's active timer: not ours
-    ef.add_ref(state, "deactivates?", flag)
+    ef.add_ref(state, "on_enter_deactivate", flag)
     ef.add_ref(state, "while_active", tester)
 
 
@@ -1224,7 +1228,7 @@ def build_combo(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: s
     for r in ef.component(sel).refs:
         if r.path.split("] ", 1)[-1].startswith(donor.name + "\\"):
             ef.swap_refs(sel, r.guid, combo if r.path.startswith("[Dt Attack Combo]") else never)
-    ef.add_ref(state, "on_enter?", sel)
+    ef.add_ref(state, "on_exit_deactivate", sel)
     mi = hero_common.component(MOVE_INERTIA)
     ef.add_external_ref(state, "activates", mi.guid,
                         f"[{HF.kind_label(mi.cls)}] {hero_common.name}\\{mi.path}")
@@ -1327,9 +1331,10 @@ def _button(ef: EntityFile, ab: Ability, ctl: str) -> None:
 
 
 #: The HUD picture of a button lives in an object its controller owns
-#: (bytes_13 = u32 1, u32 n, n object ids: one per step, Juliet's 4-hit attack
-#: has 4). Its body ends with two (root, path) string pairs, the picture and
-#: its cooled-down twin, after this marker; Hero_Common leaves both empty.
+#: (bytes_13 = u32 Alternate Input, a button enum with -1 = Right Stick, then
+#: u32 n, n object ids: one per step, Juliet's 4-hit attack has 4). Its body
+#: ends with two (root, path) string pairs, the picture and its cooled-down
+#: twin, after this marker; Hero_Common leaves both empty.
 ICON_CLASS = "oCDtAbilityAlternateIconSettings"
 _ICON_MARK = bytes.fromhex("2222bbaa2222bbaa")
 
@@ -1663,7 +1668,7 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
                                                   *([aim] if track else [])],
                              activates=[] if track else [aim], flags=TW.PERSISTENT)
         if ab.has("look_enter"):
-            ef.add_ref(state, "on_enter?", f"{tag} Look At")
+            ef.add_ref(state, "on_exit_deactivate", f"{tag} Look At")
         if ab.buffs:
             add_buffs(ef, w, ab, tag=tag, state=state)
         # The rush's root motion stops at an enemy only while the detector

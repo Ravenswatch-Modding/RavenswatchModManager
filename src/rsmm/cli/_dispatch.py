@@ -68,6 +68,7 @@ BUILTIN = {
     "templates":         "rsmm.cli.cmd_templates",
     "timings":           "rsmm.cli.cmd_timings",
     "numbers":           "rsmm.cli.cmd_numbers",
+    "suggest":           "rsmm.cli.cmd_suggest",
     "editor":            "rsmm.cli.cmd_editor",
     "playtest":          "rsmm.cli.cmd_playtest",
     "poi":               "rsmm.cli.cmd_poi",
@@ -165,6 +166,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...] = (
     ("authoring", (
         ("new",      "<id>",                       "scaffold mods/<id>/"),
         ("lint",     "[<id>] [--content]",         "validate manifests + asset paths"),
+        ("suggest",  "<id>",                       "hand-built edits a shorter key replaces"),
         ("test",     "[<id>] [--record]",          "diff build.py output vs checked-in fixture"),
         ("compat",   "",                           "analyze requires/conflicts/replaces graph"),
         ("diff",     "<id> [--all] [--json]",      "game files a mod changes + overlaps"),

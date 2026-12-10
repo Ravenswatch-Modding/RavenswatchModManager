@@ -287,6 +287,7 @@
     "entity.hp",
     "entity.hp_frac",
     "entity.max_hp",
+    "entity.part",
     "entity.ready",
     "events.category",
     "events.count",

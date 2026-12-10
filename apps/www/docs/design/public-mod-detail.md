@@ -23,7 +23,7 @@ Muted text on this surface uses the local warm neutral `--mod-muted` (`hsl(32 17
 
 ## Typography
 
-Headings inherit Alegreya with Georgia as fallback; body and controls inherit Alegreya Sans. The existing blackletter wordmark stays in the shared shell.
+Headings inherit Alegreya with Georgia as fallback; body and controls inherit Alegreya Sans. The shared shell uses the same Alegreya display style for its header and footer wordmarks.
 
 | Role | Implemented treatment |
 | --- | --- |

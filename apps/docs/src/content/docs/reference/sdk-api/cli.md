@@ -11,7 +11,7 @@ Every `rsmm` subcommand, auto-generated from the dispatch table (`rsmm.cli._disp
 Do not edit by hand — run `rsmm docs-gen` after adding or renaming a subcommand. For task-oriented prose, see the [CLI guide](/reference/cli/).
 :::
 
-**69 commands.**
+**70 commands.**
 
 | Command | Module | Summary |
 |---|---|---|
@@ -69,6 +69,7 @@ Do not edit by hand — run `rsmm docs-gen` after adding or renaming a subcomman
 | `rsmm sdk-doctor` | `rsmm.cli.sdk_doctor` | `rsmm sdk-doctor` — SDK v3 self-check. |
 | `rsmm sign` | `rsmm.cli.repo_cmd` | `rsmm repo`, `rsmm sign`, `rsmm verify`, `rsmm keygen`. |
 | `rsmm sound` | `rsmm.cli.cmd_sound` | `rsmm sound` — find the game's sound events, export them, check your .ogg. |
+| `rsmm suggest` | `rsmm.cli.cmd_suggest` | `rsmm suggest <mod>` — hand-built patterns a frame hero key replaces. |
 | `rsmm symbols` | `rsmm.cli.cmd_symbols` | ``rsmm symbols`` — the engine symbol map (Minecraft-style mappings). |
 | `rsmm talent-editor` | `rsmm.cli.cmd_editor` | `rsmm editor` — items, talents, heroes and abilities in one local page. |
 | `rsmm talents` | `rsmm.cli.cmd_talents` | `rsmm talents` — discover + edit hero talent ("Skill") values. |

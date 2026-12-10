@@ -1195,10 +1195,10 @@ to       = "Crit Chance Modifier Active Tester Pebbles"
 remove_link = "On Damage Received.activates"              # the permanent grant
 to          = "Modifier"
 [[content.steps]]
-remove_link = "On Damage Received.deactivates?"           # keep listening: every
-to          = "Shield Protection Up State"              # hit restarts the 5 s
+remove_link = "On Damage Received.on_enter_deactivate"  # keep listening: every
+to          = "Shield Protection Up State"     # hit restarts the 5 s
 [[content.steps]]
-add_link = "On Damage Received.deactivates?"               # restart: off, then on
+add_link = "On Damage Received.on_enter_deactivate"     # restart: off, then on
 to       = "Crit Chance Modifier Timer Pebbles"
 [[content.steps]]
 add_link = "On Damage Received.activates"
@@ -1220,9 +1220,10 @@ value   = true
 A card slot shows its number plain or x100 as a percentage; a shield's shows
 it plain, so a stat that is a fraction needs a `percent` step.
 
-A `round` step writes the display mode shipped damage numbers use. The slot
-shows the number the way damage numbers show. Use it for a computed value that
-would otherwise print as `29.9993`.
+A `round` step shows the slot as a whole number, the way damage numbers show.
+It cuts the fraction off rather than rounding: `29.9993` shows `29` and `1.9`
+shows `1`. The game has no round-to-nearest format, so for a value that comes
+out just under a whole number, nudge the number itself up a little.
 
 ```toml
 [[content.steps]]
@@ -1398,8 +1399,9 @@ effects = [
   playtested with three or four players.
 - **`radius`** is how far it looks, in metres (default 8).
 - **`height = [below, above]`** is how far below and above the holder a hero
-  still counts, in metres. The default `[-0.5, 1.5]` is every shipped hero
-  search's band.
+  still counts, in metres, e.g. `[-0.5, 1.5]`. rsmm adds a height check to
+  the search, as Sun Wukong's searches have. Without it the search is flat:
+  a hero counts at any height, as with Holy Grail. Not yet playtested.
 - Effects with the same `radius` and `height` share one detector; a super
   effect gets its own.
 
@@ -2238,7 +2240,7 @@ nothing) but changes the game. Declare `deterministic-shared` or
 For Lua, the client-only calls are the whole of `R.log`,
 `R.on`/`R.on_match`/`R.off`/`R.once`, `R.overlay`, `R.config`, `R.kv`, `R.schedule`,
 `R.exp`, `R.health`, `R.i18n`, `R.damage`, `R.camera`, `R.audio`, `R.input` and `R.ui`,
-plus these reads: `R.entity.hero`/`ready`/`capture_enabled`/`hp`/`hp_frac`/`max_hp`,
+plus these reads: `R.entity.hero`/`ready`/`capture_enabled`/`hp`/`hp_frac`/`max_hp`/`part`,
 `R.stat.get`/`cached`/`keys`/`names`/`key`, `R.hp.get`/`frac`/`max`,
 `R.game.get`/`flag`/`cached`/`ready`/`describe`,
 `R.events.known`/`count`/`category`, `R.net.peers`,

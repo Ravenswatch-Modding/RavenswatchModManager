@@ -289,6 +289,26 @@ def test_no_allies_parts_match_the_shipped_ones():
         head + limit(1) + tail + struct.pack("<I", IE._AT_MOST)]
 
 
+def test_no_allies_height_adds_wukongs_height_tester():
+    """The engine reads a search's height only from a Gpn Height Tester: the
+    default (Holy Grail's) has none, ``height`` adds one shaped as Wukong's."""
+    cls = "oCEntityGpnHeightTesterSettings"
+    flat = _build([{"stat": "Crit chance", "amount": 0.2, "during": "no_allies_nearby"}])
+    assert _objects(flat, cls) == []
+    banded = _build([{"stat": "Crit chance", "amount": 0.2, "during": "no_allies_nearby",
+                      "height": [-1, 2]}])
+    (ours,) = _objects(banded, cls)
+    (theirs, *_) = _objects(_shipped_entity(_WUKONG), cls)
+
+    def floats(o: bytes) -> list[float]:
+        tag = P.UNION.encode() + struct.pack("<I", P.F32)
+        return [struct.unpack_from("<f", o, i + len(tag) + 4)[0]
+                for i in range(len(o)) if o.startswith(tag, i)]
+    assert floats(ours) == [2.0, -1.0] and floats(theirs) == [1.5, -0.5]
+    picker = b"oCEntityCpntValuePicker"         # on, invert, above, below
+    assert ours.count(picker) == theirs.count(picker) == 4
+
+
 # --- super effects ---------------------------------------------------------------
 
 def _super_state_refs(ent: bytes, item_id: str) -> list[str]:

@@ -34,6 +34,7 @@ extern "C" {
 #include "hook_keybinds.h"
 #include "hook_ui_state.h"
 #include "hook_book_pages.h"
+#include "hook_hud.h"
 #include "hook_settings_menu.h"
 
 #include "json.hpp"   // single-header nlohmann::json (vendored)
@@ -2233,6 +2234,70 @@ int lua_ui_menus_veto_back(lua_State*) {
     return 0;
 }
 
+// --- R.ui.hud (hook_hud.h) -------------------------------------------------------
+
+// rsmm._internal.ui_hud_available() -> true | false, why
+int lua_ui_hud_available(lua_State* L) {
+    std::string why;
+    const bool ok = hud_available(&why);
+    lua_pushboolean(L, ok);
+    if (ok) return 1;
+    lua_pushstring(L, why.c_str());
+    return 2;
+}
+
+// ui_hud_gauge_new(x, y, w, h, r, g, b, a, widget_or_nil) -> id | nil, why
+// With a widget name the loader drives that game gauge; a < 0 keeps its tints.
+int lua_ui_hud_gauge_new(lua_State* L) {
+    const int x = int(luaL_checkinteger(L, 1));
+    const int y = int(luaL_checkinteger(L, 2));
+    const lua_Integer w = luaL_checkinteger(L, 3);
+    const lua_Integer h = luaL_checkinteger(L, 4);
+    const float r = float(luaL_checknumber(L, 5));
+    const float g = float(luaL_checknumber(L, 6));
+    const float b = float(luaL_checknumber(L, 7));
+    const float a = float(luaL_checknumber(L, 8));
+    std::string widget;
+    const bool has_widget = !lua_isnoneornil(L, 9);
+    if (has_widget) widget = luaL_checkstring(L, 9);
+    std::string why;
+    if (!has_widget && (w <= 0 || h <= 0 || w > 100000 || h > 100000)) {
+        lua_pushnil(L);
+        lua_pushstring(L, "w and h must be between 1 and 100000");
+        return 2;
+    }
+    const int id = hud_gauge_new(x, y, int(w), int(h), r, g, b, a, has_widget ? &widget : nullptr, &why);
+    if (id > 0) { lua_pushinteger(L, id); return 1; }
+    lua_pushnil(L);
+    lua_pushstring(L, why.c_str());
+    return 2;
+}
+
+// ui_hud_gauge_set(id, fill, text_or_nil)
+int lua_ui_hud_gauge_set(lua_State* L) {
+    const int id = int(luaL_checkinteger(L, 1));
+    const float fill = float(luaL_checknumber(L, 2));
+    std::string text;
+    const bool has_text = !lua_isnoneornil(L, 3);
+    if (has_text) text = luaL_checkstring(L, 3);
+    hud_gauge_set(id, fill, has_text ? &text : nullptr);
+    return 0;
+}
+
+// ui_hud_gauge_visible(id, bool)
+int lua_ui_hud_gauge_visible(lua_State* L) {
+    const int id = int(luaL_checkinteger(L, 1));
+    luaL_checktype(L, 2, LUA_TBOOLEAN);
+    hud_gauge_visible(id, lua_toboolean(L, 2) != 0);
+    return 0;
+}
+
+// ui_hud_gauge_remove(id)
+int lua_ui_hud_gauge_remove(lua_State* L) {
+    hud_gauge_remove(int(luaL_checkinteger(L, 1)));
+    return 0;
+}
+
 // --- the Mods page's model (hook_settings_menu.h; rsmm/mods_menu.lua) ------------
 
 // mods_menu_owner() -> true only in the loader-owned state
@@ -2750,6 +2815,11 @@ void register_api(lua_State* L, bool raw_allowed) {
         { "ui_menus_back",           lua_ui_menus_back },
         { "ui_menus_current",        lua_ui_menus_current },
         { "ui_menus_veto_back",      lua_ui_menus_veto_back },
+        { "ui_hud_available", lua_ui_hud_available },
+        { "ui_hud_gauge_new", lua_ui_hud_gauge_new },
+        { "ui_hud_gauge_set", lua_ui_hud_gauge_set },
+        { "ui_hud_gauge_visible", lua_ui_hud_gauge_visible },
+        { "ui_hud_gauge_remove", lua_ui_hud_gauge_remove },
         { "mods_menu_owner",         lua_mods_menu_owner },
         { "mods_model",              lua_mods_model },
         { "mods_menu_set",           lua_mods_menu_set },

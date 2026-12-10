@@ -1435,7 +1435,31 @@ give one value per index. A range can expand to at most 10,000 edits.
   parts (states, timers, tests, spawners, values) inside the hero's entity;
   `rsmm entity-graph Piper --group "Ability Secondary"` lists one ability's
   parts and links, and `--show "<part>"` shows a part's fields by name. Each
-  step is one of:
+  step is one of the steps below.
+
+  Some parts have readable field names: damage records, ability and talent
+  controllers, counters, animations and the damage-over-time owner. On those
+  parts, `--show` prints `damage_multiplier (value_28)`. A step can name the field
+  either way: `"Bleed Damage.damage_multiplier"` and `"Bleed Damage.value_28"` are the
+  same field. A name ending in `?` is a best guess from the shipped data. A
+  field name the part doesn't have fails the build, and the error lists the
+  names it does have. After `rsmm apply`, `rsmm lint` lists the positional
+  names in your manifest that have a readable one. `snap_direction?`,
+  `has_cooldown?` and `alternate_input` (now `use_alternate_input`) are
+  former names that still work, and so are the damage record's `base_damage`
+  (now `flat_damage`), `damage` (now `damage_multiplier`) and `on_kill` (now
+  `on_character_killed`; `on_kill_or_destroy` is the base class's kill event,
+  props included).
+
+  | Part | Readable names |
+  |---|---|
+  | Damage record | `flat_damage`, `pushback_scale`, `knockback`, `pushback_duration`, `pushback_direction_mix`, `full_force_distance`, `zero_force_distance`, `impulse_radius`, `linear_impulse`, `radial_impulse`, `impulse_rotation?`, `on_damage_dealt`, `on_kill_or_destroy`, `only_damage_master`, `network_prediction`, `pull_start_speed`, `pull_target`, `displacement_mode`, `pull_max_speed`, `pull_duration`, `pull_acceleration`, `pull_slow_down_distance`, `pull_snap_on_timeout`, `pull_deceleration`, `hit_feedback?`, `stun`, `damage_multiplier`, `on_impact_no_effect`, `use_owner_base_damage`, `stagger`, `on_hit`, `on_character_killed`, `on_non_character_impact`, `ability_type`, `debuffs`, `can_crit`, `stopped_by_intangible`, `can_be_blocked`, `interrupts_interaction`, `on_first_hit`, `pet_damage`, `on_blocked`, `ignore_invincible`, `ignore_armour`, `ignore_status_effects`, `on_hit_method?`, `ignore_shield`, `owner`, `delayed_damage_ratio`, `extra_values` |
+  | Ability controller | `ability_type`, `state`, `send_end_event`, `cooldown`, `freeze_cooldown`, `duration`, `charges`, `interruptible`, `disable_move`, `snap_direction`, `consume_charge`, `ignore_input`, `alternate_input_icons`, `hold_repeats`, `enabled`, `has_cooldown`, `background?`, `desc_format`, `name`, `flags`, `use_alternate_input`, `show_alternate_glyph`, `skill_controller`, `has_display_max_cooldown`, `display_max_cooldown`, `show_counter`, `counter`, `send_used_event`, `can_be_cursed`, `direction_source`, `custom_direction`, `stop_on_release`, `finish_when_removed?`, `type_from_flags`, `type_label`, `on_used` |
+  | Talent controller | `hero_controller`, `state`, `skill_type`, `name`, `icon`, `quest_count`, `quest_max`, `highlight?`, `desc_format`, `tips`, `cooldown`, `cooldown_timer`, `on_rarity_changed`, `before_upgrade`, `after_upgrade`, `on_chosen`, `locked`, `locked_text` |
+  | Counter | `start`, `on_full`, `max`, `events` |
+  | Animation | `player`, `root_motion`, `speed` |
+  | Damage-over-time owner | `ignite`, `bleed`, `poison`, `ignite_explosion`, `lightning_explode`, `lightning_bolt`, `rose_seed`, `rose_seed_2?`, `chilled` |
+
   - `clone = "<group>"` + `as = "<new group>"` copies a group under new part
     names (`suffix`, default `" " + as`). Use a clone map to name individual
     parts. Links among the copies point at the copies, and everything they own
@@ -1467,6 +1491,21 @@ give one value per index. A range can expand to at most 10,000 edits.
     and point the node's angle at a value of your own
     (`link = "Attack Shoot 3d Node 02 Copy.obj_4[5]"`).
   - `add_link = "Part.list"` + `to`, and `remove_link = "Part.list[i]"`.
+
+    A state's lists, in the order the game runs them: on entry it switches
+    off `on_enter_deactivate`, switches on `activates`, then
+    `on_spawn_activate` or `no_spawn_activate` (both deprecated by the game),
+    and holds `while_active` on while the state lasts. On exit it switches
+    off `while_active` and `on_exit_deactivate`, then switches on
+    `on_exit_activate`.
+
+    Some fields had guessed names until their meaning was found, and the
+    old names still work: `deactivates?`, `list_2`, `on_exit?`,
+    `disables_while_active?` and `on_enter?` on a state; a tester's `ref_2`,
+    `ref_4`, `ref_6` and `ref_7` (`deactivate_on_false`,
+    `deactivate_on_true`, `while_true`, `while_false`); a timer's `bias?`,
+    `state` and `ref_tail?` (`random_deviation`, `on_end_deactivate`,
+    `on_tick_deactivate`). `--show` prints the current names.
   - `override = "Part"` + `from = "<ancestor entity>"`: the hero's own
     version of a part it INHERITS (from `Hero_Common`, `Hero_Alt_Form_Common`,
     ...). The copy replaces the ancestor's part; a `clone` would be a second
@@ -1962,6 +2001,12 @@ the next step, `exit_at` is when movement (or, on the last step, restarting the
 chain) can begin, and `duration` overrides the clip's total length (`attack`
 does not use `cooldown` when `combo` is set).
 
+The build checks two timing rules. `exit_at` may not go past the step's length.
+On every step but the last, `duration` must be at least `exit_at` + 0.5 s, so
+the next press can chain while the step still plays. Left out, `hit_at` is 35%
+of the clip's length, `link_at` is `hit_at` + 0.1 s and `exit_at` is `hit_at` +
+0.2 s.
+
 A talent's `actions` also fire on `attack` and `trait` now, beside `dash`,
 `power`, `special`, `defense` and `ultimate`.
 
@@ -2012,10 +2057,16 @@ steps = [ { summon = "Enemies/Wolves/Standard_Wolf_Dire", lifetime = 20, burst =
 It gets identities of its own and is preloaded with the hero, with whatever
 its edits brought in.
 
+Don't give one a `Remote Damage Owner` of its own (a `clone` from
+`Character_Common`). That part owns the Bleed, Burn and Poison it deals. When
+the entity despawns, enemies it hit still point at it, and the next such hit
+on them crashes the game. No shipped bomb, projectile or zone has one; the
+damage over time belongs to the hero. The build warns when one does.
+
 `[content.frame] edits = [ ... ]` runs the same edit steps on the hero's own
 main entity once it is built: copy a part from a shipped hero, override a
 part of the shared base (`override` + `from = "Character_Common/Character_Common"`),
-put a debuff on one of its hits (`add_subobject` on `"<Button> Ability Hit <n> Damage.bytes_36"`).
+put a debuff on one of its hits (`add_subobject` on `"<Button> Ability Hit <n> Damage.debuffs"`).
 A value `"own:<Id>"` names one of its own entities:
 
 ```toml
