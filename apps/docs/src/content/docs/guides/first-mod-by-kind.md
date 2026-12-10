@@ -1435,7 +1435,26 @@ give one value per index. A range can expand to at most 10,000 edits.
   parts (states, timers, tests, spawners, values) inside the hero's entity;
   `rsmm entity-graph Piper --group "Ability Secondary"` lists one ability's
   parts and links, and `--show "<part>"` shows a part's fields by name. Each
-  step is one of:
+  step is one of the steps below.
+
+  Some parts have readable field names: damage records, ability and talent
+  controllers, counters, animations and the damage-over-time owner. On those
+  parts, `--show` prints `damage (value_28)`. A step can name the field
+  either way: `"Bleed Damage.damage"` and `"Bleed Damage.value_28"` are the
+  same field. A name ending in `?` is a best guess from the shipped data. A
+  field name the part doesn't have fails the build, and the error lists the
+  names it does have. After `rsmm apply`, `rsmm lint` lists the positional
+  names in your manifest that have a readable one.
+
+  | Part | Readable names |
+  |---|---|
+  | Damage record | `base_damage`, `knockback`, `impulse_radius`, `linear_impulse`, `radial_impulse`, `network_prediction`, `stun`, `damage`, `stagger`, `on_hit`, `on_kill`, `ability_type`, `debuffs` |
+  | Ability controller | `state`, `cooldown`, `freeze_cooldown`, `duration`, `charges`, `interruptible`, `disable_move`, `snap_direction?`, `consume_charge`, `hold_repeats`, `enabled`, `has_cooldown?`, `desc_format`, `name`, `alternate_input` |
+  | Talent controller | `state`, `quest_count`, `quest_max`, `desc_format`, `cooldown`, `cooldown_timer` |
+  | Counter | `start`, `on_full`, `max`, `events` |
+  | Animation | `player`, `root_motion`, `speed` |
+  | Damage-over-time owner | `ignite`, `bleed`, `poison`, `ignite_explosion`, `lightning_explode`, `lightning_bolt`, `rose_seed`, `rose_seed_2?`, `chilled` |
+
   - `clone = "<group>"` + `as = "<new group>"` copies a group under new part
     names (`suffix`, default `" " + as`). Use a clone map to name individual
     parts. Links among the copies point at the copies, and everything they own
@@ -2042,7 +2061,7 @@ damage over time belongs to the hero. The build warns when one does.
 `[content.frame] edits = [ ... ]` runs the same edit steps on the hero's own
 main entity once it is built: copy a part from a shipped hero, override a
 part of the shared base (`override` + `from = "Character_Common/Character_Common"`),
-put a debuff on one of its hits (`add_subobject` on `"<Button> Ability Hit <n> Damage.bytes_36"`).
+put a debuff on one of its hits (`add_subobject` on `"<Button> Ability Hit <n> Damage.debuffs"`).
 A value `"own:<Id>"` names one of its own entities:
 
 ```toml

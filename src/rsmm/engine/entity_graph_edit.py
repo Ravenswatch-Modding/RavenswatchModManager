@@ -477,10 +477,12 @@ class EntityFile:
     def _field(self, comp: str, field: str) -> tuple[EG.Component, EF.Field, int]:
         c = self.component(comp)
         fs = {f.name: f for f in EF.fields(c)}
-        base, _, idx = field.partition("[")
-        base = EF.canonical(c.cls, base)
+        base, _, idx = EF.canonical(c.cls, field).partition("[")
         if base not in fs:
-            raise EntityEditError(f"{c.name!r} has no field {base!r}; have {', '.join(fs)}")
+            have = ", ".join(f"{EF.readable(c.cls, n)} ({n})" if EF.readable(c.cls, n) != n
+                             else n for n in fs)
+            raise EntityEditError(f"{c.name!r} has no field {field.partition('[')[0]!r}; "
+                                  f"have {have}")
         f = fs[base]
         if idx:
             f = f.items[int(idx.rstrip("]"))]

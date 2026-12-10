@@ -333,7 +333,7 @@ export function Nav() {
             alt="Ravenswatch Mod Manager"
             className="h-8 w-8 rounded-md object-cover"
           />
-          <span className="font-fraktur hidden text-lg text-foreground lg:inline">
+          <span className="font-display hidden text-lg text-foreground lg:inline">
             Ravenswatch Mod Manager
           </span>
         </Link>
