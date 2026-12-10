@@ -1987,6 +1987,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     talents, rows = [], []
     effects: dict[str, dict] = {}
     hooks: list[dict] = []            # kit timelines (engine/hero_kit.py) on its own states
+    sources: list[tuple] = []         # what a quest / proc hears (talent_quest.source_steps)
     for n, t in enumerate(frame.get("talents") or []):
         if not isinstance(t, dict) or not t.get("name"):
             raise ContentError(f"hero {hid}: frame.talents[{n}] is {{ name, title, description }}")
@@ -1994,6 +1995,19 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         word = re.sub(r"\W+", "_", name)
         g = HF.guid(scope, f"talent:{name}")
         fx_spec = {k: t[k] for k in ("add_stats", "actions") if t.get(k)}
+        from ...engine import talent_quest as TQ
+        try:
+            if t.get("quest") is not None:
+                fx_spec["quest"] = TQ.parse_quest(t["quest"], f"frame.talents[{n}].quest")
+            if t.get("proc") is not None:
+                fx_spec["proc"] = TQ.parse_proc(t["proc"], f"frame.talents[{n}].proc")
+        except TQ.QuestError as e:
+            raise ContentError(f"hero {hid}: {e}") from e
+        for kind in ("quest", "proc"):
+            if kind in fx_spec:
+                sources.append((f"{name} {kind.title()}", fx_spec[kind].get("count")
+                                or fx_spec[kind]["on"], fx_spec[kind]["by"],
+                                TQ.trigger_name(name, kind, fx_spec[kind])))
         if fx_spec:
             effects[name] = fx_spec
         for na, act in enumerate(t.get("actions") or [], 1):
@@ -2011,7 +2025,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             # starting-pick cards (pool 0); the rest are dealt at level-up
             "pool": HF.POOL_STARTER if t.get("starter") else HF.POOL_LEVEL_UP,
             # the number badge quest / stack talents show on their card
-            "show_counter": bool(t.get("show_counter"))}))
+            "show_counter": bool(t.get("show_counter", t.get("quest") is not None))}))
         rows.append(HDF.Talent(f"Skill Controller {name}", g,
                                rank=_unlock_rank(t, f"frame.talents[{n}]", hid)))
     hc = HF.common(read)
@@ -2523,6 +2537,14 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     own_projectiles = {ref: PC.restamp_entity_guids(blob, H.entity_rel(ref))
                        for ref, blob in own_projectiles.items()}
     edits = frame.get("edits")
+    if sources:
+        # A quest's or proc's source hooks the hero's damage records, and
+        # Bleed's is an override of Character_Common's: edit steps, run first.
+        from ...engine import talent_quest as TQ
+        try:
+            edits = TQ.source_steps(main, scope, sources) + list(edits or [])
+        except TQ.QuestError as e:
+            raise ContentError(f"hero {hid}: talents: {e}") from e
     if edits is not None:
         from ...engine import ability_edit as AE
         from ...engine import hero_kit as HK

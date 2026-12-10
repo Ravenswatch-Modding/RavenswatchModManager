@@ -39,7 +39,7 @@ BUTTON_EXTRA = ("name", "description", "icon", "icon_disabled", "steps", "add_st
 #: Ability.parse keys the SDK fills itself, or that are temporary: not offered.
 BUTTON_HIDDEN = frozenset({"bank", "name_key", "desc_key", "variant"})
 TALENT_KEYS = ("name", "title", "description", "icon", "starter", "show_counter", "unlock_rank",
-               "add_stats", "actions")
+               "add_stats", "actions", "quest", "proc")
 ULTIMATE_KEYS = ("title", "description", "icon", "add_stats", "actions")
 #: A talent bonus (hero_frame.talent_effects -> talent_add_stat.add_stat).
 ADD_STAT_KEYS = ("stat", "values", "percent", "during", "after", "on", "seconds",
@@ -73,6 +73,7 @@ def schema() -> dict:
     from rsmm.engine import hero_kit as HK
     from rsmm.engine import projectile_frame as PF
     from rsmm.engine import talent_add_stat as TA
+    from rsmm.engine import talent_quest as TQ
     from rsmm.engine import talent_status as TS
     from rsmm.engine import vfx_writer as VW
     from rsmm.engine._stat_keys_gen import STAT_KEYS
@@ -98,6 +99,9 @@ def schema() -> dict:
             "ultimate": list(ULTIMATE_KEYS),
             "add_stat": list(ADD_STAT_KEYS),
             "action": list(ACTION_KEYS),
+            "quest": sorted(TQ.QUEST_KEYS),
+            "quest_reward": sorted(TQ.REWARD_KEYS),
+            "proc": sorted(TQ.PROC_KEYS),
             "animation": list(ANIMATION_KEYS),
             "slot": list(SLOT_KEYS),
             "layer": sorted(VW.LAYER_KEYS | set(LAYER_EXTRA)),
@@ -113,6 +117,8 @@ def schema() -> dict:
             "stat": sorted({*STAT_KEYS, *_pseudo_stats()}, key=str.lower),
             "trigger": [*HA.CONTROLLERS, *TA.TRIGGERS],
             "ability": list(TA.ABILITIES),
+            "quest_event": list(TQ.EVENTS),
+            "quest_by": list(TQ.BY),
         },
         "ultimates": list(ULTIMATE_CARDS),
         "columns": list(COLUMNS),
@@ -644,6 +650,19 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
                 check_hit_gains(parsed_hits, f"{where}[{n}]")
             check_steps(a.get("steps"), f"{where}[{n}].steps")
 
+    def check_quest(t: dict, where: str) -> None:
+        from rsmm.engine import talent_quest as TQ
+        try:
+            if t.get("quest") is not None:
+                q = TQ.parse_quest(t["quest"], f"{where}.quest")
+                check_stats(q["add_stats"], f"{where}.quest.reward.add_stats")
+            if t.get("proc") is not None:
+                p = TQ.parse_proc(t["proc"], f"{where}.proc")
+                parsed_hits = HA.parse_hits(placeholder(p["hits"]), f"{where}.proc")
+                check_hit_gains(parsed_hits, f"{where}.proc")
+        except (TQ.QuestError, HA.AbilityError) as e:
+            say(str(e))
+
     def placeholder(v):
         """``anim:<name>`` / ``fx:<name>`` as the parser sees them once the
         build has made them: a clip path, an effect path."""
@@ -716,6 +735,7 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
         check_rank(t, where)
         check_stats(t.get("add_stats"), f"{where}.add_stats")
         check_actions(t.get("actions"), f"{where}.actions")
+        check_quest(t, where)
     for uname, u in (f.get("ultimates") or {}).items():
         where = f"frame.ultimates.{uname}"
         if uname not in ULTIMATE_CARDS:
