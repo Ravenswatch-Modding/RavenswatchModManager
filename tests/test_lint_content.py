@@ -66,3 +66,41 @@ def test_unplaceable_names_a_file_in_a_folder_the_game_does_not_ship(tmp_path, m
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(b"x")
     assert A.unplaceable(tmp_path) == ["EntitySettings/Heroes/Hero_New/Hero_New.entity.ot"]
+
+
+class _Rec:
+    """Records what is registered; a block whose id starts with "bad" trips."""
+    seen: list = []
+
+    def __init__(self, **_):
+        pass
+
+    def register(self, kind, id, **_k):
+        if id.startswith("bad"):
+            raise TypeError("float() argument must be a string or a real number")
+        _Rec.seen.append((kind, id))
+
+    def emit(self, out):
+        return []
+
+
+def test_a_malformed_block_is_reported_and_the_rest_still_build(tmp_path, monkeypatch, capsys):
+    (tmp_path / "manifest.toml").write_text("x")
+    monkeypatch.setattr(C, "ContentRegistry", _Rec)
+    _Rec.seen = []
+    blocks = [{"kind": "item", "id": "bad1"}, {"kind": "item", "id": "good"},
+              {"kind": "item", "id": "bad2"}]
+    assert lint._lint_emit("m", tmp_path, blocks, experimental=False, mod_id="m") == (2, 0)
+    out = capsys.readouterr().out
+    assert "bad1" in out and "bad2" in out and "TypeError" in out
+    assert _Rec.seen == [("item", "good")]
+
+
+def test_content_checks_def_folders_as_apply_does(tmp_path, monkeypatch):
+    (tmp_path / "manifest.toml").write_text('[mod]\nid = "m"\nname = "m"\nversion = "1.0.0"\n')
+    (tmp_path / "heroes" / "Hero_X").mkdir(parents=True)
+    (tmp_path / "heroes" / "Hero_X" / "hero.toml").write_text('name = "X"\n')
+    monkeypatch.setattr(C, "ContentRegistry", _Rec)
+    _Rec.seen = []
+    lint.lint_one(tmp_path, content=True)
+    assert ("hero", "Hero_X") in _Rec.seen

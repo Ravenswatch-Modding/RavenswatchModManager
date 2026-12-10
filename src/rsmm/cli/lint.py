@@ -399,7 +399,17 @@ def lint_one(entry: Path, *, translations: bool = False,
     errs += ce
     warns += cw
     if content:
-        ee, ew = _lint_emit(entry.name, entry, t.get("content", []) or [],
+        # The same list apply builds: [[content]] plus def folders
+        # (heroes/<id>/hero.toml, items/<id>/item.toml, ...).
+        blocks = t.get("content", []) or []
+        try:
+            from rsmm.sdk.discovery import discover, merge_with_manifest
+            blocks = merge_with_manifest(blocks, discover(entry))
+        except Exception as e:  # noqa: BLE001 - a broken def folder is a finding
+            print(f"  {_T_FAIL} {_ST.bold(entry.name)}: content discovery failed: "
+                  f"{type(e).__name__}: {e}")
+            errs += 1
+        ee, ew = _lint_emit(entry.name, entry, blocks,
                             experimental=bool(m.get("experimental", False)),
                             mod_id=m.get("id") or entry.name)
         errs += ee
@@ -821,10 +831,23 @@ def build_findings(entry: Path, blocks: list[dict], *, experimental: bool,
         logging.getLogger("rsmm").addHandler(grab)
         try:
             cr = ContentRegistry(mod_id=mod_id, experimental=experimental)
+            # One block at a time, as apply does: a bad block is reported and
+            # the rest still build. A malformed value trips as whatever the
+            # kind hits first (TypeError, KeyError, ...), so catch them all.
             for c in blocks:
-                if c.get("kind") and block_id(c):
-                    cr.register(c["kind"], id=block_id(c),
+                kind, cid = c.get("kind"), block_id(c)
+                if not kind or not cid:
+                    continue
+                try:
+                    cr.register(kind, id=cid,
                                 **{k: v for k, v in c.items() if k not in ("kind", "id")})
+                except SchemaNotMined:
+                    raise
+                except ContentError as e:
+                    errors.append(f"content does not build: {e}")
+                except Exception as e:  # noqa: BLE001 - malformed value: report, go on
+                    errors.append(f"content does not build: {kind} {cid}: "
+                                  f"{type(e).__name__}: {e}")
             cr.emit(out)
             warnings += dict.fromkeys(seen)
             errors += [f"{d}: apply would skip it (the game ships no file in that folder; "
@@ -834,6 +857,8 @@ def build_findings(entry: Path, blocks: list[dict], *, experimental: bool,
             warnings.append(f"--content skipped, schema not mined: {e}")
         except (ContentError, OSError, ValueError) as e:
             errors.append(f"content does not build: {e}")
+        except Exception as e:  # noqa: BLE001 - malformed value, as apply catches it
+            errors.append(f"content does not build: {type(e).__name__}: {e}")
         finally:
             logging.getLogger("rsmm").removeHandler(grab)
     return errors, warnings
