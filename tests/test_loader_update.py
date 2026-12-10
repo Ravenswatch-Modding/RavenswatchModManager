@@ -199,6 +199,12 @@ def _publish(tmp_path: Path, *, version: int = 2, abi: int = 1,
     return remote
 
 
+@pytest.fixture(autouse=True)
+def _offline_feed(tmp_path, monkeypatch):
+    # check() reads the changelog feed for breaking notices; keep it off the network.
+    monkeypatch.setenv("RSMM_CHANGELOG_BASE", (tmp_path / "no-feed").as_uri())
+
+
 @pytest.fixture
 def channel(tmp_path, monkeypatch):
     monkeypatch.setenv("RSMM_LOADER_UPDATE_PUBKEY", _pubkey_text())
@@ -210,6 +216,54 @@ def channel(tmp_path, monkeypatch):
     def use(remote: Path):
         monkeypatch.setenv("RSMM_LOADER_UPDATE_BASE", remote.as_uri())
     return game, use
+
+
+def _entry(loader_version, *targets):
+    return {
+        "version": "", "date": "", "highlights": ["x"], "loader_version": loader_version,
+        "breaking": [{"target": t, "kind": "r", "effect": "load_error",
+                      "replacement": "removed"} for t in targets],
+    }
+
+
+def _feed(monkeypatch, entries=None, error=None):
+    from rsmm.engine import changelog_feed
+
+    def fake(force=False):
+        if error:
+            raise error
+        return {"status": "fetched", "generated": "", "entries": entries, "error": None}
+    monkeypatch.setattr(changelog_feed, "check", fake)
+
+
+def test_breaking_between_keeps_only_versions_in_range_newest_first(monkeypatch):
+    _feed(monkeypatch, [_entry(2, "R.a"), _entry(3, "R.b"), _entry(5, "R.c", "R.d"),
+                        _entry(6, "R.e"), {"version": "5.0", "highlights": ["x"]}])
+    got = lu.breaking_between(2, 5)
+    assert [(b["target"], b["loader_version"]) for b in got] == [
+        ("R.c", 5), ("R.d", 5), ("R.b", 3)]
+    assert got[0] == {"target": "R.c", "kind": "r", "effect": "load_error",
+                      "replacement": "removed", "loader_version": 5}
+
+
+def test_breaking_between_swallows_a_feed_failure(monkeypatch):
+    _feed(monkeypatch, error=RuntimeError("boom"))
+    assert lu.breaking_between(1, 5) == []
+
+
+def test_check_carries_breaking_items_for_an_available_update(tmp_path, channel, monkeypatch):
+    game, use = channel
+    use(_publish(tmp_path))
+    _feed(monkeypatch, [_entry(2, "R.old")])
+    assert lu.check(game)["breaking"][0]["target"] == "R.old"
+    assert "breaking" in lu.apply_update(game)
+
+
+def test_check_omits_breaking_when_there_are_none(tmp_path, channel, monkeypatch):
+    game, use = channel
+    use(_publish(tmp_path))
+    _feed(monkeypatch, [_entry(2)])
+    assert "breaking" not in lu.check(game)
 
 
 def test_update_plants_dll_and_sdk(tmp_path, channel):
