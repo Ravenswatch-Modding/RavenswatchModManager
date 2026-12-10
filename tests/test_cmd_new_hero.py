@@ -47,6 +47,22 @@ def test_a_body_it_cannot_use_is_refused_before_anything_is_written(cmd_new, tmp
     assert "Kintaro" in capsys.readouterr().err
 
 
+def test_a_hero_that_cannot_be_written_leaves_no_mod_behind(cmd_new, tmp_path, monkeypatch,
+                                                          capsys):
+    """A failed rebuild removes the folder, so the same command can run again
+    instead of stopping at "mod already exists"."""
+    good = cmd_new._editor
+
+    def broken(method, route, body):
+        raise ValueError("no game data")
+    monkeypatch.setattr(cmd_new, "_editor", broken)
+    assert cmd_new.main(["m2", "--kind", "hero", "--base", "Kintaro"]) == 1
+    assert not (tmp_path / "m2").exists()
+    assert "no game data" in capsys.readouterr().err
+    monkeypatch.setattr(cmd_new, "_editor", good)
+    assert cmd_new.main(["m2", "--kind", "hero", "--base", "Kintaro"]) == 0
+
+
 _BODIES = ("Aladdin", "Beowulf", "Carmilla", "Geppetto", "Juliet", "Kintaro", "Melusine",
            "Piper", "Red", "Romeo", "Snow_Queen", "Sun_Wukong")
 
