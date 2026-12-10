@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 
@@ -563,10 +564,19 @@ def main(argv: list[str] | None = None) -> int:
         encoding="utf-8",
     )
     if kind == "hero":
-        err = _scaffold_hero(mod_id, opts["base"] or _KIND_BASE_HINT["hero"],
-                             opts["name"], notes)
+        # A mod without its hero is not one to keep: it would block running
+        # the same command again ("mod already exists"), so it goes (the
+        # folder is this run's own: an existing one was refused above).
+        try:
+            err = _scaffold_hero(mod_id, opts["base"] or _KIND_BASE_HINT["hero"],
+                                 opts["name"], notes)
+        except BaseException:
+            shutil.rmtree(target, ignore_errors=True)
+            raise
         if err:
-            print(f"Created {target}, but its hero was not written: {err}", file=sys.stderr)
+            shutil.rmtree(target, ignore_errors=True)
+            print(f"{mod_id} was not created: its hero could not be written: {err}",
+                  file=sys.stderr)
             return 1
     print(f"Created {target}" + (f" (kind={kind}, confidence={conf})" if kind else ""))
     for note in notes:

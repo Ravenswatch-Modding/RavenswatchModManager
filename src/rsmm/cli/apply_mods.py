@@ -824,10 +824,18 @@ def audit_states(assets: Path) -> list[str]:
     stays on while something holds it (a button running); ``Event ...`` is
     on for one frame (a trigger). A running state built as an event ends the
     button the frame it starts; a trigger built as a state fires once and
-    stays on, so a second press does nothing (Blood Wolf, 2026-11-13)."""
+    stays on, so a second press does nothing (Blood Wolf, 2026-11-13).
+
+    Only hero files (``EntitySettings/Heroes/``) are checked: that is where
+    RSMM writes states of its own, and where the exceptions above were
+    measured. Other kinds clone shipped parts, which keep their kind, and
+    about 75 shipped states elsewhere (game UIs, enemies, objects) disagree
+    with their names by design: warning on them sent agents to "fix" vanilla
+    wiring."""
     from rsmm.engine import entity_graph as EG
     out = []
-    for f in sorted(assets.rglob("*.entity.ot.EntitySettingsResource.gen")):
+    for f in sorted((assets / "EntitySettings" / "Heroes").rglob(
+            "*.entity.ot.EntitySettingsResource.gen")):
         try:
             g = EG.parse(f.read_bytes(), f.name.split(".", 1)[0])
         except Exception:   # noqa: BLE001 — the build check owns unreadable files

@@ -67,19 +67,18 @@ def _edit(line: str) -> dict | None:
 
 
 def _files(manifest: Path) -> list[Path]:
-    """The manifest and every file it includes, depth first."""
-    out, todo = [], [manifest]
-    while todo:
-        p = todo.pop()
-        if p in out or not p.is_file():
-            continue
-        out.append(p)
-        try:
-            inc = tomllib.loads(p.read_text(encoding="utf-8")).get("include", [])
-        except (OSError, tomllib.TOMLDecodeError):
-            continue
-        todo += [manifest.parent / n for n in reversed(inc) if isinstance(n, str)]
-    return out
+    """The manifest and the files it includes, resolved as the manifest loader
+    does (``include_paths``: inside the mod, exact case, no symlinks; only the
+    manifest itself includes). A manifest whose includes do not resolve
+    gives itself alone: lint's manifest check reports the include."""
+    from rsmm.sdk.manifest import include_paths
+    if not manifest.is_file():
+        return []
+    try:
+        doc = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        return [manifest.resolve(), *include_paths(manifest, doc)]
+    except (OSError, UnicodeDecodeError, ValueError):   # TOMLDecodeError is a ValueError
+        return [manifest.resolve()]
 
 
 def scan(mod_dir: Path) -> list[Rule]:
@@ -87,9 +86,13 @@ def scan(mod_dir: Path) -> list[Rule]:
     rules = _rules()
     shared: dict[str, list[tuple[str, tuple[str, int, str]]]] = {}
     for f in _files(mod_dir / "manifest.toml"):
-        name = f.relative_to(mod_dir).as_posix()
+        name = f.relative_to(mod_dir.resolve()).as_posix()
         section_entity = None
-        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+        try:
+            text_lines = f.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue                     # lint's manifest check reports it
+        for n, line in enumerate(text_lines, 1):
             text = line.strip()
             if text.startswith("["):
                 m = _ENTITY_HEADER.match(text)

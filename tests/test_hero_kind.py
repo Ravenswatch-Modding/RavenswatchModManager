@@ -3158,3 +3158,31 @@ def test_an_entity_of_its_own_with_a_damage_owner_is_warned_about(tmp_path, capl
     got = emit([{"clone": ["Remote Damage Owner"],
                  "from": "Character_Common/Character_Common"}])
     assert len(got) == 1 and "entities.Bomb" in got[0] and "crashes" in got[0]
+
+
+@needs_corpus
+@needs_install
+def test_a_quest_reward_charge_pays_out_on_completion(tmp_path):
+    """A TRAIT charge reward is not held on: its +1 sender fires as a state
+    comes on. Left on the talent's owned state it paid out when the talent
+    was picked; every list the stat grew moves to the complete state."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": {"power": {
+            "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+            "duration": 0.9, "hits": [{"at": 0.3}]}},
+        "talents": [{"name": "Power Hunger", "description": "• +{0}", "quest": {
+            "count": "kill", "by": ["power"], "times": 12,
+            "reward": {"add_stats": [{"stat": "Ability_Charge_Trait", "values": 1}]}}}]}}),
+        tmp_path / "assets")
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    g = {c.name: c for c in EG.parse(main.read_bytes(), "Hero_Solo").components}
+
+    def lists(part):
+        return {f.name: f.text for f in EF.fields(g[part]) if f.kind == "ref[]"}
+    owned, done = lists("Skill Power Hunger"), lists("State Power Hunger Quest Complete")
+    assert not any("CHARGES_COUNTER" in t for t in owned.values())
+    assert "COUNTER_INC" in done["activates"] and "COUNTER_DEC" in done["on_exit_activate"]

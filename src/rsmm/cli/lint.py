@@ -858,11 +858,12 @@ def _lint_frame(modname: str, blocks: list[dict]) -> tuple[int, int]:
             errs += 1
         abilities = frame.get("abilities")
         for slot, ab in (abilities.items() if isinstance(abilities, dict) else []):
-            extra = sorted(set(ab) - HA.TEMPLATE_KEYS) if isinstance(ab, dict) \
+            takes = HA.TEMPLATE_KEYS | heros.BUTTON_SDK_KEYS
+            extra = sorted(set(ab) - takes) if isinstance(ab, dict) \
                 and ab.get("template") is not None else []
             if extra:
                 print(f"  {_T_FAIL} {mod_s}: {where}: abilities.{slot} is a template button; "
-                      f"it takes {', '.join(sorted(HA.TEMPLATE_KEYS))}, not {', '.join(extra)}")
+                      f"it takes {', '.join(sorted(takes))}, not {', '.join(extra)}")
                 errs += 1
         for r in unplayed_in(c):
             print(f"  {_T_WARN} {mod_s}: {where}: {r['feature']} is built but not seen in "

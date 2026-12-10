@@ -36,7 +36,13 @@ def test_audit_states_flags_a_state_built_as_an_event_and_the_reverse(tmp_path, 
 
     from rsmm.cli import apply_mods
     from rsmm.engine import entity_graph as EG
-    (tmp_path / "Hero_X.entity.ot.EntitySettingsResource.gen").write_bytes(b"")
+    heroes = tmp_path / "EntitySettings" / "Heroes" / "Hero_X"
+    heroes.mkdir(parents=True)
+    (heroes / "Hero_X.entity.ot.EntitySettingsResource.gen").write_bytes(b"")
+    # Outside Heroes/ the game ships states named for the other kind: not checked.
+    boss = tmp_path / "EntitySettings" / "Enemies" / "Knight_Boss"
+    boss.mkdir(parents=True)
+    (boss / "Knight_Boss.entity.ot.EntitySettingsResource.gen").write_bytes(b"")
     st = "oCEntityCpntStateSettings"
     comps = [NS(cls=st, name="State Power", is_event=True),
              NS(cls=st, name="Event Hit", is_event=False),
