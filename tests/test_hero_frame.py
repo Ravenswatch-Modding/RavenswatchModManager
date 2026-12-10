@@ -230,7 +230,7 @@ def test_an_ability_is_written_from_data():
     assert starts["exit"] == pytest.approx(HA.EXIT_SHARE * 0.9, abs=1e-4)
     assert starts["intangible"] > 0.9 and starts["dash sound"] > 0.9
     assert f("Power Ability Hit 1 Timer")["on_end"].endswith("\\Event Power Ability Hit 1")
-    assert f("Power Ability End Timer")["state"].endswith("\\State Power Ability")
+    assert f("Power Ability End Timer")["on_end_deactivate"].endswith("\\State Power Ability")
     assert f("Power Ability Hit 1 Radius")["value"] == "f32 3.5"
     assert f("Power Ability Hit 1 Damage")["value_28"] == "f32 1.5"
     assert f("Power Ability Clip")["ref_11"].endswith("\\State Power Ability")
@@ -274,15 +274,15 @@ def test_a_rush_ends_in_a_strike_like_scarlets_wolf_bite():
     ev = f("Event Power Ability Strike")
     assert g["Event Power Ability Strike"].is_event
     assert "State Power Ability Strike" in ev["activates"]
-    assert "State Power Ability\"" in ev["deactivates?"] or \
-        ev["deactivates?"].count("State Power Ability") >= 2
+    assert "State Power Ability\"" in ev["on_enter_deactivate"] or \
+        ev["on_enter_deactivate"].count("State Power Ability") >= 2
     tester = g["Power Ability Strike Tester"]
     assert tester.flags == 0x1                              # a trigger, not a read
     assert f("Power Ability Strike Tester")["on_true"].endswith("\\Event Power Ability Strike")
     assert "Power Ability Strike Tester" in f("State Power Ability Strike Window")["while_active"]
     # a lunge that reaches no one ends the rush AND closes the window
     assert f("Power Ability End Timer")["on_end"].endswith("\\Event Power Ability Rush End")
-    assert "Strike Window" in f("Event Power Ability Rush End")["deactivates?"]
+    assert "Strike Window" in f("Event Power Ability Rush End")["on_enter_deactivate"]
     with pytest.raises(HA.AbilityError, match="strike"):
         HA.Ability.parse("power", {"clip": red + "RED_Wolf_Pimary_Bite_In.fbx",
                                    "strike": {"clip": red + "x.fbx"}})   # no hits
@@ -341,7 +341,7 @@ def test_a_duration_past_the_clip_keeps_the_button_on():
         g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
         f = {x.name: x.text for x in EF.fields(g["Power Ability Clip"])}
         timer = {x.name: x.text for x in EF.fields(g["Power Ability End Timer"])}
-        assert timer["state"].endswith("\\State Power Ability")
+        assert timer["on_end_deactivate"].endswith("\\State Power Ability")
         return f["ref_11"]
 
     hits = [{"at": 0.42, "radius": 4, "damage": 100, "status": "Bleed"}]
@@ -749,7 +749,8 @@ def test_the_basic_attack_is_a_combo_of_the_heros_own():
     ctl = {f.name: f.text for f in EF.fields(e2.component("Basic Attack Controller"))}
     assert ctl["ref_2"].endswith("\\Attack Ability Combo Selector")
     st = {f.name: f.text for f in EF.fields(e2.component("State Attack Ability"))}
-    assert "Combo Selector" in st["on_enter?"] and "Combo\"" not in st["on_enter?"]
+    exit_off = st["on_exit_deactivate"]
+    assert "Combo Selector" in exit_off and "Combo\"" not in exit_off
     names = [x.name for x in e2.cf.classes]
     anim = e2.component("Attack Ability Anim Step 1")
     assert b"Kintaro_BasicAttack01.fbx" in anim.body
@@ -855,12 +856,12 @@ def test_bisection_variants_combine():
     HA.build(ef, HF.common(_read), ab, seed="t")
     g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
     state = {x.name: x.text for x in EF.fields(g["State Power Ability"])}
-    assert "Power Ability Look At" in state["on_enter?"]
+    assert "Power Ability Look At" in state["on_exit_deactivate"]
     assert "Power Ability Look At" not in state["while_active"]
     assert "Input Has Been Released Tester" in state["while_active"]
-    assert "Input Has Been Released Flag" in state["deactivates?"]
+    assert "Input Has Been Released Flag" in state["on_enter_deactivate"]
     timer = {x.name: x.text for x in EF.fields(g["Power Ability End Timer"])}
-    assert timer["state"] == "(none)"
+    assert timer["on_end_deactivate"] == "(none)"
     with pytest.raises(HA.AbilityError, match="variant"):
         HA.Ability.parse("power", {"clip": "x.fbx", "variant": "released+nonsense"})
 
@@ -930,7 +931,7 @@ def test_timed_intangible_loop_and_passive_buttons():
     assert "Character_Common\\Base\\State Intangible" not in f(state)["while_active"]
     assert "Character_Common\\Base\\State Intangible" in f(sub)["while_active"]
     timer = f(f"{tag} Intangible Timer")
-    assert timer["duration"].startswith("f32 2") and timer["state"].endswith(sub)
+    assert timer["duration"].startswith("f32 2") and timer["on_end_deactivate"].endswith(sub)
     clip_part = f(f"{tag} Clip")
     assert clip_part["ref_4"].endswith(f"{tag} Anim")
     assert clip_part["value_6"].startswith("f32 6")
@@ -1115,7 +1116,7 @@ def test_a_held_button_ends_when_let_go():
                    if f.name == "on_true")
     assert on_true.endswith("Event Special Ability Released")
     ends = next(f.text for f in EF.fields(ef.component("Event Special Ability Released"))
-                if f.name == "deactivates?")
+                if f.name == "on_enter_deactivate")
     assert ends.endswith("State Special Ability")
     new = [bytes(ef.objects[o]) for o in range(n0, len(ef.objects))]
     assert sum(struct.pack("<I", 0x15E13A3F) in p for p in new) == 1

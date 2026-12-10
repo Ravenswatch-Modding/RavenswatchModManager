@@ -378,7 +378,7 @@ def test_a_charge_entry_is_not_a_percent_by_default(charges):
 
 def _refs(raw: bytes, name: str, field: str) -> list[str]:
     c = comp(raw, name)
-    f = next(f for f in EF.fields(c) if f.name == field)
+    f = EF.find(c, field)
     items = f.items if f.kind == "ref[]" else [f]
     return [i.text.rsplit("\\", 1)[-1] for i in items if i.text and "(none)" not in i.text]
 
@@ -390,7 +390,7 @@ def test_after_builds_a_window_the_ability_restarts(wukong):
     # Using DEFENSE fires the restart event, which switches the window off and on...
     assert _refs(out, "State Defensive Ability", "activates")[-1] == f"Event {tag} Window Restart"
     assert _refs(out, f"Event {tag} Window Restart", "activates") == [f"{tag} Window"]
-    assert _refs(out, f"Event {tag} Window Restart", "deactivates?") == [f"{tag} Window"]
+    assert _refs(out, f"Event {tag} Window Restart", "on_enter_deactivate") == [f"{tag} Window"]
     # ...the window runs only its timer, and the timer ENDS the window after 4 s
     # (a timer's `state` never switches a state on: the first build relied on
     # that and the window never came on in game)...
@@ -523,9 +523,9 @@ def test_next_ends_the_window_as_that_ability_finishes(wukong):
     tag = "Skill Trait Fire Added 15a486c4 After DEFENSE Next ATTACK"
     attack = TA.ability_state(EG.parse(out), "ATTACK").name
     # ATTACK's on-exit list fires an event that only switches the window off...
-    assert _refs(out, attack, "disables_while_active?") == [f"Event {tag} Window Used Up"]
+    assert _refs(out, attack, "on_exit_activate") == [f"Event {tag} Window Used Up"]
     assert _refs(out, f"Event {tag} Window Used Up", "activates") == []
-    assert _refs(out, f"Event {tag} Window Used Up", "deactivates?") == [f"{tag} Window"]
+    assert _refs(out, f"Event {tag} Window Used Up", "on_enter_deactivate") == [f"{tag} Window"]
     # ...and DEFENSE still restarts it as before.
     assert _refs(out, "State Defensive Ability", "activates")[-1] == f"Event {tag} Window Restart"
     assert EC.check(out, wukong, name="Hero_SunWukong") == []

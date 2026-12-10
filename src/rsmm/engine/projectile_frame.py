@@ -56,7 +56,7 @@ class ProjectileError(ValueError):
 def _value_field(ef: EntityFile, part: str, name: str) -> tuple[bytearray, int, int]:
     """(part bytes, start, size) of field ``name`` in ``part``."""
     c = ef.component(part)
-    f = next((x for x in EF.fields(c) if x.name == name), None)
+    f = EF.find(c, name)
     if f is None:
         raise ProjectileError(f"{part!r} has no field {name!r}")
     p = ef.objects[c.index - 1]

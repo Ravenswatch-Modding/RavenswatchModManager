@@ -117,7 +117,7 @@ def _entity_rel(ref: str) -> str:
 
 
 def _items(ef: EntityFile, comp: str, fld: str) -> int:
-    f = next(x for x in EF.fields(ef.component(comp)) if x.name == fld)
+    f = EF.find(ef.component(comp), fld)
     return len(f.items)
 
 
@@ -223,7 +223,7 @@ def build(spec: dict, *, hero: str, base: str, base_main: bytes, mesh, material)
                       {"link": f"{nd}.obj_4[{parts.angle_ref}]", "to": angle},
                       {"link": f"{nd}.obj_4[{parts.offset_ref}]", "to": zero},
                       {"set": f"{sp}.template[1]", "value": ref},
-                      {"link": f"{sp}.speed?", "to": speed}]
+                      {"link": f"{sp}.launch_speed", "to": speed}]
             steps += [{"remove_link": f"{sp}.spawner_values[0]"}] * n_values
             spawners.append(sp)
         if bi == 0:

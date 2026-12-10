@@ -206,6 +206,7 @@ def encode(cls: str, values: dict[str, object], ci: ClassIndex) -> bytes:
     shape). A field the class may leave out (a later version's tail, or one a
     flag switches off) is written only when present in ``values``."""
     out = bytearray()
+    values = {EF.canonical(cls, k): v for k, v in values.items()}
     for entry in EF.BASE + EF.SCHEMAS[cls]:
         name, kind = entry[0], entry[1]
         if name not in values:

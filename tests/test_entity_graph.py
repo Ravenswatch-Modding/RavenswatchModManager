@@ -84,7 +84,7 @@ def test_named_fields_cover_the_body_and_read_as_the_timer_it_is():
     fs = {f.name: f for f in EF.fields(timer)}
     assert fs["duration"].text.endswith("Primary Ability Shots Delay")
     assert fs["on_tick"].text.endswith("Event Primary Ability Shoot")
-    assert fs["state"].text.endswith("State Primary Ability")
+    assert fs["on_end_deactivate"].text.endswith("State Primary Ability")
     state = next(c for c in g.components if c.name == "State Secondary Ability")
     lists = {f.name: f for f in EF.fields(state) if f.kind == "ref[]"}
     assert len(lists) == 7 and lists["while_active"].items
@@ -114,3 +114,21 @@ def test_every_schema_fits_every_shipped_component_of_its_class():
                 if t.kind == "value":
                     assert c.body[t.offset + t.size - 4:t.offset + t.size] == EG._END
     assert misses == {}
+
+
+@needs
+def test_former_field_names_still_resolve():
+    """Fields renamed once their meaning was known keep their former names:
+    manifests written with ``on_enter?`` (= On Exit Deactivate) still work."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    raw = corpus.read(PIPER)
+    a, b = EntityFile(raw, "Hero_Piper"), EntityFile(raw, "Hero_Piper")
+    state = "State Secondary Ability"
+    assert EF.find(a.component(state), "on_enter?").name == "on_exit_deactivate"
+    timer = a.component("Primary Ability Shoot Timer")
+    assert EF.find(timer, "state").name == "on_end_deactivate"
+    assert EF.find(timer, "no_such_field") is None
+    a.add_ref(state, "on_enter?", "Primary Ability Shoot Timer")
+    b.add_ref(state, "on_exit_deactivate", "Primary Ability Shoot Timer")
+    assert a.to_bytes() == b.to_bytes()

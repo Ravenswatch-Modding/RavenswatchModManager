@@ -43,8 +43,8 @@ One step per table::
     percent = "Descripton Format.obj_4"   a card slot shown x100 as a percentage
     value = true                          (false: the plain number)
 
-    round = "Descripton Format.obj_4"     a card slot shown the way damage
-                                          numbers are (display mode 2)
+    round = "Descripton Format.obj_4"     a card slot shown as a whole number,
+                                          truncated: 1.9 shows 1 (format 2)
 
     retarget = "My Spawner Value"         point the part's link into ANOTHER
     node = "Heroes\\Hero_Kintaro\\Hero_Kintaro_Special_Delayed_AOE.entity.ot|Radius"
@@ -310,7 +310,9 @@ def _read(ef: EntityFile, step: dict) -> None:
 #: shipped label that shows one: Play_Book_Page, Recap_Book_Page, Tuto_Page_7).
 _LABEL_READS_FORMAT = 0x13800d8d
 #: String Format input types (the oCDynamicTypePicker tag): 0 decimal, 1 int,
-#: 5 text (Character_Common "Alive Flags String Format").
+#: 5 text (Character_Common "Alive Flags String Format"). Only the tag's LOW
+#: BYTE means anything: 538 of 1515 shipped inputs carry garbage high bytes
+#: (00 cd cd cd), so a reader must mask with 0xff before comparing.
 _FORMAT_INPUT_TYPES = {"number": 0, "int": 1, "text": 5}
 
 
@@ -809,7 +811,7 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
 def _link_index(ef: EntityFile, part: str, field: str, to: str) -> int:
     """The position in ``part``'s reference list ``field`` of the link to ``to``."""
     from . import entity_fields as EF
-    f = next((x for x in EF.fields(ef.component(part)) if x.name == field), None)
+    f = EF.find(ef.component(part), field)
     if f is None or f.kind != "ref[]":
         raise AbilityEditError(f"{part!r} has no reference list {field!r}")
     hits = [i for i, x in enumerate(f.items)
@@ -1122,7 +1124,7 @@ def _list_entry(ef: EntityFile, spec: str, what: str) -> tuple[str, str, int | N
 def _list_ids(ef: EntityFile, part: str, fld: str) -> list[int]:
     from . import entity_fields as EF
     c = ef.component(part)
-    f = next((x for x in EF.fields(c) if x.name == fld), None)
+    f = EF.find(c, fld)
     if f is None:
         raise AbilityEditError(f"{part!r} has no field {fld!r}")
     pad, tail = id_list_bounds(c, f)

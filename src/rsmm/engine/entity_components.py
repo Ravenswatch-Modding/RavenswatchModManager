@@ -99,7 +99,7 @@ def extend_class_table(host_cf: cooked.CookedFile, donor_cf: cooked.CookedFile,
 def _upgrade_timer_1_8(record: bytes, host_cf: cooked.CookedFile) -> bytes:
     """A 1.8 timer record as 1.9: Update 6's Serialize (0x140728540) reads one
     more picker after the record's last field (the bool), gated on version
-    1.9 (entity_fields: ``ref_tail?``). Every shipped 1.9 timer leaves it
+    1.9 (entity_fields: ``on_tick_deactivate``). Every shipped 1.9 timer leaves it
     empty, so the upgrade is an empty picker appended."""
     pick = _class_index_of(host_cf, "oCEntityCpntPicker")
     if pick is None:

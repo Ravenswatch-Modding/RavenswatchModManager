@@ -1467,6 +1467,21 @@ give one value per index. A range can expand to at most 10,000 edits.
     and point the node's angle at a value of your own
     (`link = "Attack Shoot 3d Node 02 Copy.obj_4[5]"`).
   - `add_link = "Part.list"` + `to`, and `remove_link = "Part.list[i]"`.
+
+    A state's lists, in the order the game runs them: on entry it switches
+    off `on_enter_deactivate`, switches on `activates`, then
+    `on_spawn_activate` or `no_spawn_activate` (both deprecated by the game),
+    and holds `while_active` on while the state lasts. On exit it switches
+    off `while_active` and `on_exit_deactivate`, then switches on
+    `on_exit_activate`.
+
+    Some fields had guessed names until their meaning was found, and the
+    old names still work: `deactivates?`, `list_2`, `on_exit?`,
+    `disables_while_active?` and `on_enter?` on a state; a tester's `ref_2`,
+    `ref_4`, `ref_6` and `ref_7` (`deactivate_on_false`,
+    `deactivate_on_true`, `while_true`, `while_false`); a timer's `bias?`,
+    `state` and `ref_tail?` (`random_deviation`, `on_end_deactivate`,
+    `on_tick_deactivate`). `--show` prints the current names.
   - `override = "Part"` + `from = "<ancestor entity>"`: the hero's own
     version of a part it INHERITS (from `Hero_Common`, `Hero_Alt_Form_Common`,
     ...). The copy replaces the ancestor's part; a `clone` would be a second

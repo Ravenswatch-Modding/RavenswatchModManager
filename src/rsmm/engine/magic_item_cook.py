@@ -388,7 +388,7 @@ def _part_field(data: bytes, label: str):
         c = ef.component(part)
     except (EntityEditError, ValueError):
         return None
-    f = next((x for x in EF.fields(c) if x.name == fld), None)
+    f = EF.find(c, fld)
     return (ef, c, f) if f is not None and f.kind == "value" else None
 
 
