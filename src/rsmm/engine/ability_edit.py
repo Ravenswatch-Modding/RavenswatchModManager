@@ -115,6 +115,12 @@ One step per table::
     values = [1, 2, 3, 4]                 the next ``{N}``; ``flag = true``
                                           adds the talent's owned flag
 
+    talent_text = "Hero_Name"             a text on the talent's card as the
+    talent = "Defense Dash"               next ``{N}``: key ``talent_text`` of
+                                          ``bank`` (default: the bank of the
+                                          card's own text). On a frame hero,
+                                          "Hero_Name" is the hero's own name
+
     owner_read = "Owner Bite Damage"      in a spawned entity (``entity``), a
     entity = "Wisp"                       value read from its owner's part
     node = "Bite Damage"                  ``node`` (``from``: the owner, default
@@ -207,7 +213,8 @@ _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "round", "
         "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip", "sound_volume",
         "add_selector", "unlink_reads", "add_physics", "set_physics", "remove_physics",
         "add_effect", "set_effect", "lend",
-        "swap_ref", "scale_by_talent", "talent_number", "owner_read", "scale_with_level",
+        "swap_ref", "scale_by_talent", "talent_number", "talent_text", "owner_read",
+        "scale_with_level",
         "level_linear", "add_status", "read", "label_format",
         # building blocks (expanded by _expand before the loop)
         "targets", "notify_owner", "no_damage")
@@ -218,7 +225,7 @@ _KEYS = {*_OPS, "value", "to", "entity", "as", "as_new", "suffix", "from", "rena
          "donor_index", "donor", "replace_ref", "node", "from_kind", "condition", "talent",
          "values", "tag", "flag", "factor", "base", "status", "switch", "duration", "amount",
          "accessor", "text", "inputs", "count", "radius", "hit", "parent", "preset",
-         "start", "int"}
+         "start", "int", "bank"}
 
 #: `targets`: Kintaro's quest lightning carries the whole pick-targets set,
 #: linked among itself (computer -> traverser -> radius, computer -> max
@@ -439,10 +446,31 @@ def _substitute_index(value, index: int, where: str):
     return value
 
 
-def expand_numbered_steps(steps: list[dict]) -> list[dict]:
-    """Expand `each` before numbering edits, just as if they were written out."""
-    expanded = []
+def _expand_entities(steps: list[dict]) -> list[dict]:
+    """One step per name in `entities`, as if written once per entity: the
+    same fix on several of a hero's own entities is written once (#629)."""
+    out = []
     for position, step in enumerate(steps, 1):
+        if not isinstance(step, dict) or "entities" not in step:
+            out.append(step)
+            continue
+        names = step["entities"]
+        if "entity" in step:
+            raise AbilityEditError(f"ability step {position}: use entity or entities, not both")
+        if (not isinstance(names, list) or not names
+                or not all(isinstance(n, str) and n for n in names)):
+            raise AbilityEditError(f"ability step {position}: entities needs a list of "
+                                   "entity names")
+        rest = {k: v for k, v in step.items() if k != "entities"}
+        out.extend({**rest, "entity": n} for n in names)
+    return out
+
+
+def expand_numbered_steps(steps: list[dict]) -> list[dict]:
+    """Expand `entities` and `each` before numbering edits, just as if they
+    were written out."""
+    expanded = []
+    for position, step in enumerate(_expand_entities(steps), 1):
         if not isinstance(step, dict) or "each" not in step:
             expanded.append(step)
             continue
@@ -693,9 +721,9 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
             elif op == "swap_ref":
                 if not step.get("node") or not step.get("to"):
                     raise AbilityEditError("swap_ref needs node = <old part> and to = <new part>")
-                old = _source(ef, step, read).component(str(step["node"])).guid
-                ef.swap_refs(str(step["swap_ref"]), old, str(step["to"]),
-                             subobjects=True, cross_kind=True)
+                for old in _swap_node(ef, step, read):
+                    ef.swap_refs(str(step["swap_ref"]), old, str(step["to"]),
+                                 subobjects=True, cross_kind=True)
             elif op == "append_operand":
                 if not step.get("to"):
                     raise AbilityEditError("append_operand needs to = <part>")
@@ -704,6 +732,8 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                 edits[ef.name] = _scale_by_talent(ef, step, f"{seed}:{n}")
             elif op == "talent_number":
                 edits[ef.name] = _talent_number(ef, step, f"{seed}:{n}")
+            elif op == "talent_text":
+                _talent_text(ef, step)
             elif op == "owner_read":
                 _owner_read(ef, step, f"{seed}:{n}", files, edits, main, refs)
             elif op == "scale_with_level":
@@ -977,6 +1007,31 @@ def _talent_number(ef: EntityFile, step: dict, seed: str) -> EntityFile:
     return out
 
 
+def _talent_text(ef: EntityFile, step: dict) -> None:
+    """Text key ``talent_text`` shown on ``talent``'s card as the next ``{N}``
+    of its description (a hero's name, as Beowulf's cards show it)."""
+    import re
+
+    from . import entity_fields as EF
+    from . import entity_graph as EG
+    from . import talent_add_stat as TA
+
+    key = step.get("talent_text")
+    if not isinstance(key, str) or not key or not step.get("talent"):
+        raise AbilityEditError("talent_text needs a text key and talent = <name>")
+    _ctl, _state, fmt = TA.card_parts(EG.parse(ef.to_bytes()), str(step["talent"]))
+    if fmt is None:
+        raise AbilityEditError(f"talent_text: {step['talent']!r} has no description format")
+    bank = step.get("bank")
+    if not bank:
+        own = next((f.text for f in EF.fields(ef.component(fmt.name)) if f.name == "value_2"), "")
+        m = re.match(r"text 'Text' '([^']+)'", own or "")
+        if m is None:
+            raise AbilityEditError(f"talent_text: {fmt.name!r} names no text bank; give bank")
+        bank = m.group(1)
+    ef.add_format_text_slot(fmt.name, str(bank), key)
+
+
 def _owner_read(ef: EntityFile, step: dict, seed: str, files: dict[str, bytes],
                 edits: dict[str, EntityFile], main: str, refs: dict[str, str] | None) -> None:
     """A get-value node ``owner_read`` in a spawned entity (the step's
@@ -1113,6 +1168,31 @@ def _add_status(ef: EntityFile, step: dict, seed: str) -> None:
         TS.add_status(ef, donor, donor_raw, damage=dmg, status=status,
                       switch=str(step["switch"]), talent=str(step["talent"]), seed=seed,
                       duration=step.get("duration"), amount=step.get("amount"))
+
+
+def _swap_node(ef: EntityFile, step: dict, read) -> list[bytes]:
+    """The GUIDs a link to ``swap_ref``'s ``node`` may carry: its own and, for
+    an override, the GUID of the part it overrides, which is what shipped
+    links name (#577: Beowulf's "Secondary Ability Wind Fx Selector"
+    overrides Hero_Beowulf_FX's, and his states link to that one). A part only
+    the hero's ``_FX`` file has gets an error giving the ``from`` to write."""
+    src = _source(ef, step, read)
+    node = str(step["node"])
+    try:
+        c = src.component(node)
+        return [c.guid, *([c.override.guid] if c.override is not None
+                          and any(c.override.guid) else [])]
+    except EntityEditError:
+        if src is ef or not src.name.startswith("Hero_"):
+            raise
+        fx_ref = f"Heroes\\{src.name}\\{src.name}_FX.entity.ot"
+        raw = read(fx_ref)
+        if raw is not None and any(c.name == node for c in EntityFile(
+                raw, f"{src.name}_FX").graph().components):
+            raise AbilityEditError(
+                f"swap_ref: {node!r} is in {src.name}_FX, not {src.name}: write "
+                f"from = \"Heroes/{src.name}/{src.name}_FX\"") from None
+        raise
 
 
 def _source(ef: EntityFile, step: dict, read) -> EntityFile:

@@ -49,7 +49,7 @@ ANIMATION_KEYS = ("source", "clip", "template", "strict")
 SLOT_KEYS = ("clip", "duration", "value", "bone", "texture")
 LAYER_EXTRA = ("texture", "soft")
 MEMOIR_KEYS = ("title", "text", "unlock_rank")
-WEAPON_KEYS = ("from", "model", "albedo", "mesh", "material")
+WEAPON_KEYS = ("from", "model", "albedo", "mesh", "material", "parts")
 #: Hero_Common's six ultimate controllers: the cards every hero fills.
 ULTIMATE_CARDS = ("Ultimate Power 1", "Ultimate 1 Upgrade 1", "Ultimate 1 Upgrade 2",
                   "Ultimate Power 2", "Ultimate 2 Upgrade 1", "Ultimate 2 Upgrade 2")

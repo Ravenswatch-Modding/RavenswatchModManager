@@ -434,6 +434,47 @@ def test_numbered_steps_reject_invalid_templates(fields, message):
         expand_numbered_steps([fields])
 
 
+def test_one_edit_runs_on_each_named_entity():
+    from rsmm.engine.ability_edit import expand_numbered_steps
+
+    steps = [{"entities": ["Bomb", "SpreadBomb"], "set": "Explosion Timer.duration", "value": 0.1},
+             {"entities": ["Bomb"], "each": [1, 2], "set": "Hit {n}.value", "value": 0}]
+    assert expand_numbered_steps(steps) == [
+        {"set": "Explosion Timer.duration", "value": 0.1, "entity": "Bomb"},
+        {"set": "Explosion Timer.duration", "value": 0.1, "entity": "SpreadBomb"},
+        {"set": "Hit 1.value", "value": 0, "entity": "Bomb"},
+        {"set": "Hit 2.value", "value": 0, "entity": "Bomb"},
+    ]
+
+
+@pytest.mark.parametrize(("fields", "message"), [
+    ({"entities": ["Bomb"], "entity": "Bomb", "set": "A.value"}, "entity or entities"),
+    ({"entities": [], "set": "A.value"}, "list of entity names"),
+    ({"entities": "Bomb", "set": "A.value"}, "list of entity names"),
+])
+def test_entities_rejects_a_bad_list(fields, message):
+    from rsmm.engine.ability_edit import AbilityEditError, expand_numbered_steps
+
+    with pytest.raises(AbilityEditError, match=message):
+        expand_numbered_steps([fields])
+
+
+@needs_corpus
+def test_one_edit_changes_every_named_entity_file():
+    from rsmm.engine import ability_edit as AE
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    bomb = corpus.read(_RED_BOMB)
+    files = {"Hero_Red": corpus.read(_RED), "Hero_Red_Bomb": bomb, "Hero_Red_SpreadBomb": bomb}
+    out = AE.apply(files, [{"entities": ["Bomb", "SpreadBomb"],
+                            "set": "Explosion Damage.bytes_30", "value": 0}],
+                   main="Hero_Red", seed="t")
+    for stem in ("Hero_Red_Bomb", "Hero_Red_SpreadBomb"):
+        ef = EntityFile(out.files[stem], stem)
+        assert next(f.text for f in EF.fields(ef.component("Explosion Damage"))
+                    if f.name == "bytes_30") == "00"
+
+
 _RED_BOMB = "EntitySettings/Heroes/Hero_Red/Hero_Red_Bomb.entity.ot.EntitySettingsResource.gen"
 _ALT_FORM = "Heroes/Hero_Common/Hero_Alt_Form_Common"
 _FORM_VALUE = "Initialize In Default Form Value"
@@ -948,6 +989,53 @@ def test_a_frame_hero_holds_no_other_heros_parts(tmp_path):
             "base": "Kintaro", "frame": True, "kit": {"dash": "none"}}), tmp_path / "a2")
 
 
+def _card_hero(tmp_path, text, edits, name="a"):
+    frame = {"rig": "Hero_Sun_Wukong", "mesh": "Characters\\Heroes\\Wukong\\Wukong_GEO.fbx",
+             "material": "Characters\\Heroes\\Wukong\\Textures\\M_Wukong.mat.ot",
+             "talents": [{"name": "Defense Charge", "title": "Charge", "description": text}],
+             "edits": edits}
+    return heros.emit("m", ContentDef(kind="hero", id="Card", fields={"name": "Card",
+                                                                      "frame": frame}),
+                      tmp_path / name)
+
+
+@needs_corpus
+@needs_install
+def test_a_frame_card_names_its_hero_and_has_a_slot_for_every_placeholder(tmp_path, capsys):
+    """Beowulf's Shield Charge card says "{0} ... {1}%": {0} his name, {1} a
+    number. A frame card copying that text needs both slots (#577);
+    ``talent_text = "Hero_Name"`` is the frame hero's own name. A placeholder
+    with no slot fails the build; a slot no placeholder shows is a warning."""
+    number = {"talent_number": "Charge Damage", "talent": "Defense Charge",
+              "values": [0.1, 0.2, 0.3, 0.4], "percent": True}
+    files = _card_hero(tmp_path, "&{0}~ charges for &{1}~%",
+                       [{"talent_text": "Hero_Name", "talent": "Defense Charge"}, number])
+    main = next(p for p in files if p.name == "Hero_Card.entity.ot.EntitySettingsResource.gen")
+    assert b"Hero_Card_Name" in main.read_bytes()
+    with pytest.raises(ContentError, match=r"uses \{1\} but it has 1 slot"):
+        _card_hero(tmp_path, "&{0}~ charges for &{1}~%", [number], "b")
+    capsys.readouterr()
+    _card_hero(tmp_path, "Charges.", [number], "c")
+    assert "{0} are not in its text" in capsys.readouterr().err
+
+
+@needs_corpus
+@needs_install
+def test_an_own_entity_reading_its_donor_hero_is_named(tmp_path, capsys):
+    """Beowulf's Shockwave copied as an entity of a frame hero's own reads its
+    damage multiplier from Hero_Beowulf, which is not its owner, so it reads
+    nothing and dealt no damage (#577). The build names each such read."""
+    frame = {"rig": "Hero_Sun_Wukong", "mesh": "Characters\\Heroes\\Wukong\\Wukong_GEO.fbx",
+             "material": "Characters\\Heroes\\Wukong\\Textures\\M_Wukong.mat.ot",
+             "talents": [{"name": "Attack One", "title": "One"}],
+             "entities": {"Wave": {"from": "Heroes/Hero_Beowulf/Hero_Beowulf_Shockwave"}}}
+    heros.emit("m", ContentDef(kind="hero", id="Wave", fields={"name": "Wave", "frame": frame}),
+               tmp_path / "assets")
+    err = capsys.readouterr().err
+    assert "Owner Damage Multiplier Get Value Store reads" in err
+    assert "owner_read" in err
+
+
 def _puss(tmp_path, abilities, weapon="Romeo"):
     """The Puss in Boots mod's shape (built with the editor only, 2026-11-21):
     Wukong rig, a lent hand weapon, lent buttons."""
@@ -971,6 +1059,31 @@ def test_the_puss_in_boots_hero_builds(tmp_path):
     files = _puss(tmp_path, {"attack": "Romeo: Basic Attack", "power": "Red: Primary",
                              "special": "Beowulf: Secondary", "defense": "Aladdin: Defensive"})
     assert any(p.name == "Hero_Puss.entity.ot.EntitySettingsResource.gen" for p in files)
+
+
+@needs_corpus
+@needs_install
+def test_a_frame_hero_carries_beowulfs_shield(tmp_path):
+    """``weapon.parts`` adds Beowulf's shield on the back (#577); the build's
+    wiring check passes it, and nothing links Hero_Beowulf. An unknown part
+    fails with the donor's choices."""
+    import re
+    frame = {"rig": "Hero_Sun_Wukong", "mesh": "Characters\\Heroes\\Wukong\\Wukong_GEO.fbx",
+             "material": "Characters\\Heroes\\Wukong\\Textures\\M_Wukong.mat.ot",
+             "talents": [{"name": "Attack One", "title": "One"}],
+             "weapon": {"from": "Beowulf", "parts": ["Weapon Shield Back Mesh"]}}
+    files = heros.emit("m", ContentDef(kind="hero", id="Shield", fields={"name": "Shield",
+                                                                         "frame": frame}),
+                       tmp_path / "assets")
+    main = next(p for p in files if p.name == "Hero_Shield.entity.ot.EntitySettingsResource.gen")
+    raw = main.read_bytes()
+    assert b"Weapon Shield Back Mesh Material Value" in raw
+    assert not re.findall(rb"\] Hero_Beowulf\\", raw)
+    frame["weapon"] = {"from": "Beowulf", "parts": ["Shield"]}
+    with pytest.raises(ContentError, match="Weapon Shield Back Mesh"):
+        heros.emit("m", ContentDef(kind="hero", id="Shield", fields={"name": "Shield",
+                                                                     "frame": frame}),
+                   tmp_path / "a2")
 
 
 @needs_corpus
