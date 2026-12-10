@@ -1,3 +1,6 @@
+import pytest
+
+from rsmm.cli import cmd_suggest
 from rsmm.cli.cmd_suggest import _lines, scan
 
 MANIFEST = '''\
@@ -25,7 +28,8 @@ edits = [
 '''
 
 
-def test_scan_finds_each_pattern_with_lines(tmp_path):
+def test_scan_finds_each_pattern_with_lines(tmp_path, monkeypatch):
+    monkeypatch.setattr(cmd_suggest, "_has_key", lambda rule_id: True)
     (tmp_path / "manifest.toml").write_text(MANIFEST)
     (tmp_path / "more.toml").write_text('x = [\n  { set = "Ctrl.value_8", value = true },\n]\n')
     got = {r.id: [(f, n) for f, n, _ in r.matches] for r in scan(tmp_path)}
@@ -60,3 +64,13 @@ def test_a_bad_include_does_not_crash_the_scan(tmp_path):
     (mod / "bad.toml").write_bytes(b"\xff\xfe x = 1\n")
     (mod / "manifest.toml").write_text('include = ["bad.toml"]\n')
     assert scan(mod) == []
+
+
+@pytest.mark.parametrize("rule_id", ["status-on-hit", "quest", "proc", "shared-edit"])
+def test_a_rule_shows_only_when_this_build_has_its_key(tmp_path, monkeypatch, rule_id):
+    """The frame hero keys land on the milestone branch first: on a build
+    without one, the scan must not point a mod at it."""
+    (tmp_path / "manifest.toml").write_text(MANIFEST)
+    monkeypatch.setattr(cmd_suggest, "_has_key", lambda r: r != rule_id)
+    got = {r.id for r in scan(tmp_path)}
+    assert rule_id not in got and "positional-field" in got

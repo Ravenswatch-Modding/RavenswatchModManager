@@ -472,7 +472,9 @@ covers, with the line numbers. It only prints and never changes the manifest.
 | The same edit on several of the hero's own entities | one shared edit ([#629](https://github.com/Ravenswatch-Modding/RavenswatchModManager/issues/629)) |
 | `value_N`, `ref_N`, `bytes_N`, `obj_N`, `accessor = N` | the field's readable name ([#628](https://github.com/Ravenswatch-Modding/RavenswatchModManager/issues/628)) |
 
-These keys are not built yet. Each row links to its issue until the key ships,
+A pattern is pointed at only when the build has its key. The frame hero keys
+are on the Additive heroes branch first, so on `main` only the readable field
+names show until they land. Each row links to its issue until the key ships,
 then to its docs section. An edit written over several lines is not read.
 
 ### Numeric values and texture swaps

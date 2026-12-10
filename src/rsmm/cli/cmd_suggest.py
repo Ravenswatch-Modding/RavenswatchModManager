@@ -39,6 +39,23 @@ class Rule:
     matches: list[tuple[str, int, str]] = field(default_factory=list)
 
 
+def _has_key(rule_id: str) -> bool:
+    """Whether this build has the key the rule points at. The frame hero keys
+    land on the milestone branch first: a build without one must not send a
+    mod to a key its own build rejects."""
+    import importlib
+    try:
+        if rule_id == "status-on-hit":
+            return "status_damage" in importlib.import_module("rsmm.engine.hero_ability")._HIT_KEYS
+        if rule_id in ("quest", "proc"):
+            return hasattr(importlib.import_module("rsmm.engine.talent_quest"), "parse_quest")
+        if rule_id == "shared-edit":
+            return hasattr(importlib.import_module("rsmm.engine.ability_edit"), "_expand_entities")
+    except ImportError:
+        return False
+    return True
+
+
 def _rules() -> dict[str, Rule]:
     return {r.id: r for r in (
         Rule("status-on-hit", "a debuff copied onto a hit",
@@ -125,7 +142,7 @@ def scan(mod_dir: Path) -> list[Rule]:
         if len({ent for ent, _ in hits}) > 1:
             rules["shared-edit"].matches += [h for _, h in hits]
     rules["shared-edit"].matches.sort()
-    return [r for r in rules.values() if r.matches]
+    return [r for r in rules.values() if r.matches and _has_key(r.id)]
 
 
 def _lines(matches: list[tuple[str, int, str]]) -> str:
