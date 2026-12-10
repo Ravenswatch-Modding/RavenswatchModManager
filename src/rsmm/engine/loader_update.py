@@ -484,7 +484,7 @@ def check(game_dir: Path) -> dict:
     else:
         status = "ahead"  # local build is newer than the channel
 
-    return {
+    state = {
         "status": status,
         "remote_base": base,
         "installed_version": have,
@@ -499,6 +499,34 @@ def check(game_dir: Path) -> dict:
         "file_count": len(manifest["files"]),
         "_manifest": manifest,
     }
+    if status == "update_available":
+        # Omitted when empty, so consumers only see the key when there is something to show.
+        breaking = breaking_between(have, remote_version)
+        if breaking:
+            state["breaking"] = breaking
+    return state
+
+
+def breaking_between(installed: int, remote: int) -> list[dict]:
+    """Breaking-change items from feed entries for loaders in (installed, remote].
+
+    Newest first. Advisory: any feed failure yields an empty list rather than
+    blocking an update.
+    """
+    from rsmm.engine import changelog_feed
+
+    try:
+        entries = changelog_feed.check().get("entries", [])
+    except Exception:  # noqa: BLE001 - a notice must never fail the update
+        return []
+    found = []
+    for e in entries:
+        lv = e.get("loader_version")
+        if lv is None or not installed < lv <= remote:
+            continue
+        found.append((lv, [{**b, "loader_version": lv} for b in e.get("breaking", [])]))
+    found.sort(key=lambda p: p[0], reverse=True)
+    return [b for _, items in found for b in items]
 
 
 # --- extract + plant ------------------------------------------------------
