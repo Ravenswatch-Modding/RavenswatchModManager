@@ -7265,6 +7265,24 @@
    ]
   },
   {
+   "name": "UiGauge_New",
+   "kind": "function",
+   "category": "ui",
+   "raw": "FUN_14057df90",
+   "status": "ok",
+   "signature": "void*()",
+   "note": "Allocates 0x368 bytes, runs oCUIGauge ctor (+0x310 fill value, +0x314 delayed value, +0x318..+0x328 3 textures, +0x330..+0x35c 3 RGBA float4s, +0x364 scissor clip byte), and calls vf1 init. e04d static RE. Proven in game 2026-12-10 (hero-frame-test, R.ui.hud): returns an object with oCUIGauge's vftable that draws and fills once parented to the HUD.",
+   "locator": {
+    "strings": [
+     "oCUIGauge__meta_cb0_impl",
+     "_malloc_base(0x368)"
+    ]
+   },
+   "refs": [
+    "docs/_re/ui-hud-builders.md"
+   ]
+  },
+  {
    "name": "UiLabel_MeasureWrapped",
    "kind": "function",
    "category": "ui",

@@ -25,7 +25,7 @@ corpus (survives game updates); **va** = base-relative absolute (data globals);
 Functions tagged `callable` have a typed C++ accessor in `engine::` and a Lua
 resolver entry. See [CLAUDE.md] for the workflow.
 
-Total: **512** symbols across 29 categories.
+Total: **513** symbols across 29 categories.
 
 ## analytics
 
@@ -637,6 +637,7 @@ Total: **512** symbols across 29 categories.
 | `UiController_OnHide` | `0x14034d510` | ✅ ok |  | void(void* uiController) |
 | `UiController_OnShow` | `0x14034d470` | ✅ ok |  | void(void* uiController) |
 | `UiController_UnbindComponent` | `0x140346bd0` | ❓ unverified |  | void(void* uiController) |
+| `UiGauge_New` | `0x14057df90` | ✅ ok |  | void*() |
 | `UiLabel_MeasureWrapped` | `0x140564700` | ✅ ok | ✔ | float* (void* label, float out[2]) |
 | `UiLabel_New` | `0x14056e200` | ✅ ok | ✔ | oCUILabel* () |
 | `UiLayouter_ApplyPositions` | `0x1407e3f50` | ✅ ok | ✔ | void(void* layouterCpnt, uint32_t cols, uint32_t rows) |
