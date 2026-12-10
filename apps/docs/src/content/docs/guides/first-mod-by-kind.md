@@ -1714,6 +1714,14 @@ travel_until = 0.35     # seconds; default 55% of the clip
   named `"<mod id>:<Name>"`, also needs `status_duration` (seconds); a status of
   your own takes an optional `status_amount`:
   `{ at = 0.3, radius = 4, damage = 100, status = "mymod:Marked", status_duration = 4 }`.
+- `bleed = 30` makes the hit apply Bleed that deals 30, in the same units as
+  `damage` (30% of a normal hit at the hero's level), spread over 5 seconds. For
+  Poison, or to set the time, write `status = "Bleed"` or `"Poison"` with
+  `status_damage` and an optional `status_duration` in seconds:
+  `{ at = 0.4, radius = 3, damage = 150, status = "Poison", status_damage = 30, status_duration = 4 }`.
+  A Bleed without `status_damage` deals nothing (the shipped debuff it copies has
+  no amount). Poison always needs `status_damage`. A hit of a button is the
+  hero's own, so the hero deals the damage over time.
 - `gain` fills a gauge of the hero's own by an amount for each
   enemy the hit reaches (in standard `hits` or `combo` step `hits`), up to the
   gauge's `max`. Declare the gauge under `frame.resources` (one per hero for
