@@ -378,7 +378,7 @@ def test_a_charge_entry_is_not_a_percent_by_default(charges):
 
 def _refs(raw: bytes, name: str, field: str) -> list[str]:
     c = comp(raw, name)
-    f = EF.find(c, field)
+    f = EF.named(c, field)
     items = f.items if f.kind == "ref[]" else [f]
     return [i.text.rsplit("\\", 1)[-1] for i in items if i.text and "(none)" not in i.text]
 

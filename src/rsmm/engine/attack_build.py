@@ -117,7 +117,7 @@ def _entity_rel(ref: str) -> str:
 
 
 def _items(ef: EntityFile, comp: str, fld: str) -> int:
-    f = EF.find(ef.component(comp), fld)
+    f = EF.named(ef.component(comp), fld)
     return len(f.items)
 
 

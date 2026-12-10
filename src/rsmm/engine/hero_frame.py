@@ -302,7 +302,7 @@ _BONES = "bytes_7"
 def _field_span(ef: EntityFile, part: str, field: str) -> tuple[bytearray, int, int]:
     from . import entity_fields as EF
     c = ef.component(part)
-    f = EF.find(c, field)
+    f = EF.named(c, field)
     if f is None:
         raise FrameError(f"{part!r} has no field {field!r}")
     p = ef.objects[c.index - 1]
@@ -434,7 +434,7 @@ def _set_clips(ef: EntityFile, slot: str, clips: list[str]) -> None:
     field, skip, count = _CLIPS[c.cls]
     if len(clips) != count:
         raise FrameError(f"slot {slot!r} takes {count} clip(s), got {len(clips)}")
-    f = EF.find(c, field)
+    f = EF.named(c, field)
     empty = (P._lstr("") + P._lstr("")) * count
     at = f.offset + skip if f is not None else -1
     if f is None or c.body[at:at + len(empty)] != empty:
@@ -546,7 +546,7 @@ def source_resource(ef: EntityFile, slot: str, field: str, target: str) -> None:
     (the mesh's material: the skin overrides that Value)."""
     from . import entity_fields as EF
     c = ef.component(slot)
-    f = EF.find(c, field)
+    f = EF.named(c, field)
     if f is None or f.kind != "value":
         raise FrameError(f"slot {slot!r} has no value field {field!r}")
     w = P.PartWriter(ef, "source")

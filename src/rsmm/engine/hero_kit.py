@@ -773,7 +773,7 @@ def _inherits(ent: str, needle: bytes) -> bool:
 def _obj_ref_slots(c: EG.Component, fld: str) -> list[str]:
     """Every link slot of an object field, empty ones (``"(none)"``) included,
     in the order ``link Part.fld[n]`` numbers them."""
-    f = EF.find(c, fld)
+    f = EF.named(c, fld)
     if f is None:
         return []
     sub = EG.Component(0, c.cls, "", "", b"", None,
@@ -783,7 +783,7 @@ def _obj_ref_slots(c: EG.Component, fld: str) -> list[str]:
 
 def _obj_refs(c: EG.Component, fld: str) -> list[str]:
     """The names an object field's links point at, in order."""
-    f = EF.find(c, fld)
+    f = EF.named(c, fld)
     return re.findall(r"<- \[[^\]]+\] ([^<']+?)(?=\s+<-|\s+'|$)", f.text) if f else []
 
 
@@ -1684,7 +1684,7 @@ def _tune_attack(out: dict[str, bytes], model_ref: str, attack: str, tuning: tup
     names = [x.name for x in ef.cf.classes]
 
     def ref_name(c, fld: str) -> str | None:
-        f = EF.find(c, fld)
+        f = EF.named(c, fld)
         t = (f.text if f else "").split(" <- ")[-1].strip() if f and "<-" in f.text else ""
         return t.rsplit("\\", 1)[-1].strip() if t else None
 

@@ -125,10 +125,10 @@ def test_former_field_names_still_resolve():
     raw = corpus.read(PIPER)
     a, b = EntityFile(raw, "Hero_Piper"), EntityFile(raw, "Hero_Piper")
     state = "State Secondary Ability"
-    assert EF.find(a.component(state), "on_enter?").name == "on_exit_deactivate"
+    assert EF.named(a.component(state), "on_enter?").name == "on_exit_deactivate"
     timer = a.component("Primary Ability Shoot Timer")
-    assert EF.find(timer, "state").name == "on_end_deactivate"
-    assert EF.find(timer, "no_such_field") is None
+    assert EF.named(timer, "state").name == "on_end_deactivate"
+    assert EF.named(timer, "no_such_field") is None
     a.add_ref(state, "on_enter?", "Primary Ability Shoot Timer")
     b.add_ref(state, "on_exit_deactivate", "Primary Ability Shoot Timer")
     assert a.to_bytes() == b.to_bytes()

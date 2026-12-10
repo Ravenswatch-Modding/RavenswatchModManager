@@ -973,7 +973,7 @@ def _impact(ef: EntityFile, pre: str, group: str, *, seed: str, vfx: str) -> Non
 def _drop_ref(ef: EntityFile, comp: str, field: str, target: str) -> None:
     """Remove ``comp``'s ``field`` entry linking a part named ``target``."""
     c = ef.component(comp)
-    f = EF.find(c, field)
+    f = EF.named(c, field)
     for i, item in enumerate(f.text.split("  |  ")):
         if item.rstrip().endswith("\\" + target):
             ef.remove_ref(comp, field, i)
