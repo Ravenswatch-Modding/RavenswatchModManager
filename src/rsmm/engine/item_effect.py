@@ -157,7 +157,10 @@ DURING = {
 #: ``no_allies_nearby``'s defaults: the radius in metres, the flag a hero needs
 #: to count (only Hero_Common defines it, so summons never do; fixed, as a
 #: flag no hero carries matches nothing and leaves the effect always on), and
-#: the height band below and above the holder every shipped hero search uses.
+#: the height band below and above the holder every shipped hero search writes
+#: into its traverser's common settings. The engine never reads that band (only
+#: old-file migration in the traverser's Serialize touches it), so the search
+#: is flat unless ``height`` adds a Gpn Height Tester (``_add_no_allies_detector``).
 NEARBY_RADIUS = 8.0
 ALLY_FLAG = "Can Fight"
 NEARBY_HEIGHT = (-0.5, 1.5)
@@ -198,7 +201,7 @@ class Effect:
     keep_base_effect: bool = False
     per_level: bool = False     # grows with hero level, as Fairy Dust's shield
     radius: float | None = None  # how far ``during = "no_allies_nearby"`` looks
-    height: tuple[float, float] | None = None  # vertical band (NEARBY_HEIGHT)
+    height: tuple[float, float] | None = None  # vertical band; None = no height check
 
     @property
     def timed(self) -> bool:
@@ -303,8 +306,8 @@ class Effect:
                    keep_base_effect=raw.get("keep_base_effect", False),
                    per_level=raw.get("per_level", False),
                    radius=float(raw.get("radius", NEARBY_RADIUS)) if during == NO_ALLIES else None,
-                   height=(tuple(float(x) for x in raw.get("height", NEARBY_HEIGHT))
-                           if during == NO_ALLIES else None))
+                   height=(tuple(float(x) for x in raw["height"])
+                           if during == NO_ALLIES and "height" in raw else None))
 
 
 def parse_effects(raw) -> list[Effect | Action]:
@@ -797,7 +800,7 @@ def _bool_test(w: P.PartWriter, key: int) -> int:
 
 _TRAVERSER = "oCEntityCpntGpnTraverserSettings"
 _DETECTOR = "oCEntityCpntGpnDetectorSettings"
-_HERO_LAYER = 0x1724391e
+_HERO_LAYER = 0x1724391e         # the traverser's GPN layer: Detection Heroes
 _AT_MOST = 5
 #: A node locator's tail: u32 0, then an identity 4x4 transform.
 _NODE_LOCATOR_TAIL = struct.pack("<I16f", 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
@@ -844,7 +847,6 @@ def _add_no_allies_detector(w: P.PartWriter, name: str, tag: str, effect: Effect
     """Add the traverser and the detector ``name`` holding what it finds."""
     def num(n: P.Num) -> bytes:
         return P.num_bytes(n, w.ci)
-    below, above = effect.height
     radius = _value(w, f"No Allies Nearby Radius {tag}", effect.radius)
     around = w.sub("oCEntityGpnAroundPositionTraverserSettings",
                    num(_ON) + b"\x00" + _locator_3d(w) + bytes(4) + num(P.Num.f32(0))
@@ -853,7 +855,14 @@ def _add_no_allies_detector(w: P.PartWriter, name: str, tag: str, effect: Effect
     tests = [_gpn_tester(w, "oCEntityGpnFlagMaskTesterSettings", w.obj("oCGpnFilter", _HERO_MASK)),
              _gpn_tester(w, "oCEntityGpnFlagTesterSettings", P._lstr(ALLY_FLAG)),
              _gpn_tester(w, "oCEntityGpnFlagTesterSettings", P._lstr("Building"), invert=True)]
-    # The height band is stored above, then below.
+    if effect.height is not None:
+        # Sun Wukong's layout: above, then below. The only height check the
+        # engine runs; Holy Grail's search has none, so the default is flat.
+        below, above = effect.height
+        tests.append(_gpn_tester(w, "oCEntityGpnHeightTesterSettings",
+                                 num(P.Num.f32(above)) + num(P.Num.f32(below))))
+    # The shipped band, above then below. Inert: the engine never reads it.
+    below, above = NEARBY_HEIGHT
     common = w.obj("oCEntityGpnTraverserCommonSettings",
                    w.obj("oCGpnFilter", bytes(4) + _ANY_FILTER + _ANY_FILTER + bytes(4))
                    + num(P.Num.f32(0)) + _locator(w) + b"\x00\x00\x01\x00\x00"
@@ -880,9 +889,9 @@ def _no_allies_detector(w: P.PartWriter, state: str, effect: Effect) -> P.Link:
     one. A super effect gets its own: one detector held by two states would
     hang on whether ``while_active`` is refcounted, which no shipped item
     shows."""
-    below, above = effect.height
     tag = f"{_num_tag(effect.radius)}m"
-    if effect.height != NEARBY_HEIGHT:
+    if effect.height is not None:
+        below, above = effect.height
         tag += f" h{_num_tag(below)}..{_num_tag(above)}"
     try:
         equipped = _equipped_state(w.ef)
@@ -976,7 +985,7 @@ def _add_timed(w: P.PartWriter, effect: Effect, sfx: str, equipped: str, read,
     _value(w, seconds, effect.seconds)
     mod_link, slot_node = _amount_parts(w, effect, mod, amount, op, scale, sfx)
     timer_link = w.add(_TIMER, timer, {
-        "bias?": P.Num.f32(0), "count": P.Num.int(1), "on_tick": _NONE, "on_end": _NONE,
+        "random_deviation": P.Num.f32(0), "count": P.Num.int(1), "on_tick": _NONE, "on_end": _NONE,
         "state": _NONE, "paused?": P.Num(P.BOOL, b"\x00"), "duration": P.Num.f32(effect.seconds),
         "flag": 0, **_timer_tail(w)}, flags=0x1)
     tests = [_float_test(w, timer_link, _TIMER_LEFT)]
@@ -984,9 +993,10 @@ def _add_timed(w: P.PartWriter, effect: Effect, sfx: str, equipped: str, read,
         tests.append(_during_test(w, effect, equipped))
     _tester(w, tester, tests, every=len(tests) > 1, flags=0x1, holds=mod_link)
     w.add(_STATE, state, {
-        "activates": [timer_link], "deactivates?": [timer_link] if effect.refresh else [],
-        "list_2": [], "on_exit?": [], "disables_while_active?": [], "on_enter?": [],
-        "while_active": []}, flags=0x10001)
+        "activates": [timer_link],
+        "on_enter_deactivate": [timer_link] if effect.refresh else [],
+        "on_spawn_activate": [], "no_spawn_activate": [], "on_exit_activate": [],
+        "on_exit_deactivate": [], "while_active": []}, flags=0x10001)
 
     listener = add_listener(w, effect.on, sfx, w.link(state, _STATE), read=read)
     w.ef.add_ref(equipped, "while_active", listener)
@@ -1026,7 +1036,8 @@ def _timer_tail(w: P.PartWriter) -> dict:
     """The picker Update 6's Timer appends, when this file's Timer class has it
     (``entity_fields.TAIL``)."""
     c = w.ef.cf.classes[w.ci(_TIMER)]
-    return {"ref_tail?": _NONE} if (c.version_major, c.version_minor) >= _TIMER_TAIL_AT else {}
+    tail = (c.version_major, c.version_minor) >= _TIMER_TAIL_AT
+    return {"on_tick_deactivate": _NONE} if tail else {}
 
 
 def _alive_check(w: P.PartWriter, name: str, listener: str, then: P.Link, sfx: str,

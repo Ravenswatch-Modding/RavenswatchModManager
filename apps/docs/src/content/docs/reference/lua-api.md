@@ -310,6 +310,41 @@ events, then `ui:menus_close`. Nesting is limited to 8 pages: `open` returns
 `false` and "too deep (max 8)" beyond that. `R.ui.menus` needs the native menu
 (the Settings build hook); with it off or failed, `available()` is `false`.
 
+## HUD gauges (R.ui.hud)
+
+A gauge is a bar on the in-run HUD. It starts empty and visible. The loader
+hides every gauge outside a run by itself and shows the visible ones again when
+the HUD updates. Call `R.ui.hud.gauge` from `init.lua`, and use colon syntax on
+the handle.
+
+| Call | Does |
+|---|---|
+| `R.ui.hud.available()` | `true`, or `false` and a reason |
+| `R.ui.hud.gauge{ x, y, w, h, color, widget, show_value }` | draw a bar, or drive one the game shows; returns a handle, or `nil` and a reason |
+| `handle:set(cur, max)` | fill the bar to `cur / max` (empty when `max` is 0 or less) |
+| `handle:show()` / `handle:hide()` | show or hide the bar |
+| `handle:remove()` | delete the bar; later calls on the handle do nothing |
+
+`x`, `y`, `w` and `h` are HUD pixels and default to 60, 280, 300 and 20. `w`
+and `h` must be above 0. `color` is `"#rrggbb"` or `"#rrggbbaa"` and defaults to
+`"#3399ff"`. The bar borrows the textures of a gauge already on the HUD. With
+`show_value = true`, `set` also writes the label `"<cur> / <max>"` beside the bar.
+
+`widget` names a gauge the game already shows, such as `"BLOOD_GAUGE"` in a life
+bar your mod emits. The loader then fills that gauge instead of drawing a new
+one. `x`, `y`, `w` and `h` are ignored, `color` is optional (without it the
+game's colors stay), and the game decides when the gauge is visible until you
+call `hide()`.
+
+```lua
+local R = require "rsmm"
+local bar = R.ui.hud.gauge{ show_value = true, color = "#cc2233" }
+R.schedule.every_main(0.25, function()
+    local cur, max = read_current(), read_max()   -- your own readers
+    if bar then bar:set(cur, max) end
+end)
+```
+
 ## Sound — `R.audio`
 
 Play the game's own sound events, and mute game sound. Event paths come from

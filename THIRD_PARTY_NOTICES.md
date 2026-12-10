@@ -214,8 +214,7 @@ runtime. Licensed under the [SIL Open Font License, Version 1.1](https://openfon
 | Alegreya Sans | Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans) |
 | JetBrains Mono | Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) |
 
-The website (`rsmm.me`) additionally serves UnifrakturCook (OFL 1.1) through
-`next/font`.
+The website (`rsmm.me`) serves these same font families through `next/font`.
 
 ## Frameworks and libraries
 
