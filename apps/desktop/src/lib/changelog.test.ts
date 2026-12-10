@@ -255,3 +255,13 @@ describe('release-note channel filters', () => {
     expect(filterChangelog([], 'all')).toEqual([]);
   });
 });
+
+describe('breaking changes', () => {
+  it('survive mergeEntries', () => {
+    const breaking: ChangelogEntry['breaking'] = [
+      { target: 'R.foo.bar', kind: 'r', effect: 'load_error', replacement: 'R.foo.baz' },
+    ];
+    const merged = mergeEntries([{ ...ENTRIES[0], breaking }], []);
+    expect(merged[0].breaking).toEqual(breaking);
+  });
+});

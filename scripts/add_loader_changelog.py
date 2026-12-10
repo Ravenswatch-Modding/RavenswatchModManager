@@ -21,6 +21,12 @@ version should mean.
 Usage:
     python scripts/add_loader_changelog.py --loader-version 8 \
         --summary "..." --highlight "..." [--highlight "..."] [--date YYYY-MM-DD]
+
+A PR that breaks the Lua SDK cannot know which loader version it will ship in,
+so it appends to `data/changelog_pending.json` instead. Publishing a channel
+version moves that channel's pending items into the new entry (highlights after
+the --highlight ones, breaking items concatenated) and removes them from the
+pending file. App-version entries leave it untouched.
 """
 from __future__ import annotations
 
@@ -32,6 +38,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 FEED = REPO / "data" / "changelog.json"
+PENDING = REPO / "data" / "changelog_pending.json"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -44,12 +51,37 @@ def main(argv: list[str] | None = None) -> int:
                        help="an app release's note (after scripts/bump-version.py)")
     ap.add_argument("--summary", required=True, help="one sentence, shown as the subtitle")
     ap.add_argument("--highlight", action="append", default=[],
-                    help="a bullet; repeat for more (at least one required)")
+                    help="a bullet; repeat for more (required unless pending items supply some)")
     ap.add_argument("--date", default=_date.today().isoformat())
     ap.add_argument("--feed", default=str(FEED))
+    ap.add_argument("--pending", default=str(PENDING))
     a = ap.parse_args(argv)
 
-    if not a.highlight:
+    channel = ("loader" if a.loader_version is not None
+               else "cli" if a.cli_version is not None else None)
+    pending_path = Path(a.pending)
+    pending_doc: dict = {"entries": []}
+    taken: list[dict] = []
+    left: list = []
+    if channel:
+        if pending_path.exists():
+            pending_doc = json.loads(pending_path.read_text(encoding="utf-8"))
+        pending_entries = pending_doc.get("entries")
+        if not isinstance(pending_entries, list):
+            print(f"{pending_path} has no 'entries' list", file=sys.stderr)
+            return 1
+        for item in pending_entries:
+            if isinstance(item, dict) and item.get("channel") == channel:
+                taken.append(item)
+            else:
+                left.append(item)
+    highlights = list(a.highlight)
+    breaking: list = []
+    for item in taken:
+        highlights.extend(h for h in item.get("highlights", []) if isinstance(h, str))
+        breaking.extend(item.get("breaking", []))
+
+    if not highlights:
         print("at least one --highlight is required (an entry with nothing to "
               "say is dropped by the client parser)", file=sys.stderr)
         return 2
@@ -69,8 +101,10 @@ def main(argv: list[str] | None = None) -> int:
         "version": a.app_version or "",
         "date": a.date,
         "summary": a.summary,
-        "highlights": list(a.highlight),
+        "highlights": highlights,
     }
+    if breaking:
+        entry["breaking"] = breaking
     if a.cli_version is not None:
         entry["cli_version"] = a.cli_version
     else:
@@ -98,6 +132,10 @@ def main(argv: list[str] | None = None) -> int:
     doc["generated"] = a.date
 
     path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if taken:
+        pending_doc["entries"] = left
+        pending_path.write_text(
+            json.dumps(pending_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     # Validate through the client parser, so a note that would be dropped on a
     # user's machine fails here instead of shipping.
@@ -111,12 +149,19 @@ def main(argv: list[str] | None = None) -> int:
     if not any(entry_key(e) == key for e in feed["entries"]):
         print("the new entry was dropped by the parser (too long? empty?)", file=sys.stderr)
         return 1
+    parsed = next(e for e in feed["entries"] if entry_key(e) == key)
+    kept_breaking = len(parsed.get("breaking", []))
+    if kept_breaking != len(breaking):
+        print(f"the parser dropped {len(breaking) - kept_breaking} of {len(breaking)} "
+              "breaking item(s) (bad kind/effect, empty field, or more than the cap?)",
+              file=sys.stderr)
+        return 1
 
     print(f"{'replaced' if replaced else 'added'} {key} note in {path}")
     if retired:
         print(f"  retired the {retired} oldest note(s): the client shows {MAX_ENTRIES} at most")
     print(f"  {a.summary}")
-    for h in a.highlight:
+    for h in highlights:
         print(f"  - {h[:96]}{'…' if len(h) > 96 else ''}")
     print("\nNow publish it:  scripts/publish_changelog.sh")
     return 0
