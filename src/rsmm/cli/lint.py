@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import logging
 import re
 import sys
 from pathlib import Path
@@ -110,7 +111,8 @@ def _report_unknown(mod_s: str, where: str, block: dict, allowed,
     return len(bad)
 
 
-def lint_one(entry: Path, *, translations: bool = False) -> tuple[int, int]:
+def lint_one(entry: Path, *, translations: bool = False,
+             content: bool = False) -> tuple[int, int]:
     """Return (errors, warnings)."""
     mf = entry / "manifest.toml"
     mod_s = _ST.bold(entry.name)
@@ -396,6 +398,15 @@ def lint_one(entry: Path, *, translations: bool = False) -> tuple[int, int]:
                            mod_root=entry, mod_id=m.get("id") or entry.name)
     errs += ce
     warns += cw
+    fe, fw = _lint_frame(entry.name, t.get("content", []) or [])
+    errs += fe
+    warns += fw
+    if content:
+        ee, ew = _lint_emit(entry.name, entry, t.get("content", []) or [],
+                            experimental=bool(m.get("experimental", False)),
+                            mod_id=m.get("id") or entry.name)
+        errs += ee
+        warns += ew
     errs += _lint_poi_components(entry.name, entry, t.get("content", []) or [])
     warns += _lint_field_names(entry)
 
@@ -790,6 +801,147 @@ def _lint_field_names(entry: Path) -> int:
     print(f"  {_T_WARN} {_ST.bold(entry.name)}: {len(hints)} field(s) have a readable name: "
           f"{shown}{more} {_ST.dim('(the positional names keep working)')}")
     return 1
+
+
+def _frame_hits(node, path: list[str]):
+    """Yield every value a dotted key path reaches in a manifest table: ``*``
+    is any key, a ``[]`` suffix walks a list (``frame.edits[].lend``)."""
+    if not path:
+        yield node
+        return
+    head, rest = path[0], path[1:]
+    many = head.endswith("[]")
+    key = head[:-2] if many else head
+    keys = list(node) if key == "*" and isinstance(node, dict) else [key]
+    for k in keys:
+        if not isinstance(node, dict) or k not in node:
+            continue
+        child = node[k]
+        for item in (child if many and isinstance(child, list) else [child]):
+            yield from _frame_hits(item, rest)
+
+
+def unplayed_in(block: dict) -> list[dict]:
+    """The ``data/frame_proof.json`` features a content block uses that are
+    built but not seen in game, or played and known not to work (status
+    ``failed``); none outside a clone: the file is not there."""
+    import json
+
+    from rsmm.engine.paths import DATA_DIR
+    try:
+        rows = json.loads((DATA_DIR / "frame_proof.json").read_text("utf-8"))["features"]
+    except (OSError, ValueError, KeyError):
+        return []
+    return [r for r in rows if r["status"] in ("unplayed", "failed") and any(
+        next(_frame_hits(block, k.split(".")), None) is not None for k in r.get("keys", []))]
+
+
+def _lint_frame(modname: str, blocks: list[dict]) -> tuple[int, int]:
+    """A frame hero's table, checked without building it: a key ``frame`` does
+    not take, a ``template`` button key it does not take, and a feature
+    ``data/frame_proof.json`` lists as built but not seen in game (a warning:
+    say so when you report)."""
+    heroes = [(n, c) for n, c in enumerate(blocks, 1)
+              if c.get("kind") == "hero" and isinstance(c.get("frame"), dict)]
+    if not heroes:
+        return 0, 0
+    from rsmm.engine import hero_ability as HA
+    from rsmm.sdk.kinds import heros
+    errs = warns = 0
+    mod_s = _ST.bold(modname)
+    for n, c in heroes:
+        frame = c["frame"]
+        where = f"content #{n} (hero {c.get('id')})"
+        bad = sorted(set(frame) - heros._SCRATCH_FIELDS)
+        if bad:
+            print(f"  {_T_FAIL} {mod_s}: {where}: frame has no {', '.join(bad)}; it takes "
+                  f"{', '.join(sorted(heros._SCRATCH_FIELDS))}")
+            errs += 1
+        abilities = frame.get("abilities")
+        for slot, ab in (abilities.items() if isinstance(abilities, dict) else []):
+            takes = HA.TEMPLATE_KEYS | heros.BUTTON_SDK_KEYS
+            extra = sorted(set(ab) - takes) if isinstance(ab, dict) \
+                and ab.get("template") is not None else []
+            if extra:
+                print(f"  {_T_FAIL} {mod_s}: {where}: abilities.{slot} is a template button; "
+                      f"it takes {', '.join(sorted(takes))}, not {', '.join(extra)}")
+                errs += 1
+        for r in unplayed_in(c):
+            if r["status"] == "failed":
+                print(f"  {_T_WARN} {mod_s}: {where}: {r['feature']} was played and does not "
+                      f"work yet ({r['source']}); don't rely on it")
+            else:
+                print(f"  {_T_WARN} {mod_s}: {where}: {r['feature']} is built but not seen in "
+                      f"game ({r['source']}); say so in your report")
+            warns += 1
+    return errs, warns
+
+
+class _Grab(logging.Handler):
+    """The warnings a build logs (a hit after its button ends ...), for
+    ``--content`` to count; ``apply`` prints the same ones."""
+
+    def __init__(self, out: list[str]):
+        super().__init__(logging.WARNING)
+        self.out = out
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.out.append(record.getMessage())
+
+
+def build_findings(entry: Path, blocks: list[dict], *, experimental: bool,
+                   mod_id: str) -> tuple[list[str], list[str]]:
+    """Emit the mod's ``[[content]]`` into a scratch copy, as ``apply`` would,
+    and return (errors, warnings): what fails to build, files apply would
+    skip, the build's own warnings, and parts built as the wrong kind of
+    state. Touches neither the game nor the mod's ``assets/``. Slow for a
+    hero on a cold cache."""
+    import shutil
+    import tempfile
+
+    from rsmm.cli.apply_mods import audit_states, unplaceable
+    from rsmm.sdk.content import ContentError, ContentRegistry, SchemaNotMined, block_id
+    errors: list[str] = []
+    warnings: list[str] = []
+    if not blocks:
+        return errors, warnings
+    with tempfile.TemporaryDirectory(prefix="rsmm-lint-") as tmp:
+        root = Path(tmp) / "mod"
+        shutil.copytree(entry, root, ignore=shutil.ignore_patterns("assets", ".git"))
+        out = root / "assets"
+        out.mkdir()
+        seen: list[str] = []
+        grab = _Grab(seen)
+        logging.getLogger("rsmm").addHandler(grab)
+        try:
+            cr = ContentRegistry(mod_id=mod_id, experimental=experimental)
+            for c in blocks:
+                if c.get("kind") and block_id(c):
+                    cr.register(c["kind"], id=block_id(c),
+                                **{k: v for k, v in c.items() if k not in ("kind", "id")})
+            cr.emit(out)
+            warnings += dict.fromkeys(seen)
+            errors += [f"{d}: apply would skip it (the game ships no file in that folder; "
+                       "put it in one it does)" for d in unplaceable(out)]
+            warnings += audit_states(out)
+        except SchemaNotMined as e:
+            warnings.append(f"--content skipped, schema not mined: {e}")
+        except (ContentError, OSError, ValueError) as e:
+            errors.append(f"content does not build: {e}")
+        finally:
+            logging.getLogger("rsmm").removeHandler(grab)
+    return errors, warnings
+
+
+def _lint_emit(modname: str, entry: Path, blocks: list[dict], *, experimental: bool,
+               mod_id: str) -> tuple[int, int]:
+    """``--content``: :func:`build_findings`, printed."""
+    errors, warnings = build_findings(entry, blocks, experimental=experimental, mod_id=mod_id)
+    for msg in errors:
+        print(f"  {_T_FAIL} {_ST.bold(modname)}: {msg}")
+    for msg in warnings:
+        print(f"  {_T_WARN} {_ST.bold(modname)}: {msg}")
+    return len(errors), len(warnings)
 
 
 def _lint_content(modname: str, blocks: list[dict],
@@ -1416,6 +1568,9 @@ def main() -> int:
     ap.add_argument("--translations", action="store_true",
                     help="also require EN/ZH-S coverage and matching brace placeholders "
                          "(optional; ordinary lint and publishing do not require translations)")
+    ap.add_argument("--content", action="store_true",
+                    help="also build each [[content]] block in a scratch copy and report "
+                         "what apply would reject (a bad frame key or value); slower")
     args = ap.parse_args()
 
     if not MODS_DIR.is_dir():
@@ -1443,7 +1598,7 @@ def main() -> int:
 
     total_e = total_w = 0
     for c in candidates:
-        e, w = lint_one(c, translations=args.translations)
+        e, w = lint_one(c, translations=args.translations, content=args.content)
         total_e += e
         total_w += w
 
