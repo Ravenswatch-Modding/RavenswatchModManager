@@ -2042,6 +2042,9 @@ R.ui.any
 R.ui.arm
 R.ui.book
 R.ui.count
+R.ui.hud
+R.ui.hud.available
+R.ui.hud.gauge
 R.ui.is_open
 R.ui.menus
 R.ui.menus.available

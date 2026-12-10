@@ -12718,6 +12718,77 @@ do
     I.ui_menus_back, I.ui_menus_current, I.ui_menus_veto_back = nil, nil, nil
 end
 
+-- R.ui.hud: Lua side of the HUD gauges. Checks what reaches the natives (rect, color
+-- as 0..1 floats, fill, label text) and that a removed handle reaches none.
+do
+    check(type(R.ui) == "table" and type(R.ui.hud) == "table", "R.ui.hud is loaded")
+    local H = R.ui.hud
+    local NO = "loader has no R.ui.hud natives"
+    local av, avwhy = H.available()
+    check(av == false and avwhy == NO, "hud: no natives: available() is false + why")
+    local ng, nwhy = H.gauge{}
+    check(ng == nil and nwhy == NO, "hud: no natives: gauge{} is nil + why")
+
+    local created, sets, vis, removed = {}, {}, {}, {}
+    I.ui_hud_available = function() return true end
+    I.ui_hud_gauge_new = function(x, y, w, h, r, g, b, a, tex)
+        created[#created + 1] = { x = x, y = y, w = w, h = h, r = r, g = g, b = b, a = a, tex = tex }
+        return #created
+    end
+    I.ui_hud_gauge_set = function(id, fill, text) sets[#sets + 1] = { id = id, fill = fill, text = text } end
+    I.ui_hud_gauge_visible = function(id, on) vis[#vis + 1] = { id = id, on = on } end
+    I.ui_hud_gauge_remove = function(id) removed[#removed + 1] = id end
+
+    check(H.available() == true, "hud: available() follows the native")
+    local g = H.gauge{}
+    local c = created[1]
+    check(g ~= nil and c and c.x == 60 and c.y == 280 and c.w == 300 and c.h == 20,
+          "hud: defaults pass the default rect")
+    check(c and math.abs(c.r - 0x33 / 255) < 1e-9 and math.abs(c.g - 0x99 / 255) < 1e-9
+          and c.b == 1 and c.a == 1 and c.tex == nil, "hud: default color is 0..1 floats")
+
+    local bad, why = H.gauge{ color = "blue" }
+    check(bad == nil and type(why) == "string" and why:find("color"), "hud: bad color refused, names color")
+    bad, why = H.gauge{ w = 0 }
+    check(bad == nil and type(why) == "string" and why:find("w"), "hud: w = 0 refused, names w")
+    check(#created == 1, "hud: refused specs reach no native")
+
+    local gv = H.gauge{ show_value = true, color = "#ff000080" }
+    check(created[2] and created[2].r == 1 and math.abs(created[2].a - 128 / 255) < 1e-9,
+          "hud: #rrggbbaa sets alpha")
+    gv:set(15, 30)
+    check(sets[1].id == 2 and sets[1].fill == 0.5 and sets[1].text == "15 / 30",
+          "hud: set(15, 30) sends fill 0.5 and text with show_value")
+    gv:set(1.25, 3)
+    check(sets[2].text == "1.2 / 3" or sets[2].text == "1.3 / 3", "hud: non-whole values print one decimal")
+    g:set(15, 30)
+    check(sets[3].fill == 0.5 and sets[3].text == nil, "hud: no text without show_value")
+    gv:set(1, 0)
+    check(sets[4].fill == 0, "hud: set(1, 0) sends fill 0")
+
+    local gw = H.gauge{ widget = "BLOOD_GAUGE", w = 0 }
+    local cw = created[3]
+    check(gw ~= nil and cw and cw.tex == "BLOOD_GAUGE" and cw.a < 0,
+          "hud: widget mode passes the name, ignores w, and keeps the game's tints (a < 0)")
+    H.gauge{ widget = "BLOOD_GAUGE", color = "#00ff00" }
+    check(created[4] and created[4].g == 1 and created[4].a == 1, "hud: widget mode with color sends it")
+    bad, why = H.gauge{ widget = "" }
+    check(bad == nil and type(why) == "string" and why:find("widget"), "hud: empty widget refused, names widget")
+    check(#created == 4, "hud: a refused widget reaches no native")
+
+    g:hide()
+    g:show()
+    check(vis[1].id == 1 and vis[1].on == false and vis[2].on == true, "hud: hide/show reach the native")
+    g:remove()
+    check(removed[1] == 1, "hud: remove reaches the native")
+    local ns, nv, nr = #sets, #vis, #removed
+    g:set(1, 2); g:show(); g:hide(); g:remove()
+    check(#sets == ns and #vis == nv and #removed == nr, "hud: calls after remove() reach no native")
+
+    I.ui_hud_available, I.ui_hud_gauge_new, I.ui_hud_gauge_set = nil, nil, nil
+    I.ui_hud_gauge_visible, I.ui_hud_gauge_remove = nil, nil
+end
+
 -- R.engine.names() lists callables only: never the VA table or its build stamp.
 do
     local internal = {}
@@ -12878,6 +12949,8 @@ do
         "ui_menus_available", "ui_menus_set_page", "ui_menus_remove_page",
         "ui_menus_set_entry", "ui_menus_remove_entry", "ui_menus_open",
         "ui_menus_back", "ui_menus_current", "ui_menus_veto_back",
+        "ui_hud_available", "ui_hud_gauge_new", "ui_hud_gauge_set",
+        "ui_hud_gauge_visible", "ui_hud_gauge_remove",
         "mods_menu_owner", "mods_model", "mods_menu_set", "mods_menu_refresh",
     }) do
         safe_internal[k] = saved_rsmm._internal[k]
