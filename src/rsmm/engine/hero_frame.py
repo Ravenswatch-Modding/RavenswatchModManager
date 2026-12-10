@@ -1024,12 +1024,13 @@ def _set_duration(ef: EntityFile, slot: str, seconds: float) -> None:
     struct.pack_into("<f", p, pos + 12 + 4 * count, seconds)
 
 
-def _held(raw: bytes, scope: str, state: str) -> list[str]:
-    """The parts state ``state`` holds on (its ``while_active``), by name."""
+def _lists(raw: bytes, scope: str, state: str) -> dict[str, list[str]]:
+    """State ``state``'s part lists (``activates``, ``while_active``, ...): the
+    ``[Kind] path`` label of each entry (a part of another file too, as the
+    TRAIT charge's Hero_Common senders are)."""
     from . import entity_fields as EF
-    f = next(x for x in EF.fields(EntityFile(raw, scope).component(state))
-             if x.name == "while_active")
-    return [x.text.rsplit("\\", 1)[-1].strip() for x in f.items]
+    return {f.name: [x.text.strip().removeprefix("<- ") for x in f.items]
+            for f in EF.fields(EntityFile(raw, scope).component(state)) if f.kind == "ref[]"}
 
 
 def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict], *,
@@ -1059,16 +1060,21 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                 raw = ef.to_bytes()
                 for e in q["add_stats"]:
                     # written as any stat (its rarity number, its card slot),
-                    # then what it hung on the owned state moves to the complete one
-                    before = _held(raw, scope, owned)
+                    # then what it hung on the owned state moves to the same
+                    # list of the complete one: every list, not only what it
+                    # holds (a charge's sender sits in `activates`, and left on
+                    # the owned state it paid out when the talent was picked)
+                    before = _lists(raw, scope, owned)
                     raw, _added = TA.add_stat(
                         raw, talent=talent, stat=e["stat"], values=e.get("values"),
                         percent=e.get("percent", True), seed=f"{seed}:{talent}:reward")
                     ef = EntityFile(raw, scope)
-                    for i, part in reversed(list(enumerate(_held(raw, scope, owned)))):
-                        if part not in before:
-                            ef.remove_ref(owned, "while_active", i)
-                            ef.add_ref(done, "while_active", part)
+                    guid = {r.path.strip(): r.guid for r in ef.component(owned).refs}
+                    for fld, labels in _lists(raw, scope, owned).items():
+                        for i, label in reversed(list(enumerate(labels))):
+                            if label not in before.get(fld, []):
+                                ef.remove_ref(owned, fld, i)
+                                ef.add_external_ref(done, fld, guid[label], label)
                     raw = ef.to_bytes()
             if spec.get("proc"):
                 # its hits, on an event state of their own; the source (edit
