@@ -1485,6 +1485,10 @@ local CPNT_SETTINGS_OFF = 0x10    -- component -> its settings
 local SETTINGS_NAME_OFF = 0xe8    -- settings -> the part's name, a C string
 local VALUE_TYPE_OFF    = 0xb0    -- oCEntityCpntValue: value type (settings+0x170)
 local VALUE_TYPE_F32    = 0       -- 2 is bool; only f32 is read
+-- A hero entity carries thousands of components (2799 and 3539 seen on a frame
+-- hero, 2026-12-09), so this walks the array itself: R.entity.components stops
+-- at 256 and returned nil for every hero.
+local PART_SCAN_MAX     = 8192
 local _parts = { entity = nil, by_name = {} }
 
 local function _part_name(c)
@@ -1511,8 +1515,14 @@ function R.entity.part(name)
     -- rebuilt at the same address, and a stale slot then names something else.
     if c == nil or (c and _part_name(c) ~= name) then
         c = false
-        for _, e in ipairs(R.entity.components(ent) or {}) do
-            if _part_name(e.ptr) == name then c = e.ptr; break end
+        local arr = I.read_u64(ent + ENTITY_CPNT_ARRAY_OFF)
+        local n = I.read_u32(ent + ENTITY_CPNT_COUNT_OFF)
+        if not arr or not _ptr_plausible(arr) or not n or n == 0 or n > PART_SCAN_MAX then
+            return nil
+        end
+        for i = 0, n - 1 do
+            local e = I.read_u64(arr + i * 8)
+            if e and _ptr_plausible(e) and _part_name(e) == name then c = e; break end
         end
         _parts.by_name[name] = c
     end
