@@ -1024,6 +1024,15 @@ def _set_duration(ef: EntityFile, slot: str, seconds: float) -> None:
     struct.pack_into("<f", p, pos + 12 + 4 * count, seconds)
 
 
+def _lists(raw: bytes, scope: str, state: str) -> dict[str, list[str]]:
+    """State ``state``'s part lists (``activates``, ``while_active``, ...): the
+    ``[Kind] path`` label of each entry (a part of another file too, as the
+    TRAIT charge's Hero_Common senders are)."""
+    from . import entity_fields as EF
+    return {f.name: [x.text.strip().removeprefix("<- ") for x in f.items]
+            for f in EF.fields(EntityFile(raw, scope).component(state)) if f.kind == "ref[]"}
+
+
 def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict], *,
                    scope: str, seed: str) -> bytes:
     """Each talent's effect, written onto its owned state (``talent_add_stat``):
@@ -1031,11 +1040,64 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
     ``during``/``after`` an ability, ``on`` a game event) and ``actions``
     (``{on, hits}``: each time game event ``on`` fires while the talent is
     owned, area hits as the buttons' are written)."""
+    from . import entity_check as CK
     from . import hero_ability as HA
     from . import talent_add_stat as TA
+    from . import talent_quest as TQ
     from . import talent_writer as TW
     for talent, spec in effects.items():
         try:
+            if spec.get("quest"):
+                # Red's quest; its reward's stats hang off its complete state
+                q = spec["quest"]
+                ef = EntityFile(raw, scope)
+                g = ef.graph()
+                ctl = next(c for c in g.components if c.name == f"Skill Controller {talent}")
+                owned = TA.owned_state(g, ctl, talent).name
+                done = TQ.add_complete_state(ef, hero_common, talent, f"{seed}:{talent}")
+                TQ.quest(ef, hero_common, talent=talent, owned=owned, times=q["times"],
+                         scope=scope, seed=f"{seed}:{talent}", read=CK._corpus_reader)
+                raw = ef.to_bytes()
+                for e in q["add_stats"]:
+                    # written as any stat (its rarity number, its card slot),
+                    # then what it hung on the owned state moves to the same
+                    # list of the complete one: every list, not only what it
+                    # holds (a charge's sender sits in `activates`, and left on
+                    # the owned state it paid out when the talent was picked)
+                    before = _lists(raw, scope, owned)
+                    raw, _added = TA.add_stat(
+                        raw, talent=talent, stat=e["stat"], values=e.get("values"),
+                        percent=e.get("percent", True), seed=f"{seed}:{talent}:reward")
+                    ef = EntityFile(raw, scope)
+                    guid = {r.path.strip(): r.guid for r in ef.component(owned).refs}
+                    for fld, labels in _lists(raw, scope, owned).items():
+                        for i, label in reversed(list(enumerate(labels))):
+                            if label not in before.get(fld, []):
+                                ef.remove_ref(owned, fld, i)
+                                ef.add_external_ref(done, fld, guid[label], label)
+                    raw = ef.to_bytes()
+            if spec.get("proc"):
+                # its hits, on an event state of their own; the source (edit
+                # steps, talent_quest.source_steps) fires the trigger
+                pr = spec["proc"]
+                ef = EntityFile(raw, scope)
+                g = ef.graph()
+                ctl = next(c for c in g.components if c.name == f"Skill Controller {talent}")
+                owned = TA.owned_state(g, ctl, talent).name
+                group = f"Skill {talent}"
+                w = TW.TalentWriter(ef, f"{seed}:{talent}:proc", group)
+                fires = f"Skill {talent} Proc"
+                w.state(fires)
+                todo = HA.parse_hits(pr["hits"], f"talent {talent} proc")
+                # its hits count as no ability's, so no proc or quest hears them
+                for t in HA.hits(ef, hero_common, w, todo, tag=f"{talent} Proc", group=group,
+                                 seed=f"{seed}:{talent}:proc"):
+                    ef.add_ref(fires, "activates", t)
+                HA.statuses(ef, todo, tag=f"{talent} Proc", switch=owned,
+                            seed=f"{seed}:{talent}:proc")
+                TQ.proc_trigger(ef, talent=talent, owned=owned, fires=fires,
+                                cooldown=pr["cooldown"], seed=f"{seed}:{talent}")
+                raw = ef.to_bytes()
             for e in spec.get("add_stats") or []:
                 raw, _added = TA.add_stat(
                     raw, talent=talent, stat=e["stat"], values=e.get("values"),
@@ -1065,7 +1127,8 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                             switch=TA.owned_state(g, ctl, talent).name,
                             seed=f"{seed}:{talent}:action{n}")
                 raw = ef.to_bytes()
-        except (TA.AddStatError, HA.AbilityError, EntityEditError, KeyError) as e:
+        except (TA.AddStatError, HA.AbilityError, TQ.QuestError, EntityEditError,
+                KeyError) as e:
             raise FrameError(f"talent {talent!r}: {e}") from e
     return raw
 

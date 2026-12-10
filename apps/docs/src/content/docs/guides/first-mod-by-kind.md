@@ -1896,6 +1896,47 @@ A talent's `actions` take the same: `{ on = "special", hits = [...], steps =
 owned, its hits counting as that ability's damage. Unproven in game
 (2026-11-07).
 
+#### Quest and proc talents
+
+A talent's `quest` counts something while the talent is owned. When the count
+reaches `times`, the quest is complete and its reward's stats apply from then
+on. The card shows the count (`show_counter` defaults to true). Each count
+plays the shared quest feedback, and so does completing the quest. The quest is
+Red's, the shape Blood Wolf builds by hand.
+
+```toml
+[[content.frame.talents]]
+name        = "Power Hunger"
+description = "• Quest: kill #12@ enemies with #POWER@ or #Bleed@\n• Reward: &+{0}%~ #MAX HEALTH@"
+quest = { count = "kill", by = ["power", "bleed"], times = 12, reward = { add_stats = [
+  { stat = "Max health", values = [0.08, 0.12, 0.16, 0.20] } ] } }
+```
+
+A talent's `proc` lands hits each time the hero's hits land or kill, while
+the talent is owned. `cooldown` makes it fire at most once every that many
+seconds. Its own hits count as no ability's damage, so they never fire a
+proc or count toward a quest.
+
+```toml
+[[content.frame.talents]]
+name = "Attack Echo"
+proc = { on = "hit", by = "attack", cooldown = 3, hits = [ { at = 0.1, radius = 2, damage = 50 } ] }
+```
+
+- `count` (quest) and `on` (proc) are `"hit"` (once for each enemy a hit
+  lands on) or `"kill"`.
+- `by` is whose hits count: a button (`attack`, `power`, `special`,
+  `defense`, `trait`, `ultimate`, `dash`), `bleed` for Bleed's damage over
+  time, or a list of them. Left out, every button counts. A button's hits are
+  the ones its own records deal, by the ability they count as. Hits from
+  entities the hero spawns (projectiles, summons) are not heard yet.
+- A quest's reward takes `add_stats` with `stat`, `values` and `percent`.
+  The reward is always on once the quest is done, so `during`, `after` and
+  `on` are refused there.
+- A proc rolls no chance yet.
+
+Both are unproven in game (2026-12-09).
+
 Its pictures are its own when you give a PNG from the mod; anything left out
 shows the rig's. A value with `\` still names a picture the game ships.
 

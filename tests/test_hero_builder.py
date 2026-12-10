@@ -239,6 +239,8 @@ def test_the_schema_is_the_engines_own():
     s = HB.schema()
     assert set(s["keys"]["button"]) >= {"hold", "charges", "buffs", "combo", "steps", "icon"}
     assert "variant" not in s["keys"]["button"]
+    assert {"quest", "proc"} <= set(s["keys"]["talent"])
+    assert s["enums"]["quest_by"][-1] == "bleed"
     assert s["slots"] == list(HA.CONTROLLERS) and "Hero_Kintaro" in s["rigs"]
     assert s["combo"] == {"min": HA.COMBO_STEPS}
     assert "Invulnerable" in s["enums"]["stat"] and "Crit chance basic" in s["enums"]["stat"]
@@ -360,4 +362,26 @@ def test_the_check_validates_resources_hit_gains_and_hooks(mods):
     nyx["frame"]["abilities"]["attack"]["combo"][0]["hits"][0]["gain"] = {"Energy": 1}
     nyx["frame"]["talents"][0]["actions"][0]["hits"][0]["gain"] = {"Energy": 1}
     nyx["frame"]["hooks"] = [{"when": "State Power Ability", "steps": [{"wait": 0.2}]}]
+    assert HB.problems(nyx, mods / "m") == []
+
+
+def test_the_check_reads_quest_and_proc_talents(mods):
+    """`quest` / `proc` (#627): the check names what the build would refuse,
+    the schema offers both (test_the_schema_is_the_engines_own)."""
+    nyx = _block(mods)
+    nyx["frame"]["talents"] = [
+        {"name": "Power Hunger", "quest": {"count": "kill", "by": "nope", "times": 5}},
+        {"name": "Attack Echo", "proc": {"on": "hit", "cooldown": 3}},
+        {"name": "Attack Late", "quest": {"count": "kill", "times": 5, "reward": {
+            "add_stats": [{"stat": "Max health", "values": 0.1, "seconds": 3}]}}}]
+    got = "\n".join(HB.problems(nyx, mods / "m"))
+    assert "frame.talents[0].quest.by is one of" in got
+    assert "frame.talents[1].proc needs hits" in got
+    assert "always on once the quest is done; no seconds" in got
+    nyx["frame"]["talents"] = [
+        {"name": "Power Hunger", "quest": {"count": "kill", "by": ["power", "bleed"], "times": 5,
+                                           "reward": {"add_stats": [{"stat": "Max health",
+                                                                     "values": 0.1}]}}},
+        {"name": "Attack Echo", "proc": {"on": "hit", "by": "attack", "cooldown": 3,
+                                         "hits": [{"at": 0.1, "radius": 2}]}}]
     assert HB.problems(nyx, mods / "m") == []
