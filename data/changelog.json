@@ -1,6 +1,16 @@
 {
-  "generated": "2026-12-08",
+  "generated": "2026-12-10",
   "entries": [
+    {
+      "version": "",
+      "date": "2026-12-10",
+      "summary": "Mods can show a bar on the in-run HUD and fill a frame hero's own resource gauge.",
+      "highlights": [
+        "Mods can show a gauge on the in-run HUD.",
+        "A frame hero's resource gauge under the life bar now fills."
+      ],
+      "loader_version": 69
+    },
     {
       "version": "",
       "date": "2026-12-08",
@@ -513,15 +523,6 @@
         "Paid DLC heroes can't be cloned or have their art borrowed, and the save editor no longer changes outfit or achievement locks.",
         "Example mods moved to examples/; ExampleSeedPin now uses the SDK instead of raw addresses.",
         "New contributing guide, security policy and bug report form."
-      ],
-      "loader_version": 53
-    },
-    {
-      "version": "",
-      "date": "2026-11-09",
-      "summary": "Paid content stays paid: the hero-unlock helper no longer opens the DLC ownership gate, and the skin filter only shows outfit packs the loader itself created.",
-      "highlights": [
-        "Paid content stays paid: the hero-unlock helper no longer opens the DLC ownership gate, and the skin filter only shows outfit packs the loader itself created."
       ],
       "loader_version": 53
     }
