@@ -324,6 +324,25 @@ def test_a_hit_can_stun_knock_back_stagger_and_apply_a_status():
 
 
 @needs_corpus
+def test_a_hit_with_negative_knockback_pulls_enemies_in():
+    """A negative ``knockback`` is written as-is to the damage record's
+    ``value_4``, the field Piper's inverted pushback feeds while Implosive is on."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    ef = _hero("Hero_T")
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "hits": [{"at": 0.35, "radius": 3.5, "damage": 150, "knockback": -40}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+    dmg = {x.name: x.text for x in EF.fields(g["Power Ability Hit 1 Damage"])}
+    assert dmg["value_4"] == "f32 -40"
+    with pytest.raises(HA.AbilityError, match="knockback"):
+        HA.parse_hits([{"at": 0.1, "knockback": -250}], "x")
+
+
+@needs_corpus
 def test_a_hit_bleeds_for_a_damage_of_its_own():
     """#626: ``bleed = 30`` on a button hit is a Bleed whose amount reads the
     hero's Level Damage x 0.3 and that lasts 5 s. The hit is the hero's own, so
