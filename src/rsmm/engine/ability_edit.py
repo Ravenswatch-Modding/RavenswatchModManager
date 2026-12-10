@@ -300,6 +300,7 @@ def _read(ef: EntityFile, step: dict) -> None:
     acc = step.get("accessor")
     if not part or not step.get("to") or not isinstance(acc, int) or isinstance(acc, bool):
         raise AbilityEditError("read = 'Part.value_N', to = <part>, accessor = <int>")
+    fld = EF.canonical(ef.component(part).cls, fld)
     values = [x.name for x in EF.fields(ef.component(part)) if x.kind == "value"]
     if fld not in values:
         raise AbilityEditError(f"read: {part!r} has no value field {fld!r} ({', '.join(values)})")
@@ -333,6 +334,7 @@ def _label_format(ef: EntityFile, step: dict, read, seed: str) -> None:
     # "Part.value_N": any text slot reads the format (a trait description)
     part, _, fld = label.rpartition(".")
     slot = None
+    fld = EF.canonical(next((c.cls for c in ef.graph().components if c.name == part), ""), fld)
     if part and fld.startswith("value_"):
         values = [x.name for x in EF.fields(ef.component(part)) if x.kind == "value"]
         if fld not in values:
@@ -562,6 +564,25 @@ def _lend(ef: EntityFile, step: dict, seed: str, read) -> None:
         raise AbilityEditError(str(e)) from e
 
 
+#: ``Part.value_N -> name``: positional fields the steps named that have a
+#: readable name (``entity_fields.ALIASES``). The apply writes them beside the
+#: mod for ``rsmm lint`` to suggest; a step needs its part's class to know, so
+#: only a build can tell.
+HINTS: set[str] = set()
+
+
+def _hint(ef: EntityFile, spec) -> None:
+    from . import entity_fields as EF
+    if not isinstance(spec, str):
+        return
+    part, _, fld = spec.rpartition(".")
+    base = fld.partition("[")[0]
+    cls = next((c.cls for c in ef.graph().components if c.name == part), "") if part else ""
+    alias = EF.readable(cls, base)
+    if alias != base:
+        HINTS.add(f"{part}.{base} -> {alias}")
+
+
 def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
           read=None, aliases: dict[bytes, str] | None = None,
           refs: dict[str, str] | None = None,
@@ -616,6 +637,7 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
         op = ops[0]
         try:
             ef = member(step)
+            _hint(ef, step[op])
             if op == "clone":
                 _clone(ef, step, f"{seed}:{n}", read)
             elif op == "add_subobject":
@@ -809,7 +831,7 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
 def _link_index(ef: EntityFile, part: str, field: str, to: str) -> int:
     """The position in ``part``'s reference list ``field`` of the link to ``to``."""
     from . import entity_fields as EF
-    f = next((x for x in EF.fields(ef.component(part)) if x.name == field), None)
+    f = EF.named(ef.component(part), field)
     if f is None or f.kind != "ref[]":
         raise AbilityEditError(f"{part!r} has no reference list {field!r}")
     hits = [i for i, x in enumerate(f.items)
@@ -1122,7 +1144,7 @@ def _list_entry(ef: EntityFile, spec: str, what: str) -> tuple[str, str, int | N
 def _list_ids(ef: EntityFile, part: str, fld: str) -> list[int]:
     from . import entity_fields as EF
     c = ef.component(part)
-    f = next((x for x in EF.fields(c) if x.name == fld), None)
+    f = EF.named(c, fld)
     if f is None:
         raise AbilityEditError(f"{part!r} has no field {fld!r}")
     pad, tail = id_list_bounds(c, f)
