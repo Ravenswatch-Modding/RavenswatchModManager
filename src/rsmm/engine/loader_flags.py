@@ -86,6 +86,13 @@ LOADER_FLAGS: list[dict[str, Any]] = [
         "safe": True,
     },
     {
+        "name": "RSMM_DISABLE_UI_HUD",
+        "label": "Disable mod HUD gauges",
+        "description": "Turn off R.ui.hud: the gauges mods draw on the in-run "
+                       "HUD stop drawing.",
+        "safe": True,
+    },
+    {
         "name": "RSMM_ENABLE_HERO_CAPTURE",
         "label": "Hero capture",
         "description": "Find your hero in memory so mods can read and change "

@@ -313,6 +313,12 @@ def lint_one(entry: Path, *, translations: bool = False) -> tuple[int, int]:
     # raw assets/ overrides a declarative block could replace
     warns += _lint_patchable(entry.name, entry)
 
+    # hand-built edits a frame hero key replaces: a pointer, not a warning
+    from rsmm.cli.cmd_suggest import scan as _suggest_scan
+    if n_sug := len({m[:2] for r in _suggest_scan(entry) for m in r.matches}):
+        print(f"  {_ST.dim('[INFO]')} {mod_s}: {n_sug} hand-built line(s) match a shorter key; "
+              f"see {_ST.accent('rsmm suggest ' + entry.name)}")
+
     # [[patch]] blocks. Everything that makes a patch do nothing is an ERROR:
     # merge skips an unknown name, a field the value does not have, or a
     # non-number, and the mod installs looking fine.
@@ -391,6 +397,7 @@ def lint_one(entry: Path, *, translations: bool = False) -> tuple[int, int]:
     errs += ce
     warns += cw
     errs += _lint_poi_components(entry.name, entry, t.get("content", []) or [])
+    warns += _lint_field_names(entry)
 
     # stray discovery scripts — a mod ships data, not code
     se, sw = _lint_stray_scripts(entry.name, entry)
@@ -766,6 +773,23 @@ def _lint_ability_edits(mod_s: str, where: str, kind: str, block: dict) -> tuple
             errs += 1
         warns += _lint_numbered_runs(mod_s, f"{where}.{path}", steps)
     return errs, warns
+
+
+def _lint_field_names(entry: Path) -> int:
+    """Edits that name a positional field (``value_28``) with a readable name
+    (``damage``). Only a build knows each part's class, so this reads what
+    the last ``rsmm apply`` noted in ``.rsmm_fields.json``."""
+    try:
+        hints = json.loads((entry / ".rsmm_fields.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    if not isinstance(hints, list) or not hints:
+        return 0
+    shown = ", ".join(str(h) for h in hints[:6])
+    more = f" and {len(hints) - 6} more" if len(hints) > 6 else ""
+    print(f"  {_T_WARN} {_ST.bold(entry.name)}: {len(hints)} field(s) have a readable name: "
+          f"{shown}{more} {_ST.dim('(the positional names keep working)')}")
+    return 1
 
 
 def _lint_content(modname: str, blocks: list[dict],

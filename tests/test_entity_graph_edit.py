@@ -385,3 +385,25 @@ def test_accessors_know_an_override_part_by_the_guid_it_overrides():
     for c in overrides:
         assert acc.cls_of[c.override.guid] == c.cls
         assert acc.value_type(c.override.guid) == acc.value_type(c.guid)
+
+
+@needs_red
+def test_a_prepended_selector_entry_keeps_its_siblings_switch_mode():
+    """An entry's last byte: 1 = picked again when a condition changes, 0 =
+    kept until its target signals. Every shipped controller selector entry
+    is 1; a 0 there kept the button on the first stance it picked (RW Mod
+    Studio, 2026-12-08). Clip selectors are mostly 0 and stay that way."""
+    from rsmm.engine import cooked
+
+    def first_mode(ef, sel):
+        c = ef.component(sel)
+        _c, f, at = ef._field(sel, "bytes_1")
+        p = bytes(ef.objects[c.index - 1])
+        end = cooked._find_section_end(p, at + f.offset + 4 + len(EE._B))
+        return p[end - len(EE._E) - 1]
+
+    ef = _red()
+    for sel, mode in (("Other Move Selector", 1), ("Wolf Basic Attack Clip Selector 2", 0)):
+        assert first_mode(ef, sel) == mode
+        ef.prepend_selector_entry(sel, "Wolf Basic Attack Clip 1", "Skill Basic Cleave")
+        assert first_mode(ef, sel) == mode

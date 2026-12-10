@@ -91,6 +91,7 @@ docs/_re/project/
 !.claude/skills/
 .rsmm_emitted.json
 .rsmm_emit_cache.json
+.rsmm_fields.json
 .vercel
 .env*
 data/.symbol_remap.json
