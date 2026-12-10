@@ -445,10 +445,31 @@ def _substitute_index(value, index: int, where: str):
     return value
 
 
-def expand_numbered_steps(steps: list[dict]) -> list[dict]:
-    """Expand `each` before numbering edits, just as if they were written out."""
-    expanded = []
+def _expand_entities(steps: list[dict]) -> list[dict]:
+    """One step per name in `entities`, as if written once per entity: the
+    same fix on several of a hero's own entities is written once (#629)."""
+    out = []
     for position, step in enumerate(steps, 1):
+        if not isinstance(step, dict) or "entities" not in step:
+            out.append(step)
+            continue
+        names = step["entities"]
+        if "entity" in step:
+            raise AbilityEditError(f"ability step {position}: use entity or entities, not both")
+        if (not isinstance(names, list) or not names
+                or not all(isinstance(n, str) and n for n in names)):
+            raise AbilityEditError(f"ability step {position}: entities needs a list of "
+                                   "entity names")
+        rest = {k: v for k, v in step.items() if k != "entities"}
+        out.extend({**rest, "entity": n} for n in names)
+    return out
+
+
+def expand_numbered_steps(steps: list[dict]) -> list[dict]:
+    """Expand `entities` and `each` before numbering edits, just as if they
+    were written out."""
+    expanded = []
+    for position, step in enumerate(_expand_entities(steps), 1):
         if not isinstance(step, dict) or "each" not in step:
             expanded.append(step)
             continue
