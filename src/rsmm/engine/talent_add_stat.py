@@ -183,7 +183,7 @@ def charges_heard() -> frozenset[int]:
 #: A TRAIT charge is not a stat: the counter behind TRAIT's max charges is
 #: raised by one event and lowered by the other. A talent's owned state fires
 #: the first as it switches on and the second as it switches off (the list a
-#: state fires on exit is `disables_while_active?`), as Snow Queen's Trait
+#: state fires on exit is `on_exit_activate`), as Snow Queen's Trait
 #: Charge and Merlin's completed Trait Quest do: one charge each.
 _TRAIT_CHARGE = "Ability_Charge_Trait"
 #: Pseudo-stats that are not stats but a state of Character_Common every
@@ -591,7 +591,7 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     is next used: "within N s after DEFENSE, your next ATTACK ...". When that
     ability's state ENDS, a second restart event switches the window off, so
     the bonus covers that whole use and is gone after it. The list a state fires
-    on exit is ``disables_while_active?`` (named before this was known):
+    on exit is ``on_exit_activate`` (named before this was known):
     DEFENSE's "Just Exit Timer", the dash's "Exit Event Sender" and Romeo's Love
     Shield cooldown, which starts as the shield ends, all sit there (survey
     2026-10-08).
@@ -776,7 +776,7 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
                 # A restart event that only switches the window off, fired as
                 # `next`'s ability ends.
                 w.state(new_consume, deactivates=[win])
-                ef.add_ref(used_up.name, "disables_while_active?", new_consume)
+                ef.add_ref(used_up.name, "on_exit_activate", new_consume)
             fires, fires_name = restart, new_restart
             if cooldown is not None:
                 fires_name = _add_limiter(w, owned=state.name, restart=restart,
@@ -831,7 +831,7 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
                 raise AddStatError("Hero_Common no longer has the TRAIT charge events")
             (inc, inc_label), (dec, dec_label) = senders
             ef.add_external_ref(state.name, "activates", inc, inc_label)
-            ef.add_external_ref(state.name, "disables_while_active?", dec, dec_label)
+            ef.add_external_ref(state.name, "on_exit_activate", dec, dec_label)
             new_mod = ""
         elif key == _ANY_DEBUFF_DAMAGE:
             # The general "Increase damage for each debuff" is read and then

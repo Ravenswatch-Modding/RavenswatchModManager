@@ -2,9 +2,9 @@ name: CI
 
 on:
   # feat/additive-heroes is the pre-release branch for the Additive heroes
-  # milestone, and feat/additive-heroes-p2 its Phase 2 branch: their pieces
-  # merge there and are play-tested before they merge into main, so PRs into
-  # them need the same `ci ok` gate as main (both branches require it).
+  # milestone, and feat/additive-heroes-p2 holds its Phase 2 work. Pieces
+  # merge there and are play-tested before moving up, so PRs into either
+  # need the same `ci ok` gate as main.
   push:
     branches: [main, feat/additive-heroes, feat/additive-heroes-p2]
   pull_request:

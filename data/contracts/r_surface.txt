@@ -223,6 +223,7 @@ R.entity.hp
 R.entity.hp_frac
 R.entity.invalidate_capture
 R.entity.max_hp
+R.entity.part
 R.entity.ready
 R.entity.send
 R.entity.value
@@ -2042,6 +2043,9 @@ R.ui.any
 R.ui.arm
 R.ui.book
 R.ui.count
+R.ui.hud
+R.ui.hud.available
+R.ui.hud.gauge
 R.ui.is_open
 R.ui.menus
 R.ui.menus.available

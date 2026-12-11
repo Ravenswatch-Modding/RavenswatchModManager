@@ -91,7 +91,9 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  +{t.offset:<5} {t.kind:7} {t.text}")
                 continue
             for f in EF.fields(c):
-                print(f"  {f.name:<24} {f.kind:7} {f.text}")
+                r = EF.readable(c.cls, f.name)
+                name = f"{r} ({f.name})" if r != f.name else f.name
+                print(f"  {name:<28} {f.kind:7} {f.text}")
         return 0
 
     for flag in (args.group, args.closure):

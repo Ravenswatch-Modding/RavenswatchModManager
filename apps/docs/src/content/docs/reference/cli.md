@@ -453,6 +453,30 @@ Every shipped hero button a hero written from scratch can lend whole with
 A button's clips are what `clips` swaps and its numbers are what `values`
 sets.
 
+### `rsmm suggest <id>`
+
+Points at hand-built edits in a mod's manifest that a shorter frame hero key
+covers, with the line numbers. It only prints and never changes the manifest.
+`rsmm lint` says how many lines match.
+
+```sh
+./rsmm suggest BloodWolf           # each pattern, its key and its lines
+./rsmm suggest BloodWolf --json    # the same, for a script
+```
+
+| Pattern | Key |
+|---|---|
+| A debuff copied onto a hit (`add_subobject` / `replace_subobject` on `bytes_36`, a cloned `Remote Damage Owner` or bleed modifier) | a status on a hit ([#626](https://github.com/Ravenswatch-Modding/RavenswatchModManager/issues/626)) |
+| A cloned quest counter, tester or state | `quest` ([#627](https://github.com/Ravenswatch-Modding/RavenswatchModManager/issues/627)) |
+| A cloned cooldown timer | `proc` ([#627](https://github.com/Ravenswatch-Modding/RavenswatchModManager/issues/627)) |
+| The same edit on several of the hero's own entities | one shared edit ([#629](https://github.com/Ravenswatch-Modding/RavenswatchModManager/issues/629)) |
+| `value_N`, `ref_N`, `bytes_N`, `obj_N`, `accessor = N` | the field's readable name ([#628](https://github.com/Ravenswatch-Modding/RavenswatchModManager/issues/628)) |
+
+A pattern is pointed at only when the build has its key. The frame hero keys
+are on the Additive heroes branch first, so on `main` only the readable field
+names show until they land. Each row links to its issue until the key ships,
+then to its docs section. An edit written over several lines is not read.
+
 ### Numeric values and texture swaps
 
 There is no dedicated command for these. A mod declares them as `[[patch]]`

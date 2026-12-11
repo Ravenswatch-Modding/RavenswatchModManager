@@ -1300,9 +1300,23 @@ def emit_content_blocks(mods: list[Mod], game_dir: Path | None = None) -> int:
         from rsmm.engine.cook_memo import _Capture
         cap = _Capture()
         logging.getLogger("rsmm").addHandler(cap)
+        from rsmm.engine import ability_edit as _AE
+        _AE.HINTS.clear()
         try:
             written = cr.emit(out_dir)
             total += len(written)
+            # Positional field names with a readable one, for `rsmm lint`:
+            # only those the mod's own files spell (steps RSMM writes for a
+            # kit or a building block are not the author's to rename). A kept
+            # emit keeps the file from the run that wrote it.
+            try:
+                own = "".join(p.read_text(encoding="utf-8", errors="replace")
+                              for p in m.root.rglob("*.toml"))
+                hints = sorted(h for h in _AE.HINTS if h.split(" -> ")[0] in own)
+                (m.root / ".rsmm_fields.json").write_text(
+                    json.dumps(hints, indent=2), encoding="utf-8")
+            except OSError:
+                pass
             new_rel = sorted(
                 str(p.relative_to(out_dir).as_posix()) for p in written
                 if out_dir in p.parents
