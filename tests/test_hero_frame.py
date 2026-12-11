@@ -403,6 +403,53 @@ def test_a_hit_interval_needs_a_lifetime_and_stays_in_range():
 
 
 @needs_corpus
+def test_a_hit_sets_the_push_direction_falloff_and_duration_even_at_zero():
+    """The four push keys write value_6, value_7, value_8 and value_5 whenever
+    given (0 included); a hit that omits them leaves the donor's 0 and builds the
+    same bytes as before."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+
+    def damage(hit):
+        ef = _hero("Hero_T")
+        ab = HA.Ability.parse("power", {
+            "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+            "duration": 0.9, "hits": [hit]})
+        HA.build(ef, HF.common(_read), ab, seed="t")
+        g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+        return ef.to_bytes(), {x.name: x.text for x in EF.fields(g["Power Ability Hit 1 Damage"])}
+
+    plain = {"at": 0.35, "radius": 3.5, "damage": 150}
+    base_bytes, base = damage(plain)
+    assert [base[k] for k in ("value_5", "value_6", "value_7", "value_8")] == ["f32 0"] * 4
+    omitted_bytes, _ = damage(dict(plain))
+    assert omitted_bytes == base_bytes
+    _, given = damage({**plain, "pushback_direction_mix": 1, "full_force_distance": 1.5,
+                       "zero_force_distance": 6, "pushback_duration": 0.2})
+    assert given["value_6"] == "f32 1"
+    assert given["value_7"] == "f32 1.5"
+    assert given["value_8"] == "f32 6"
+    assert given["value_5"] == "f32 0.2"
+    _, neg = damage({**plain, "pushback_direction_mix": -1})
+    assert neg["value_6"] == "f32 -1"
+    _, zero = damage({**plain, "pushback_direction_mix": 0, "pushback_duration": 0})
+    assert zero["value_6"] == "f32 0" and zero["value_5"] == "f32 0"
+
+
+def test_a_hit_push_key_outside_its_range_is_refused():
+    from rsmm.engine import hero_ability as HA
+    for key, bad in (("pushback_direction_mix", 1.5), ("pushback_direction_mix", -2),
+                     ("full_force_distance", -1), ("zero_force_distance", 31),
+                     ("pushback_duration", 1.5), ("pushback_duration", True)):
+        with pytest.raises(HA.AbilityError, match=key):
+            HA.parse_hits([{"at": 0.1, key: bad}], "x")
+    assert HA.parse_hits([{"at": 0.1}], "x")[0].push == {}
+    assert HA.parse_hits([{"at": 0.1, "pushback_duration": 0}], "x")[0].push == {
+        "pushback_duration": 0.0}
+
+
+@needs_corpus
 def test_a_hit_bleeds_for_a_damage_of_its_own():
     """#626: ``bleed = 30`` on a button hit is a Bleed whose amount reads the
     hero's Level Damage x 0.3 and that lasts 5 s. The hit is the hero's own, so
@@ -1552,3 +1599,17 @@ def test_add_talent_and_fill_ultimate_populate_ability_tags_obj_11():
     assert tags_of(c_u1) == []
     assert tags_of(c_up) == [5]
     ef.to_bytes()
+
+
+@needs_corpus
+def test_a_hit_after_the_button_ends_is_warned_about(caplog):
+    """A state's timers run only while it is on, so a hit timed past the
+    button's end never lands: the build says so (a warning for one release,
+    then a refusal)."""
+    from rsmm.engine import hero_ability as HA
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "hits": [{"at": 1.2, "radius": 3, "damage": 100}]})
+    with caplog.at_level("WARNING", logger="rsmm"):
+        HA.build(_hero("Hero_T"), HF.common(_read), ab, seed="t")
+    assert "at 1.2 s comes after the button ends" in caplog.text

@@ -87,6 +87,22 @@ const char* ui_state_page();
 
 // "menu" / "book" / "modal" / "loading" / "page" / "root" / "cinematic"; nullptr when out of range.
 const char* ui_kind_name(UiKind kind);
+
+// ---- part trace (R.trace) --------------------------------------------------
+// The same two runners report when a WATCHED component's active bit changes:
+// a state or event switching on or off. Off until a pointer is watched; while
+// on, each runner call costs one locked map lookup. The buffer is drained by
+// Lua on its tick, so no Lua runs inside an activation.
+struct UiTraceEvent {
+    std::uintptr_t ptr;
+    bool on;             // active after the change
+    std::uint64_t ms;    // GetTickCount64 when the runner returned
+};
+// Watch `ptr` (arming the runners first). false + why when they can't be armed.
+bool ui_trace_watch(std::uintptr_t ptr, std::string* why = nullptr);
+void ui_trace_clear();   // forget every watch and queued event; trace off
+// Queued changes, oldest first; `dropped` = changes lost to a full buffer.
+std::vector<UiTraceEvent> ui_trace_take(std::size_t* dropped);
 // Inverse of ui_kind_name; false for an unknown name.
 bool ui_kind_from_name(const char* name, UiKind* out);
 

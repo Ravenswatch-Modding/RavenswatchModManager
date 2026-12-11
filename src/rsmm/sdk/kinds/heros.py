@@ -1302,6 +1302,12 @@ def _build_talents(specs: dict, b, hid: str, mod_id: str):
 #: text is appended to.
 _SCRATCH_FOLDER, _SCRATCH_BANK = "Hero_Common", "Common~GAM.xls"
 _SCRATCH_SORT = 14000
+#: Button keys this kind takes off a frame button before the ability parser
+#: sees it (steps become a hook, name / description card keys, icons art),
+#: so every button takes them, a ``template`` button too. ``rsmm lint`` checks
+#: template buttons against ``HA.TEMPLATE_KEYS`` plus these. Not ``add_stats``:
+#: it needs ``passive = true``, which a template button cannot set.
+BUTTON_SDK_KEYS = frozenset({"steps", "name", "description", "icon", "icon_disabled"})
 _SCRATCH_FIELDS = frozenset({"rig", "mesh", "material", "albedo", "materials", "slots",
                              "abilities", "level_up", "ultimates", "weapon",
                              "talents", "sort", "portrait", "animations", "model",
@@ -3132,32 +3138,59 @@ def _frame_family(frame: dict, b, R, H, app: str, herodef: bytes, hero_alias: by
     return out
 
 
+def _preload_index() -> tuple[list[str], dict[str, int]]:
+    """Every shipped preload cache, in the order `_borrow_closure` takes them,
+    and for each resource a cache line names, the index of the first cache that
+    names it. One sweep of ~11k caches, kept on disk: a hero build re-read
+    them all for each borrow (~8 s of a cold build, 2026-12-10)."""
+    from ...engine import corpus, corpus_cache
+    doc = corpus_cache.load_or_build("preload_index", corpus.root(), _preload_sweep,
+                                     code=(sys.modules[__name__], RC, corpus))
+    return doc["caches"], doc["first"]
+
+
+def _preload_sweep() -> dict:
+    """:func:`_preload_index`, uncached."""
+    import itertools
+
+    from ...engine import corpus
+    caches: list[str] = []
+    first: dict[str, int] = {}
+    # Definitions first; then entities, whose caches are the only ones naming
+    # some art (a skin's full-resolution material: a herodef lists _LowRes).
+    for def_rel in itertools.chain(corpus.rels("Definitions/", ".gen"),
+                                   corpus.rels("EntitySettings/", ".gen")):
+        rel = RC.cache_path_for(def_rel)
+        raw = corpus.read(rel)
+        if raw is None:
+            continue
+        for ln in RC.parse(raw):
+            if ln.count("|") == 2:
+                first.setdefault(ln.split("|")[1], len(caches))
+        caches.append(rel)
+    return {"caches": caches, "first": first}
+
+
+def _preloading_lines(targets: list[str]) -> tuple[list[str], set[str]]:
+    """The lines of the first shipped cache listing each of ``targets``, in
+    cache order, and the targets some cache lists."""
+    from ...engine import corpus
+    caches, first = _preload_index()
+    found = {t for t in targets if t in first}
+    lines: list[str] = []
+    for i in sorted({first[t] for t in found}):
+        lines.extend(RC.parse(corpus.read(caches[i]) or b""))
+    return lines, found
+
+
 def _borrow_closure(targets: list[str], out_dir: Path, hid: str) -> list[str]:
     """Cache lines for ``targets`` and everything they reach, taken from the
     shipped caches that already preload them (the way `poi` swaps do it)."""
     if not targets:
         return []
     _refuse_paid(hid, targets)
-    from ...engine import corpus
     from .poi import _reachable
-    lines: list[str] = []
-    found: set[str] = set()
-    # Definitions first; then entities, whose caches are the only ones naming
-    # some art (a skin's full-resolution material: a herodef lists _LowRes).
-    import itertools
-    for def_rel in itertools.chain(corpus.rels("Definitions/", ".gen"),
-                                   corpus.rels("EntitySettings/", ".gen")):
-        raw = corpus.read(RC.cache_path_for(def_rel))
-        if raw is None:
-            continue
-        cache = RC.parse(raw)
-        refs = {ln.split("|")[1] for ln in cache if ln.count("|") == 2}
-        hit = [t for t in targets if t in refs and t not in found]
-        if hit:
-            found.update(hit)
-            lines.extend(cache)
-        if found == set(targets):
-            break
+    lines, found = _preloading_lines(targets)
     missing = sorted(set(targets) - found)
     if missing:
         raise ContentError(f"{hid}: no shipped preload cache lists "

@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "generated": "2026-12-10T17:21:32+00:00",
+  "generated": "2026-12-11T08:07:28+00:00",
   "game_exe_sha256": "e04db5c457dd301016e2f22d18bd780b368ae9e3a34653fa363457b42dd17a68",
   "game_exe_size": 22531144,
-  "pattern_count": 65535,
-  "patterns_sha256": "ea757e744d80006e562b93760ce7071b6e080b87a58c8d57f2ba92d7bccdb271"
+  "pattern_count": 65536,
+  "patterns_sha256": "beb20a2a7f6f81c79da4ce6afbac84b8bf463eb357b01a5b806bf333cefc7898"
 }

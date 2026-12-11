@@ -25,7 +25,7 @@ corpus (survives game updates); **va** = base-relative absolute (data globals);
 Functions tagged `callable` have a typed C++ accessor in `engine::` and a Lua
 resolver entry. See [CLAUDE.md] for the workflow.
 
-Total: **514** symbols across 29 categories.
+Total: **515** symbols across 29 categories.
 
 ## analytics
 
@@ -283,6 +283,7 @@ Total: **514** symbols across 29 categories.
 | name | address | status | callable | signature / note |
 |------|---------|--------|----------|------------------|
 | `InputActionMap_Add` | `0x140471260` | ✅ ok | ✔ | ActionEntry*(void* map, const oCString* name, const u32 keyboard[4], const u32 pad[4]) |
+| `InputAction_Update` | `0x140681300` | ✅ ok |  | void(void* action, const void* frameTime) |
 | `Input_Poll` | `0x14067e400` | ✅ ok |  | void(void* inputManager, const void* frameTime) |
 | `g_CursorLockCentre` | `0x141474d00` | 📍 va |  | [2026-11-19: relocated 0x14146d9c0 -> 0x141474d00 for the 2026-11-17 patch (2a88a3bd564… |
 | `g_CursorLockFlag` | `0x14146eea7` | 📍 va |  | [2026-11-19: relocated 0x141467b67 -> 0x14146eea7 for the 2026-11-17 patch (2a88a3bd564… |
