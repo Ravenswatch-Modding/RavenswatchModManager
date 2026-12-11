@@ -10,6 +10,7 @@ Usage:
   rsmm update-loader            # check + install if the remote is newer
   rsmm update-loader --check    # report only, never write
   rsmm update-loader --json     # machine-readable output (desktop bridge)
+  rsmm update-loader --channel pre   # test the pre-release build for breaking SDK changes
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import json
 import sys
 from pathlib import Path
 
-from rsmm.engine.loader_update import LoaderUpdateError, apply_update, check
+from rsmm.engine.loader_update import CHANNELS, LoaderUpdateError, apply_update, check
 
 
 def _emit_json(state: dict) -> None:
@@ -65,6 +66,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="report status only, do not install")
     ap.add_argument("--json", action="store_true", dest="as_json",
                     help="print machine-readable JSON")
+    ap.add_argument("--channel", choices=CHANNELS, default="stable",
+                    help="stable (default), or pre: the rolling build from "
+                         "prerelease/breaking, for mod owners testing breaking SDK changes. "
+                         "Applies to this run only")
     ap.add_argument("--game-dir", type=Path, default=None,
                     help="override the game directory")
     args = ap.parse_args(argv)
@@ -82,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     try:
-        state = check(game_dir)
+        state = check(game_dir, args.channel)
         if not args.as_json and state["status"] == "update_available":
             _print_breaking(state)
         if state["status"] == "update_available" and not args.check:
