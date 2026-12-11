@@ -143,6 +143,28 @@ HIT_FIELDS = {"stun": ("value_27", 0.0, 10.0),        # seconds the enemy is stu
               "knockback": ("value_4", -200.0, 200.0),  # pushback strength; < 0 pulls
               "stagger": ("value_31", 0.0, 100.0)}    # stagger power
 
+#: A hit that pulls enemies to a point (``pull_to``). The damage record's
+#: ``displacement_mode`` (bytes_19) 1 moves the enemy to ``pull_target``
+#: (value_18), a vec3 read from a link. Five shipped records use it (read
+#: 2026-12-10): the tentacle's "Attack Grapnel Pull Damage" reads an Entity 3d
+#: Node of its own and the Ogre's "Attack Eat On Catch Hero Damage" one on the
+#: enemy's Entity Node; the hog's reads a plain value, Geppetto's a Spread Pos
+#: and Carmilla's an operation. Only the node pattern can name a point of the
+#: caster, so ``hero`` reads Character_Common's "Entity Node" (the root every
+#: hero inherits, at its origin) through the accessor both node records use.
+#: A hit has no offset, so its centre is the hero: no second target.
+PULL_TARGETS = {"hero": "Character_Common\\Base\\Entity Node"}
+PULL_NODE_ACCESSOR = 0x13324D47      # the 4 bytes before the vec3 in both node records
+#: key -> (field, lowest, highest, default). The range is the span of the five
+#: shipped records' values, the default the tentacle's: pull_max_speed 50-60
+#: (start speed 10 on all five), pull_duration 0.5-1, pull_acceleration 100-200.
+PULL_FIELDS = {"pull_speed": ("value_20", 10.0, 60.0, 50.0),
+               "pull_duration": ("value_21", 0.5, 1.0, 0.6),
+               "pull_acceleration": ("value_22", 100.0, 200.0, 100.0)}
+#: The tentacle's own values for the pull fields no key exposes: start speed,
+#: slow-down distance, snap to the target when the time runs out, deceleration.
+PULL_FIXED = {"value_17": 10.0, "value_23": 2.0, "value_24": True, "value_25": 150.0}
+
 
 @dataclass
 class Hit:
@@ -162,6 +184,10 @@ class Hit:
     arc: float = 0.0          # degrees of a cone ahead of the hero; 0 = all round
     impact: str = ""          # .vfx.ot played ON each enemy hit (default IMPACT_FX)
     gain: dict = field(default_factory=dict)  # resource -> amount per enemy hit (#542)
+    pull_to: str = ""         # PULL_TARGETS: pull enemies to that point; "" = off
+    pull_speed: float = PULL_FIELDS["pull_speed"][3]
+    pull_duration: float = PULL_FIELDS["pull_duration"][3]
+    pull_acceleration: float = PULL_FIELDS["pull_acceleration"][3]
 
 
 #: A range indicator: Kintaro's ultimate target ring (a ground decal, the
@@ -570,6 +596,28 @@ def _timer(w: P.PartWriter, name: str, seconds: float, *, on_end: P.Link = _NONE
         "flag": 0, **tail}, flags=0x1, group=w.group)
 
 
+def _pull(ef: EntityFile, hero_common: EntityFile, damage: str, hit: Hit) -> None:
+    """Switch ``damage`` to pull-to-target (``displacement_mode`` 1) and point
+    ``pull_target`` at ``hit.pull_to``; the pull fields as PULL_FIELDS and
+    PULL_FIXED."""
+    from . import entity_fields as EF
+    want = PULL_TARGETS[hit.pull_to]
+    found = {r.guid: r.path for c in hero_common.graph().components for r in c.refs
+             if r.path.endswith(want)}
+    if len(found) != 1:
+        raise AbilityError(f"pull_to = {hit.pull_to!r}: Hero_Common links {len(found)} parts "
+                           f"named {want}, not one")
+    guid, label = next(iter(found.items()))
+    ef.set_value(damage, "bytes_19", "01000000")
+    for key, (fld, _lo, _hi, _d) in PULL_FIELDS.items():
+        ef.set_value(damage, fld, float(getattr(hit, key)))
+    for fld, v in PULL_FIXED.items():
+        ef.set_value(damage, fld, v)
+    values = [x.name for x in EF.fields(ef.component(damage)) if x.kind == "value"]
+    ef.source_value(damage, values.index("value_18"), want, accessor=PULL_NODE_ACCESSOR,
+                    external=(guid, label))
+
+
 def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hit], *,
          tag: str, group: str, seed: str, kind: str | None = None) -> list[str]:
     """Each of ``todo`` as a timer whose end switches on a hit event (the base's
@@ -615,6 +663,8 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
         for key, (fld, _lo, _hi) in HIT_FIELDS.items():
             if getattr(hit, key):
                 ef.set_value(f"{pre} Damage", fld, float(getattr(hit, key)))
+        if hit.pull_to:
+            _pull(ef, hero_common, f"{pre} Damage", hit)
         _timer(w, f"{pre} Timer", max(hit.at, 0.0), on_end=TW.link_to(ef, f"Event {pre}"))
         timers.append(f"{pre} Timer")
     return timers
@@ -622,7 +672,8 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
 
 _HIT_KEYS = {"at", "radius", "damage", "status", "status_duration", "status_amount",
              "status_damage", "bleed", "fx",
-             "shake", "sound", "arc", "impact", "gain", *HIT_FIELDS}
+             "shake", "sound", "arc", "impact", "gain", "pull_to", *PULL_FIELDS,
+             *HIT_FIELDS}
 #: What every hit plays on each enemy it hits: 53 of 62 shipped ability damage
 #: records link ``ref_32`` to an "Event On ... Character Impact" (an Fx on the
 #: enemy + a light camera shake + a sound); a hit copied from the explosion
@@ -839,6 +890,26 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
                 for v in gain.values()):
             raise AbilityError(f"{what}: hits[{n}].gain = {gain!r}: {{ <resource> = <amount "
                                "per enemy hit, above 0> }")
+        pull_to = h.get("pull_to")
+        if pull_to is not None and (not isinstance(pull_to, str) or pull_to not in PULL_TARGETS):
+            raise AbilityError(f"{what}: hits[{n}].pull_to = {pull_to!r}: one of "
+                               f"{', '.join(PULL_TARGETS)}")
+        if pull_to is None:
+            stray = [k for k in PULL_FIELDS if k in h]
+            if stray:
+                raise AbilityError(f"{what}: hits[{n}].{stray[0]} needs "
+                                   f"pull_to = {' or '.join(repr(t) for t in PULL_TARGETS)}")
+        else:
+            if extra["knockback"]:
+                raise AbilityError(f"{what}: hits[{n}].pull_to can't go with knockback "
+                                   f"= {extra['knockback']}: no shipped source shows both "
+                                   "at work (knockback = 0, or a negative one without pull_to)")
+            extra["pull_to"] = str(pull_to)
+            for key, (_fld, lo, hi, dflt) in PULL_FIELDS.items():
+                v = h.get(key, dflt)
+                if not _is_finite_num(v) or not lo <= float(v) <= hi:
+                    raise AbilityError(f"{what}: hits[{n}].{key} = {v!r}: {lo}..{hi}")
+                extra[key] = float(v)
         extra["gain"] = {str(k): float(v) for k, v in gain.items()}
         out.append(Hit(float(h["at"]), float(h.get("radius", 3.0)),
                        float(h.get("damage", 100.0)), status=status,
