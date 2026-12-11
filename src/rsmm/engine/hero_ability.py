@@ -161,6 +161,8 @@ class Hit:
     arc: float = 0.0          # degrees of a cone ahead of the hero; 0 = all round
     impact: str = ""          # .vfx.ot played ON each enemy hit (default IMPACT_FX)
     gain: dict = field(default_factory=dict)  # resource -> amount per enemy hit (#542)
+    hit_interval: float | None = None  # seconds between hits of a zone that lasts
+    lifetime: float | None = None      # seconds that zone stays active
 
 
 #: A range indicator: Kintaro's ultimate target ring (a ground decal, the
@@ -559,6 +561,15 @@ Ability._parse_template = classmethod(_parse_template)
 STRIKE_KEYS = {"clip", "duration", "after"}
 
 
+#: A hit that repeats (``hit_interval`` + ``lifetime``). Ranges read off the
+#: shipped zones: Melusine's "Skill Ultimate 1 Vortex Tick Delay" is 0.25 s, and
+#: Beowulf's Shockwave "Skill Trail" zone has a 0.25 s ``hit_interval`` with a
+#: "Skill Trail Tick Delay" of 0.5 s and a "Skill Trail Lifetime Timer" of 3 s.
+#: The bounds are wider than those values; no shipped source sets them.
+INTERVAL_RANGE = (0.1, 2.0)
+LIFETIME_RANGE = (0.1, 30.0)
+
+
 def _timer(w: P.PartWriter, name: str, seconds: float, *, on_end: P.Link = _NONE,
            ends: P.Link = _NONE) -> P.Link:
     c = w.ef.cf.classes[w.ci(_TIMER)]
@@ -614,14 +625,38 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
         for key, (fld, _lo, _hi) in HIT_FIELDS.items():
             if getattr(hit, key):
                 ef.set_value(f"{pre} Damage", fld, float(getattr(hit, key)))
+        if hit.hit_interval is not None and hit.lifetime is not None:
+            _lasting(ef, w, pre, hit.hit_interval, hit.lifetime)
         _timer(w, f"{pre} Timer", max(hit.at, 0.0), on_end=TW.link_to(ef, f"Event {pre}"))
         timers.append(f"{pre} Timer")
     return timers
 
 
+def _lasting(ef: EntityFile, w: P.PartWriter, pre: str, interval: float,
+             lifetime: float) -> None:
+    """Make hit ``pre``'s zone attack hit again every ``interval`` seconds for
+    ``lifetime`` seconds. The explosion's event state is one frame long and
+    switches the attack on once (``hit_once`` on). As Beowulf's "Skill Trail"
+    does, the attack (and the Fx, as Melusine's vortex does) now sit in a
+    persistent state's ``while_active``, and a lifetime timer in that same list
+    switches the state off (the timer's ``on_end_deactivate``)."""
+    attack = f"{pre} Attack"
+    ef.set_value(attack, "hit_once", False)
+    ef.set_value(attack, "hit_interval", interval)
+    _drop_ref(ef, f"Event {pre}", "activates", attack)
+    _drop_ref(ef, f"Event {pre}", "activates", f"{pre} Fx")
+    name = f"State {pre} Active"
+    timer = f"{pre} Lifetime Timer"
+    active = w.state(name, while_active=[TW.link_to(ef, attack), TW.link_to(ef, f"{pre} Fx"),
+                                         w.link(timer, _TIMER, w.group)],
+                     flags=TW.PERSISTENT, mode=2)
+    _timer(w, timer, lifetime, ends=active)
+    ef.add_ref(f"Event {pre}", "activates", name)
+
+
 _HIT_KEYS = {"at", "radius", "damage", "status", "status_duration", "status_amount",
              "status_damage", "bleed", "fx",
-             "shake", "sound", "arc", "impact", "gain", *HIT_FIELDS}
+             "shake", "sound", "arc", "impact", "gain", "hit_interval", "lifetime", *HIT_FIELDS}
 #: What every hit plays on each enemy it hits: 53 of 62 shipped ability damage
 #: records link ``ref_32`` to an "Event On ... Character Impact" (an Fx on the
 #: enemy + a light camera shake + a sound); a hit copied from the explosion
@@ -768,6 +803,17 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
             if not lo <= v <= hi:
                 raise AbilityError(f"{what}: hits[{n}].{key} = {v}: {lo}..{hi}")
             extra[key] = v
+        for key, (lo, hi) in (("hit_interval", INTERVAL_RANGE), ("lifetime", LIFETIME_RANGE)):
+            v = h.get(key)
+            if key in h and (not _is_finite_num(v) or not lo <= v <= hi):
+                raise AbilityError(f"{what}: hits[{n}].{key} = {v!r}: {lo}..{hi} seconds")
+        if ("hit_interval" in h) != ("lifetime" in h):
+            raise AbilityError(f"{what}: hits[{n}]: hit_interval and lifetime go together "
+                               "(a zone that hits again must say when it ends)")
+        if "lifetime" in h and h["lifetime"] < h["hit_interval"]:
+            raise AbilityError(f"{what}: hits[{n}].lifetime = {h['lifetime']}: at least the "
+                               f"hit_interval ({h['hit_interval']})")
+        extra.update({k: float(h[k]) for k in ("hit_interval", "lifetime") if k in h})
         status = str(h.get("status", ""))
         sdmg = h.get("status_damage")
         if "bleed" in h:

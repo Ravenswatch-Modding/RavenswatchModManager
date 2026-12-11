@@ -1742,6 +1742,12 @@ travel_until = 0.35     # seconds; default 55% of the clip
   A Bleed without `status_damage` deals nothing (the shipped debuff it copies has
   no amount). Poison always needs `status_damage`. A hit of a button is the
   hero's own, so the hero deals the damage over time.
+- `hit_interval` (0.1..2 seconds) and `lifetime` (0.1..30 seconds) go together
+  and make the hit a zone that stays and hits again every `hit_interval`
+  seconds until `lifetime` runs out (`lifetime` is at least `hit_interval`);
+  one without the other is refused. The area effect (`fx`) is switched on with
+  the zone and off with it. In game: untested.
+  `{ at = 0.3, radius = 4, damage = 40, hit_interval = 0.25, lifetime = 3 }`.
 - `gain` fills a gauge of the hero's own by an amount for each
   enemy the hit reaches (in standard `hits` or `combo` step `hits`), up to the
   gauge's `max`. Declare the gauge under `frame.resources` (one per hero for

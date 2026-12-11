@@ -342,6 +342,66 @@ def test_a_hit_with_negative_knockback_pulls_enemies_in():
         HA.parse_hits([{"at": 0.1, "knockback": -250}], "x")
 
 
+def _hit_parts(hit):
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    ef = _hero("Hero_T")
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "hits": [hit]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    return {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}, ef.to_bytes()
+
+
+@needs_corpus
+def test_a_hit_with_an_interval_and_lifetime_stays_active_and_hits_again():
+    """``hit_interval`` turns ``hit_once`` off and sets the zone's interval; the
+    attack and Fx move into a persistent state that a lifetime timer ends, as
+    Beowulf's "Skill Trail Lifetime Timer" ends "State Skill Trail Active"."""
+    from rsmm.engine import entity_fields as EF
+    g, _ = _hit_parts({"at": 0.35, "radius": 3.5, "damage": 50, "hit_interval": 0.25,
+                       "lifetime": 3})
+    atk = {x.name: x.text for x in EF.fields(g["Power Ability Hit 1 Attack"])}
+    assert atk["hit_once"] == "False"
+    assert atk["hit_interval"] == "f32 0.25"
+    tmr = {x.name: x.text for x in EF.fields(g["Power Ability Hit 1 Lifetime Timer"])}
+    assert tmr["duration"] == "f32 3"
+    assert "State Power Ability Hit 1 Active" in tmr["on_end_deactivate"]
+    act = {x.name: x.text for x in EF.fields(g["State Power Ability Hit 1 Active"])}
+    for part in ("Hit 1 Attack", "Hit 1 Fx", "Hit 1 Lifetime Timer"):
+        assert part in act["while_active"]
+    ev = {x.name: x.text for x in EF.fields(g["Event Power Ability Hit 1"])}
+    assert "Hit 1 Attack" not in ev["activates"]
+    assert "State Power Ability Hit 1 Active" in ev["activates"]
+
+
+@needs_corpus
+def test_a_hit_without_an_interval_builds_the_same_bytes_as_before():
+    from rsmm.engine import entity_fields as EF
+    g, raw = _hit_parts({"at": 0.35, "radius": 3.5, "damage": 50})
+    atk = {x.name: x.text for x in EF.fields(g["Power Ability Hit 1 Attack"])}
+    assert atk["hit_once"] == "True"
+    assert "Power Ability Hit 1 Lifetime Timer" not in g
+    _, again = _hit_parts({"at": 0.35, "radius": 3.5, "damage": 50})
+    assert raw == again
+
+
+def test_a_hit_interval_needs_a_lifetime_and_stays_in_range():
+    from rsmm.engine import hero_ability as HA
+    with pytest.raises(HA.AbilityError, match="go together"):
+        HA.parse_hits([{"at": 0.1, "hit_interval": 0.25}], "x")
+    with pytest.raises(HA.AbilityError, match="go together"):
+        HA.parse_hits([{"at": 0.1, "lifetime": 3}], "x")
+    with pytest.raises(HA.AbilityError, match="hit_interval"):
+        HA.parse_hits([{"at": 0.1, "hit_interval": 0.0, "lifetime": 3}], "x")
+    with pytest.raises(HA.AbilityError, match="lifetime"):
+        HA.parse_hits([{"at": 0.1, "hit_interval": 0.25, "lifetime": 99}], "x")
+    with pytest.raises(HA.AbilityError, match="at least"):
+        HA.parse_hits([{"at": 0.1, "hit_interval": 1.0, "lifetime": 0.5}], "x")
+    h, = HA.parse_hits([{"at": 0.1, "hit_interval": 0.25, "lifetime": 3}], "x")
+    assert (h.hit_interval, h.lifetime) == (0.25, 3.0)
+
+
 @needs_corpus
 def test_a_hit_bleeds_for_a_damage_of_its_own():
     """#626: ``bleed = 30`` on a button hit is a Bleed whose amount reads the
