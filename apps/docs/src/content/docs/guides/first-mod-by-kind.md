@@ -1750,11 +1750,15 @@ travel_until = 0.35     # seconds; default 55% of the clip
   no amount). Poison always needs `status_damage`. A hit of a button is the
   hero's own, so the hero deals the damage over time.
 - `hit_interval` (0.1..2 seconds) and `lifetime` (0.1..30 seconds) go together
-  and make the hit a zone that stays and hits again every `hit_interval`
-  seconds until `lifetime` runs out (`lifetime` is at least `hit_interval`);
-  one without the other is refused. The area effect (`fx`) is switched on with
-  the zone and off with it. In game: untested.
-  `{ at = 0.3, radius = 4, damage = 40, hit_interval = 0.25, lifetime = 3 }`.
+  and make the hit a lasting zone: it stays until `lifetime` runs out and
+  applies its payload (`damage`, `status`, `bleed`) to whoever is inside every
+  `hit_interval` seconds, so an enemy that walks in later is hit too
+  (`lifetime` is at least `hit_interval`); one without the other is refused.
+  For damage over time, give the zone a status such as `bleed`. Beowulf's
+  Shockwave trail (talent `Skill Trail`) is built this way: its zone applies a
+  damage record that carries debuffs, every 0.25 s. The area effect
+  (`fx`) is switched on with the zone and off with it. In game: untested.
+  `{ at = 0.3, radius = 4, damage = 20, bleed = 30, hit_interval = 0.25, lifetime = 3 }`.
 - `gain` fills a gauge of the hero's own by an amount for each
   enemy the hit reaches (in standard `hits` or `combo` step `hits`), up to the
   gauge's `max`. Declare the gauge under `frame.resources` (one per hero for

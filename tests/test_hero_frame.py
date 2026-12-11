@@ -368,7 +368,7 @@ def test_a_hit_with_an_interval_and_lifetime_stays_active_and_hits_again():
     assert tmr["duration"] == "f32 3"
     assert "State Power Ability Hit 1 Active" in tmr["on_end_deactivate"]
     act = {x.name: x.text for x in EF.fields(g["State Power Ability Hit 1 Active"])}
-    for part in ("Hit 1 Attack", "Hit 1 Fx", "Hit 1 Lifetime Timer"):
+    for part in ("Hit 1 Attack", "Hit 1 Traverser", "Hit 1 Fx", "Hit 1 Lifetime Timer"):
         assert part in act["while_active"]
     ev = {x.name: x.text for x in EF.fields(g["Event Power Ability Hit 1"])}
     assert "Hit 1 Attack" not in ev["activates"]

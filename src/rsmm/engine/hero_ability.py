@@ -652,10 +652,12 @@ def _lasting(ef: EntityFile, w: P.PartWriter, pre: str, interval: float,
              lifetime: float) -> None:
     """Make hit ``pre``'s zone attack hit again every ``interval`` seconds for
     ``lifetime`` seconds. The explosion's event state is one frame long and
-    switches the attack on once (``hit_once`` on). As Beowulf's "Skill Trail"
-    does, the attack (and the Fx, as Melusine's vortex does) now sit in a
-    persistent state's ``while_active``, and a lifetime timer in that same list
-    switches the state off (the timer's ``on_end_deactivate``)."""
+    switches the attack on once (``hit_once`` on); nothing switches its
+    traverser on, so the attack finds targets once. As Beowulf's "Skill Trail"
+    and Melusine's vortex do, the attack, its traverser and the Fx now sit in a
+    persistent state's ``while_active``, so the zone keeps finding whoever is
+    inside, and a lifetime timer in that same list switches the state off (the
+    timer's ``on_end_deactivate``)."""
     attack = f"{pre} Attack"
     ef.set_value(attack, "hit_once", False)
     ef.set_value(attack, "hit_interval", interval)
@@ -663,7 +665,9 @@ def _lasting(ef: EntityFile, w: P.PartWriter, pre: str, interval: float,
     _drop_ref(ef, f"Event {pre}", "activates", f"{pre} Fx")
     name = f"State {pre} Active"
     timer = f"{pre} Lifetime Timer"
-    active = w.state(name, while_active=[TW.link_to(ef, attack), TW.link_to(ef, f"{pre} Fx"),
+    active = w.state(name, while_active=[TW.link_to(ef, attack),
+                                         TW.link_to(ef, f"{pre} Traverser"),
+                                         TW.link_to(ef, f"{pre} Fx"),
                                          w.link(timer, _TIMER, w.group)],
                      flags=TW.PERSISTENT, mode=2)
     _timer(w, timer, lifetime, ends=active)
