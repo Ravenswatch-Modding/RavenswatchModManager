@@ -1025,15 +1025,18 @@ class EntityFile:
         return [t for t in EG.tokens(c)
                 if t.kind == "object" and t.text == "oCEntityCpntValuePicker"]
 
-    def source_value(self, comp: str, n: int, target: str, *, accessor: int | None = None) -> None:
+    def source_value(self, comp: str, n: int, target: str, *, accessor: int | None = None,
+                     external: tuple[bytes, str] | None = None) -> None:
         """Make the n-th number slot of ``comp`` read component ``target`` (a node
         of this file read as the slot's decimal, int, bool, vec3 or text),
         literal or sourced before; its inline value goes (a text slot's
         localized key becomes the blank payload sourced text slots hold).
         ``accessor`` names which output to read, for a target with several (a
-        Timer: ``TIMER_ELAPSED`` / ``TIMER_TIME_LEFT``)."""
+        Timer: ``TIMER_ELAPSED`` / ``TIMER_TIME_LEFT``). ``external`` is a
+        part of ANOTHER entity this file inherits, as ``(guid, "[Kind] Scope\\Group\\Name")``;
+        it needs ``accessor`` and ``target`` is ignored."""
         c = self.component(comp)
-        t = self.component(target)
+        t = None if external else self.component(target)
         vps = self._value_pickers(c)
         if not 0 <= n < len(vps):
             raise EntityEditError(f"{comp!r} has {len(vps)} number slots, no index {n}")
@@ -1049,15 +1052,21 @@ class EntityFile:
         if table is None:
             raise EntityEditError(f"{comp!r}: number slot {n} is not a decimal, int, bool, "
                                   "vec3 or text")
-        acc = accessor if accessor is not None else table.get(t.cls)
+        acc = accessor if accessor is not None else table.get(t.cls if t else "")
         if acc is None:
             want = {5: "text", 3: "a vec3", 2: "a bool", 1: "an int"}.get(kind, "a number")
-            raise EntityEditError(f"{target!r} is a {t.cls}; no known way to read it into {want}")
+            raise EntityEditError(f"{target!r} is a {t.cls if t else 'part of another entity'}; "
+                                  f"no known way to read it into {want}")
         if kind == 5:
             size = _text_payload_size(p, u + 16)
             if size is None:
                 raise EntityEditError(f"{comp!r}: text slot {n} has a layout this edit can't read")
-        p[at:u] = b"\x01\x00" + self._picker(target) + struct.pack("<I", acc)
+        if external:
+            picker = (_B + struct.pack("<I", self._class_index("oCEntityCpntPicker"))
+                      + external[0] + _lstr(external[1]) + _E)
+        else:
+            picker = self._picker(target)
+        p[at:u] = b"\x01\x00" + picker + struct.pack("<I", acc)
         u = p.find(union, at)
         if kind == 5:
             # A sourced text slot holds no text of its own: the blank payload

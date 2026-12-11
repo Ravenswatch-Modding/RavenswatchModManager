@@ -1734,6 +1734,16 @@ travel_until = 0.35     # seconds; default 55% of the clip
   named `"<mod id>:<Name>"`, also needs `status_duration` (seconds); a status of
   your own takes an optional `status_amount`:
   `{ at = 0.3, radius = 4, damage = 100, status = "mymod:Marked", status_duration = 4 }`.
+- `pull_to = "hero"` pulls every enemy the hit reaches to the hero, as the
+  tentacle's grapnel pulls to a point of its own. It sets the damage record's
+  `displacement_mode` to 1 and `pull_target` to the hero's root node.
+  `pull_speed` (10..60, default 50), `pull_duration` (0.5..1 s, default 0.6) and
+  `pull_acceleration` (100..200, default 100) tune the pull; the defaults are the
+  grapnel's, and the ranges span the five shipped pull-to-point records. Add
+  `stun` of at least the pull's duration to hold enemies while they travel (the
+  shipped pulls stun 0.5 to 0.7 s). `pull_to` can't be combined with a
+  non-zero `knockback`. Without `pull_to`, the other `pull_*` keys are refused.
+  `{ at = 0.3, radius = 6, damage = 100, stun = 0.7, pull_to = "hero" }`.
 - `bleed = 30` makes the hit apply Bleed that deals 30, in the same units as
   `damage` (30% of a normal hit at the hero's level), spread over 5 seconds. For
   Poison, or to set the time, write `status = "Bleed"` or `"Poison"` with
