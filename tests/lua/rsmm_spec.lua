@@ -12550,6 +12550,51 @@ do
     check(h({ id = 5, bad = "{nope" }).ok == false, "an unparsable line is answered, not dropped")
     local st = h({ id = 6, call = "state" })
     check(st.ok and type(st.result) == "table" and st.result.run ~= nil, "state answers a snapshot")
+    local real_open, real_members, real_pname = R.ui.open, R.lobby.members, R.player.name
+    R.ui.open = function()
+        return { { kind = "root", class = "MainMenu" }, { kind = "modal", class = "Modal" },
+                 { kind = "menu", class = "SelectionMenu", flow = "talent" } }
+    end
+    R.lobby.members = function()
+        return { { name = "Ally", hero_id = 2 }, { name = "Me", hero_id = 13 } }
+    end
+    R.player.name = function() return "Me" end
+    st = h({ id = 61, call = "state" }).result
+    check(#st.blocking == 2 and st.blocking[1].class == "Modal" and st.blocking[2].flow == "talent",
+          "state lists the screens that block the hero, not the session-long ones")
+    check(st.lobby_hero == 13, "state reads this player's lobby hero, not an ally's")
+    check(st.hero_cursor == nil, "no hero select page: no cursor")
+    -- The hero-select cursor: the focused portrait's def, by its slot.
+    local grid, list, defs = 0x6b000000, 0x6b001000, 0x6b002000
+    local random, mini1, mini2, holder, def1, def2, path = 0x6b003000, 0x6b004000, 0x6b005000,
+        0x6b006000, 0x6b007000, 0x6b008000, 0x6b009000
+    for _, obj in ipairs({grid, random, mini1, mini2, holder, def1, def2}) do
+        I.write_u64(obj, I.module_base() + 0x100)
+    end
+    I.write_u64(grid + 0x1f0, list); I.write_u32(grid + 0x1f8, 3)
+    I.write_u64(grid + 0x200, defs); I.write_u32(grid + 0x208, 2)
+    I.write_u64(list, random); I.write_u64(list + 8, mini1); I.write_u64(list + 16, mini2)
+    I.write_u64(defs, def1); I.write_u64(defs + 8, def2)
+    I.write_u64(mini2 + 0x238, holder); I.write_u64(holder + 0x78, def2)
+    I.write_u64(def2 + 0x2c8, path); wbytes(path, "Heroes/Piper/Portrait.png")
+    R.ui.open = function() return { { kind = "page", class = "HeroSelectPage", ptr = grid } } end
+    I.write_u64(grid + 0x198, mini2)
+    local cur = h({ id = 62, call = "state" }).result.hero_cursor
+    check(cur and cur.id == 1 and cur.name == "Piper", "the cursor names the focused hero and its id")
+    I.write_u64(grid + 0x198, random)
+    cur = h({ id = 63, call = "state" }).result.hero_cursor
+    check(cur and cur.random == true, "the cursor on Random says so")
+    I.write_u64(grid + 0x198, mini2)
+    I.write_u64(holder + 0x78, def1)
+    cur = h({ id = 64, call = "state" }).result.hero_cursor
+    check(cur and cur.id == nil and type(cur.why) == "string",
+          "a portrait whose def is not its slot's is unreadable (why), not a wrong hero")
+    local shown = 0x6b00a000
+    I.write_u64(grid + 0x1c8, shown); I.write_u64(shown + 0x78, def2)
+    cur = h({ id = 65, call = "state" }).result.hero_cursor
+    check(cur and cur.id == 1 and cur.via == "shown", "the hero the page shows is read first")
+    I.write_u64(grid + 0x1c8, 0)
+    R.ui.open, R.lobby.members, R.player.name = real_open, real_members, real_pname
     local err = h({ id = 7, call = "trace.start", args = { 42 } })
     check(err.ok == false and err.error:find("filter"), "an error inside the call comes back as error")
     local pr = h({ id = 8, call = "input.press", args = { "Nope" } })

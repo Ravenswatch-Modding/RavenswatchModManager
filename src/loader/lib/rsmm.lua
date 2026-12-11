@@ -3162,7 +3162,7 @@ end
 --
 --   R.agent.serve() -> true | false, why
 do
-    local ok, x = _submodule_fn("agent", { R = R, I = I })
+    local ok, x = _submodule_fn("agent", { R = R, I = I, hero_folder = _hero_folder })
     if ok and type(x) == "table" then R.agent = x end
 end
 

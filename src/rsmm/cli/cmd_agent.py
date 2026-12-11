@@ -108,6 +108,8 @@ _ARENA_SCRIPT = """# Run with --launch, from the folder that holds mods/:
 [[step]]
 until = {{ page = "PlayPage" }}
 timeout = 300
+nudge = "Validate"        # boot: skips the intro video, then the title's START
+every = 3
 name = "the lobby is up"
 
 [[step]]
@@ -116,6 +118,10 @@ device = "pad"
 
 [[step]]
 wait = 1
+
+# To test a hero, pick it first: a shipped hero or a mod's, by its herodef name.
+# [[step]]
+# hero = "Kintaro"
 
 [[step]]
 press = "ThirdAction"     # Y: READY
@@ -128,7 +134,11 @@ timeout = 180
 name = "the run has loaded"
 
 [[step]]
-wait = 3
+wait = 2
+
+[[step]]
+clear = true              # then press through whatever else is in the way
+name = "nothing blocks the hero"
 
 [[step]]
 call = "damage.enable"

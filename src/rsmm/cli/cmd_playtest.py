@@ -23,6 +23,10 @@ per check; see `rsmm.cli.playtest_script` for the format. Exit 0 when every
 check passed, 1 when one failed. With ``--launch`` (and the game not already
 running) it starts the game and closes it after the script: first through the
 agent's ``quit``, as Alt+F4, so the game saves and shuts down itself.
+Other enabled mods are off for the run (``--keep-others`` keeps them), Steam
+gets ``--launch-timeout`` seconds to start the game, a game that stops running
+ends the script at once, and a failure keeps evidence (results, screenshot,
+log tail, error lines, boot canary) under ``~/.cache/rsmm/playtest/``.
 
 Exit 0 when every pinned tile was placed exactly once. A pinned tile is found
 in the placed list by its copy's name (``<map>_P<n>_<tile>``, see
@@ -176,6 +180,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--timeout", type=float, default=1800.0,
                     help="seconds to wait for the chapter to generate (default 1800)")
     ap.add_argument("--json", action="store_true", help="print the answer as JSON")
+    ap.add_argument("--with", dest="also", action="append", default=[], metavar="ID",
+                    help="with --script: keep this mod enabled too (repeatable)")
+    ap.add_argument("--keep-others", action="store_true",
+                    help="with --script: leave the other enabled mods on (default: only the "
+                         "named mod, what it requires, the test arena and --with)")
+    ap.add_argument("--launch-timeout", type=float, default=240.0,
+                    help="with --launch: seconds for Steam to start the game (default 240)")
     args = ap.parse_args(argv if argv is not None else sys.argv[1:])
 
     from rsmm.cli.cmd_log import log_file
@@ -240,41 +251,145 @@ def _play_script(args) -> int:
     except ScriptError as e:
         print(f"rsmm playtest: {e}", file=sys.stderr)
         return 2
+    mods_dir = P.mods_dir()
     if args.mod:
-        status = set_mod_enabled(P.mods_dir(), args.mod, True)
+        status = set_mod_enabled(mods_dir, args.mod, True)
         if status not in ("ok", "unchanged"):
             print(f"rsmm playtest: enable {args.mod}: {status}", file=sys.stderr)
             return 2
+    # Only the mod under test (and what it needs) is installed, so a failure
+    # is its own and not another enabled mod's. The flags are put back after.
+    turned_off = []
+    if args.mod and not args.no_install and not args.keep_others:
+        # A stopped playtest (SIGTERM, as a task runner sends) must still put
+        # the mods back: exit through `finally` instead of dying in place.
+        import signal
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+        turned_off = _isolate(mods_dir, args.mod, args.also)
+    try:
+        return _play_installed(args, steps, run, cmd_agent)
+    finally:
+        for mid in turned_off:
+            set_mod_enabled(mods_dir, mid, True)
+        if turned_off:
+            print(f"re-enabled {len(turned_off)} mod(s) turned off for the playtest "
+                  f"(`rsmm apply` installs them again)", file=sys.stderr)
+
+
+def _isolate(mods_dir: Path, mod: str, also: list[str]) -> list[str]:
+    """Disable every enabled mod but `mod`, what it requires (transitively),
+    the test arena and `also`. Returns the folders it turned off."""
+    from rsmm.cli import cmd_agent
+    from rsmm.cli.cmd_mods import set_mod_enabled
+    from rsmm.manifest_graph import load_manifests, split_dep
+
+    recs = load_manifests(mods_dir)
+    by_id = {r.id: r for r in recs.values()}
+    keep, todo = set(), [mod, cmd_agent.ARENA_ID, *also]
+    while todo:
+        mid = todo.pop()
+        if mid in keep:
+            continue
+        keep.add(mid)
+        rec = by_id.get(mid)
+        todo += [split_dep(spec)[0] for spec in (rec.requires if rec else [])]
+    off = []
+    for rec in recs.values():
+        folder = rec.path.parent.name
+        if rec.enabled and rec.id not in keep and folder not in keep:
+            if set_mod_enabled(mods_dir, folder, False) == "ok":
+                off.append(folder)
+    if off:
+        print(f"playtest: turned off {len(off)} other mod(s) for this run: {', '.join(off)}",
+              file=sys.stderr)
+    return off
+
+
+def _hero_ids(game: Path) -> dict[str, int]:
+    """Lowercase hero name -> lobby hero id, from the installed versiondef's
+    hero order (RequestedHero is the index in it). Empty when unreadable."""
+    from rsmm.engine import versiondef as V
+
+    path = V._locate_cooked_by_leaf(game, V.VERSIONDEF_GEN_LEAF)
+    if path is None:
+        return {}
+    b = path.read_bytes()
+    loc = V._find_hero_vector(b)
+    if loc is None:
+        return {}
+    out = {}
+    for i, (_s, _e, ref) in enumerate(V._mo_vector_entries(b, loc[0], loc[2])):
+        stem = ref.replace("/", "\\").rsplit("\\", 1)[-1].split(".herodef", 1)[0]
+        out.setdefault(stem.lower().removesuffix("_update6"), i)
+    return out
+
+
+def _wait_for_game(game_proc, timeout: float) -> bool:
+    """After `rsmm run`: True once the game process is up, False when Steam
+    has not started it within `timeout` (Steam starting cold, a sign-in or
+    update dialog, a game update)."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if game_proc.probe_game() is True:
+            return True
+        time.sleep(2.0)
+    return False
+
+
+def _play_installed(args, steps, run, cmd_agent) -> int:
+    from rsmm.engine import game_proc
+
     if not args.no_install:
         for step in (("restore", "--all"), ("apply",), ("install-loader",)):
             if _rsmm(*step) != 0:
                 print(f"rsmm playtest: `rsmm {' '.join(step)}` failed", file=sys.stderr)
                 return 2
-    from rsmm.engine import game_proc
-
     game = cmd_agent._game_dir(None)
     cmd_agent.plant(game)                     # apply removes it, so after the install
+    heroes = _hero_ids(game)
     # Only a game this command started is closed at the end.
     launched = args.launch and not game_proc.is_game_running()
-    if launched and _rsmm("run") != 0:
-        return 2
+    if launched:
+        if _rsmm("run") != 0:
+            return 2
+        print(f"waiting up to {args.launch_timeout:.0f} s for Steam to start the game",
+              file=sys.stderr)
+        if not _wait_for_game(game_proc, args.launch_timeout):
+            msg = (f"Steam did not start the game in {args.launch_timeout:.0f} s: look at "
+                   f"Steam for a sign-in, update or error dialog")
+            print(f"rsmm playtest: {msg}", file=sys.stderr)
+            _evidence(game, [{"step": "launch", "ok": False, "detail": msg}], shot=False)
+            return 3
 
     def call(name, call_args):
         try:
             return cmd_agent.call(game, name, call_args, timeout=10.0)
         except TimeoutError as e:
+            if game_proc.probe_game() is False:
+                return {"ok": False, "gone": True,
+                        "error": "the game is no longer running (crashed or closed)"}
             return {"ok": False, "error": str(e)}
 
     print("waiting for the game to answer" + ("" if launched else
           " (start it if it is not running)"), file=sys.stderr)
     deadline = time.monotonic() + args.timeout
-    while not call("state", []).get("ok"):
-        if time.monotonic() >= deadline:
-            print("rsmm playtest: the game never answered", file=sys.stderr)
+    while True:
+        ans = call("state", [])
+        if ans.get("ok"):
+            break
+        why = ("the game closed before the agent answered" if ans.get("gone") and launched
+               else "the game never answered" if time.monotonic() >= deadline else None)
+        if why:
+            print(f"rsmm playtest: {why}", file=sys.stderr)
+            _evidence(game, [{"step": "agent answers", "ok": False, "detail": why}],
+                      shot=not ans.get("gone"))
             if launched:
                 _close(call, game_proc)
             return 3
-    results = run(steps, call)
+    results = run(steps, call, heroes=heroes)
+    failed = not results or not all(r["ok"] for r in results)
+    if failed:
+        _evidence(game, results, shot=game_proc.probe_game() is True)
     if launched:
         _close(call, game_proc)
     if args.json:
@@ -283,7 +398,43 @@ def _play_script(args) -> int:
         for r in results:
             detail = "" if r["detail"] is None else f"  ({r['detail']})"
             print(f"{'PASS' if r['ok'] else 'FAIL'}  {r['step']}{detail}")
-    return 0 if results and all(r["ok"] for r in results) else 1
+    return 1 if failed else 0
+
+
+def _evidence(game: Path, results: list[dict], shot: bool) -> Path | None:
+    """On a failure, keep what explains it: the results, a screenshot of the
+    game, the loader log's tail, its error lines and the boot canary. Prints
+    and returns the folder (`~/.cache/rsmm/playtest/<time>/`)."""
+    import os
+
+    from rsmm.cli.cmd_log import line_severity, log_file
+
+    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "rsmm" / "playtest"
+    out = base / time.strftime("%Y%m%d-%H%M%S")
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
+        log = log_file(game)
+        if log.is_file():
+            lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+            (out / "log.txt").write_text("\n".join(lines[-300:]) + "\n", encoding="utf-8")
+            errs = [ln for ln in lines if line_severity(ln) == "err"
+                    or "[lua] error" in ln.lower() or "stack traceback" in ln]
+            (out / "errors.txt").write_text("\n".join(errs[-100:]) + "\n", encoding="utf-8")
+        health = Path(game) / "mods" / "_health.json"
+        if health.is_file():
+            (out / "health.json").write_bytes(health.read_bytes())
+    except OSError as e:
+        print(f"rsmm playtest: could not keep the evidence: {e}", file=sys.stderr)
+        return None
+    if shot:
+        try:
+            from rsmm.cli.agent_look import look
+            look(out / "look.png")
+        except Exception as e:  # noqa: BLE001 - a missing screenshot must not hide the result
+            print(f"rsmm playtest: no screenshot: {e}", file=sys.stderr)
+    print(f"evidence: {out}", file=sys.stderr)
+    return out
 
 
 def _close(call, game_proc, grace: float = 60.0) -> None:

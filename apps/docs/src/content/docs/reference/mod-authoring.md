@@ -403,16 +403,32 @@ and prints `PASS` or `FAIL` for each check. It exits 0 when every check passed.
 Add `--no-install` to play against the game as it is, and `--json` for the
 results as JSON. Leave out the mod to install nothing of your own.
 
+Only the mod under test is installed, so a failure is that mod's own. For the
+run, `playtest` turns off every other enabled mod except the ones the mod
+`requires`, the test arena and any you name with `--with <id>`. It turns them
+back on afterwards, and the next `rsmm apply` installs them again.
+`--keep-others` leaves them all on.
+
 `--launch` starts the game through Steam, waits for it to answer, runs the
-script and closes the game again, so one command covers a whole check. It
-closes the game the way Alt+F4 does (`rsmm agent call quit`), so the game saves
+script and closes the game again, so one command covers a whole check. If
+Steam has not started the game within `--launch-timeout` seconds (default
+240), the playtest stops and says so. Steam may be showing a sign-in, update or
+error dialog. It closes the game the way Alt+F4 does (`rsmm agent call quit`), so the game saves
 and shuts down by itself. A game still running a minute later is asked to stop,
 then stopped. A game that was already running is neither started nor closed.
+
+If the game stops running during the script, the script stops at that step
+and reports it, without waiting for a timeout. When a check fails, `playtest`
+keeps what explains it in `~/.cache/rsmm/playtest/<time>/`: `results.json`, a
+screenshot (`look.png`), the last 300 lines of the loader log (`log.txt`), its
+error lines (`errors.txt`) and the boot canary (`health.json`), which names the
+mod a crash at startup happened in. It prints the folder's path.
 
 ```toml
 [[step]]
 until = { run = true }        # wait until `state` matches (a check; default timeout 30 s)
 timeout = 120
+nudge = "Validate"            # optional: press this on the pad every `every` s (default 2) until it matches
 
 [[step]]
 call = "damage.enable"        # any call from `rsmm agent call calls` (a check: it answers ok)
@@ -434,7 +450,39 @@ off = true                    # ...and off again after it
 [[step]]
 expect = "damage.total"       # a check on a call's result: above, below or equals
 above = 0
+
+[[step]]
+hero = "Kintaro"              # a check: from the lobby, pick this hero (name or lobby id)
+
+[[step]]
+clear = true                  # a check: nothing blocks the hero any more
+timeout = 60
 ```
+
+Both steps read `state` after every press and choose the next press from
+what changed. A press that changed nothing is not repeated.
+
+`hero` starts on the lobby (`PlayPage`) and opens hero select. It reads which
+portrait the cursor is on (`state` reports it as `hero_cursor`, with the
+hero's id and name) and learns the grid from what each pad move does. It
+heads for the nearest portrait it has not tried every move from, until the
+cursor is on the hero named, then confirms with Validate. A name matches the
+herodef name or the portrait's folder, without case or underscores, so
+`Snow_Queen` and `SnowQueen` are the same hero. A mod's hero is named like a
+shipped one: the names come from the installed game's hero list, where mod
+heroes follow the 13 shipped ones. A name not on that list fails without
+pressing anything, and so does a cursor that cannot be read.
+
+`clear` waits out loading screens and presses through what else is in the
+way: Validate on a dialog, cutscene or pick screen, Cancel on a menu. If a
+screen is still there after its key, it tries the other key once. A screen
+that outlasts both fails the step, and the failure names it. It passes
+once nothing has blocked the hero for `settle` seconds (default 2) and lists
+what it pressed. `state` reports these screens as `blocking`.
+
+A failed `until`, `hero` or `clear` stops the script, because the steps after
+it depend on that state. Any other failed check is reported, and the script
+goes on.
 
 #### A training dummy
 
@@ -455,8 +503,11 @@ rsmm playtest rsmm-test-arena --script mods/rsmm-test-arena/playtest.toml --laun
 `arena` also writes `playtest.toml`, a whole check from boot to verdict: wait
 for the lobby, press READY, wait for the run to load, spawn the dummy, hold a
 basic attack and expect damage. It presses menus with the pad bindings, since
-a keyboard press acts on whatever the mouse cursor is over. The run starts
-with the last hero picked.
+a keyboard press acts on whatever the mouse cursor is over. At boot it
+waits for the lobby with `nudge`, which presses A every 3 seconds until the
+lobby is up: once to skip the intro video, once for the title screen's START.
+Neither screen shows in `state`. After the run loads it runs `clear`. The run starts with the last hero picked. Uncomment its `hero`
+step to pick one.
 
 ```toml
 [[step]]

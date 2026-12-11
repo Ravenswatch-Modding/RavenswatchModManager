@@ -108,3 +108,18 @@ def test_look_turns_an_xwd_dump_into_a_png():
     assert raw == b"\x00" + b"\xff\x00\x00\x00\xff\x00" + b"\x00" + b"\x00\x00\xff\xff\xff\xff"
     half = xwd_to_png(_xwd(2, 2, [red, green, blue, white]), half=True)
     assert struct.unpack(">II", half[16:24]) == (1, 1)
+
+
+def test_look_reads_24_bit_pixels():
+    import struct
+    import zlib
+
+    from rsmm.cli.agent_look import xwd_to_png
+    name = b"t\x00"
+    # 24 bpp packs each pixel in 3 bytes (B, G, R LSB-first); rows pad to 4.
+    header = [100 + len(name), 7, 2, 24, 2, 1, 0, 0, 32, 0, 32,
+              24, 8, 4, 0xFF0000, 0xFF00, 0xFF, 8, 256, 0, 2, 1, 0, 0, 0]
+    data = struct.pack(">25I", *header) + name + b"\x00\x00\xff" + b"\x00\xff\x00" + b"\x00\x00"
+    png = xwd_to_png(data)
+    raw = zlib.decompress(png[png.index(b"IDAT") + 4:png.index(b"IEND") - 8])
+    assert raw == b"\x00" + b"\xff\x00\x00\x00\xff\x00"

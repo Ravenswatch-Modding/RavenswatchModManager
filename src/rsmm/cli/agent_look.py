@@ -34,27 +34,30 @@ def _png(width: int, height: int, rgb_rows: list[bytes]) -> bytes:
 
 
 def xwd_to_png(data: bytes, half: bool = False) -> bytes:
-    """A 32-bit TrueColor XWD dump (what `xwd` writes) as a PNG; `half`
-    keeps every other pixel and row."""
+    """A 24- or 32-bit TrueColor XWD dump (what `xwd` writes; which one
+    depends on the window's visual) as a PNG; `half` keeps every other pixel
+    and row."""
     if len(data) < 100:
         raise LookError("xwd output is too short")
     h = struct.unpack(">25I", data[:100])
     header_size, fmt, width, height = h[0], h[2], h[4], h[5]
     byte_order, bpp, stride = h[7], h[11], h[12]
     masks, ncolors = h[14:17], h[19]
-    if fmt != 2 or bpp != 32 or masks not in ((0xFF0000, 0xFF00, 0xFF), (0xFF, 0xFF00, 0xFF0000)):
+    rgb = ((0xFF0000, 0xFF00, 0xFF), (0xFF, 0xFF00, 0xFF0000))
+    if fmt != 2 or bpp not in (24, 32) or masks not in rgb:
         raise LookError(f"unsupported xwd layout (format {fmt}, {bpp} bpp, masks {masks})")
     start = header_size + 12 * ncolors
     if len(data) < start + stride * height:
         raise LookError("xwd output is truncated")
-    # Byte offset of red/green/blue inside each 4-byte pixel.
+    # Byte offset of red/green/blue inside each 3- or 4-byte pixel.
+    size = bpp // 8
     shift = {0xFF: 0, 0xFF00: 1, 0xFF0000: 2}
-    pos = [shift[m] if byte_order == 0 else 3 - shift[m] for m in masks]
-    step = 8 if half else 4
+    pos = [shift[m] if byte_order == 0 else size - 1 - shift[m] for m in masks]
+    step = size * 2 if half else size
     w = (width + 1) // 2 if half else width
     rows = []
     for y in range(0, height, 2 if half else 1):
-        src = data[start + y * stride: start + y * stride + width * 4]
+        src = data[start + y * stride: start + y * stride + width * size]
         out = bytearray(w * 3)
         for c in range(3):
             out[c::3] = src[pos[c]::step][:w]

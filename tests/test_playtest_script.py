@@ -124,5 +124,212 @@ def test_launch_leaves_a_running_game_alone(tmp_path, monkeypatch):
     monkeypatch.setattr(cmd_agent, "call", lambda g, n, a, timeout: {"ok": True, "result": {}})
     monkeypatch.setattr(cmd_playtest, "_close",
                         lambda *a: pytest.fail("closed a game it did not start"))
+    monkeypatch.setattr(cmd_playtest, "_evidence", lambda *a, **k: None)
     assert cmd_playtest.main(["--script", str(f), "--no-install", "--launch"]) == 1
     assert ("run",) not in ran and (tmp_path / "mods" / cmd_agent.AGENT_ID).is_dir()
+
+
+class _Grid:
+    """A fake hero select: Random then heroes 0..n-1 in rows of `width`.
+    Validate on the lobby opens it, the pad moves the cursor (no wrap), and
+    Validate there picks the hero and returns to the lobby."""
+
+    NAMES = ["Red", "Piper", "Beowulf", "SnowQueen", "Aladdin", "Melusine", "Geppetto"]
+
+    def __init__(self, width=4, readable=True):
+        self.page, self.pos, self.width, self.readable = "PlayPage", 1, width, readable
+        self.picked, self.presses = None, []
+
+    def cursor(self):
+        if self.page != "HeroSelectPage" or not self.readable:
+            return None
+        if self.pos == 0:
+            return {"random": True}
+        return {"id": self.pos - 1, "name": self.NAMES[self.pos - 1]}
+
+    def __call__(self, name, args):
+        if name == "input.press":
+            a, n, w = args[0], len(self.NAMES) + 1, self.width
+            self.presses.append(a)
+            if a == "Validate":
+                if self.page == "PlayPage":
+                    self.page = "HeroSelectPage"
+                elif self.pos:
+                    self.page, self.picked = "PlayPage", self.pos - 1
+            elif a == "Right" and self.pos % w < w - 1 and self.pos + 1 < n:
+                self.pos += 1
+            elif a == "Left" and self.pos % w:
+                self.pos -= 1
+            elif a == "Down" and self.pos + w < n:
+                self.pos += w
+            elif a == "Up" and self.pos >= w:
+                self.pos -= w
+            return {"ok": True, "result": True}
+        return {"ok": True, "result": {"page": self.page, "hero_cursor": self.cursor(),
+                                       "lobby_hero": None}}
+
+
+def _clock():
+    t = [0.0]
+    return (lambda d: t.__setitem__(0, t[0] + d)), (lambda: t[0])
+
+
+def test_hero_step_walks_the_grid_by_the_cursor():
+    game, (sleep, clock) = _Grid(), _clock()
+    res = run([{"hero": "Snow_Queen_Update6"}], game, sleep=sleep, clock=clock,
+              heroes={"snow_queen": 3})
+    assert res[0]["ok"] and game.picked == 3 and game.page == "PlayPage"
+    game.page = "PlayPage"
+    res = run([{"hero": "Geppetto"}], game, sleep=sleep, clock=clock)   # second row, by name
+    assert res[0]["ok"] and game.picked == 6
+    assert "Down" in game.presses
+
+
+def test_hero_step_fails_on_an_unknown_hero_and_stops():
+    game, (sleep, clock) = _Grid(), _clock()
+    res = run([{"hero": "Nobody"}, {"press": "X"}], game, sleep=sleep, clock=clock,
+              heroes={"red": 0})
+    assert len(res) == 1 and not res[0]["ok"] and game.presses == []
+    # Without the hero list it looks at every portrait before saying no.
+    res = run([{"hero": "Nobody"}], game, sleep=sleep, clock=clock)
+    assert not res[0]["ok"] and "not on the grid" in str(res[0]["detail"])
+    assert game.page == "HeroSelectPage"
+
+
+def test_hero_step_stops_when_it_cannot_read_the_cursor():
+    game, (sleep, clock) = _Grid(readable=False), _clock()
+    res = run([{"hero": "Piper"}], game, sleep=sleep, clock=clock)
+    assert not res[0]["ok"] and game.presses == ["Validate"]
+
+
+def _screens(stays_for):
+    """A fake game with one dialog that closes after `stays_for` presses."""
+    left, pressed = [stays_for], []
+
+    def call(name, args):
+        if name == "input.press":
+            pressed.append(args[0])
+            left[0] -= 1
+            return {"ok": True, "result": True}
+        blk = [{"kind": "modal", "class": "Modal"}] if left[0] > 0 else []
+        return {"ok": True, "result": {"blocking": blk}}
+    return call, pressed
+
+
+def test_clear_tries_the_other_key_when_the_first_does_nothing():
+    call, pressed = _screens(2)
+    t = [0.0]
+    res = run([{"clear": True}], call, sleep=lambda d: t.__setitem__(0, t[0] + d),
+              clock=lambda: t[0])
+    assert res[0]["ok"] and pressed == ["Validate", "Cancel"]
+
+
+def test_clear_names_a_screen_that_outlasts_both_keys():
+    call, pressed = _screens(99)
+    t = [0.0]
+    res = run([{"clear": True}], call, sleep=lambda d: t.__setitem__(0, t[0] + d),
+              clock=lambda: t[0])
+    assert not res[0]["ok"] and pressed == ["Validate", "Cancel"]
+    assert "Modal stays open" in str(res[0]["detail"])
+
+
+def test_clear_presses_through_screens_then_settles():
+    screens = [[{"kind": "loading", "class": "LoadingScreen"}],
+               [{"kind": "modal", "class": "Modal"}],
+               [{"kind": "menu", "class": "EscapeGameMenu"}]]
+    pressed, t = [], [0.0]
+
+    def call(name, args):
+        if name == "input.press":
+            pressed.append(args[0])
+            screens.pop(0)
+            return {"ok": True, "result": True}
+        blk = screens[0] if screens else []
+        if blk and blk[0]["kind"] == "loading":
+            screens.pop(0)
+        return {"ok": True, "result": {"blocking": blk}}
+    res = run([{"clear": True, "settle": 1}], call,
+              sleep=lambda d: t.__setitem__(0, t[0] + d), clock=lambda: t[0])
+    assert res[0]["ok"] and pressed == ["Validate", "Cancel"]
+    assert res[0]["detail"] == ["Validate on Modal", "Cancel on EscapeGameMenu"]
+
+
+def test_clear_fails_without_screen_state():
+    res = run([{"clear": True}], lambda n, a: {"ok": True, "result": {}}, sleep=lambda _: None)
+    assert not res[0]["ok"] and "blocking" in res[0]["detail"]
+
+
+def test_a_gone_game_stops_the_script():
+    def call(name, args):
+        return {"ok": False, "gone": True, "error": "the game is no longer running"}
+    res = run([{"press": "X"}, {"wait": 0}, {"press": "Y"}], call, sleep=lambda _: None)
+    assert res == [{"step": "press X", "ok": False,
+                    "detail": "the game is no longer running; script stopped"}]
+
+
+def _mod(mods, mid, enabled=True, requires=()):
+    d = mods / mid
+    d.mkdir(parents=True)
+    req = ", ".join(f'"{r}"' for r in requires)
+    (d / "manifest.toml").write_text(
+        f'[mod]\nid = "{mid}"\nversion = "1.0.0"\nenabled = {str(enabled).lower()}\n'
+        f'requires = [{req}]\n', encoding="utf-8")
+
+
+def test_isolate_keeps_the_mod_its_requires_the_arena_and_with(tmp_path):
+    from rsmm.cli import cmd_agent
+    from rsmm.cli.cmd_mods import _states
+    _mod(tmp_path, "hero", requires=["lib >=1.0"])
+    _mod(tmp_path, "lib", requires=["base"])
+    _mod(tmp_path, "base")
+    _mod(tmp_path, cmd_agent.ARENA_ID)
+    _mod(tmp_path, "extra")
+    _mod(tmp_path, "other")
+    _mod(tmp_path, "off", enabled=False)
+    off = cmd_playtest._isolate(tmp_path, "hero", ["extra"])
+    assert off == ["other"]
+    st = _states(tmp_path)
+    assert not st["other"] and not st["off"]
+    assert all(st[m] for m in ("hero", "lib", "base", "extra", cmd_agent.ARENA_ID))
+
+
+def test_wait_for_game_times_out():
+    class P:
+        @staticmethod
+        def probe_game():
+            return False
+    assert cmd_playtest._wait_for_game(P, 0) is False
+    P.probe_game = staticmethod(lambda: True)
+    assert cmd_playtest._wait_for_game(P, 5) is True
+
+
+def test_evidence_keeps_results_log_errors_and_canary(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    game = tmp_path / "game"
+    (game / "mods").mkdir(parents=True)
+    (game / "mods" / "_log.txt").write_text(
+        "[2026-12-11 10:00:00.000 abcd 1] [lua] fine\n"
+        "[2026-12-11 10:00:01.000 abcd 1] [err] [lua] x init failed: boom\n", encoding="utf-8")
+    (game / "mods" / "_health.json").write_text('{"canary": {"step": "per_mod:x"}}')
+    out = cmd_playtest._evidence(game, [{"step": "s", "ok": False, "detail": None}], shot=False)
+    assert out.parent == tmp_path / "cache" / "rsmm" / "playtest"
+    errs = (out / "errors.txt").read_text()
+    assert "boom" in errs and "fine" not in errs
+    assert (out / "health.json").is_file() and (out / "results.json").is_file()
+
+
+def test_until_nudges_only_until_the_state_is_reached():
+    screens, pressed = ["video", "title", "PlayPage"], []
+    sleep, clock = _clock()
+
+    def call(name, args):
+        if name == "input.press":
+            pressed.append(args)
+            if screens[0] != "PlayPage":
+                screens.pop(0)
+            return {"ok": True, "result": True}
+        return {"ok": True, "result": {"page": screens[0] if screens[0] == "PlayPage" else None}}
+    res = run([{"until": {"page": "PlayPage"}, "nudge": "Validate", "every": 1}], call,
+              sleep=sleep, clock=clock)
+    assert res[0]["ok"] and pressed == [["Validate", 0.0, "pad"]] * 2
+    assert res[0]["detail"] == "2 nudge(s)"
