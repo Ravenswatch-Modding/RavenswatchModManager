@@ -226,7 +226,7 @@ _KEYS = {*_OPS, "value", "to", "entity", "as", "as_new", "suffix", "from", "rena
          "values", "tag", "flag", "factor", "base", "status", "switch", "duration", "amount",
          "status_damage",
          "accessor", "text", "inputs", "count", "radius", "hit", "parent", "preset",
-         "start", "int", "bank"}
+         "start", "int", "bank", "omit"}
 
 #: `targets`: Kintaro's quest lightning carries the whole pick-targets set,
 #: linked among itself (computer -> traverser -> radius, computer -> max
@@ -577,7 +577,7 @@ def _effect(ef: EntityFile, op: str, step: dict, seed: str, own_cache: bool) -> 
         HA.set_fx(ef, part, vfx, old=old)
 
 
-def _lend(ef: EntityFile, step: dict, seed: str, read) -> None:
+def _lend(ef: EntityFile, step: dict, seed: str, read, child: bool = False) -> None:
     """A shipped hero's part and everything it reaches, copied into a hero
     written from scratch as a button's template is (ability_template.lend),
     started by nothing: a later step links it."""
@@ -586,9 +586,15 @@ def _lend(ef: EntityFile, step: dict, seed: str, read) -> None:
     if not step.get("from"):
         raise AbilityEditError("lend needs from = <the shipped hero> (Piper)")
     if not any(c.name == HF.KIT_EVENT for c in ef.graph().components):
-        raise AbilityEditError("lend is for a hero made with frame and no base")
-    tpl = AT.Template(str(step["from"]).removeprefix("Hero_"), str(step["lend"]))
+        if not child:
+            raise AbilityEditError("lend is for a hero made with frame and no base, "
+                                   "or one of its frame.entities")
+        # a frame.entities child (a summon): its own empty event, as a hero's
+        from . import talent_writer as TW
+        TW.TalentWriter(ef, f"{seed}:kit-event", "Kit").state(HF.KIT_EVENT, flags=TW.EVENT)
     try:
+        tpl = AT.Template(str(step["from"]).removeprefix("Hero_"), str(step["lend"]),
+                          omit=AT.parse_omit(step.get("omit")))
         AT.lend(ef, HF.common(read, "Hero_Common"), read, tpl, slot_ctl="",
                 seed=seed, sink=HF.KIT_EVENT, part=True)
     except AT.TemplateError as e:
@@ -619,7 +625,7 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
           refs: dict[str, str] | None = None,
           clip_lengths: dict[str, float] | None = None,
           own_cache: bool = False, lend_seed: str | None = None,
-          check: bool = True) -> Result:
+          check: bool = True, child: bool = False) -> Result:
     """Apply ``steps`` to ``files`` (entity stem -> bytes, the base family).
     ``aliases`` (alias GUID -> entity ref) lets an override reach an ancestor
     the entity inherits by alias (a hero written from scratch reaches
@@ -632,7 +638,9 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
     lends under the hero's own), so parts a template button or an earlier
     lend of the same donor copied are reused. ``check=False`` skips the
     whole-file check (:func:`entity_check.check`) for a caller that edits
-    the files again and checks the finished bytes itself."""
+    the files again and checks the finished bytes itself. ``child``: the files
+    are a frame hero's own entity (``frame.entities``), where ``lend`` may
+    add the empty event it needs."""
     read = read or CK._corpus_reader
     edits: dict[str, EntityFile] = {}
     #: (step, stem, part, {GUID: label}): links an override copied from a
@@ -753,7 +761,7 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
             elif op in ("add_physics", "set_physics", "remove_physics"):
                 _physics(ef, op, step)
             elif op == "lend":
-                _lend(ef, step, lend_seed or f"{seed}:{n}", read)
+                _lend(ef, step, lend_seed or f"{seed}:{n}", read, child)
             elif op in ("add_effect", "set_effect"):
                 _effect(ef, op, step, f"{seed}:{n}", own_cache)
             elif op == "add_status":

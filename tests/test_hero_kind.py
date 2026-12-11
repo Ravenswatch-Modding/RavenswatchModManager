@@ -3230,3 +3230,21 @@ def test_an_entity_of_its_own_with_a_damage_owner_is_warned_about(tmp_path, capl
     got = emit([{"clone": ["Remote Damage Owner"],
                  "from": "Character_Common/Character_Common"}])
     assert len(got) == 1 and "entities.Bomb" in got[0] and "crashes" in got[0]
+
+
+
+@needs_corpus
+def test_a_child_entity_can_lend_a_donors_part(tmp_path):
+    """`lend` in a frame.entities edit (a summon): the entity gets its own
+    empty event, then Piper's Defense blast lands in it, not in the hero."""
+    from rsmm.engine import entity_graph as EG
+    b = chr(92)
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": f"Characters{b}Heroes{b}Kintaro{b}Kintaro_GEO.fbx",
+        "material": f"Characters{b}Heroes{b}Kintaro{b}Textures{b}M_Kintaro.mat.ot",
+        "entities": {"Pet": {"from": f"Enemies{b}NPC_Common{b}Ally_Model.entity.ot",
+                             "edits": [{"lend": "Event Defensive Ability Active",
+                                        "from": "Piper"}]}}}}), tmp_path)
+    pet = next(p for p in files if p.name == "Hero_Solo_Pet.entity.ot.EntitySettingsResource.gen")
+    names = {c.name for c in EG.parse(pet.read_bytes(), "Hero_Solo_Pet").components}
+    assert {"Event Kit Trigger", "Event Defensive Ability Active"} <= names

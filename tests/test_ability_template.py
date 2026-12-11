@@ -536,3 +536,40 @@ def test_lent_button_keeps_donor_cooldown_unless_overridden():
 
     assert cd_of({"template": "Beowulf: Defensive"}) == "f32 6"
     assert cd_of({"template": "Beowulf: Defensive", "cooldown": 3}) == "f32 3"
+
+
+@needs_corpus
+def test_omit_drops_a_lent_buttons_effects_and_sounds_but_keeps_its_timing():
+    """``omit = ["vfx", "sfx"]`` copies the button without its effects and
+    sounds; the cut links leave nothing the hero cannot reach (lend raises
+    otherwise), and the bite's timing parts stay."""
+    import pytest
+
+    from rsmm.engine import ability_template as AT
+    ef0, _, full = _lend("Red: Wolf Primary", "Primary Ability Controller")
+    cls0 = {c.name: c.cls for c in ef0.graph().components}
+    ef, _, lent = _lend("Red: Wolf Primary", "Primary Ability Controller", omit=["vfx", "sfx"])
+    cls = {c.name: c.cls for c in ef.graph().components}
+    kept = {cls[n] for n in lent.parts}
+    assert AT.OMIT_LAYERS["vfx"] in {cls0[n] for n in full.parts}
+    assert not kept & {AT.OMIT_LAYERS["vfx"], AT.OMIT_LAYERS["sfx"]}
+    assert "Wolf Primary Ability Instant Bite Tester" in lent.parts
+    assert lent.cut
+    with pytest.raises(AT.TemplateError, match="omit"):
+        AT.Template.parse("Red: Wolf Primary", {"omit": ["smell"]})
+
+
+def test_lend_adds_its_event_only_to_a_frame_entity():
+    """A file with no kit event is a clone hero's unless the caller says it is
+    a frame.entities child: only that one gets the event, the rest refuse."""
+    import pytest
+
+    from rsmm.engine import ability_edit as AE
+    from rsmm.engine.entity_graph_edit import EntityFile
+    ef = EntityFile(HF.main_frame("Heroes\\Hero_T\\Hero_T_FX.entity.ot",
+                                  HF.guid("Hero_T", "main")), "Hero_T")
+    with pytest.raises(AE.AbilityEditError, match="frame and no base"):
+        AE._lend(ef, {"lend": "X", "from": "Piper"}, "s", None)
+    with pytest.raises(AE.AbilityEditError, match="omit"):
+        AE._lend(ef, {"lend": "X", "from": "Piper", "omit": ["smell"]}, "s", None, child=True)
+    assert any(c.name == HF.KIT_EVENT for c in ef.graph().components)
