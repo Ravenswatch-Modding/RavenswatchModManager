@@ -173,6 +173,7 @@ a person playing it. See [Driving a run from the command line](/reference/mod-au
 ./rsmm agent on                        # plant the rsmm-agent mod, then start the game
 ./rsmm agent call state                # hero, HP, level, run, open menus
 ./rsmm agent call give.by_name Some_Item
+./rsmm agent call input.press BasicAttack 0.5
 ./rsmm agent trace "^Kit " --seconds 10
 ./rsmm agent call calls                # the calls it accepts
 ./rsmm agent off
@@ -431,6 +432,8 @@ exits, for scripts and agents (`--call GET /routes` lists them all), and
 `rsmm playtest <mod>` checks in game that a map's pinned tiles each place
 once: see
 [Driving it from a script or an agent](/guides/map-editor/#driving-it-from-a-script-or-an-agent).
+With `--script checks.toml` it runs a script of presses and checks instead: see
+[A scripted playtest](/reference/mod-authoring/#a-scripted-playtest).
 
 The tab bar names the install the editor reads. When none is found, every tab
 says so and shows the `--game-dir` command to start it with; the folder can be

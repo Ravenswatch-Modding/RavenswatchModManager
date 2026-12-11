@@ -924,6 +924,7 @@ R.ingredient.add
 R.ingredient.names
 R.ingredient.remove
 R.input
+R.input.actions
 R.input.available
 R.input.cursor_screen
 R.input.drag_available
@@ -945,6 +946,7 @@ R.input.off
 R.input.on_drag
 R.input.on_mouse_move
 R.input.on_wheel
+R.input.press
 R.input.wheel_bindings
 R.input.wheel_free
 R.input.wheel_totals
