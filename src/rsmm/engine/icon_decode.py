@@ -75,7 +75,39 @@ def _blocks(width: int, height: int):
             yield by * bw + bx, bx * 4, by * 4
 
 
+@lru_cache(maxsize=65536)
+def _bc1_table(c0: int, c1: int) -> tuple[bytes, bytes, bytes, bytes]:
+    return tuple(bytes(t) for t in _color_table(c0, c1, punchthrough=True))
+
+
 def _decode_bc1(px: bytes, width: int, height: int) -> bytearray:
+    if width % 4 or height % 4:
+        return _decode_bc1_edges(px, width, height)
+    # Whole blocks: each block row is 4 pixels = 16 contiguous output bytes,
+    # so write a row per slice instead of a pixel per slice (same bytes).
+    out = bytearray(width * height * 4)
+    bw = width // 4
+    stride = width * 4
+    n = bw * (height // 4)
+    done: dict[bytes, tuple[bytes, bytes, bytes, bytes]] = {}   # real art repeats blocks
+    for bi in range(n):
+        blk = px[bi * 8:bi * 8 + 8]
+        rows = done.get(blk)
+        if rows is None:
+            c0, c1, bits = struct.unpack("<HHI", blk)
+            t = _bc1_table(c0, c1)
+            rows = done[blk] = tuple(
+                t[(bits >> s) & 3] + t[(bits >> s + 2) & 3] + t[(bits >> s + 4) & 3]
+                + t[(bits >> s + 6) & 3] for s in (0, 8, 16, 24))
+        d = (bi // bw) * 4 * stride + (bi % bw) * 16
+        out[d:d + 16] = rows[0]
+        out[d + stride:d + stride + 16] = rows[1]
+        out[d + 2 * stride:d + 2 * stride + 16] = rows[2]
+        out[d + 3 * stride:d + 3 * stride + 16] = rows[3]
+    return out
+
+
+def _decode_bc1_edges(px: bytes, width: int, height: int) -> bytearray:
     out = bytearray(width * height * 4)
     for bi, ox, oy in _blocks(width, height):
         o = bi * 8
@@ -202,6 +234,8 @@ def resize_to_max(rgba: bytes, width: int, height: int, max_edge: int
     scale = max(width, height) / max_edge
     nw = max(1, int(width / scale))
     nh = max(1, int(height / scale))
+    if width % nw == 0 and height % nh == 0:
+        return _resize_whole(rgba, width, height, nw, nh), nw, nh
     out = bytearray(nw * nh * 4)
     for y in range(nh):
         sy0, sy1 = y * height // nh, max(y * height // nh + 1, (y + 1) * height // nh)
@@ -220,6 +254,25 @@ def resize_to_max(rgba: bytes, width: int, height: int, max_edge: int
             d = (y * nw + x) * 4
             out[d:d + 4] = bytes((r // n, g // n, b // n, a // n))
     return out, nw, nh
+
+
+def _resize_whole(rgba: bytes, width: int, height: int, nw: int, nh: int) -> bytearray:
+    """`resize_to_max` for a whole-number factor per edge: the same box
+    average, summed a channel column at a time with C-level slices (one
+    `sum` per output byte) instead of a Python step per source byte."""
+    fx, fy = width // nw, height // nh
+    n = fx * fy
+    src = memoryview(bytes(rgba))
+    stride, step = width * 4, fx * 4
+    out = bytearray(nw * nh * 4)
+    orow = nw * 4
+    for y in range(nh):
+        rows = [src[(y * fy + k) * stride:(y * fy + k + 1) * stride] for k in range(fy)]
+        o = y * orow
+        for c in range(4):
+            cols = [r[dx * 4 + c::step] for r in rows for dx in range(fx)]
+            out[o + c:o + orow:4] = bytes(v // n for v in map(sum, zip(*cols, strict=True)))
+    return out
 
 
 def _chunk(tag: bytes, body: bytes) -> bytes:

@@ -29,7 +29,8 @@ The desktop app does **not** reimplement the CLI — it bundles the Python CLI a
 | Item / talent / hero / ability editor | `rsmm editor [--tab items\|talents\|hero\|abilities]` (local page); the same editors run in the browser at `docs.rsmm.me/editor/` |
 | Map editor (native) | `cd apps/map-editor && cargo run --release` (Rust + wgpu; drives `rsmm editor --stdio`, whose `/map/api/*` routes stay in `src/rsmm/cli/editor/maps.py`; agents: `rsmm editor --call GET /routes` lists everything, `--call` reads/saves/edits, `/map/api/report?id=` checks the build, `rsmm-map-editor --mod <id> --snapshot out.png` shows it, `rsmm playtest <mod>` checks it in game) |
 | Lint Python | `ruff check .` (config in `pyproject.toml` — `src/loader/third_party` excluded) |
-| Fast Python tests | `pnpm test:python:fast` (= `pytest -n auto -m "not slow"`; heavy corpus-scan tests are auto-marked `slow`) |
+| Python tests for your change | `pnpm test:python:changed` (`scripts/test_changed.py`: pytest-testmon runs only the tests whose code changed, ~1–10 s; any non-`.py` input change under data/src/tests/examples/scripts runs the whole fast suite; the first run builds `.testmondata`) |
+| Fast Python tests | `pnpm test:python:fast` (= `pytest -n 4 --dist worksteal -m "not slow"`; heavy corpus-scan tests are auto-marked `slow`. Not `-n auto`: a worker holds ~1.5 GB) |
 | Loader Lua SDK spec | `lua tests/lua/rsmm_spec.lua` (also wrapped as `pytest tests/test_loader_lua.py`) — engine-faithful mocks; extend it when touching `rsmm.lua` engine-call paths |
 | TS tests (vitest) | `pnpm test:ts` — `@rsmm/schemas` + `@rsmm/api-client` + `desktop` + `www` |
 | Regen symbol artifacts | `rsmm symbols gen` (after editing `data/symbols.json`; CI runs `--check`) |

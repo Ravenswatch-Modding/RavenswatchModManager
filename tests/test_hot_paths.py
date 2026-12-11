@@ -297,6 +297,94 @@ def test_decode_bc3_endpoint_modes():
     assert icon_decode._decode_bc3(blocks, 8, 8) == _ref_decode_bc3(blocks, 8, 8)
 
 
+# ------------------------------------------- BC1 decode, box resize, DDS decode
+
+
+def _ref_decode_bc1(px, width, height):
+    out = bytearray(width * height * 4)
+    for bi, ox, oy in icon_decode._blocks(width, height):
+        c0, c1, bits = struct.unpack_from("<HHI", px, bi * 8)
+        table = icon_decode._color_table(c0, c1, punchthrough=True)
+        for i in range(16):
+            x, y = ox + (i & 3), oy + (i >> 2)
+            if x < width and y < height:
+                d = (y * width + x) * 4
+                out[d:d + 4] = bytes(table[(bits >> (2 * i)) & 3])
+    return out
+
+
+def _ref_resize(rgba, width, height, max_edge):
+    scale = max(width, height) / max_edge
+    nw, nh = max(1, int(width / scale)), max(1, int(height / scale))
+    out = bytearray(nw * nh * 4)
+    for y in range(nh):
+        sy0, sy1 = y * height // nh, max(y * height // nh + 1, (y + 1) * height // nh)
+        for x in range(nw):
+            sx0, sx1 = x * width // nw, max(x * width // nw + 1, (x + 1) * width // nw)
+            acc, n = [0, 0, 0, 0], 0
+            for sy in range(sy0, sy1):
+                for sx in range(sx0, sx1):
+                    o = (sy * width + sx) * 4
+                    for c in range(4):
+                        acc[c] += rgba[o + c]
+                    n += 1
+            out[(y * nw + x) * 4:(y * nw + x) * 4 + 4] = bytes(v // n for v in acc)
+    return out, nw, nh
+
+
+@pytest.mark.parametrize("w,h", [(4, 4), (8, 4), (64, 32), (256, 128), (5, 5), (13, 9)])
+def test_decode_bc1_matches_reference(w, h):
+    rng = random.Random(w * 1000 + h)
+    n = ((w + 3) // 4) * ((h + 3) // 4)
+    half = rng.randbytes(n * 4 + 8)                 # repeated blocks, as in real art
+    px = (half * 3)[:n * 8]
+    assert icon_decode._decode_bc1(px, w, h) == _ref_decode_bc1(px, w, h)
+
+
+@pytest.mark.parametrize("w,h,m", [(512, 256, 128), (192, 192, 64), (164, 164, 64),
+                                   (300, 200, 128), (64, 64, 64)])
+def test_resize_matches_reference(w, h, m):
+    rgba = random.Random(w + h + m).randbytes(w * h * 4)
+    got = icon_decode.resize_to_max(rgba, w, h, m)
+    want = (bytearray(rgba), w, h) if max(w, h) <= m else _ref_resize(rgba, w, h, m)
+    assert got == want
+
+
+@pytest.mark.parametrize("fmt,bb", [("BC1", 8), ("BC3", 16), ("BC4U", 8), ("BC5U", 16)])
+@pytest.mark.parametrize("w,h", [(64, 32), (6, 10)])
+def test_dds_decode_matches_per_texel_reference(fmt, bb, w, h):
+    import math
+    from types import SimpleNamespace
+
+    from rsmm.engine import image
+
+    n = ((w + 3) // 4) * ((h + 3) // 4)
+    px = random.Random(w + bb).randbytes(n * bb)
+    px = px[:len(px) // 2] * 2 + px[:len(px) % 2]   # repeated blocks
+    img = SimpleNamespace(width=w, height=h, pixels=px,
+                          fmt=SimpleNamespace(name=fmt, is_block=True))
+    _w, _h, got = image.decode_dds_to_rgba(img)
+
+    def ref_bc5(block):                               # the per-texel sqrt it replaced
+        out = []
+        for r, g in zip(image._bc4_channel(block[:8]), image._bc4_channel(block[8:16]),
+                        strict=True):
+            nx, ny = r / 255.0 * 2 - 1, g / 255.0 * 2 - 1
+            nz = math.sqrt(max(0.0, 1 - nx * nx - ny * ny))
+            out.append((r, g, int((nz * 0.5 + 0.5) * 255), 255))
+        return out
+    decode = ref_bc5 if fmt == "BC5U" else image._BLOCK_DECODERS[fmt][1]
+    want = bytearray(w * h * 4)
+    for bi in range(n):
+        tex = decode(px[bi * bb:(bi + 1) * bb])
+        bx, by = bi % ((w + 3) // 4), bi // ((w + 3) // 4)
+        for i, t in enumerate(tex):
+            x, y = bx * 4 + i % 4, by * 4 + i // 4
+            if x < w and y < h:
+                want[(y * w + x) * 4:(y * w + x) * 4 + 4] = bytes(t)
+    assert got == bytes(want)
+
+
 def _textures(limit):
     from rsmm.engine.cooked_schemas.texture import TextureHandler
     for r in _sample(corpus.rels("", ".Texture.dxt"), 60, seed=5):

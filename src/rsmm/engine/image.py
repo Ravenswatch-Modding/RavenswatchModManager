@@ -78,18 +78,32 @@ def _decode_bc4(block: bytes) -> list[tuple[int, int, int, int]]:
     return [(r[i], r[i], r[i], 255) for i in range(16)]
 
 
+_NZ: bytes | None = None
+
+
+def _nz_table() -> bytes:
+    """B for every (R, G) pair, index ``r << 8 | g``: the per-texel sqrt done
+    once (65536 entries) instead of once per texel."""
+    global _NZ
+    if _NZ is None:
+        import math
+        t = bytearray(65536)
+        for r in range(256):
+            nx = r / 255.0 * 2 - 1
+            for g in range(256):
+                ny = g / 255.0 * 2 - 1
+                nz = math.sqrt(max(0.0, 1 - nx * nx - ny * ny))
+                t[r << 8 | g] = int((nz * 0.5 + 0.5) * 255)
+        _NZ = bytes(t)
+    return _NZ
+
+
 def _decode_bc5(block: bytes) -> list[tuple[int, int, int, int]]:
     """RG normal map. Reconstruct B = sqrt(1 - r^2 - g^2)."""
-    import math
     rch = _bc4_channel(block[0:8])
     gch = _bc4_channel(block[8:16])
-    out = []
-    for i in range(16):
-        nx = rch[i] / 255.0 * 2 - 1
-        ny = gch[i] / 255.0 * 2 - 1
-        nz = math.sqrt(max(0.0, 1 - nx * nx - ny * ny))
-        out.append((rch[i], gch[i], int((nz * 0.5 + 0.5) * 255), 255))
-    return out
+    nz = _nz_table()
+    return [(r, g, nz[r << 8 | g], 255) for r, g in zip(rch, gch, strict=True)]
 
 
 # Block byte size + decoder per format name.
@@ -121,8 +135,10 @@ def decode_dds_to_rgba(img: DdsImage) -> tuple[int, int, bytes]:
 
     bw = max(1, (w + 3) // 4)
     bh = max(1, (h + 3) // 4)
-    out = bytearray(w * h * 4)
     src = img.pixels
+    if w % 4 == 0 and h % 4 == 0 and len(src) >= bw * bh * block_bytes:
+        return w, h, _decode_whole_blocks(src, w, h, block_bytes, decode)
+    out = bytearray(w * h * 4)
     off = 0
     for by in range(bh):
         for bx in range(bw):
@@ -146,6 +162,25 @@ def decode_dds_to_rgba(img: DdsImage) -> tuple[int, int, bytes]:
                     out[di + 2] = b
                     out[di + 3] = a
     return w, h, bytes(out)
+
+
+def _decode_whole_blocks(src: bytes, w: int, h: int, block_bytes: int, decode) -> bytes:
+    """`decode_dds_to_rgba` when every block is whole: each distinct block is
+    decoded once (art repeats blocks), and written as four 16-byte rows."""
+    out = bytearray(w * h * 4)
+    bw, stride = w // 4, w * 4
+    done: dict[bytes, bytes] = {}
+    for bi in range(bw * (h // 4)):
+        blk = src[bi * block_bytes:(bi + 1) * block_bytes]
+        t = done.get(blk)
+        if t is None:
+            t = done[blk] = bytes(c for texel in decode(blk) for c in texel)
+        d = (bi // bw) * 4 * stride + (bi % bw) * 16
+        out[d:d + 16] = t[0:16]
+        out[d + stride:d + stride + 16] = t[16:32]
+        out[d + 2 * stride:d + 2 * stride + 16] = t[32:48]
+        out[d + 3 * stride:d + 3 * stride + 16] = t[48:64]
+    return bytes(out)
 
 
 def _decode_uncompressed(img: DdsImage) -> tuple[int, int, bytes]:
