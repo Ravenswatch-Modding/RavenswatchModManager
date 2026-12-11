@@ -34,7 +34,7 @@ Remove `base` and `own_entity` (a frame hero always owns its entities). Add `[co
 
 - **`rig`** (`"Hero_Piper"`, `"Hero_Kintaro"`, etc.) lends only assets and shared layout: on-foot animation slots, hero sounds, bone layers (move split and physics), and fallback UI art.
 - **`mesh`** and **`material`** set the hero's body mesh and material. Picking a `rig` in `rsmm editor --tab hero` fills these in automatically.
-- Move **`model`**, **`albedo`**, **`portrait`**, and **`weapons`** inside `[content.frame]`, renaming `weapons` to `[content.frame.weapon]` (`from`, `model`, `albedo`, `mesh`, `material`).
+- Move **`model`**, **`albedo`**, **`portrait`**, and **`weapons`** inside `[content.frame]`, renaming `weapons` to `[content.frame.weapon]` (`from`, `model`, `albedo`, `mesh`, `material`, `parts`). `frame.weapon` copies only the donor's hand weapon. List any other weapon part of the donor's in `parts`, for example `parts = ["Weapon Shield Back Mesh"]` for Beowulf's shield on his back. A wrong name fails the build and lists the donor's parts. `model`, `albedo`, `mesh` and `material` change the hand weapon only.
 
 ### 3. Port each button (`[content.frame.abilities.<slot>]`)
 
@@ -169,6 +169,13 @@ dash = "none"
 - **Body `mra`/`normal` and by-stem `materials`:** Define a named material in `[content.frame.materials.<Name>]` (`template`, `albedo`, `mra`, `normal`) and assign `"mat:<Name>"` via `frame.edits` (`{ set = "Character Mesh.materials[0]", value = "mat:<Name>" }`, or on a summon `look`).
 - **Preloading extra shipped assets (`borrow`) and swapping arbitrary strings (`references`):** A frame hero automatically builds its preload cache from every asset its entities, `frame.edits`, and `frame.entities` reference; use `set` / `set_effect` in `frame.edits` instead of `references`.
 - **`outfits` with custom meshes, `transform`, `placeholder`, `hide`:** If your clone mod relies on these today, keep it on `base` until their frame counterparts are added (or split alternate-rig outfits to shipped-skin `frame.skins`).
+
+## What the build catches in a migration
+
+- **A lent button's talent operands.** A lent value operation drops each operand after the first that read a talent of the donor's, so the result is what the donor's is without that talent. Before, the operand became 0 and a product of it (Beowulf's "Primary Ability Damage Multiplier Operation") was 0.
+- **Reads of the donor hero in `frame.entities`.** An entity copied from a donor's spawn (Beowulf's Shockwave) still reads parts of the donor hero, which is not its owner, so it reads nothing. The build prints a warning for each such read. Read the number from your hero with an `owner_read` step in that entity's `edits`.
+- **The hero's own entities in the wiring check.** The build's whole-file wiring check now also runs over `frame.entities` and `projectiles`, not only the main files and lent copies.
+- **`swap_ref` on an effect override.** A hero's effect selectors (Beowulf's "Secondary Ability Wind Fx Selector") override parts of its `_FX` file, and its states link the `_FX` part. `swap_ref` with `node` naming the override now moves those links too.
 
 ## Where to go next
 

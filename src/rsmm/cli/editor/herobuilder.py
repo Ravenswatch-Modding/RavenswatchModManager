@@ -49,7 +49,7 @@ ANIMATION_KEYS = ("source", "clip", "template", "strict")
 SLOT_KEYS = ("clip", "duration", "value", "bone", "texture")
 LAYER_EXTRA = ("texture", "soft")
 MEMOIR_KEYS = ("title", "text", "unlock_rank")
-WEAPON_KEYS = ("from", "model", "albedo", "mesh", "material")
+WEAPON_KEYS = ("from", "model", "albedo", "mesh", "material", "parts")
 #: Hero_Common's six ultimate controllers: the cards every hero fills.
 ULTIMATE_CARDS = ("Ultimate Power 1", "Ultimate 1 Upgrade 1", "Ultimate 1 Upgrade 2",
                   "Ultimate Power 2", "Ultimate 2 Upgrade 1", "Ultimate 2 Upgrade 2")
@@ -681,6 +681,9 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             say(str(e))
         else:
             check_hit_gains(ab.hits, where)
+            for res in sorted(ab.cost):
+                if res not in declared_resources:
+                    say(f"{where}: cost.{res}: no resource {res!r}; declare it in frame.resources")
             for sn, st in enumerate(ab.combo, 1):
                 check_hit_gains(HA._step_hits(st, f"{where}.combo[{sn}]"),
                                 f"{where}.combo[{sn}]")

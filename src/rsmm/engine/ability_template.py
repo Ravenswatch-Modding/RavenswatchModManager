@@ -74,6 +74,7 @@ ALT_CONTROLLERS = {
 _CONTROLLER = "oCDtEntityCpntAbilityControllerSettings"
 _SPAWNER = "oCEntityCpntEntitySpawnerSettings"
 _GET_VALUE = "oCEntityCpntGetValueSettings"
+_SPAWNER_VALUE = "oCEntityCpntSpawnerValueSettings"
 _ANIMATIC = "oCEntityCpntAnimaticSettings"
 _VALUE = "oCEntityCpntValueSettings"
 #: The donor controller's switches a lent button keeps (its kind of input:
@@ -339,6 +340,28 @@ def _with_read_targets(fam: Family, read, parts: list[tuple[str, EG.Component]])
                     parts.append(hit)
 
 
+def _with_spawner_values(fam: Family, parts: list[tuple[str, EG.Component]]) -> None:
+    """Add to ``parts`` the donor's spawner values that feed a lent spawner,
+    and what they reach. Such a part links to the spawner (its refs are the
+    spawner, then its value source) and nothing links to it, so the walk never
+    finds it. Without them the spawned entity keeps its own defaults: Beowulf's
+    Shockwave has "Empowered Value" 1, so it was always empowered and burned on
+    every cast. Talent parts stay behind, and so does a stale value that names
+    an entity its spawner never spawns (Beowulf's older Wyrm Ultimate 1)."""
+    seen = {c.guid: c for _, c in parts}
+    for c in fam.main.graph().components:
+        if c.cls != _SPAWNER_VALUE or c.guid in seen or not c.refs or not lendable(c) \
+                or c.refs[0].guid not in seen:
+            continue
+        spawner = seen[c.refs[0].guid]
+        if spawned_entity(c) != spawned_entity(spawner):
+            continue
+        for hit in walk(fam, c):
+            if hit[1].guid not in seen:
+                seen[hit[1].guid] = hit[1]
+                parts.append(hit)
+
+
 _LISTENER = "oCEntityCpntNamedEventListenerSettings"
 
 
@@ -442,6 +465,7 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
         before = len(parts)
         _with_read_targets(fam, read, parts)
         _with_listeners(fam, entry, parts)
+        _with_spawner_values(fam, parts)
         if len(parts) == before:
             break
     bases = _Bases.load(read, hc)
@@ -610,9 +634,85 @@ def _alt(name: str, path: str, bases: _Bases) -> tuple[bytes, str] | None:
     return None
 
 
+#: The class of a value operation's node: in the part itself and in the
+#: nested nodes it owns as sub-objects.
+_NODE = "oCEntityCpntNodeSettings"
+
+
+def _drop_operand(ef: EntityFile, c: EG.Component, pk: _Pick) -> bool:
+    """Remove the operand that ``pk`` reads from its value operation node, when
+    the node has others. Left as its own number (0), a cut operand of a
+    product made the whole product 0: Beowulf's lent "Primary Ability Damage
+    Multiplier Operation" (#577) reads its talents directly and through a
+    nested node. Dropping a later operand is neutral for a sum, a product or
+    a difference; the operation codes' meanings are not known, so a FIRST
+    operand (the one a difference starts from) is left as before."""
+    if not c.cls.endswith("ValueOperationsSettings"):
+        return False
+    p = ef.objects[pk.obj]
+    classes = [x.name for x in ef.cf.classes]
+    if pk.obj == c.index - 1:
+        toks = EG.tokens(c)
+        node = next((x for x in toks if x.kind == "object" and x.text == _NODE), None)
+        if node is None:
+            return False
+        count_at = _body_at(ef, c) + node.offset + 12      # after BEGIN, class, op id
+        tail = _E                                           # then the node's own end
+    else:
+        # a nested node, a sub-object: u32 class, u32 op id, u32 count, operands
+        ci = struct.unpack_from("<I", p, 0)[0] if len(p) >= 12 else -1
+        if not 0 <= ci < len(classes) or classes[ci] != _NODE:
+            return False
+        count_at, tail = 8, b""
+    count = struct.unpack_from("<I", p, count_at)[0]
+    if count < 2:
+        return False
+    spans = _operand_spans(p, count_at + 4, count)
+    if spans is None or bytes(p[spans[-1][1]:spans[-1][1] + len(tail)]) != tail \
+            or (not tail and spans[-1][1] != len(p)):
+        return False
+    hit = next(((a, b) for a, b in spans[1:] if a <= pk.a < b), None)
+    # only an operand read through its picker (no nested node of its own)
+    if hit is None or struct.unpack_from("<i", p, hit[0] + 4)[0] != -1:
+        return False
+    del p[hit[0]:hit[1]]
+    struct.pack_into("<I", p, count_at, count - 1)
+    return True
+
+
+def _operand_spans(p: bytearray, at: int, count: int) -> list[tuple[int, int]] | None:
+    """``count`` operands from ``at``: each u32, i32 nested node id (-1: none),
+    then a value picker object, BEGIN to its matching END."""
+    spans = []
+    for _ in range(count):
+        if bytes(p[at + 8:at + 12]) != _B:
+            return None
+        depth, i = 0, at + 8
+        while i < len(p):
+            mark = bytes(p[i:i + 4])
+            if mark == _B:
+                depth += 1
+                i += 8                                      # BEGIN + class
+                continue
+            if mark == _E:
+                depth -= 1
+                i += 4
+                if depth == 0:
+                    break
+                continue
+            i += 1
+        else:
+            return None
+        spans.append((at, i))
+        at = i
+    return spans
+
+
 def _cut(ef: EntityFile, c: EG.Component, pk: _Pick, sink: str, bloc: bool) -> None:
     buf = ef.objects[pk.obj]
     from . import cooked
+    if _drop_operand(ef, c, pk):
+        return
     if bytes(buf[pk.a - 2:pk.a]) == b"\x01\x00" \
             and bytes(buf[pk.b + 4:pk.b + 8]) == cooked.MARK_BEGIN:
         # a number slot reading a part: back to its own number (the slot is

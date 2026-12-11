@@ -1751,9 +1751,48 @@ travel_until = 0.35     # seconds; default 55% of the clip
   ```
 
   The gauge shows on the hero's life bar, drawn like Carmilla's blood gauge,
-  and starts empty each run. Other buttons can't read or spend it yet, and a
-  critical hit gives no extra. Built from the game's data; not yet tried in
-  game.
+  and starts empty each run. A critical hit gives no extra. Built from the
+  game's data; not yet tried in game.
+- `cost` makes a single-state button spend that gauge: `cost = { <Resource> =
+  <amount> }`, above 0 and at most the gauge's `max`. The button starts only
+  while the gauge holds at least the amount, and taking it away is part of the
+  start (never below 0). With too little gauge the button does nothing and
+  its cooldown does not start. A combo, a passive and the dash can't have a
+  cost.
+  `requires` and a cost that scales with the gauge are not built yet.
+
+  ```toml
+  [content.frame.abilities.special]
+  clip     = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+  cooldown = 2
+  hits     = [ { at = 0.3, radius = 4, damage = 200 } ]
+  cost     = { Energy = 10 }
+  ```
+
+  In game, a button with `cost = { Energy = 10 }` and a 30 Energy gauge fired
+  three times on a full gauge and refused the fourth press. The gauge's
+  display waits on `R.ui`, so to watch the amount, log the gauge's parts from
+  a mod's `init.lua`. Tag the mod `debug`, or `rsmm lint` warns about
+  `R.debug`. `R.debug` reads game memory, so the loader runs it only when
+  the player opts in: add `"RSMM_ALLOW_RAW_NATIVE"` to the list in
+  `rsmm_loader_flags.json` in the game folder, or on Linux set
+  `RSMM_ALLOW_RAW_NATIVE=1` in the game's launch options. Without it the log
+  shows `raw native access disabled`. Each gain and each spend changes bytes
+  of the `<Resource> Current` part, and the log shows which:
+
+  ```lua
+  local R = require "rsmm"
+
+  R.on("run:start", function()
+      R.schedule.after_main(3, function()
+          R.debug.watch_components("^Energy Current$", { len = 0x100, baseline = 16, label = "gauge" })
+      end)
+  end)
+  ```
+
+  Press the button with a full gauge, then with an empty one. The log should
+  change on the first press only. Which byte holds the amount is not known
+  yet; compare the changed bytes against the gain you expect.
 - Every hit counts as its button's damage, so the hero's per-ability talents
   (`Crit chance basic`, `Attack power secondary`, `Increase trait damage for
   each debuff` ...) apply to it.

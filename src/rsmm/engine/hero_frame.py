@@ -825,9 +825,19 @@ WEAPON_SLOT = "Weapon In Right Hand Mesh"
 PREVIEW_STATE = "Child Behaviour Preview"
 
 
+def weapon_parts(donor: EntityFile) -> list[str]:
+    """The donor's other weapon parts ``add_weapon`` can copy with ``parts``:
+    3D objects of its own (not overrides of a base part) in its ``Weapons``
+    group, such as Beowulf's ``Weapon Shield Back Mesh`` and Aladdin's
+    ``Lamp Mesh``."""
+    return [c.name for c in donor.graph().components
+            if c.cls == "oCEntityCpnt3dGraphicObjectSettings" and c.group == "Weapons"
+            and c.override is None]
+
+
 def add_weapon(ef: EntityFile, donor: EntityFile, character_common: EntityFile, *,
                mesh: str = "", material: str = "", seed: str = "",
-               hero_common: EntityFile | None = None) -> str:
+               hero_common: EntityFile | None = None, parts: list[str] | tuple = ()) -> str:
     """``donor``'s own hand-weapon override (a shipped hero's) copied in, its
     parent re-pointed from the donor's body mesh to the shared base's
     ``Character Mesh`` (the bone it hangs on is kept), and its mesh swapped
@@ -835,82 +845,109 @@ def add_weapon(ef: EntityFile, donor: EntityFile, character_common: EntityFile, 
     resolved, or the weapon draws nothing (playtest 2026-11-07: no axe): one to
     an override of a base part goes to that base part; the material link
     (the donor's "Weapon In Right Hand Material", which its skins override)
-    reads a material Value of the hero's own holding ``material``."""
-    from . import entity_fields as EF
+    reads a material Value of the hero's own holding ``material``.
+
+    ``parts`` names more of the donor's weapon parts (``weapon_parts``) to
+    copy the same way, each with its own material Value and switched on from
+    the start: Beowulf's shield on his back is ``Weapon Shield Back Mesh``.
+    ``mesh`` and ``material`` apply to the hand weapon only."""
     try:
-        d = donor.component(WEAPON_SLOT)
-        ef.clone([d.path], seed=f"{seed}:weapon", source=donor)
-        body = character_common.component("Character Mesh")
-        # Most hang off the donor's body mesh; Geppetto's has no such link and
-        # hangs off the skeleton alone, which is copied as shipped.
-        parent = next((r for r in d.refs if r.path.startswith("[3d graphic object]")
-                       and "Weapons" not in r.path), None)
-        if parent is not None:
-            ef.retarget_external(WEAPON_SLOT, parent.guid, body.guid,
-                                 f"[3d graphic object] {character_common.name}\\{body.path}")
-        own = {c.guid: c for c in donor.graph().components}
-        base_by_name = {c.name: c for c in character_common.graph().components}
-        for r in d.refs:
-            if parent is not None and r.guid == parent.guid:
-                continue
-            t = own.get(r.guid)
-            if t is not None and t.override is not None:
-                ef.retarget_external(WEAPON_SLOT, r.guid, t.override.guid, t.override.path)
-            elif r.path.startswith("[Value]") and "Material" in r.path:
-                continue                    # the material Value: re-sourced below
-            elif r.path.split("] ", 1)[-1].startswith(donor.name + "\\"):
-                # A part of the donor's own (Aladdin's "Weapons Emissive Mix
-                # Shader Param") or of a file only it inherits (Kintaro's
-                # Bear_Common): the shared base's part of that name, which the
-                # hero inherits too -- else a link into a file the hero never
-                # loads, and the weapon draws nothing.
-                name = r.path.rsplit("\\", 1)[-1]
-                # Heroes prefix their weapon's copy: Aladdin "Weapons ", Romeo "WPN ".
-                b = (base_by_name.get(name) or base_by_name.get(name.removeprefix("Weapons "))
-                     or base_by_name.get(name.removeprefix("WPN ")))
-                if b is None and r.path.startswith("[Shader Param]"):
-                    # A tint only the donor drives (Juliet "WPN Emissive Mul",
-                    # Wukong "Staff Fresnel", Geppetto "Fresnel R Weapon"):
-                    # dropped, so the weapon draws with the material's own
-                    # values. Left in, it links a file the hero never loads
-                    # and the weapon draws nothing.
-                    ef.set_ref(WEAPON_SLOT, _ref_field(ef, WEAPON_SLOT, r.path), None)
-                    print(f"note: weapon: {donor.name}'s {name!r} is its own; "
-                          "left out (the weapon keeps its material's look)", file=sys.stderr)
-                    continue
-                if b is None:
-                    raise FrameError(f"weapon links {r.path}, which the hero cannot reach")
-                kind = r.path.split("] ", 1)[0]
-                ef.retarget_external(WEAPON_SLOT, r.guid, b.guid,
-                                     f"{kind}] {character_common.name}\\{b.path}")
-        # the material: the donor's skin's own, unless one is given
-        # The field reading the material Value, whatever the donor named it
-        # (Kintaro "Weapon In Right Hand Material", Aladdin "Weapon Mesh
-        # Material Value"); left on the donor's own Value it links into a file
-        # the hero does not inherit and the weapon draws nothing.
-        mat_field = next((f.name for f in EF.fields(ef.component(WEAPON_SLOT))
-                          if f.kind == "value" and "[Value]" in f.text
-                          and "Material" in f.text), None)
-        if mat_field is not None:
-            if not material:
-                material = _donor_weapon_material(donor)
-            if not material:
-                raise FrameError(f"{donor.name}'s weapon material is not known; give one")
-            resource_value(ef, "Weapon In Right Hand Material Value", "3D", material,
-                           group="Weapons", seed=seed)
-            source_resource(ef, WEAPON_SLOT, mat_field, "Weapon In Right Hand Material Value")
+        d = _copy_weapon_part(ef, donor, character_common, WEAPON_SLOT,
+                              "Weapon In Right Hand Material Value", material=material,
+                              clone_seed=f"{seed}:weapon", seed=seed)
         if mesh:
             import re
             old = re.search(rb"[ -~]+?\.fbx", d.body)
             if old is None:
                 raise FrameError(f"{donor.name}'s weapon names no mesh")
             replace_in_slot(ef, WEAPON_SLOT, old.group(0).decode(), mesh)
+        have = weapon_parts(donor)
+        for part in parts:
+            if part not in have:
+                raise FrameError(f"{donor.name} has no weapon part {part!r}; have: "
+                                 f"{', '.join(have) or 'none'}")
+            _copy_weapon_part(ef, donor, character_common, part, f"{part} Material Value",
+                              clone_seed=f"{seed}:weapon:{part}", seed=seed)
+            # Some start off and a state of the donor's shows them (Red's gun
+            # on his back); the hero has no such state, so it shows them always.
+            set_starts_active(ef, part)
         if hero_common is not None:
             fill_slot(ef, hero_common, PREVIEW_STATE, seed=seed)
-            ef.add_ref(PREVIEW_STATE, "while_active", WEAPON_SLOT)
+            for part in (WEAPON_SLOT, *parts):
+                ef.add_ref(PREVIEW_STATE, "while_active", part)
     except (EntityEditError, StopIteration) as e:
         raise FrameError(f"weapon: {e}") from e
     return WEAPON_SLOT
+
+
+def _copy_weapon_part(ef: EntityFile, donor: EntityFile, character_common: EntityFile,
+                      part: str, value_name: str, *, material: str = "",
+                      clone_seed: str, seed: str):
+    """One weapon part of ``donor`` copied in and re-linked (see ``add_weapon``);
+    its material read from a Value ``value_name`` of the hero's own. Returns the
+    donor's part."""
+    from . import entity_fields as EF
+    d = donor.component(part)
+    ef.clone([d.path], seed=clone_seed, source=donor)
+    body = character_common.component("Character Mesh")
+    # Most hang off the donor's body mesh; Geppetto's has no such link and
+    # hangs off the skeleton alone, which is copied as shipped.
+    parent = next((r for r in d.refs if r.path.startswith("[3d graphic object]")
+                   and "Weapons" not in r.path), None)
+    if parent is not None:
+        ef.retarget_external(part, parent.guid, body.guid,
+                             f"[3d graphic object] {character_common.name}\\{body.path}")
+    own = {c.guid: c for c in donor.graph().components}
+    base_by_name = {c.name: c for c in character_common.graph().components}
+    for r in d.refs:
+        if parent is not None and r.guid == parent.guid:
+            continue
+        t = own.get(r.guid)
+        if t is not None and t.override is not None:
+            ef.retarget_external(part, r.guid, t.override.guid, t.override.path)
+        elif r.path.startswith("[Value]") and "Material" in r.path:
+            continue                    # the material Value: re-sourced below
+        elif r.path.split("] ", 1)[-1].startswith(donor.name + "\\"):
+            # A part of the donor's own (Aladdin's "Weapons Emissive Mix
+            # Shader Param") or of a file only it inherits (Kintaro's
+            # Bear_Common): the shared base's part of that name, which the
+            # hero inherits too -- else a link into a file the hero never
+            # loads, and the weapon draws nothing.
+            name = r.path.rsplit("\\", 1)[-1]
+            # Heroes prefix their weapon's copy: Aladdin "Weapons ", Romeo "WPN ".
+            b = (base_by_name.get(name) or base_by_name.get(name.removeprefix("Weapons "))
+                 or base_by_name.get(name.removeprefix("WPN ")))
+            if b is None and r.path.startswith("[Shader Param]"):
+                # A tint only the donor drives (Juliet "WPN Emissive Mul",
+                # Wukong "Staff Fresnel", Geppetto "Fresnel R Weapon"):
+                # dropped, so the weapon draws with the material's own
+                # values. Left in, it links a file the hero never loads
+                # and the weapon draws nothing.
+                ef.set_ref(part, _ref_field(ef, part, r.path), None)
+                print(f"note: weapon: {donor.name}'s {name!r} is its own; "
+                      "left out (the weapon keeps its material's look)", file=sys.stderr)
+                continue
+            if b is None:
+                raise FrameError(f"weapon links {r.path}, which the hero cannot reach")
+            kind = r.path.split("] ", 1)[0]
+            ef.retarget_external(part, r.guid, b.guid,
+                                 f"{kind}] {character_common.name}\\{b.path}")
+    # the material: the donor's skin's own, unless one is given
+    # The field reading the material Value, whatever the donor named it
+    # (Kintaro "Weapon In Right Hand Material", Aladdin "Weapon Mesh
+    # Material Value"); left on the donor's own Value it links into a file
+    # the hero does not inherit and the weapon draws nothing.
+    mat_field = next((f.name for f in EF.fields(ef.component(part))
+                      if f.kind == "value" and "[Value]" in f.text
+                      and "Material" in f.text), None)
+    if mat_field is not None:
+        if not material:
+            material = _donor_weapon_material(donor, part)
+        if not material:
+            raise FrameError(f"{donor.name}'s {part!r} material is not known; give one")
+        resource_value(ef, value_name, "3D", material, group="Weapons", seed=seed)
+        source_resource(ef, part, mat_field, value_name)
+    return d
 
 
 def _ref_field(ef: EntityFile, comp: str, path: str) -> str:
@@ -922,8 +959,8 @@ def _ref_field(ef: EntityFile, comp: str, path: str) -> str:
     raise FrameError(f"{comp}: no single link to {path}")
 
 
-def _donor_weapon_material(donor: EntityFile) -> str:
-    """The material the donor's default skin gives its hand weapon (Kintaro:
+def _donor_weapon_material(donor: EntityFile, part: str = WEAPON_SLOT) -> str:
+    """The material the donor's default skin gives its weapon ``part`` (Kintaro:
     M_KintaroAxe.mat.ot), else its own Value's."""
     import re
 
@@ -932,9 +969,9 @@ def _donor_weapon_material(donor: EntityFile) -> str:
     # The weapon names its material Value by link; heroes name it differently
     # (Kintaro "Weapon In Right Hand Material", Aladdin "Weapon Mesh Material
     # Value"), and the skin overrides that Value with the real material.
-    names = {"Weapon In Right Hand Material"}
+    names = {"Weapon In Right Hand Material"} if part == WEAPON_SLOT else set()
     try:
-        names |= {r.path.rsplit("\\", 1)[-1] for r in donor.component(WEAPON_SLOT).refs
+        names |= {r.path.rsplit("\\", 1)[-1] for r in donor.component(part).refs
                   if r.path.startswith("[Value]") and "Material" in r.path}
     except EntityEditError:
         pass
@@ -1253,8 +1290,10 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
     for name, card in ultimates or []:
         fill_ultimate(ef, hc, name, seed=seed, **card)
     if weapon is not None:
-        donor, mesh_ref, mat_ref = (*weapon, "")[:3]
-        add_weapon(ef, donor, cc, mesh=mesh_ref, material=mat_ref, seed=seed, hero_common=hc)
+        # (donor, mesh, material, parts), the last ones optional
+        donor, mesh_ref, mat_ref, w_parts = (*weapon, *("", "", ())[len(weapon) - 1:])
+        add_weapon(ef, donor, cc, mesh=mesh_ref, material=mat_ref, seed=seed, hero_common=hc,
+                   parts=w_parts)
     out = ef.to_bytes()
     out = talent_effects(out, hc, effects or {}, scope=scope, seed=seed)
     from . import entity_graph as EG
