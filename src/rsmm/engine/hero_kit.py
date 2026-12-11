@@ -346,7 +346,7 @@ PROJ_VALUES = {
     "damage": ("Damage Multiplier Default", 0.0, 5000.0, 0.01),     # % of a hit
     "lifetime": ("Lifetime Duration", 0.05, 30.0, 1.0),
     "size": ("Spawner Scale Value", 0.1, 10.0, 1.0),
-    "knockback": ("Pushback Value", 0.0, 50.0, 1.0),
+    "knockback": ("Pushback Value", -50.0, 50.0, 1.0),               # < 0 pulls, as a hit's
     "stagger": ("Stagger Multiplier Default", 0.0, 100.0, 1.0),
     "explode": ("Splash Radius Value", 0.5, 30.0, 1.0),              # + Splash Value 1
 }

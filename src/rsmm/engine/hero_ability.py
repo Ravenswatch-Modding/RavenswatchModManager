@@ -133,8 +133,13 @@ _TYPE_FIELD = "value_35"
 #: The other buttons keep the base's, as every shipped hero's do.
 ATTACK_SWITCHES = {"value_8": True, "value_11": False, "value_14": True}
 
+#: A knockback below 0 pulls enemies in: Piper's Defensive damage record reads
+#: value_4 through "Defensive Ability Pushback Selector", which feeds it
+#: "Defensive Ability Inverted Pushback Operation" (her Attack Pushback, 25)
+#: while Skill Special Implosive is active. A literal value_4 = -25 written on a
+#: lent damage record pulled enemies in game (Mix and Match 0.0.4).
 HIT_FIELDS = {"stun": ("value_27", 0.0, 10.0),        # seconds the enemy is stunned
-              "knockback": ("value_4", 0.0, 200.0),   # pushback strength
+              "knockback": ("value_4", -200.0, 200.0),  # pushback strength; < 0 pulls
               "stagger": ("value_31", 0.0, 100.0)}    # stagger power
 
 

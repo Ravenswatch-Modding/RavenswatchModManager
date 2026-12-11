@@ -872,6 +872,25 @@ def test_every_hero_tab_block_builds_on_scarlet():
 
 
 @needs_corpus
+def test_a_fire_step_with_negative_knockback_sets_a_pull():
+    """A negative ``knockback`` on ``fire`` writes "Pushback Value" below zero,
+    so the projectile pulls enemies in."""
+    from rsmm.engine import hero_kit as HK
+    laser = "Enemies/Tentacle_Nightmares/Projectile_Tentacle_Nightmare_Laser_Shot"
+    steps = HK.expand({"power": {"steps": [{"fire": laser, "knockback": -20}]}},
+                      corpus.read(_RED), "Hero_Red")
+    assert any(s.get("node", "").endswith("|Pushback Value") for s in steps)
+    assert any(s.get("set", "").endswith(".value") and s.get("value") == -20.0 for s in steps)
+
+
+def test_a_fire_step_knockback_past_minus_50_is_refused():
+    from rsmm.engine import hero_kit as HK
+    laser = "Enemies/Tentacle_Nightmares/Projectile_Tentacle_Nightmare_Laser_Shot"
+    with pytest.raises(HK.KitError, match="knockback is -50..50"):
+        HK.timeline([{"fire": laser, "knockback": -60}])
+
+
+@needs_corpus
 @needs_install
 def test_hero_talents_are_rebuilt_from_generated_parts(tmp_path):
     """`talents`: a slot's base logic cut, a generated stat and an action that
