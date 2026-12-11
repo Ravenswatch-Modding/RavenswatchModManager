@@ -271,6 +271,25 @@ int lua_input_armed(lua_State* L) {
     return 1;
 }
 
+// rsmm._internal.input_press(key, seconds) -> bool
+//   Hold key record `key` for `seconds` of game time (hook_input.cpp). false
+//   when the poll detour is not live or the key is out of range.
+int lua_input_press(lua_State* L) {
+    const lua_Integer key = luaL_checkinteger(L, 1);
+    const lua_Number secs = luaL_optnumber(L, 2, 0.0);
+    const bool ok = key > 0 && key < 0x10000
+        && input_press(static_cast<std::uint32_t>(key), static_cast<float>(secs));
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
+// rsmm._internal.game_close() -> bool
+//   Post WM_CLOSE to the game's window (hook_input.cpp); false when none found.
+int lua_game_close(lua_State* L) {
+    lua_pushboolean(L, game_close());
+    return 1;
+}
+
 // rsmm._internal.input_wheel_totals() -> up, down
 //   Wheel notches counted since launch.
 int lua_input_wheel_totals(lua_State* L) {
@@ -2856,6 +2875,8 @@ void register_api(lua_State* L, bool raw_allowed) {
         { "audio_targets",           lua_audio_targets },
         { "input_armed",             lua_input_armed },
         { "input_wheel_totals",      lua_input_wheel_totals },
+        { "input_press",             lua_input_press },
+        { "game_close",              lua_game_close },
         { "input_drag_state",        lua_input_drag_state },
         { "input_look_set",          lua_input_look_set },
         { "input_look_refresh",      lua_input_look_refresh },

@@ -61,3 +61,50 @@ def test_call_times_out_with_a_hint(tmp_path):
         assert "rsmm agent on" in str(e)
     else:
         raise AssertionError("expected a timeout")
+
+
+def test_arena_writes_the_dummy_mod(tmp_path, monkeypatch):
+    import tomllib
+    monkeypatch.setenv("RSMM_MODS_DIR", str(tmp_path))
+    assert A.main(["arena", "--health", "250"]) == 0
+    m = tomllib.loads((tmp_path / A.ARENA_ID / "manifest.toml").read_text())
+    assert m["mod"]["id"] == A.ARENA_ID and m["mod"]["experimental"] is True
+    (dummy,) = m["content"]
+    assert dummy["power"] == 1000 and dummy["ai"]["values"]["Raw Max Health"] == 250
+    assert dummy["base"] == "Day_Scarecrow"
+    assert "RSMM_ENABLE_HERO_CAPTURE" in m["mod"]["loader_flags"]
+    assert A.DUMMY_ENTITY.endswith("\\" + dummy["id"] + ".entity.ot")
+    lua = (tmp_path / A.ARENA_ID / "init.lua").read_text()
+    assert A.DUMMY_ENTITY.replace("\\", "\\\\") in lua and "R.spawn.named" in lua
+    from rsmm.cli.playtest_script import load
+    steps = load(tmp_path / A.ARENA_ID / "playtest.toml")
+    spawn = next(s for s in steps if s.get("call") == "spawn.named")
+    assert spawn["args"][0] == A.DUMMY_ENTITY
+    assert any(s.get("press") == "ThirdAction" and s.get("device") == "pad" for s in steps)
+
+
+def _xwd(width, height, pixels, byte_order=0):
+    """A minimal 32-bit TrueColor XWD dump: header, no colormap, pixels."""
+    import struct
+    name = b"t\x00"
+    header = [100 + len(name), 7, 2, 24, width, height, 0, byte_order, 32, byte_order, 32,
+              32, width * 4, 4, 0xFF0000, 0xFF00, 0xFF, 8, 256, 0, width, height, 0, 0, 0]
+    return struct.pack(">25I", *header) + name + b"".join(pixels)
+
+
+def test_look_turns_an_xwd_dump_into_a_png():
+    import struct
+    import zlib
+
+    from rsmm.cli.agent_look import xwd_to_png
+    # LSB-first pixels are B, G, R, X in memory.
+    red, green = b"\x00\x00\xff\x00", b"\x00\xff\x00\x00"
+    blue, white = b"\xff\x00\x00\x00", b"\xff" * 4
+    png = xwd_to_png(_xwd(2, 2, [red, green, blue, white]))
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    w, h = struct.unpack(">II", png[16:24])
+    raw = zlib.decompress(png[png.index(b"IDAT") + 4:png.index(b"IEND") - 8])
+    assert (w, h) == (2, 2)
+    assert raw == b"\x00" + b"\xff\x00\x00\x00\xff\x00" + b"\x00" + b"\x00\x00\xff\xff\xff\xff"
+    half = xwd_to_png(_xwd(2, 2, [red, green, blue, white]), half=True)
+    assert struct.unpack(">II", half[16:24]) == (1, 1)

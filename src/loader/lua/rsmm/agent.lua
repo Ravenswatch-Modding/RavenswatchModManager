@@ -15,7 +15,9 @@
 --
 -- Only the calls in CALLS can be made: the channel is a file any local process
 -- can write, so it reaches R's high-level calls and nothing else (no Lua
--- source, no addresses). "state" answers a snapshot of the run.
+-- source, no addresses). "state" answers a snapshot of the run. "quit" closes
+-- the game as Alt+F4 does (WM_CLOSE to its window, so it saves and shuts down
+-- itself); any local process could already end the game, so it opens nothing.
 return function(env)
 
 local I, R = env.I, env.R
@@ -32,8 +34,11 @@ local CALLS = {
     "run.active", "run.playing", "run.next_chapter", "run.win", "run.lose",
     "hero.name", "hero.ready", "entity.part",
     "events.seen", "events.count", "events.list",
-    "ui.open", "ui.any",
+    "ui.open", "ui.any", "ui.page", "ui.book", "ui.is_open",
     "trace.start", "trace.stop", "trace.events", "trace.watching",
+    "input.press", "input.actions",
+    "damage.enable", "damage.reset", "damage.total",
+    "spawn.named", "spawn.why",
 }
 local ALLOWED = {}
 for _, c in ipairs(CALLS) do ALLOWED[c] = true end
@@ -60,6 +65,9 @@ local function state()
         level = R.xp and try(R.xp.level) or nil,
         shards = R.shards and try(R.shards.get) or nil,
         ui = R.ui and try(R.ui.open) or nil,
+        book = R.ui and try(R.ui.book) or nil,
+        page = R.ui and try(R.ui.page) or nil,
+        loading = R.ui and try(R.ui.is_open, "loading") or false,
         tracing = R.trace and try(R.trace.watching) or 0,
     }
 end
@@ -82,11 +90,21 @@ function M.handle(req)
     if type(req.call) ~= "string" then return { id = id, ok = false, error = "no call" } end
     if req.call == "state" then return { id = id, ok = true, result = state() } end
     if req.call == "calls" then return { id = id, ok = true, result = CALLS } end
+    if req.call == "quit" then
+        if not I.game_close then return { id = id, ok = false, error = "quit needs a newer loader" } end
+        if not I.game_close() then return { id = id, ok = false, error = "no game window found" } end
+        return { id = id, ok = true, result = true }
+    end
     local f = resolve(req.call)
     if not f then return { id = id, ok = false, error = "not an agent call: " .. req.call .. " (see `calls`)" } end
     local args = type(req.args) == "table" and req.args or {}
     local res = table.pack(pcall(f, table.unpack(args, 1, #args)))
     if not res[1] then return { id = id, ok = false, error = tostring(res[2]) } end
+    -- R's calls refuse with `nil, reason` (some with `false, reason`): an agent
+    -- must see that as a failure.
+    if (res[2] == nil or res[2] == false) and type(res[3]) == "string" then
+        return { id = id, ok = false, error = res[3] }
+    end
     local result = res.n > 2 and plain({ table.unpack(res, 2, res.n) }) or plain(res[2])
     return { id = id, ok = true, result = result }
 end

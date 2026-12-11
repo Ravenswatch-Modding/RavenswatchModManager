@@ -4,6 +4,9 @@
     rsmm playtest my-map --launch                      ...and start the game too
     rsmm playtest my-map --no-install --timeout 600    the game is already set up
     rsmm playtest my-map --json                        the answer as JSON
+    rsmm playtest my-hero --script checks.toml         run a script of presses and checks
+    rsmm playtest --script checks.toml --no-install    ...against the game as it is
+    rsmm playtest my-hero --script checks.toml --launch   start the game, play, close it
 
 `rsmm editor --call GET /map/api/report?id=<mod>` says what the built files
 ask for. This asks the game. It installs a small probe mod
@@ -12,6 +15,14 @@ placed (`R.poi.on_generated` + `R.poi.placed`), enables it next to the mod,
 installs both (``restore --all``, ``apply``, ``install-loader``), and reads the
 loader log until a map generation names one of the mod's pinned tiles. Start a
 run and reach the chapter; the command answers by itself.
+
+With ``--script`` it plays instead: it installs the mod (if one is named) and
+the `rsmm agent` channel, waits for the game to answer, then runs the
+script's steps (presses, waits, part traces, calls) and prints a pass or fail
+per check; see `rsmm.cli.playtest_script` for the format. Exit 0 when every
+check passed, 1 when one failed. With ``--launch`` (and the game not already
+running) it starts the game and closes it after the script: first through the
+agent's ``quit``, as Alt+F4, so the game saves and shuts down itself.
 
 Exit 0 when every pinned tile was placed exactly once. A pinned tile is found
 in the placed list by its copy's name (``<map>_P<n>_<tile>``, see
@@ -155,7 +166,10 @@ def main(argv: list[str] | None = None) -> int:
         prog="rsmm playtest",
         description="install a map mod with a placement probe, then report which of "
                     "its pinned tiles the game placed, and how often")
-    ap.add_argument("mod", help="a map mod with pinned tiles (`place`)")
+    ap.add_argument("mod", nargs="?",
+                    help="a map mod with pinned tiles (`place`); with --script, any mod or none")
+    ap.add_argument("--script", type=Path,
+                    help="play a TOML script of presses and checks through `rsmm agent`")
     ap.add_argument("--launch", action="store_true", help="start the game too (`rsmm run`)")
     ap.add_argument("--no-install", action="store_true",
                     help="skip restore --all / apply / install-loader (already done)")
@@ -167,6 +181,10 @@ def main(argv: list[str] | None = None) -> int:
     from rsmm.cli.cmd_log import log_file
     from rsmm.cli.cmd_mods import set_mod_enabled
 
+    if args.script:
+        return _play_script(args)
+    if not args.mod:
+        ap.error("name a map mod, or give --script")
     mods_dir = P.mods_dir()
     map_id, tiles = pinned(mods_dir, args.mod)
     for mid in other_poi_users(mods_dir, args.mod):
@@ -210,6 +228,78 @@ def main(argv: list[str] | None = None) -> int:
         time.sleep(2.0)
     print("rsmm playtest: timed out before the chapter generated", file=sys.stderr)
     return 3
+
+
+def _play_script(args) -> int:
+    from rsmm.cli import cmd_agent
+    from rsmm.cli.cmd_mods import set_mod_enabled
+    from rsmm.cli.playtest_script import ScriptError, load, run
+
+    try:
+        steps = load(args.script)
+    except ScriptError as e:
+        print(f"rsmm playtest: {e}", file=sys.stderr)
+        return 2
+    if args.mod:
+        status = set_mod_enabled(P.mods_dir(), args.mod, True)
+        if status not in ("ok", "unchanged"):
+            print(f"rsmm playtest: enable {args.mod}: {status}", file=sys.stderr)
+            return 2
+    if not args.no_install:
+        for step in (("restore", "--all"), ("apply",), ("install-loader",)):
+            if _rsmm(*step) != 0:
+                print(f"rsmm playtest: `rsmm {' '.join(step)}` failed", file=sys.stderr)
+                return 2
+    from rsmm.engine import game_proc
+
+    game = cmd_agent._game_dir(None)
+    cmd_agent.plant(game)                     # apply removes it, so after the install
+    # Only a game this command started is closed at the end.
+    launched = args.launch and not game_proc.is_game_running()
+    if launched and _rsmm("run") != 0:
+        return 2
+
+    def call(name, call_args):
+        try:
+            return cmd_agent.call(game, name, call_args, timeout=10.0)
+        except TimeoutError as e:
+            return {"ok": False, "error": str(e)}
+
+    print("waiting for the game to answer" + ("" if launched else
+          " (start it if it is not running)"), file=sys.stderr)
+    deadline = time.monotonic() + args.timeout
+    while not call("state", []).get("ok"):
+        if time.monotonic() >= deadline:
+            print("rsmm playtest: the game never answered", file=sys.stderr)
+            if launched:
+                _close(call, game_proc)
+            return 3
+    results = run(steps, call)
+    if launched:
+        _close(call, game_proc)
+    if args.json:
+        print(json.dumps(results, indent=2))
+    else:
+        for r in results:
+            detail = "" if r["detail"] is None else f"  ({r['detail']})"
+            print(f"{'PASS' if r['ok'] else 'FAIL'}  {r['step']}{detail}")
+    return 0 if results and all(r["ok"] for r in results) else 1
+
+
+def _close(call, game_proc, grace: float = 60.0) -> None:
+    """Close the game this command launched: the agent's `quit` (WM_CLOSE, as
+    Alt+F4, so the game saves and shuts down itself), then game_proc.stop_game
+    (polite, then forced) if it is still up after `grace` seconds."""
+    ans = call("quit", [])
+    if not ans.get("ok"):
+        print(f"rsmm playtest: quit: {ans.get('error')}", file=sys.stderr)
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline and game_proc.is_game_running():
+        time.sleep(1.0)
+    if game_proc.is_game_running():
+        print("rsmm playtest: the game did not close; stopping it", file=sys.stderr)
+        if not game_proc.stop_game():
+            print("rsmm playtest: could not stop the game", file=sys.stderr)
 
 
 def _print(out: dict, as_json: bool) -> None:

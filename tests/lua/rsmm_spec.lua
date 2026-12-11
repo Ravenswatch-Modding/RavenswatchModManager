@@ -12078,6 +12078,50 @@ do
     none, why2 = R.input.middle_free()
     check(none == nil and why2 == "key options moved", "middle_free says it cannot tell when the layout moved")
 
+    -- press(action, seconds): the action's keyboard key (or its pad key) goes
+    -- to I.input_press; a name with or without its Menu:: / Explo:: prefix.
+    options(0x65000000)
+    local pressed = {}
+    local real_press = I.input_press
+    I.input_press = function(key, secs) pressed[#pressed + 1] = { key, secs }; return true end
+    local acts = R.input.actions()
+    check(acts and #acts == 31 and acts[1].action == "Menu::Action0" and acts[1].key == 30
+          and acts[22].action == "Explo::Action0" and acts[22].key == 40,
+          "actions lists the 21 Menu then the 10 Explo actions with their keys")
+    check(R.input.press("Explo::Action3", 0.5) == true and pressed[1][1] == 43 and pressed[1][2] == 0.5,
+          "press holds the action's keyboard key for the given time")
+    check(R.input.press("AlternativePageNext") == true and pressed[2][1] == 92 and pressed[2][2] == 0,
+          "the prefix is optional for a unique name and the default is a tap")
+    check(R.input.press("Menu::Action4", 1) == true and pressed[3][1] == 34, "menu actions can be pressed")
+    I.write_u32(0x65000000 + 0xb20 + 2 * 0x30 + 0x28, 0x107)   -- keyboard slot empty
+    I.write_u32(0x65000000 + 0xd00 + 2 * 0x30 + 0x28, 101)
+    check(R.input.press("Explo::Action2", 1) == true and pressed[4][1] == 101,
+          "an action with no keyboard key presses its pad key")
+    I.write_u32(0x65000000 + 0xd00 + 2 * 0x30 + 0x28, 0x107)
+    local nok, nwhy = R.input.press("Explo::Action2", 1)
+    check(nok == nil and nwhy:find("no key bound"), "an unbound action is refused")
+    nok, nwhy = R.input.press("Action1")
+    check(nok == nil and nwhy:find("give the prefix"), "a short name in both families is refused")
+    nok, nwhy = R.input.press("Nope")
+    check(nok == nil and nwhy:find("AlternativePageNext"), "an unknown action lists the real ones")
+    nok, nwhy = R.input.press("Explo::Action1", 31)
+    check(nok == nil and nwhy:find("0..30"), "a press longer than 30 s is refused")
+    I.write_u32(0x65000000 + 0x730 + 4 * 0x30 + 0x28, 104)
+    check(R.input.press("Menu::Action4", 0, "pad") == true and pressed[5][1] == 104,
+          "device pad presses the gamepad binding")
+    nok, nwhy = R.input.press("Explo::Action2", 0, "key")
+    check(nok == nil and nwhy:find("no keyboard key bound"), "device key with no keyboard key is refused")
+    nok, nwhy = R.input.press("Menu::Action4", 0, "mouse")
+    check(nok == nil and nwhy:find("device"), "an unknown device is refused")
+    check(#pressed == 5, "refused presses reach nothing")
+    I.input_press = function() return false end
+    nok, nwhy = R.input.press("Explo::Action1")
+    check(nok == nil and nwhy:find("refused"), "the loader refusing a key is reported")
+    I.input_press = nil
+    nok, nwhy = R.input.press("Explo::Action1")
+    check(nok == nil and nwhy:find("update the loader"), "an older loader says so")
+    I.input_press = real_press
+
     I.input_armed, I.input_wheel_totals = nil, nil
 end
 
@@ -12508,6 +12552,25 @@ do
     check(st.ok and type(st.result) == "table" and st.result.run ~= nil, "state answers a snapshot")
     local err = h({ id = 7, call = "trace.start", args = { 42 } })
     check(err.ok == false and err.error:find("filter"), "an error inside the call comes back as error")
+    local pr = h({ id = 8, call = "input.press", args = { "Nope" } })
+    check(pr.ok == false and not pr.error:find("not an agent call"),
+          "input.press is an agent call; its refusal comes back as error")
+    local real_close, closed = I.game_close, 0
+    I.game_close = function() closed = closed + 1; return true end
+    local q = h({ id = 9, call = "quit" })
+    check(q.ok == true and closed == 1, "quit closes the game window")
+    I.game_close = function() return false end
+    q = h({ id = 10, call = "quit" })
+    check(q.ok == false and q.error:find("no game window"), "quit says when there is no window")
+    I.game_close = nil
+    q = h({ id = 11, call = "quit" })
+    check(q.ok == false and q.error:find("newer loader"), "quit on an older loader says so")
+    I.game_close = real_close
+    local real_named = R.spawn.named
+    R.spawn.named = function() return false, "va-gate closed" end
+    local sp = h({ id = 12, call = "spawn.named", args = { "Enemies\\X.entity.ot" } })
+    check(sp.ok == false and sp.error == "va-gate closed", "a `false, reason` refusal is a failure too")
+    R.spawn.named = real_named
     local saved_take, saved_put = I.agent_take, I.agent_put
     I.agent_take, I.agent_put = nil, nil
     local ok0, why0 = R.agent.serve()

@@ -370,15 +370,111 @@ rsmm agent on                          # plants the rsmm-agent mod; then start t
 rsmm agent call state                  # hero, HP, level, run, open menus
 rsmm agent call give.by_name Some_Item
 rsmm agent call hp.set 1
+rsmm agent call input.press BasicAttack 0.5   # hold a button for half a second
+rsmm agent call input.press Validate          # tap the menu's confirm key
 rsmm agent trace "^Kit " --seconds 10  # which hero parts switched on and off
 rsmm agent call calls                  # every call it accepts
+rsmm agent call quit                   # close the game, as Alt+F4 does
+rsmm agent look                        # screenshot the game window, print the PNG path
+rsmm agent arena                       # write the training-dummy mod into mods/
 rsmm agent off
 ```
 
+To get from the main menu into a run, press menu keys the way a player would
+and check where each press went. `rsmm agent look` saves a screenshot of the
+game window (Linux X11 through `xwd`, Windows through PowerShell; not on
+Wayland), so an agent can see which button has focus. `state` names the book
+(`main`, `settings`, ...) and the page shown (`PlayPage`, `HeroSelectPage`,
+...), and `ui.page` answers the page alone. A run has started when `state` reports `run` true, and has loaded when
+`loading` is false as well.
+
 Only an allowlist of `R.*` calls can be made. The channel does not run Lua you
-send it. `apply` and `restore --all` clear the game's `mods/` folder, so run
+send it. A call that refuses with `nil, reason` answers
+`ok = false` with the reason as its error. `apply` and `restore --all` clear the game's `mods/` folder, so run
 `rsmm agent on` again after them. Each trace change is also written to the
 loader log as `[rsmm-trace] <seconds> on|off <part>`.
+
+#### A scripted playtest
+
+`rsmm playtest <mod> --script checks.toml` turns these calls into a verdict.
+It enables the mod, runs `restore --all`, `apply` and `install-loader`, plants
+the agent, waits for the game to answer, then runs the script's steps in order
+and prints `PASS` or `FAIL` for each check. It exits 0 when every check passed.
+Add `--no-install` to play against the game as it is, and `--json` for the
+results as JSON. Leave out the mod to install nothing of your own.
+
+`--launch` starts the game through Steam, waits for it to answer, runs the
+script and closes the game again, so one command covers a whole check. It
+closes the game the way Alt+F4 does (`rsmm agent call quit`), so the game saves
+and shuts down by itself. A game still running a minute later is asked to stop,
+then stopped. A game that was already running is neither started nor closed.
+
+```toml
+[[step]]
+until = { run = true }        # wait until `state` matches (a check; default timeout 30 s)
+timeout = 120
+
+[[step]]
+call = "damage.enable"        # any call from `rsmm agent call calls` (a check: it answers ok)
+
+[[step]]
+trace = "^Kit "               # watch the hero's parts
+
+[[step]]
+press = "SecondaryAbility"    # R.input.press; seconds = 0.5 holds it
+name = "special"
+
+[[step]]
+wait = 1.5
+
+[[step]]
+part = "Kit Fire"             # a check: the part switched on since the last trace or part step
+off = true                    # ...and off again after it
+
+[[step]]
+expect = "damage.total"       # a check on a call's result: above, below or equals
+above = 0
+```
+
+#### A training dummy
+
+`rsmm agent arena` writes the `rsmm-test-arena` mod into your mods folder:
+a training dummy, a copy of the Day Scarecrow, which already stands still and
+never attacks, with `--health` hit points (default 1000). Its power cost is
+more than any camp can pay, so it appears only when something spawns it: a
+script, `rsmm agent call spawn.named`, or a key you bind to *Spawn training
+dummy* in Settings > Controls (unbound at first). Its definition loads on maps
+that use the Scarecrows tribe, such as Dark Hills. It is content, so `rsmm
+apply` installs it, or name it to `playtest`:
+
+```sh
+rsmm agent arena --health 500
+rsmm playtest rsmm-test-arena --script mods/rsmm-test-arena/playtest.toml --launch
+```
+
+`arena` also writes `playtest.toml`, a whole check from boot to verdict: wait
+for the lobby, press READY, wait for the run to load, spawn the dummy, hold a
+basic attack and expect damage. It presses menus with the pad bindings, since
+a keyboard press acts on whatever the mouse cursor is over. The run starts
+with the last hero picked.
+
+```toml
+[[step]]
+call = "spawn.named"          # three metres from the hero
+args = ["Enemies\\Scarecrows\\RSMM_Dummy.entity.ot", { offset = [3, 0, 0] }]
+
+[[step]]
+wait = 2                      # the dummy loads on the main thread first
+```
+
+`spawn.named` answering ok means the spawn was queued; `spawn.why` says why
+one did not happen. Checked in game: the dummy spawns, stands still, never
+attacks and takes damage. The arena map with a pinned tile and a
+configurable POI waits on starting a run from the menu.
+
+A step may have a `name` for the report. When an `until` step times out, the
+script stops, since the steps after it need that state. Any other failed check
+is reported and the script goes on. Untested in game.
 
 A mod can use the trace itself: `R.trace.start(pattern)` watches the hero's
 parts whose name matches, and `R.trace.events()` returns `{ t, on, name }`
@@ -1794,6 +1890,36 @@ the game's UI still sees the click. By default nothing in a run uses the middle
 button; `middle_free()` returns `false` plus the action name when the player has
 bound one to it. `drag_state()` gives the running totals (`drags` started, total
 `dx`/`dy` while held, since launch) for a mod that polls instead of listening.
+
+### Pressing a button (`R.input`)
+
+```lua
+R.input.actions()                  --> { {action = "Menu::Validate", key = <key id>, pad = <key id or 0>}, ... } | nil, reason
+R.input.press("BasicAttack", 0.5)  --> true | nil, reason
+R.input.press("Validate")          --> a one-frame tap of the menu's confirm key
+R.input.press("Validate", 0, "pad") --> the same on the gamepad binding
+```
+
+`press(action, seconds)` holds the key the player bound to an action for that
+many seconds of game time, as if a person held it. Leave out `seconds` for a
+one-frame tap. The most is 30. The action is one of the 31 key options that
+`actions()` lists: 21 `Menu::` actions (`Validate`, `Cancel`, `Up`, `Down`,
+`Left`, `Right`, `PageNext`, `PauseMenu`, ...) and 10 `Explo::` actions
+(`BasicAttack`, `PrimaryAbility`, `SecondaryAbility`, `DefensiveAbility`,
+`TraitAbility`, `UltimateAbility`, `DashAbility`, ...). The prefix is optional.
+The keyboard key is pressed, or the pad key when the keyboard slot is empty;
+a third argument, `"key"` or `"pad"`, picks one. With keyboard keys, menus act
+on whatever the mouse cursor is over, so a parked cursor can capture a press.
+Pad presses put the game in gamepad mode, where menus move a focus instead.
+
+The loader writes the key's record inside the game's input poll: at the first
+update of the game's input actions, which is what menus read, and again after
+the poll if no action ran. The hero's button checks read the record later in
+the same frame. Either way the key goes down, stays held and comes up. Nothing
+stops a press while a menu is open, so check `R.ui` first. If a person holds the
+same key while a press runs, the key is let go when the press ends. Menu presses
+need the `InputAction_Update` entry in the pattern DB; run `rsmm update-data`
+if the loader log says the input action hook is not live. In game: untested.
 
 ### Mouse-look (`R.input`)
 
