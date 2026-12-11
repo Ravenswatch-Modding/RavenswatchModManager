@@ -1,6 +1,7 @@
 """rsmm numbers / hero_numbers: shipped cooldowns and damage per button."""
 import pytest
 
+from rsmm.cli import cmd_checklist as CL
 from rsmm.engine import corpus
 from rsmm.engine import hero_numbers as HN
 
@@ -32,3 +33,11 @@ def test_computed_cooldowns_are_followed_to_numbers():
         for n in HN.hero_numbers(h).values():
             if n.cooldown_from:
                 assert n.cooldown_text or n.cooldown_why, (h, n.cooldown_from)
+
+
+def test_a_button_far_outside_the_shipped_range_is_named(monkeypatch):
+    monkeypatch.setattr(HN, "shipped_range", lambda slot: ((4.0, 10.0), (1.0, 10.0)))
+    notes = CL.off_balance({"abilities": {
+        "power": {"cooldown": 40, "hits": [{"damage": 9000}]},
+        "special": {"cooldown": 8, "hits": [{"damage": 500}]}}})
+    assert len(notes) == 2 and all(n.startswith("ability power:") for n in notes)

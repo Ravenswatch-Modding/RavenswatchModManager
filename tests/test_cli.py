@@ -119,7 +119,8 @@ def test_cmd_new_scaffold_lints_clean(tmp_path, monkeypatch):
     mods = tmp_path / "mods"
     monkeypatch.setattr("rsmm.cli.cmd_new.MODS_DIR", mods)
     monkeypatch.setattr("rsmm.cli.lint.MODS_DIR", mods)
-    for kind in ("item", "talent", "enemy", "boss", "hero", "map"):
+    # hero needs the game (it rebuilds a shipped hero): tests/test_cmd_new_hero.py
+    for kind in ("item", "talent", "enemy", "boss", "map"):
         mid = f"L_{kind}"
         assert cmd_new.main([mid, "--kind", kind]) == 0
         path = mods / mid / "manifest.toml"

@@ -398,6 +398,9 @@ def lint_one(entry: Path, *, translations: bool = False,
                            mod_root=entry, mod_id=m.get("id") or entry.name)
     errs += ce
     warns += cw
+    fe, fw = _lint_frame(entry.name, t.get("content", []) or [])
+    errs += fe
+    warns += fw
     if content:
         # The same list apply builds: [[content]] plus def folders
         # (heroes/<id>/hero.toml, items/<id>/item.toml, ...).
@@ -888,6 +891,80 @@ def _lint_field_names(entry: Path) -> int:
     print(f"  {_T_WARN} {_ST.bold(entry.name)}: {len(hints)} field(s) have a readable name: "
           f"{shown}{more} {_ST.dim('(the positional names keep working)')}")
     return 1
+
+
+def _frame_hits(node, path: list[str]):
+    """Yield every value a dotted key path reaches in a manifest table: ``*``
+    is any key, a ``[]`` suffix walks a list (``frame.edits[].lend``)."""
+    if not path:
+        yield node
+        return
+    head, rest = path[0], path[1:]
+    many = head.endswith("[]")
+    key = head[:-2] if many else head
+    keys = list(node) if key == "*" and isinstance(node, dict) else [key]
+    for k in keys:
+        if not isinstance(node, dict) or k not in node:
+            continue
+        child = node[k]
+        for item in (child if many and isinstance(child, list) else [child]):
+            yield from _frame_hits(item, rest)
+
+
+def unplayed_in(block: dict) -> list[dict]:
+    """The ``data/frame_proof.json`` features a content block uses that are
+    built but not seen in game, or played and known not to work (status
+    ``failed``); none outside a clone: the file is not there."""
+    import json
+
+    from rsmm.engine.paths import DATA_DIR
+    try:
+        rows = json.loads((DATA_DIR / "frame_proof.json").read_text("utf-8"))["features"]
+    except (OSError, ValueError, KeyError):
+        return []
+    return [r for r in rows if r["status"] in ("unplayed", "failed") and any(
+        next(_frame_hits(block, k.split(".")), None) is not None for k in r.get("keys", []))]
+
+
+def _lint_frame(modname: str, blocks: list[dict]) -> tuple[int, int]:
+    """A frame hero's table, checked without building it: a key ``frame`` does
+    not take, a ``template`` button key it does not take, and a feature
+    ``data/frame_proof.json`` lists as built but not seen in game (a warning:
+    say so when you report)."""
+    heroes = [(n, c) for n, c in enumerate(blocks, 1)
+              if c.get("kind") == "hero" and isinstance(c.get("frame"), dict)]
+    if not heroes:
+        return 0, 0
+    from rsmm.engine import hero_ability as HA
+    from rsmm.sdk.kinds import heros
+    errs = warns = 0
+    mod_s = _ST.bold(modname)
+    for n, c in heroes:
+        frame = c["frame"]
+        where = f"content #{n} (hero {c.get('id')})"
+        bad = sorted(set(frame) - heros._SCRATCH_FIELDS)
+        if bad:
+            print(f"  {_T_FAIL} {mod_s}: {where}: frame has no {', '.join(bad)}; it takes "
+                  f"{', '.join(sorted(heros._SCRATCH_FIELDS))}")
+            errs += 1
+        abilities = frame.get("abilities")
+        for slot, ab in (abilities.items() if isinstance(abilities, dict) else []):
+            takes = HA.TEMPLATE_KEYS | heros.BUTTON_SDK_KEYS
+            extra = sorted(set(ab) - takes) if isinstance(ab, dict) \
+                and ab.get("template") is not None else []
+            if extra:
+                print(f"  {_T_FAIL} {mod_s}: {where}: abilities.{slot} is a template button; "
+                      f"it takes {', '.join(sorted(takes))}, not {', '.join(extra)}")
+                errs += 1
+        for r in unplayed_in(c):
+            if r["status"] == "failed":
+                print(f"  {_T_WARN} {mod_s}: {where}: {r['feature']} was played and does not "
+                      f"work yet ({r['source']}); don't rely on it")
+            else:
+                print(f"  {_T_WARN} {mod_s}: {where}: {r['feature']} is built but not seen in "
+                      f"game ({r['source']}); say so in your report")
+            warns += 1
+    return errs, warns
 
 
 def _lint_content(modname: str, blocks: list[dict],
