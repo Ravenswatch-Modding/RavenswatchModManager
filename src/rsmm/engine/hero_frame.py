@@ -1096,6 +1096,7 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                 for t in HA.hits(ef, hero_common, w, todo, tag=f"{talent} Proc", group=group,
                                  seed=f"{seed}:{talent}:proc"):
                     ef.add_ref(fires, "activates", t)
+                HA.resolve_conditions(ef)
                 HA.statuses(ef, todo, tag=f"{talent} Proc", switch=owned,
                             seed=f"{seed}:{talent}:proc")
                 TQ.proc_trigger(ef, talent=talent, owned=owned, fires=fires,
@@ -1122,6 +1123,7 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                                  group=group, seed=f"{seed}:{talent}:action{n}",
                                  kind=str(a["on"])):
                     ef.add_ref(state, "activates", t)
+                HA.resolve_conditions(ef)
                 # the trigger is a one-frame event; hits land 0.3-1.5 s later,
                 # so their status is switched by the talent's owned state
                 g = EG.parse(raw)
@@ -1360,6 +1362,12 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
         donor, mesh_ref, mat_ref, w_parts = (*weapon, *("", "", ())[len(weapon) - 1:])
         add_weapon(ef, donor, cc, mesh=mesh_ref, material=mat_ref, seed=seed, hero_common=hc,
                    parts=w_parts)
+    # a hit's conditional value reads a state that may be another button's or a
+    # talent's: written now that every one of them exists
+    try:
+        HA.resolve_conditions(ef)
+    except HA.AbilityError as e:
+        raise FrameError(str(e)) from e
     out = ef.to_bytes()
     out = talent_effects(out, hc, effects or {}, scope=scope, seed=seed)
     from . import entity_graph as EG

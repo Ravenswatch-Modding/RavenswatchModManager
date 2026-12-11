@@ -162,6 +162,11 @@ class Hit:
     arc: float = 0.0          # degrees of a cone ahead of the hero; 0 = all round
     impact: str = ""          # .vfx.ot played ON each enemy hit (default IMPACT_FX)
     gain: dict = field(default_factory=dict)  # resource -> amount per enemy hit (#542)
+    #: A conditional value: while the state ``while_state`` names (a state of the
+    #: hero's own, see ``own_states``) is on, each key of ``while_values`` (``damage``
+    #: or a ``HIT_FIELDS`` key) takes that number in place of the hit's own.
+    while_state: str = ""
+    while_values: dict = field(default_factory=dict)
 
 
 #: A range indicator: Kintaro's ultimate target ring (a ground decal, the
@@ -615,14 +620,71 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
         for key, (fld, _lo, _hi) in HIT_FIELDS.items():
             if getattr(hit, key):
                 ef.set_value(f"{pre} Damage", fld, float(getattr(hit, key)))
+        if hit.while_values:
+            # the state may not exist yet (another button's, a talent's): the
+            # selectors are written by resolve_conditions, once the hero is whole
+            ef.__dict__.setdefault("_conditions", []).append(
+                _Condition(pre, group, f"{seed}:hit{i}:when", hit.while_state,
+                           dict(hit.while_values)))
         _timer(w, f"{pre} Timer", max(hit.at, 0.0), on_end=TW.link_to(ef, f"Event {pre}"))
         timers.append(f"{pre} Timer")
     return timers
 
 
+#: The damage record fields a conditional value feeds, and how each is named:
+#: ``damage`` is the record's multiplier (value_28, a hit's ``damage`` / 100).
+_COND_FIELDS = {"damage": ("value_28", "Damage Multiplier", 0.01),
+                **{k: (fld, k.title(), 1.0) for k, (fld, _lo, _hi) in HIT_FIELDS.items()}}
+
+
+@dataclass
+class _Condition:
+    pre: str                  # the hit's part prefix ("Power Ability Hit 1")
+    group: str
+    seed: str
+    state: str
+    values: dict
+
+
+def own_states(ef: EntityFile) -> list[str]:
+    """The states a conditional value may read: the hero's own state parts that
+    stay on once switched on (a button's ``State <Button> Ability``, a combo's
+    steps, a strike, a passive, a talent's ``Skill <Talent>``), not the
+    one-frame ``Event ...`` pulses."""
+    return sorted(c.name for c in ef.graph().components
+                  if c.cls == "oCEntityCpntStateSettings" and not c.flags & 0x10000)
+
+
+def resolve_conditions(ef: EntityFile) -> None:
+    """Write the selectors of the conditional values the hits of ``ef`` asked
+    for (``Hit.while_values``), once every state they may read exists. Each
+    damage-record field becomes Piper's Defensive pushback shape: a selector
+    ``[state on -> the while number], [True -> the field's own number]``, read
+    by the damage record in place of its plain number."""
+    todo = ef.__dict__.pop("_conditions", [])
+    if not todo:
+        return
+    valid = own_states(ef)
+    for c in todo:
+        if c.state not in valid:
+            raise AbilityError(f"{c.pre}: while_state = {c.state!r} is not a state of this "
+                               f"hero; one of {', '.join(valid)}")
+        w = TW.TalentWriter(ef, c.seed, c.group)
+        on = TW.link_to(ef, c.state)
+        for key, number in c.values.items():
+            fld, title, unit = _COND_FIELDS[key]
+            then = w.add(TW._VALUE, f"{c.pre} {title} While Value",
+                         {"value": P.Num.f32(number * unit), "flag": 0}, flags=0x101,
+                         group=c.group)
+            w.when(f"{c.pre} {title} Selector", on, then,
+                   float(ef.get_value(f"{c.pre} Damage", fld)))
+            ef.set_ref(f"{c.pre} Damage", fld, f"{c.pre} {title} Selector")
+
+
 _HIT_KEYS = {"at", "radius", "damage", "status", "status_duration", "status_amount",
              "status_damage", "bleed", "fx",
-             "shake", "sound", "arc", "impact", "gain", *HIT_FIELDS}
+             "shake", "sound", "arc", "impact", "gain", "while_state", "while_values",
+             *HIT_FIELDS}
 #: What every hit plays on each enemy it hits: 53 of 62 shipped ability damage
 #: records link ``ref_32`` to an "Event On ... Character Impact" (an Fx on the
 #: enemy + a light camera shake + a sound); a hit copied from the explosion
@@ -757,6 +819,29 @@ def _is_finite_num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
+def _parse_while(h: dict, what: str, n: int) -> dict:
+    """A hit's ``while_state`` and ``while_values``, each value held to the range
+    of its plain key (``damage`` has none: a finite number)."""
+    state, values = h.get("while_state"), h.get("while_values")
+    if state is None and values is None:
+        return {}
+    keys = ", ".join(sorted(_COND_FIELDS))
+    if not isinstance(state, str) or not state or not isinstance(values, dict) or not values:
+        raise AbilityError(f"{what}: hits[{n}]: while_state = \"<a state of the hero>\" and "
+                           f"while_values = {{ {keys} }} go together")
+    out = {}
+    for key, v in values.items():
+        if key not in _COND_FIELDS:
+            raise AbilityError(f"{what}: hits[{n}].while_values.{key}: one of {keys}")
+        if not _is_finite_num(v):
+            raise AbilityError(f"{what}: hits[{n}].while_values.{key} = {v!r}: a number")
+        lo, hi = HIT_FIELDS[key][1:] if key in HIT_FIELDS else (-math.inf, math.inf)
+        if not lo <= v <= hi:
+            raise AbilityError(f"{what}: hits[{n}].while_values.{key} = {v}: {lo}..{hi}")
+        out[key] = float(v)
+    return {"while_state": state, "while_values": out}
+
+
 def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
     from . import talent_status as TS
     out = []
@@ -840,6 +925,7 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
             raise AbilityError(f"{what}: hits[{n}].gain = {gain!r}: {{ <resource> = <amount "
                                "per enemy hit, above 0> }")
         extra["gain"] = {str(k): float(v) for k, v in gain.items()}
+        extra.update(_parse_while(h, what, n))
         out.append(Hit(float(h["at"]), float(h.get("radius", 3.0)),
                        float(h.get("damage", 100.0)), status=status,
                        status_duration=None if dur is None else float(dur),
