@@ -26,6 +26,20 @@ def _emit_json(state: dict) -> None:
     print(json.dumps({k: v for k, v in state.items() if not k.startswith("_")}))
 
 
+def _print_breaking(state: dict) -> None:
+    """Mod owners need this before the SDK changes under them. No prompt: the
+    update installs as before, the list is the notice."""
+    items = state.get("breaking")
+    if not items:
+        return
+    print("Breaking changes for mods in this update:")
+    for b in items:
+        effect = b["effect"].replace("_", " ")
+        print(f"  ! breaking: {b['target']} ({effect}) -> {b['replacement']} "
+              f"(loader v{b['loader_version']})")
+    print()
+
+
 def _refresh_pattern_db(game_dir: Path) -> None:
     """A new SDK may call symbols the planted pattern DB predates, and nothing
     else refetches a DB that exists for the same game build — so v50's
@@ -69,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         state = check(game_dir)
+        if not args.as_json and state["status"] == "update_available":
+            _print_breaking(state)
         if state["status"] == "update_available" and not args.check:
             if state.get("not_planted"):
                 # Vanilla on purpose (restore removed the loader): cache the
