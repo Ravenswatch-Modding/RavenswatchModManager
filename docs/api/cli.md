@@ -11,13 +11,13 @@ Do not edit by hand — run `rsmm docs-gen` after adding or renaming a subcomman
 | Command | Module | Summary |
 |---|---|---|
 | `rsmm ability-editor` | `rsmm.cli.cmd_editor` | `rsmm editor` — items, talents, heroes and abilities in one local page. |
+| `rsmm agent` | `rsmm.cli.cmd_agent` | rsmm agent — drive a running game from the command line. |
 | `rsmm apply` | `rsmm.cli.apply_mods` | Ravenswatch Mod Manager — install-time mod applier. |
 | `rsmm assets` | `rsmm.cli.cmd_assets` | `rsmm assets` — find a cooked asset by its readable path. |
 | `rsmm backend` | `rsmm.cli.cmd_backend` | rsmm backend - point the game at a self-hosted online backend. |
 | `rsmm build` | `rsmm.cli.build` | rsmm build — full pipeline. |
 | `rsmm changelog` | `rsmm.cli.cmd_changelog` | `rsmm changelog` — read the release-notes channel. |
 | `rsmm checklist` | `rsmm.cli.cmd_checklist` | `rsmm checklist <mod>` — what to press in game, and what should happen. |
-| `rsmm cmd` | `rsmm.cli.console_cmd` | rsmm cmd — send /commands to the in-game console runtime. |
 | `rsmm collection` | `rsmm.cli.cmd_collection` | rsmm collection <subcommand> — manage mod collections. |
 | `rsmm compat` | `rsmm.cli.compat` | Manifest compatibility graph. |
 | `rsmm completion` | `rsmm.cli.cmd_completion` | rsmm completion — emit a shell tab-completion script. |

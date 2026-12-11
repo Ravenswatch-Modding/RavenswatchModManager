@@ -1536,6 +1536,28 @@ function R.entity.part(name)
     return I.read_f32(out + EV_VAL_OFF)
 end
 
+--- Every part of the hero entity as `{ ptr = <component>, name = <string|nil> }`,
+--- or nil + why. Internal: R.trace names the parts it watches with it. Reads
+--- only (page-guarded), so it is safe off the main thread.
+function R.entity._hero_parts()
+    local h = R.entity.hero(); if not h then return nil, "no hero (start a run)" end
+    local ent = I.read_u64(h + 0x08)
+    if not ent or not _ptr_plausible(ent) or R.rtti.name(ent) ~= "oCEntity" then
+        return nil, "no hero entity"
+    end
+    local arr = I.read_u64(ent + ENTITY_CPNT_ARRAY_OFF)
+    local n = I.read_u32(ent + ENTITY_CPNT_COUNT_OFF)
+    if not arr or not _ptr_plausible(arr) or not n or n == 0 or n > PART_SCAN_MAX then
+        return nil, "the hero's parts are unreadable"
+    end
+    local out = {}
+    for i = 0, n - 1 do
+        local c = I.read_u64(arr + i * 8)
+        if c and _ptr_plausible(c) then out[#out + 1] = { ptr = c, name = _part_name(c) } end
+    end
+    return out
+end
+
 -- Values the rest of rsmm.lua still reads as plain locals. Adding one here
 -- means adding it to the assignment block at the require site too — a name
 -- that is exported and never picked up is silently nil at every use.
