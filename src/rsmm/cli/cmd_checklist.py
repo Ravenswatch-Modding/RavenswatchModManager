@@ -39,14 +39,8 @@ def _template_lines(ab: dict, catalog, cuts=None) -> list[str]:
     elif entry.clips:
         out.append(f"plays the donor's clip {_stem(entry.clips[0])}: on another rig it can "
                    "slide or look like a different move (remap it with `clips`)")
-    omit = ab.get("omit") or []
-    if omit:
-        names = {"vfx": "effects", "sfx": "sounds", "anim": "animation clips"}
-        gone = ", ".join(names.get(k, k) for k in omit)
-        out.append(f"omit = {list(omit)}: the cast's own {gone} should be gone")
     for s in entry.spawns:
-        out.append(f"shows {_stem(s)}: a separate entity, its own look and sound stay"
-                   + (" (omit does not reach it)" if omit else ""))
+        out.append(f"shows {_stem(s)}: a separate entity, its own look and sound stay")
     lost = [w.split(":")[0] for w, _ in (cuts(hero.removeprefix("Hero_"), entry.button)
                                          if cuts else []) if not w.startswith("Skill ")]
     if lost:

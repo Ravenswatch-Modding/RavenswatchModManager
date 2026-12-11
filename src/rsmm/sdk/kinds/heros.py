@@ -1303,12 +1303,11 @@ def _build_talents(specs: dict, b, hid: str, mod_id: str):
 _SCRATCH_FOLDER, _SCRATCH_BANK = "Hero_Common", "Common~GAM.xls"
 _SCRATCH_SORT = 14000
 #: Button keys this kind takes off a frame button before the ability parser
-#: sees it (steps become a hook, name / description card keys, icons art,
-#: add_stats a passive effect), so every button takes them, a ``template``
-#: button too. ``rsmm lint`` checks template buttons against
-#: ``HA.TEMPLATE_KEYS`` plus these.
-BUTTON_SDK_KEYS = frozenset({"steps", "add_stats", "name", "description", "icon",
-                             "icon_disabled"})
+#: sees it (steps become a hook, name / description card keys, icons art),
+#: so every button takes them, a ``template`` button too. ``rsmm lint`` checks
+#: template buttons against ``HA.TEMPLATE_KEYS`` plus these. Not ``add_stats``:
+#: it needs ``passive = true``, which a template button cannot set.
+BUTTON_SDK_KEYS = frozenset({"steps", "name", "description", "icon", "icon_disabled"})
 _SCRATCH_FIELDS = frozenset({"rig", "mesh", "material", "albedo", "materials", "slots",
                              "abilities", "level_up", "ultimates", "weapon",
                              "talents", "sort", "portrait", "animations", "model",

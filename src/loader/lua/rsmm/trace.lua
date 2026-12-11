@@ -31,6 +31,7 @@ local MAX_KEEP  = 4000   -- events() keeps the newest this many
 local _names  = {}       -- watched ptr -> part name
 local _events = {}
 local _armed, _log, _t0 = false, true, nil
+local _seq = 0           -- events ever recorded this trace; events()[i].seq
 
 --- Whether this loader can trace (a DLL older than R.trace cannot).
 function M.available()
@@ -48,7 +49,7 @@ function M.start(filter, opts)
     local parts, why = R.entity._hero_parts()
     if not parts then return nil, why end
     I.trace_clear()
-    _names, _events, _t0, _armed = {}, {}, nil, false
+    _names, _events, _t0, _armed, _seq = {}, {}, nil, false, 0
     local exact
     if type(filter) == "table" then
         exact = {}
@@ -80,7 +81,9 @@ function M.stop()
     _armed = false
 end
 
---- Recorded changes, oldest first: `{ t = <s>, on = <bool>, name = <part> }`.
+--- Recorded changes, oldest first: `{ seq = <n>, t = <s>, on = <bool>, name = <part> }`.
+--- Only the newest MAX_KEEP are kept; `seq` counts from 1 and never shifts, so
+--- "what is new since I last looked" is `seq > last`, not an index.
 function M.events() return _events end
 
 --- How many parts are watched (0 when stopped or never started).
@@ -99,13 +102,20 @@ function M._poll()
     end
     for _, e in ipairs(evs or {}) do
         _t0 = _t0 or e.ms
-        local rec = { t = (e.ms - _t0) / 1000, on = e.on,
+        _seq = _seq + 1
+        local rec = { seq = _seq, t = (e.ms - _t0) / 1000, on = e.on,
                       name = _names[e.ptr] or ("0x%x"):format(e.ptr) }
         _events[#_events + 1] = rec
-        if #_events > MAX_KEEP then table.remove(_events, 1) end
         if _log then
             R.log(("[rsmm-trace] %.3f %s %s"):format(rec.t, rec.on and "on " or "off", rec.name))
         end
+    end
+    -- Trim once per drain: removing the head per event shifts the whole list
+    -- each time (a big drain on a full list is millions of moves in one tick).
+    local over = #_events - MAX_KEEP
+    if over > 0 then
+        table.move(_events, over + 1, #_events, 1)
+        for i = #_events, MAX_KEEP + 1, -1 do _events[i] = nil end
     end
 end
 

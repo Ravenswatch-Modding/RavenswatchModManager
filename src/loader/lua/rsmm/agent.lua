@@ -201,6 +201,13 @@ function M.serve()
     if _serving then return true end
     if not (I.agent_take and I.agent_put) then return false, "this loader has no agent channel (update the loader)" end
     _serving = true
+    -- What is in the inbox now was sent to an earlier session, by a caller
+    -- that timed out and gave up on it: a leftover `quit` or `input.press`
+    -- must not run in this one. A live caller retries.
+    local stale = I.agent_take()
+    if stale and #stale > 0 then
+        R.log(("[rsmm-agent] dropped %d request(s) left from before this session"):format(#stale))
+    end
     I.agent_put({ id = 0, ok = true, result = "ready" })
     R.on("tick", function()
         local reqs = I.agent_take()

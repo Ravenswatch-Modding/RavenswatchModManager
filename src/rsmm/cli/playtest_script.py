@@ -281,7 +281,7 @@ def run(steps: list[dict], call, sleep=time.sleep, clock=time.monotonic,
     lowercase hero names to lobby hero ids for `hero` steps. Returns one
     {step, ok, detail} per check."""
     out: list[dict] = []
-    seen = 0                                  # trace events already checked
+    seen = 0                                  # last trace event seq checked
 
     def check(s, ok, detail):
         out.append({"step": _label(s), "ok": bool(ok), "detail": detail})
@@ -315,7 +315,7 @@ class _Stop(Exception):
 
 
 def _basic(s, call, check, sleep, clock, seen: int) -> int:
-    """Run one plain step; returns the trace events checked so far."""
+    """Run one plain step; returns the last trace event seq checked."""
     if "wait" in s:
         sleep(float(s["wait"]))
     elif "press" in s:
@@ -339,7 +339,12 @@ def _basic(s, call, check, sleep, clock, seen: int) -> int:
             check(s, False, ans.get("error"))
             return seen
         evs = ans.get("result") or []
-        new, seen = evs[seen:], len(evs)
+        # By sequence number, not index: R.trace keeps only the newest events,
+        # so the list's indices shift once it is full.
+        # (An SDK older than `seq` never trims below its index, so i + 1 stands in.)
+        seqs = [e.get("seq", i + 1) for i, e in enumerate(evs)]
+        new = [e for e, q in zip(evs, seqs, strict=True) if q > seen]
+        seen = max([seen, *seqs])
         states = [e["on"] for e in new if e.get("name") == s["part"]]
         ok = True in states and (not s.get("off") or False in states[states.index(True):])
         check(s, ok, f"{len(states)} change(s)")

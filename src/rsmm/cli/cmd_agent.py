@@ -324,9 +324,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"rsmm agent trace: could not start: {why}", file=sys.stderr)
             return 1
         print(f"watching {started['result']} part(s) for {a.seconds:g}s", file=sys.stderr)
-        time.sleep(a.seconds)
-        evs = call(game, "trace.events", [], a.timeout)
-        call(game, "trace.stop", [], a.timeout)
+        try:
+            time.sleep(a.seconds)
+            evs = call(game, "trace.events", [], a.timeout)
+        finally:
+            # Every exit stops it, Ctrl+C included: a trace left on logs every
+            # change for the rest of the session.
+            try:
+                call(game, "trace.stop", [], a.timeout)
+            except TimeoutError:
+                pass
     except TimeoutError as e:
         print(f"rsmm agent: {e}", file=sys.stderr)
         return 3

@@ -267,8 +267,8 @@ def test_a_gone_game_stops_the_script():
                     "detail": "the game is no longer running; script stopped"}]
 
 
-def _mod(mods, mid, enabled=True, requires=()):
-    d = mods / mid
+def _mod(mods, mid, enabled=True, requires=(), folder=None):
+    d = mods / (folder or mid)
     d.mkdir(parents=True)
     req = ", ".join(f'"{r}"' for r in requires)
     (d / "manifest.toml").write_text(
@@ -291,6 +291,31 @@ def test_isolate_keeps_the_mod_its_requires_the_arena_and_with(tmp_path):
     st = _states(tmp_path)
     assert not st["other"] and not st["off"]
     assert all(st[m] for m in ("hero", "lib", "base", "extra", cmd_agent.ARENA_ID))
+
+
+def test_isolate_follows_requires_when_folder_and_id_differ(tmp_path):
+    from rsmm.cli.cmd_mods import _states
+    _mod(tmp_path, "my-hero", requires=["lib"], folder="my-hero-main")
+    _mod(tmp_path, "lib")
+    _mod(tmp_path, "other")
+    assert cmd_playtest._isolate(tmp_path, "my-hero-main", []) == ["other"]
+    assert _states(tmp_path)["lib"]
+
+
+def test_part_counts_by_seq_once_the_trace_list_is_trimmed():
+    # R.trace keeps the newest 4000: a full list stays the same length.
+    old = [{"seq": i, "t": 0, "on": False, "name": "x"} for i in range(1, 4001)]
+    new = [*old[2:], {"seq": 4001, "t": 1, "on": True, "name": "Kit Fire"},
+           {"seq": 4002, "t": 2, "on": False, "name": "Kit Fire"}]
+    answers = iter([old, new])
+
+    def call(name, args):
+        if name == "trace.events":
+            return {"ok": True, "result": next(answers)}
+        return {"ok": True, "result": 3}
+    res = run([{"trace": "x"}, {"part": "nothing", "name": "first"},
+               {"part": "Kit Fire", "off": True}], call, sleep=lambda _: None)
+    assert [r["ok"] for r in res] == [False, True]
 
 
 def test_wait_for_game_times_out():

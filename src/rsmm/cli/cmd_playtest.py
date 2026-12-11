@@ -252,23 +252,28 @@ def _play_script(args) -> int:
         print(f"rsmm playtest: {e}", file=sys.stderr)
         return 2
     mods_dir = P.mods_dir()
+    turned_on = False
     if args.mod:
         status = set_mod_enabled(mods_dir, args.mod, True)
         if status not in ("ok", "unchanged"):
             print(f"rsmm playtest: enable {args.mod}: {status}", file=sys.stderr)
             return 2
+        turned_on = status == "ok"   # it was disabled: disable it again after
     # Only the mod under test (and what it needs) is installed, so a failure
     # is its own and not another enabled mod's. The flags are put back after.
+    # A stopped playtest (SIGTERM, as a task runner sends) must still put the
+    # mods back and close a game it started: exit through `finally` instead
+    # of dying in place.
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     turned_off = []
-    if args.mod and not args.no_install and not args.keep_others:
-        # A stopped playtest (SIGTERM, as a task runner sends) must still put
-        # the mods back: exit through `finally` instead of dying in place.
-        import signal
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-        turned_off = _isolate(mods_dir, args.mod, args.also)
     try:
+        if args.mod and not args.no_install and not args.keep_others:
+            turned_off = _isolate(mods_dir, args.mod, args.also)
         return _play_installed(args, steps, run, cmd_agent)
     finally:
+        if turned_on:
+            set_mod_enabled(mods_dir, args.mod, False)
         for mid in turned_off:
             set_mod_enabled(mods_dir, mid, True)
         if turned_off:
@@ -285,7 +290,10 @@ def _isolate(mods_dir: Path, mod: str, also: list[str]) -> list[str]:
 
     recs = load_manifests(mods_dir)
     by_id = {r.id: r for r in recs.values()}
-    keep, todo = set(), [mod, cmd_agent.ARENA_ID, *also]
+    # `mod` is a folder name (set_mod_enabled needs one); its manifest id can
+    # differ, and `requires` are followed by id: keep both.
+    root = next((r for r in recs.values() if r.path.parent.name == mod), None)
+    keep, todo = set(), [mod, cmd_agent.ARENA_ID, *also, *([root.id] if root else [])]
     while todo:
         mid = todo.pop()
         if mid in keep:
@@ -386,12 +394,16 @@ def _play_installed(args, steps, run, cmd_agent) -> int:
             if launched:
                 _close(call, game_proc)
             return 3
-    results = run(steps, call, heroes=heroes)
-    failed = not results or not all(r["ok"] for r in results)
-    if failed:
-        _evidence(game, results, shot=game_proc.probe_game() is True)
-    if launched:
-        _close(call, game_proc)
+    try:
+        results = run(steps, call, heroes=heroes)
+        failed = not results or not all(r["ok"] for r in results)
+        if failed:
+            _evidence(game, results, shot=game_proc.probe_game() is True)
+    finally:
+        if game_proc.probe_game() is True:
+            call("trace.stop", [])      # a `trace` step must not outlive the script
+        if launched:
+            _close(call, game_proc)
     if args.json:
         print(json.dumps(results, indent=2))
     else:
