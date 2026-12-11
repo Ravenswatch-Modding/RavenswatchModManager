@@ -94,6 +94,35 @@ def test_scarlets_wolf_bite_is_lent_whole():
 
 
 @needs_corpus
+def test_a_cut_operand_leaves_its_value_operation():
+    """Beowulf's "Primary Ability Damage Multiplier Operation" reads 3 operands:
+    its default, a nested node (1.0 and Skill Power Double's operand) and Skill
+    Special Sends Power's operand. Lent, both talents are cut: left as their
+    own number 0 they zeroed the product (#577), so each is dropped from its
+    node and the default and the nested node's 1.0 stay."""
+    import struct
+
+    from rsmm.engine import ability_template as AT
+    from rsmm.engine import entity_graph as EG
+    ef, _hc, lent = _lend("Beowulf: Primary", "Primary Ability Controller")
+    op = "Primary Ability Damage Multiplier Operation"
+    assert op in lent.parts
+    assert {c.split(" -> ")[1].split("\\")[1] for c in lent.cut if c.startswith(op)} \
+        == {"Skill Special Sends Power", "Skill Power Double"}
+    c = ef.component(op)
+    p = ef.objects[c.index - 1]
+    node = next(x for x in EG.tokens(c) if x.text == "oCEntityCpntNodeSettings")
+    count_at = len(p) - len(c.body) + node.offset + 12
+    assert struct.unpack_from("<I", p, count_at)[0] == 2
+    spans = AT._operand_spans(p, count_at + 4, 2)
+    assert b"Multiplier Default" in bytes(p[spans[0][0]:spans[0][1]])
+    nested = ef.objects[struct.unpack_from("<i", p, spans[1][0] + 4)[0]]
+    assert struct.unpack_from("<I", nested, 8)[0] == 1          # 1.0 alone
+    assert struct.pack("<f", 1.0) in bytes(nested) and b"Power Double" not in bytes(nested)
+    ef.to_bytes()
+
+
+@needs_corpus
 def test_a_lent_combo_links_its_button_by_the_base_slots_guid():
     ef, hc, lent = _lend("Geppetto: Basic Attack", "Basic Attack Controller")
     combo = next(n for n in lent.parts if ef.component(n).cls ==
@@ -380,6 +409,38 @@ def test_a_dropped_combo_step_passes_the_wiring_check():
 
 
 @needs_corpus
+def test_lent_spawner_gets_the_values_that_feed_it():
+    """Beowulf's Primary Ability Effect Spawner is fed by spawner-value parts
+    nothing links to. Lent without them the Shockwave spawned with its own
+    defaults (Empowered Value 1): always empowered, burning every cast
+    (RSMM #616). Talent values on the same spawner stay behind."""
+    from rsmm.engine import entity_check as CK
+    ef, _hc, lent = _lend("Beowulf: Primary", "Primary Ability Controller")
+    parts = set(lent.parts)
+    assert {"Primary Ability Damage Coeff Spawner Value",
+            "Primary Ability Empowered Spawner Value",
+            "Primary Ability Lifetime Spawner Value",
+            "Primary Ability Move Speed Spawner Value",
+            "Primary Ability Empowered Spawn Value Selector"} <= parts
+    assert not {"Skill Power Double AP Spawner Value",
+                "Skill Power End AOE Damage Multiplier Spawner Value",
+                "Skill Power Trail Damage Multiplier Spawner Value",
+                "Skill Power Trail Duration Spawner Value"} & parts
+    value = ef.component("Primary Ability Empowered Spawner Value")
+    spawner = ef.component("Primary Ability Effect Spawner")
+    assert value.refs[0].guid == spawner.guid
+    assert [i for i in CK._ownership(ef, None) if i.error] == []
+
+
+@needs_corpus
+def test_a_stale_spawner_value_is_left_behind():
+    """"Ultimate Power 1 Use Alternate Clip Spawner Value" names the older
+    Wyrm Ultimate 1 entity, which its spawner (the _v2 one) never spawns."""
+    _ef, _hc, lent = _lend("Beowulf: Ultimate 1", "Ultimate Power 1 Controller")
+    assert "Ultimate Power 1 Use Alternate Clip Spawner Value" not in lent.parts
+
+
+@needs_corpus
 def test_lend_disambiguates_duplicate_names_within_one_donor_batch():
     """Two parts in different groups of the same donor sharing a name do not
     collide or overwrite each other's rename in ``AT.lend``."""
@@ -475,3 +536,21 @@ def test_lent_button_keeps_donor_cooldown_unless_overridden():
 
     assert cd_of({"template": "Beowulf: Defensive"}) == "f32 6"
     assert cd_of({"template": "Beowulf: Defensive", "cooldown": 3}) == "f32 3"
+
+
+@needs_corpus
+def test_the_catalog_says_what_a_button_copies_and_spawns():
+    """Piper's Secondary: its ground zone is a spawned entity (the lend keeps
+    pointing at it), and its own parts include effects, a sound and a clip."""
+    from rsmm.engine import ability_template as AT
+    e = next(x for x in AT.catalog(_read, ["Piper"]) if "Secondary" in x.names)
+    assert any(s.endswith("Hero_Piper_Fortissimo_Zone.entity.ot") for s in e.spawns)
+    assert e.layers["effects"] and e.layers["sounds"] and e.layers["clips"]
+    assert e.parts >= sum(e.layers.values())
+
+
+@needs_corpus
+def test_a_trial_lend_lists_what_the_copy_cuts():
+    from rsmm.cli.cmd_templates import trial_cuts
+    cuts = trial_cuts("Piper", "Secondary")
+    assert cuts and any("Skill Secondary Chill" in c for c in cuts)

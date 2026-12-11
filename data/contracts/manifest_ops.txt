@@ -35,6 +35,7 @@ ability:sound_volume
 ability:swap_ref
 ability:switch_off
 ability:talent_number
+ability:talent_text
 ability:targets
 ability:unlink_reads
 terrain:flatten

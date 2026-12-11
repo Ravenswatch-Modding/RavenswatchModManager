@@ -1397,6 +1397,27 @@ out just under a whole number, nudge the number itself up a little.
 round = "Descripton Format.obj_4"
 ```
 
+A slot can also show a text. Shipped cards put the hero's name in this way:
+Beowulf's Shield Charge card reads "{0} ... {1}%", where `{0}` is the text
+`Hero_Name` and `{1}` a number. A `talent_text` step adds a text slot to a
+talent's card as the next `{N}`. `bank` defaults to the bank of the card's own
+text. On a frame hero, `talent_text = "Hero_Name"` shows the hero's own name.
+
+```toml
+[[content.frame.edits]]
+talent_text = "Hero_Name"          # {0}
+talent      = "Defense Charge"
+[[content.frame.edits]]
+talent_number = "Charge Damage"    # {1}
+talent        = "Defense Charge"
+values        = [0.1, 0.2, 0.3, 0.4]
+percent       = true
+```
+
+A frame hero's build checks each card it writes text for. A `{N}` with no
+slot fails the build, because the game shows nothing there. A slot no `{N}`
+shows prints a warning.
+
 ### A timed bonus (`effect`)
 
 The recipe above, in one line, on any base item:

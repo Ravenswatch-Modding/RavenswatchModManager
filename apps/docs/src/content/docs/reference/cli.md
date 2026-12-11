@@ -227,6 +227,16 @@ current value, so the scaffold applies without hand-editing:
     --name "Iron Crab Hide" --desc "Bonus armor per rare object."
 ```
 
+For `--kind hero`, `--base` names the shipped hero whose body the new hero
+takes (default `Kintaro`; a paid DLC hero can't be one). The hero is written
+from scratch, not copied: its clips, icons, 22 talents and 7 memoir pages
+become the mod's own, with a hit on each button. It builds as it stands, and
+`rsmm checklist <id>` lists what is still a stand-in:
+
+```sh
+./rsmm new jack --kind hero --base Kintaro --name "Jack"
+```
+
 | Flag | Meaning |
 |------|---------|
 | `--base ID` | Vanilla id to clone. Bare (`Armor_Per_Object`) or rarity-qualified (`Common/Armor_Per_Object`). Omit it at a terminal to get a searchable picker. |

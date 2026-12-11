@@ -138,7 +138,8 @@ def test_no_rarity_is_left_out_rather_than_guessed(scaffold):
     assert "rarity" not in doc["content"][0]
 
 
-@pytest.mark.parametrize("kind", ["item", "talent", "enemy", "boss", "map", "hero", "poi"])
+# hero rebuilds a shipped hero, so it needs the game: tests/test_cmd_new_hero.py
+@pytest.mark.parametrize("kind", ["item", "talent", "enemy", "boss", "map", "poi"])
 def test_every_scaffolded_content_block_is_well_formed(scaffold, kind):
     """A scaffold is the first manifest an author ever sees; it must pass the
     same shape rule the registry enforces. `--kind talent` used to emit a

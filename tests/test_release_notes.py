@@ -30,8 +30,13 @@ needs_tags = pytest.mark.skipif(not (_has("v5.9.30") and _has("v5.9.29")),
 
 
 @needs_tags
-def test_a_release_lists_its_note_prs_commits_and_authors():
+def test_a_release_lists_its_note_prs_commits_and_authors(monkeypatch):
     rn = _mod()
+    # data/changelog.json keeps only the latest 50 entries, so 5.9.30's note
+    # aged out of it (CLI v57, #559); give the render that note directly
+    monkeypatch.setattr(rn, "feed_entry", lambda v: {
+        "version": v, "summary": "Mute any in-game sound you want, from a mod's config."}
+        if v == "5.9.30" else None)
     assert rn.previous_tag("v5.9.30") == "v5.9.29"
     body = rn.render("v5.9.30", "Ravenswatch-Modding/RavenswatchModManager")
     assert body.startswith("Mute any in-game sound")            # the feed's summary

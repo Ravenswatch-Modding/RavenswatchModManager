@@ -249,10 +249,131 @@ def gain(ef: GE.EntityFile, res: str, impact: str, amount: float) -> None:
     w = TW.TalentWriter(ef, f"gain:{res}:{impact}", group(res))
     entry = w._entry(w._read(TW.link_to(ef, impact), TW.STATE_ON, w._bool(False)),
                      P.Num.f32(amount))
-    c, f, at = ef._field(f"{res} Gain Selector", "entries")
+    _first_entry(ef, f"{res} Gain Selector", entry)
+    ef.add_ref(impact, "activates", event(res))
+
+
+def _first_entry(ef: GE.EntityFile, selector: str, entry: bytes) -> None:
+    """Put ``entry`` first in ``selector``, ahead of its "else": the selector
+    takes the first true one."""
+    c, f, at = ef._field(selector, "entries")
     p = ef.objects[c.index - 1]
     count_at = at + f.offset
-    # First, ahead of the "else 0" entry: the selector takes the first true one.
     p[count_at + 4:count_at + 4] = entry
     struct.pack_into("<I", p, count_at, struct.unpack_from("<I", p, count_at)[0] + 1)
-    ef.add_ref(impact, "activates", event(res))
+
+
+# -- a button that costs gauge (#622) ------------------------------------------
+#
+# The shared hero controller reads each button's "Enable <X> Condition" tester
+# as its enabled flag; Hero_Common's tester ANDs "Flag Disable All Abilities"
+# with a per-button hook, "Child Enable <X> Condition" (a lone constant-true
+# test), which heroes override (Carmilla's trait and second ultimate do). The
+# hero's override gets one more test: ``<R> Current`` >= the cost. A button
+# the controller finds disabled does not start and does not use its cooldown.
+# The spend is read off Carmilla's loss path: an event, run when the button's
+# state starts, takes max(Current - cost, 0) in two snapshot operations and
+# the Current Selector reads it while that event is on.
+
+_SUBTRACT, _MAX_OP = 0x17AF9539, 0x17B29BEF
+#: oCEntityCpntFloatTestSettings' operator word. 2 (>) and 5 (<=) are the ones
+#: item_effect.py's tests use. 4 reads as >= in the shipped tests (Carmilla's
+#: Hit Points against her Life Tap cost, a hold timer against its minimum
+#: hold time, 3 as < in Hit Points against a health threshold); that reading
+#: is inferred from the parts' names, not proven in game.
+_AT_LEAST = 4
+#: Each button's hook in Hero_Common (the dash has none).
+COST_HOOKS = {
+    "attack": "Child Enable Basic Attack Condition",
+    "power": "Child Enable Primary Ability Condition",
+    "special": "Child Enable Secondary Ability Condition",
+    "defense": "Child Enable Defensive Ability Condition",
+    "trait": "Child Enable Trait Ability Condition",
+    "ultimate": "Child Enable Ultimate Power 1 Condition",
+    "ultimate2": "Child Enable Ultimate Power 2 Condition",
+}
+_COMBINER = "oCCombinerCpntTestSettings"
+_FLOAT_TEST = "oCEntityCpntFloatTestSettings"
+
+
+def parse_cost(raw, what: str) -> dict[str, float]:
+    """A button's ``cost``: ``{ <Resource> = <amount> }`` -> ``{name: amount}``.
+    The amount against the resource's maximum is checked where it is built."""
+    if raw in (None, {}):
+        return {}
+    if not isinstance(raw, dict):
+        raise ResourceError(f"{what}: cost is a table of {{ <Resource> = <amount above 0> }}")
+    out: dict[str, float] = {}
+    for res, v in raw.items():
+        if not isinstance(res, str):
+            raise ResourceError(f"{what}: cost.{res!r}: a resource name")
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) \
+                or not 0 < v <= MAX_LIMIT:
+            raise ResourceError(f"{what}: cost.{res} = {v!r}: a number above 0, "
+                                f"at most the resource's max (never above {MAX_LIMIT:g})")
+        out[res] = float(v)
+    return out
+
+
+def _at_least(w: TW.TalentWriter, res: str, amount: float) -> int:
+    """A condition: ``<R> Current`` is at least ``amount`` (the layout of
+    item_effect's float test, its constant side holding the amount)."""
+    c = w.ef.component(f"{res} Current")
+    key = w.ef.F32_ACCESSOR[c.cls]
+    a = w.obj(P.VALUE_PICKER, b"\x01\x00" + P.link_bytes(TW.link_to(w.ef, c.name), w.ci)
+              + struct.pack("<I", key)
+              + w.obj(P.UNION, struct.pack("<II", P.F32, 0) + bytes(4)))
+    b = w.obj(P.VALUE_PICKER, b"\x00" + w.obj(
+        P.UNION, struct.pack("<II", P.F32, 0) + struct.pack("<f", amount)))
+    return w.sub(_FLOAT_TEST, a + b + struct.pack("<I", _AT_LEAST))
+
+
+def cost(ef: GE.EntityFile, hero_common: GE.EntityFile, slot: str, costs: dict[str, float],
+         *, tag: str, state: str, seed: str) -> None:
+    """Button ``slot`` (running ``state``, parts named after ``tag``) only starts
+    while every resource in ``costs`` holds its amount, and spends them as it
+    starts, down to 0 at the least."""
+    from .hero_frame import fill_slot
+    hook = COST_HOOKS.get(slot)
+    if hook is None:
+        raise ResourceError(f"the {slot} button has no enable hook to hold a cost")
+    spend = f"Event {tag} Spend"
+    tops = {}
+    for res in sorted(costs):
+        if not any(c.name == event(res) for c in ef.graph().components):
+            raise ResourceError(f"no resource {res!r}; declare it in frame.resources")
+        tops[res] = float(ef.get_value(f"{res} Max", "value"))
+        if costs[res] > tops[res]:
+            raise ResourceError(f"cost.{res} = {costs[res]:g}: more than the resource's max "
+                                f"({tops[res]:g}), so it could never be paid")
+    # The hook's copy first, then the tests straight after it in one run: the
+    # ownership check pins a sub-object by its neighbours (ids are handed out in
+    # serialization order, and the combiner lists them in that order), so a test
+    # made earlier, or with parts between two tests, has a number 200 other
+    # places spell (#512) and no owner it can be told from.
+    fill_slot(ef, hero_common, hook, seed=f"{seed}:cost")
+    tests = [_at_least(TW.TalentWriter(ef, f"{seed}:cost:{res}", group(res)), res, costs[res])
+             for res in sorted(costs)]
+    for res, amount in sorted(costs.items()):
+        w = TW.TalentWriter(ef, f"{seed}:cost:{res}", group(res))
+        if not any(c.name == spend for c in ef.graph().components):
+            w.state(spend, mode=0)
+            ef.add_ref(state, "activates", spend)
+        diff, store = f"{tag} {res} Cost Difference", f"{tag} {res} Cost Store"
+        _op(w, diff, _SUBTRACT, [_read(w, f"{res} Current"), P.Num.f32(amount)], SNAPSHOT)
+        _op(w, store, _MAX_OP, [_read(w, diff), P.Num.f32(0)], SNAPSHOT)
+        _first_entry(ef, f"{res} Current Selector", w._entry(
+            w._read(TW.link_to(ef, spend), TW.STATE_ON, w._bool(False)), _read(w, store)))
+        for part in (diff, store, f"{res} Current"):
+            ef.add_ref(spend, "activates", part)
+    c = ef.component(hook)
+    p = ef.objects[c.index - 1]
+    mark = P._B + struct.pack("<I", ef._class_index(_COMBINER))
+    at = bytes(p).find(mark)
+    if at < 0:
+        raise ResourceError(f"{hook!r} has no test list to add the cost to")
+    at += len(mark)
+    n = struct.unpack_from("<I", p, at + 2)[0]
+    p[at + 1] = 1                                  # every test, not any
+    p[at + 6 + 4 * n:at + 6 + 4 * n] = struct.pack(f"<{len(tests)}I", *tests)
+    struct.pack_into("<I", p, at + 2, n + len(tests))

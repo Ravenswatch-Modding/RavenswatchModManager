@@ -1479,6 +1479,43 @@ class EntityFile:
             self._slot_accessor(comp, target)
         return len(slots)
 
+    def add_format_text_slot(self, comp: str, bank: str, key: str, *, row: int = -1) -> int:
+        """Append a text slot to the String Format ``comp``: the localized text
+        ``key`` of ``bank``, shown where the card text says the next ``{N}``.
+
+        Returns the new slot's index. Shipped cards put the hero's name in this
+        way (Hero_Beowulf "Skill String Desc Defense Dash": ``{0}`` is
+        ``Hero_Name``, ``{1}`` a number). The slot is written in that layout:
+        entry type 5, a picker holding text (flag ``00``, no link), the text
+        (``Text``, bank, row, key), display mode 1. ``row`` -1 is the row an
+        appended key takes until the build re-points it (``text_patches``)."""
+        c = self.component(comp)
+        if not c.cls.endswith("StringFormatValueSettings"):
+            raise EntityEditError(f"{c.name!r} is a {c.cls}, not a String Format")
+        slots, count_f = self._format_slots(c)
+        if count_f is None:
+            raise EntityEditError(f"{c.name!r}: cannot find its slot count")
+        from .entity_parts import PartWriter
+        ci = PartWriter(self, "").ci            # adds a class this file lacks
+        entry = cooked.format_entry_index([x.name for x in self.cf.classes])
+        if entry < 0:
+            entry = ci(cooked.FORMAT_ENTRY_CLASSES[0])
+        text = (struct.pack("<II", 0, 3) + _lstr("Text") + _lstr(bank)
+                + struct.pack("<i", row) + _lstr(key))
+        union = _B + struct.pack("<III", ci("oCEntityValueUnion"), 5, 0) + text + _E
+        picker = _B + struct.pack("<I", ci("oCEntityCpntValuePicker")) + b"\x00" + union + _E
+        slot = _B + struct.pack("<II", entry, 5) + picker + struct.pack("<I", 1) + _E
+
+        at = len(self.objects[c.index - 1]) - len(c.body)
+        end = (slots[-1].offset + slots[-1].size) if slots else (count_f.offset + count_f.size)
+        p = self.objects[c.index - 1]
+        p[at + end:at + end] = slot
+        struct.pack_into("<I", p, at + count_f.offset, len(slots) + 1)
+        new_slots, _ = self._format_slots(self.component(comp))
+        if len(new_slots) != len(slots) + 1:
+            raise EntityEditError(f"{c.name!r}: the new slot did not parse back")
+        return len(slots)
+
     def _slot_accessor(self, comp: str, target: str) -> None:
         """Give the newest slot of ``comp`` the accessor CARD SLOTS use for
         ``target``'s kind.
@@ -1846,7 +1883,23 @@ def kind_label(cls: str) -> str:
     common among the first references to one found in the corpus. Stops early
     (a whole-corpus vote per run cost ~10 s of every `rsmm apply`), and is
     cached per class: vanilla bytes never change within a run, and one hero
-    build asks ~300 times for a handful of classes (~55 s uncached)."""
+    build asks ~300 times for a handful of classes (~55 s uncached). The cache
+    is also kept on disk, so a fresh process (each `rsmm apply`, each xdist
+    worker) skips the sweep: a cold hero build spent ~24 s here (2026-12-10)."""
+    import sys
+
+    from . import corpus, corpus_cache
+    from . import entity_strings as ES
+    label = corpus_cache.load_or_build(
+        f"kind_label.{cls}", corpus.root(), lambda: _kind_label_vote(cls),
+        code=(sys.modules[__name__], EG, cooked, ES, corpus))
+    if label is None:
+        raise EntityEditError(f"no reference in the game names a {cls}; cannot label one")
+    return label
+
+
+def _kind_label_vote(cls: str) -> str | None:
+    """:func:`kind_label`'s vote, uncached; None when nothing names a ``cls``."""
     from . import corpus
     votes: dict[str, int] = defaultdict(int)
     for rel in corpus.rels("EntitySettings/", ".EntitySettingsResource.gen"):
@@ -1862,6 +1915,4 @@ def kind_label(cls: str) -> str:
                     votes[r.kind] += 1
         if sum(votes.values()) >= 20:
             break
-    if not votes:
-        raise EntityEditError(f"no reference in the game names a {cls}; cannot label one")
-    return max(votes, key=votes.get)
+    return max(votes, key=votes.get) if votes else None

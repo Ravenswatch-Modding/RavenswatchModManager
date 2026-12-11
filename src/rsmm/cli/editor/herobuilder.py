@@ -49,7 +49,7 @@ ANIMATION_KEYS = ("source", "clip", "template", "strict")
 SLOT_KEYS = ("clip", "duration", "value", "bone", "texture")
 LAYER_EXTRA = ("texture", "soft")
 MEMOIR_KEYS = ("title", "text", "unlock_rank")
-WEAPON_KEYS = ("from", "model", "albedo", "mesh", "material")
+WEAPON_KEYS = ("from", "model", "albedo", "mesh", "material", "parts")
 #: Hero_Common's six ultimate controllers: the cards every hero fills.
 ULTIMATE_CARDS = ("Ultimate Power 1", "Ultimate 1 Upgrade 1", "Ultimate 1 Upgrade 2",
                   "Ultimate Power 2", "Ultimate 2 Upgrade 1", "Ultimate 2 Upgrade 2")
@@ -681,6 +681,9 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             say(str(e))
         else:
             check_hit_gains(ab.hits, where)
+            for res in sorted(ab.cost):
+                if res not in declared_resources:
+                    say(f"{where}: cost.{res}: no resource {res!r}; declare it in frame.resources")
             for sn, st in enumerate(ab.combo, 1):
                 check_hit_gains(HA._step_hits(st, f"{where}.combo[{sn}]"),
                                 f"{where}.combo[{sn}]")
@@ -915,6 +918,41 @@ def _import(req: Request) -> dict:
 #: browser (the shipped lists take seconds there).
 CACHED = frozenset({"/api/schema", "/api/rig", "/api/clips", "/api/templates",
                     "/api/projectiles", "/api/shipped"})
+
+#: What each route takes, for `rsmm editor --call GET /routes` (agents read it).
+#: A hero body is the content block as a table: {"mod": <id>, "hero": {id, name,
+#: description, frame: {...}, memoirs: [...]}}.
+HELP = {
+    ("GET", "/api/schema"): "every frame key and choice the Hero tab offers",
+    ("GET", "/api/rig"): "?rig=Hero_Kintaro: that rig's body mesh, material, portrait",
+    ("GET", "/api/clips"): "?mesh=<rig mesh>: the clips beside it, for `clip` / `anim:`",
+    ("GET", "/api/templates"): "every shipped button `template` can lend (rsmm templates)",
+    ("GET", "/api/projectiles"): "shipped entities a `fire` step can shoot",
+    ("GET", "/api/shipped"): "shipped names a text field can take (sounds, effects ...)",
+    ("GET", "/api/files"): "?mod=<id>: the mod's art/ files a frame can name",
+    ("GET", "/api/mods"): "mods under mods/",
+    ("GET", "/api/heroes"): "?mod=<id>: the mod's heroes written from scratch, whole",
+    ("POST", "/api/check"): "{mod, hero}: what apply would refuse, without building (fast)",
+    ("POST", "/api/build"): "{mod, hero}: the real build into a throwaway folder: ok, "
+                            "files, notes, or why it fails (~10 s)",
+    ("POST", "/api/save"): "{mod, hero, create?}: write the hero block into the mod's "
+                           "manifest (other lines kept)",
+    ("POST", "/api/delete"): "{mod, block}: remove a hero block",
+    ("POST", "/api/newmod"): "{mod, meta?}: an empty mod to save into",
+    ("POST", "/api/import"): "a saved mod folder, art/ included (the web editor's)",
+    ("GET", "/api/file"): "?mod=<id>&path=art/...: one of the mod's files",
+    ("POST", "/api/delete_file"): "{mod, path}: delete one of the mod's art/ files",
+    ("GET", "/static/*"): "the page's scripts",
+    ("POST", "/api/upload"): "{mod, name, data: base64}: a file into the mod's art/",
+    ("POST", "/api/starter"): "{mod, what, mesh?, material?, template?}: one starter file "
+                              "(body, texture, a clip as anim:) into art/",
+    ("POST", "/api/starter_hero"): "{mod, rig}: a starter hero on that rig: {frame, memoirs, "
+                                   "hero}; save it as {mod, hero: {...hero, frame, memoirs}}",
+    ("POST", "/api/recreate_hero"): "{mod, rig}: a shipped hero rebuilt from scratch (body, "
+                                    "own clips, icons, 22 talents, 7 pages): {frame, memoirs, "
+                                    "hero, notes}; `rsmm new <id> --kind hero --base <Hero>` "
+                                    "does this and saves it",
+}
 
 ROUTES = {
     ("GET", "/api/schema"): lambda req: schema(),

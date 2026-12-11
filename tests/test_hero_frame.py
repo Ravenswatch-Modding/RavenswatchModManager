@@ -426,6 +426,90 @@ def test_a_hit_fills_a_resource_of_the_heros_own():
         HR.parse({"A": {"max": 1}, "B": {"max": 1}})
 
 
+_POWER = {"clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+          "duration": 0.9, "cooldown": 6, "hits": [{"at": 0.3, "radius": 4}]}
+
+
+def test_a_button_cost_is_checked_when_parsed():
+    """``cost`` (#622): a table of resource -> amount above 0; the error names
+    the key. Combos, passives and the dash cannot carry one."""
+    from rsmm.engine import hero_ability as HA
+    from rsmm.engine import hero_resource as HR
+    assert HA.Ability.parse("power", {**_POWER, "cost": {"Energy": 10}}).cost == {"Energy": 10.0}
+    assert HA.Ability.parse("power", _POWER).cost == {}
+    for bad in (0, -1, True, "5", float("nan"), 10001):
+        with pytest.raises(HA.AbilityError, match="cost.Energy"):
+            HA.Ability.parse("power", {**_POWER, "cost": {"Energy": bad}})
+    with pytest.raises(HA.AbilityError, match="cost is a table"):
+        HA.Ability.parse("power", {**_POWER, "cost": [5]})
+    with pytest.raises(HA.AbilityError, match="single-state"):
+        HA.Ability.parse("dash", {**_POWER, "cost": {"Energy": 1}})
+    with pytest.raises(HA.AbilityError, match="single-state"):
+        HA.Ability.parse("power", {"passive": True, "cost": {"Energy": 1}})
+    assert "cost" in HA.ABILITY_KEYS and HR.COST_HOOKS["power"].startswith("Child Enable")
+
+
+@needs_corpus
+def test_a_button_cost_gates_and_spends_the_gauge():
+    """The hero's override of the button's enable hook holds a test that
+    ``<R> Current`` >= the cost; the button's state runs ``Event <button> Spend``,
+    which sets Current to max(Current - cost, 0); the file serializes."""
+    import struct
+
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    from rsmm.engine import hero_resource as HR
+    from rsmm.engine.entity_graph_edit import EntityFile
+    ef = _hero("Hero_T")
+    HR.add(ef, "Energy", 30, seed="t")
+    HA.build(ef, HF.common(_read), HA.Ability.parse("power", {**_POWER, "cost": {"Energy": 10}}),
+             seed="t")
+    raw = ef.to_bytes()
+    g = {c.name: c for c in EG.parse(raw, "Hero_T").components}
+
+    def f(name):
+        return {x.name: x for x in EF.fields(g[name])}
+    names = lambda comp, fld: [it.text.rsplit("\\", 1)[-1] for it in f(comp)[fld].items]  # noqa: E731
+    assert "Event Power Ability Spend" in names("State Power Ability", "activates")
+    assert names("Event Power Ability Spend", "activates") == [
+        "Power Ability Energy Cost Difference", "Power Ability Energy Cost Store",
+        "Energy Current"]
+    assert g["Power Ability Energy Cost Difference"].flags == HR.SNAPSHOT
+    assert g["Power Ability Energy Cost Store"].flags == HR.SNAPSHOT
+    sel = f("Energy Current Selector")["entries"].items
+    assert len(sel) == 2 and "Event Power Ability Spend" in sel[0].text \
+        and "Cost Store" in sel[0].text and "Event Energy Gain" in sel[1].text
+    # the hook: an override of Hero_Common's, its combiner now holding every
+    # one of two tests, the second a float test with operator >= and the cost
+    assert g[HR.COST_HOOKS["power"]].override is not None
+    back = EntityFile(raw, "Hero_T")
+    p = bytes(back.objects[back.component(HR.COST_HOOKS["power"]).index - 1])
+    mark = b"\x11\x11\xbb\xaa" + struct.pack("<I", back._class_index("oCCombinerCpntTestSettings"))
+    at = p.find(mark) + len(mark)
+    assert p[at:at + 2] == b"\x00\x01" and struct.unpack_from("<I", p, at + 2)[0] == 2
+    first, mine = struct.unpack_from("<2I", p, at + 6)
+    # The wiring check pins a sub-object by its neighbours in the owner's id
+    # list, so the test must follow the copied hook's own (a real emit hit
+    # "sub-object #512 has 214 possible owners" when it came first).
+    assert mine == first + 1
+    from rsmm.engine import entity_check as EC
+    assert [i for i in EC._ownership(back, None) if i.error] == []
+    test = bytes(back.objects[mine])
+    assert struct.unpack_from("<I", test)[0] == back._class_index("oCEntityCpntFloatTestSettings")
+    assert struct.unpack_from("<I", test, len(test) - 4)[0] == HR._AT_LEAST
+    assert struct.pack("<f", 10.0) in test
+    # a cost no gauge could pay, and a gauge nobody declared
+    small = _hero("Hero_T")
+    HR.add(small, "Energy", 30, seed="t")
+    with pytest.raises(HA.AbilityError, match="more than the resource's max"):
+        HA.build(small, HF.common(_read), HA.Ability.parse(
+            "special", {**_POWER, "cost": {"Energy": 31}}), seed="t")
+    with pytest.raises(HA.AbilityError, match="no resource 'Rage'"):
+        HA.build(_hero("Hero_T"), HF.common(_read), HA.Ability.parse(
+            "power", {**_POWER, "cost": {"Rage": 1}}), seed="t")
+
+
 @needs_corpus
 def test_a_hit_counts_as_its_buttons_damage():
     """Per-ability stats key on the damage record's type (value_35): a button's
@@ -673,6 +757,41 @@ def test_romeos_hand_weapon_is_lent():
     assert not re.findall(rb"\] Hero_Romeo\\", out)
     w = {f.name: f.text for f in EF.fields(ef.component(HF.WEAPON_SLOT))}
     assert any("Character_Common\\Base\\Character Mesh" in v for v in w.values())
+
+
+@needs_corpus
+def test_a_donors_other_weapon_parts_are_copied_only_when_named():
+    """Beowulf's shield hangs on his back as a weapon part of his own (#577).
+    ``parts`` copies it like the hand weapon: hung on the shared Character
+    Mesh, its material read from a Value of the hero's own, no link left into
+    Hero_Beowulf. Without ``parts`` nothing else is copied: Aladdin's lamp
+    stays his."""
+    import re
+
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    cc = HF.common(_read, "Character_Common")
+    hc = HF.common(_read)
+    beo = EntityFile(_read("Heroes\\Hero_Beowulf\\Hero_Beowulf.entity.ot"), "Hero_Beowulf")
+    shield = "Weapon Shield Back Mesh"
+    assert shield in HF.weapon_parts(beo)
+    ef = _hero("Hero_T")
+    HF.add_weapon(ef, beo, cc, seed="t", hero_common=hc, parts=[shield])
+    out = ef.to_bytes()
+    assert not re.findall(rb"\] Hero_Beowulf\\", out)
+    w = {f.name: f.text for f in EF.fields(ef.component(shield))}
+    assert any("Character_Common\\Base\\Character Mesh" in v for v in w.values())
+    assert any("Weapon Shield Back Mesh Material Value" in v for v in w.values())
+    assert b"M_BeowulfAcc.mat.ot" in out
+    assert shield in {f.name: f.text for f in
+                      EF.fields(ef.component(HF.PREVIEW_STATE))}["while_active"]
+
+    ala = EntityFile(_read("Heroes\\Hero_Aladdin\\Hero_Aladdin.entity.ot"), "Hero_Aladdin")
+    plain = _hero("Hero_T")
+    HF.add_weapon(plain, ala, cc, seed="t")
+    assert not any(c.name == "Lamp Mesh" for c in plain.graph().components)
+    with pytest.raises(HF.FrameError, match="Lamp Mesh"):
+        HF.add_weapon(_hero("Hero_T"), ala, cc, seed="t", parts=["Shield"])
 
 
 @needs_corpus
@@ -1325,3 +1444,17 @@ def test_add_talent_and_fill_ultimate_populate_ability_tags_obj_11():
     assert tags_of(c_u1) == []
     assert tags_of(c_up) == [5]
     ef.to_bytes()
+
+
+@needs_corpus
+def test_a_hit_after_the_button_ends_is_warned_about(caplog):
+    """A state's timers run only while it is on, so a hit timed past the
+    button's end never lands: the build says so (a warning for one release,
+    then a refusal)."""
+    from rsmm.engine import hero_ability as HA
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "hits": [{"at": 1.2, "radius": 3, "damage": 100}]})
+    with caplog.at_level("WARNING", logger="rsmm"):
+        HA.build(_hero("Hero_T"), HF.common(_read), ab, seed="t")
+    assert "at 1.2 s comes after the button ends" in caplog.text

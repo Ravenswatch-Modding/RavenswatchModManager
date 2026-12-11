@@ -1302,6 +1302,13 @@ def _build_talents(specs: dict, b, hid: str, mod_id: str):
 #: text is appended to.
 _SCRATCH_FOLDER, _SCRATCH_BANK = "Hero_Common", "Common~GAM.xls"
 _SCRATCH_SORT = 14000
+#: Button keys this kind takes off a frame button before the ability parser
+#: sees it (steps become a hook, name / description card keys, icons art,
+#: add_stats a passive effect), so every button takes them, a ``template``
+#: button too. ``rsmm lint`` checks template buttons against
+#: ``HA.TEMPLATE_KEYS`` plus these.
+BUTTON_SDK_KEYS = frozenset({"steps", "add_stats", "name", "description", "icon",
+                             "icon_disabled"})
 _SCRATCH_FIELDS = frozenset({"rig", "mesh", "material", "albedo", "materials", "slots",
                              "abilities", "level_up", "ultimates", "weapon",
                              "talents", "sort", "portrait", "animations", "model",
@@ -2040,9 +2047,13 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     wspec = frame.get("weapon")
     if wspec is not None:
         if not isinstance(wspec, dict) or not wspec.get("from") or \
-                set(wspec) - {"from", "mesh", "material", "model", "albedo"}:
+                set(wspec) - {"from", "mesh", "material", "model", "albedo", "parts"}:
             raise ContentError(f"hero {hid}: weapon is {{ from = <shipped hero>, mesh = <fbx>, "
-                               "material = <mat.ot>, model = <glb>, albedo = <png> }")
+                               "material = <mat.ot>, model = <glb>, albedo = <png>, "
+                               "parts = [<donor weapon part>, ...] }")
+        w_parts = wspec.get("parts") or []
+        if not isinstance(w_parts, list) or not all(isinstance(x, str) for x in w_parts):
+            raise ContentError(f"hero {hid}: weapon.parts is a list of part names")
         from ...engine.entity_graph_edit import EntityFile as _WEF
         wref = f"Heroes\\Hero_{wspec['from']}\\Hero_{wspec['from']}.entity.ot"
         wraw = read(wref)
@@ -2089,7 +2100,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 w_mat = f"{w_here}\\Textures\\M_{scope}_Weapon.mat.ot"
                 put(PC.art_cooked_path(w_mat), PC.clone_material(donor_mat_raw, repoint, roots))
                 art += [f"3D|{w_tex}|oCTexture", f"3D|{w_mat}|oCMaterial"]
-        weapon = (donor_ef, w_mesh, w_mat)
+        weapon = (donor_ef, w_mesh, w_mat, tuple(w_parts))
 
     rig_ef: list = []
 
@@ -2561,6 +2572,11 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                      **proj_by_stem}
         try:
             steps = [own_values(e) for e in AE.expand_numbered_steps(edits)]
+            # A card's hero name, as shipped cards write it, is this hero's own
+            # (its cards read the frame bank, which has no "Hero_Name").
+            steps = [{**s, "talent_text": f"{scope}_Name"}
+                     if s.get("talent_text") == "Hero_Name" and not s.get("bank") else s
+                     for s in steps]
             res = AE.apply(edit_files, steps, main=scope,
                            seed=f"{mod_id}:{hid}:edits", read=edit_read,
                            lend_seed=f"{mod_id}:{hid}",
@@ -2624,6 +2640,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         main = HF.link_overrides_by_base(main, scope, read)
     except HF.FrameError as e:
         raise ContentError(f"hero {hid}: {e}") from e
+    _check_card_slots(main, scope, pairs, hid)
     _no_effect([main, fx], put, art)
     from ...engine import vfx_writer as _VW
     own_fx_assets.add(_VW.NO_EFFECT)
@@ -2873,14 +2890,62 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     put(RC.cache_path_for(_rel(hid)), RC.render(sorted(lines)))
     for ref in (skin_ref, lowres_ref, *alternate_refs):
         put(RC.cache_path_for(H.entity_rel(ref)), RC.render(sorted(lines - {_self_line(hid)})))
+    # Its own entities too (`frame.entities`, `projectiles`): a hero's spawner
+    # value naming one of them binds in it, and a read in one names its owner.
+    # Left out, links restamping moved passed unseen (#577).
+    own_copies = {ref: _EA.group_class_runs(blob) for ref, blob in own_projectiles.items()}
+    own_origins = {ref: PC.restamp_entity_guids(src, H.entity_rel(ref))
+                   for _eid, _stem, src, ref in unchecked}
     _check_scratch(hid, entities, app, H.Alias(alias, scope, main_ref), lines,
-                   copy_blobs, copy_origins)
+                   {**copy_blobs, **own_copies}, {**copy_origins, **own_origins},
+                   warn_reads=set(own_origins))
     return written
+
+
+#: A card text's number or text placeholder (``{0}``, inside ``&{0}~`` markup).
+_PLACEHOLDER = re.compile(r"\{(\d+)\}")
+
+
+def _check_card_slots(main: bytes, scope: str, pairs: dict[str, str], hid: str) -> None:
+    """Each card the manifest writes text for has a slot for every ``{N}`` it
+    uses: the game shows nothing where the slot is missing (#577: a card copied
+    from Beowulf's said ``{1}`` and had one slot). A slot no ``{N}`` shows is
+    only warned about."""
+    from ...engine import entity_fields as EF
+    from ...engine.entity_graph_edit import EntityFile
+    ef = EntityFile(main, scope)
+    problems = []
+    for c in ef.graph().components:
+        if not c.cls.endswith("StringFormatValueSettings"):
+            continue
+        own = next((f.text for f in EF.fields(c) if f.name == "value_2"), "") or ""
+        m = re.match(r"text 'Text' '[^']*' '([^']+)'", own)
+        if m is None or m.group(1) not in pairs:
+            continue
+        used = {int(n) for n in _PLACEHOLDER.findall(pairs[m.group(1)])}
+        have = len(ef._format_slots(c)[0])
+        missing = sorted(n for n in used if n >= have)
+        if missing:
+            problems.append(f"{c.name}: its text uses {', '.join(f'{{{n}}}' for n in missing)} "
+                            f"but it has {have} slot(s) ({{0}} to {{{have - 1}}})"
+                            if have else
+                            f"{c.name}: its text uses "
+                            f"{', '.join(f'{{{n}}}' for n in missing)} but it has no slot")
+        unused = [n for n in range(have) if n not in used]
+        if unused:
+            print(f"warning: hero {hid}: {c.name}: slot(s) "
+                  f"{', '.join(f'{{{n}}}' for n in unused)} are not in its text",
+                  file=sys.stderr)
+    if problems:
+        raise ContentError(f"hero {hid}: a card shows nothing where its text has no slot "
+                           "(add one with talent_number or talent_text, or change the "
+                           "text):\n  " + "\n  ".join(problems))
 
 
 def _check_scratch(hid: str, entities: dict[str, bytes], app: str, own_alias,
                    lines: set[str], copies: dict[str, bytes] | None = None,
-                   copy_origins: dict[str, bytes] | None = None) -> None:
+                   copy_origins: dict[str, bytes] | None = None,
+                   warn_reads: set[str] | None = None) -> None:
     """Every file of a hero written from scratch, checked as a whole new file
     (engine/entity_check.py): it holds together, each link reaches a part it
     inherits (through parent paths AND aliases: its FX file reaches Hero_Common
@@ -2926,6 +2991,22 @@ def _check_scratch(hid: str, entities: dict[str, bytes], app: str, own_alias,
                 print(f"warning: hero {hid}: {stem}: {i.where}: {i.message}", file=sys.stderr)
         for c in EG.parse(blob, stem).components:
             if c.cls != "oCEntityCpntGetValueSettings" or not c.refs:
+                continue
+            # A read of another hero's part in an entity of its own made from
+            # that hero's spawn: it reads an owner this hero is not, so it reads
+            # nothing. Right for a talent the hero lacks, wrong for a base
+            # number (#577: Beowulf's Shockwave read its damage multiplier
+            # that way and dealt none). Lent copies keep such reads on
+            # purpose, so only the entities a manifest copies are named.
+            foreign = [lit for lit in c.literals if lit.startswith("Heroes\\Hero_")
+                       and lit.endswith(".entity.ot") and lit not in all_files
+                       and "Hero_Common" not in lit]
+            if foreign and ref in (warn_reads or ()) \
+                    and any(r.guid != CK._UNBOUND for r in c.refs):
+                print(f"warning: hero {hid}: {stem}: {c.name} reads {c.refs[0].path} from "
+                      f"{foreign[0]}, which is not this hero, so it reads nothing; "
+                      "if this hero should supply it, read it with an owner_read step",
+                      file=sys.stderr)
                 continue
             targets = [lit for lit in c.literals if lit in all_files]
             if not targets:
@@ -3036,32 +3117,59 @@ def _frame_family(frame: dict, b, R, H, app: str, herodef: bytes, hero_alias: by
     return out
 
 
+def _preload_index() -> tuple[list[str], dict[str, int]]:
+    """Every shipped preload cache, in the order `_borrow_closure` takes them,
+    and for each resource a cache line names, the index of the first cache that
+    names it. One sweep of ~11k caches, kept on disk: a hero build re-read
+    them all for each borrow (~8 s of a cold build, 2026-12-10)."""
+    from ...engine import corpus, corpus_cache
+    doc = corpus_cache.load_or_build("preload_index", corpus.root(), _preload_sweep,
+                                     code=(sys.modules[__name__], RC, corpus))
+    return doc["caches"], doc["first"]
+
+
+def _preload_sweep() -> dict:
+    """:func:`_preload_index`, uncached."""
+    import itertools
+
+    from ...engine import corpus
+    caches: list[str] = []
+    first: dict[str, int] = {}
+    # Definitions first; then entities, whose caches are the only ones naming
+    # some art (a skin's full-resolution material: a herodef lists _LowRes).
+    for def_rel in itertools.chain(corpus.rels("Definitions/", ".gen"),
+                                   corpus.rels("EntitySettings/", ".gen")):
+        rel = RC.cache_path_for(def_rel)
+        raw = corpus.read(rel)
+        if raw is None:
+            continue
+        for ln in RC.parse(raw):
+            if ln.count("|") == 2:
+                first.setdefault(ln.split("|")[1], len(caches))
+        caches.append(rel)
+    return {"caches": caches, "first": first}
+
+
+def _preloading_lines(targets: list[str]) -> tuple[list[str], set[str]]:
+    """The lines of the first shipped cache listing each of ``targets``, in
+    cache order, and the targets some cache lists."""
+    from ...engine import corpus
+    caches, first = _preload_index()
+    found = {t for t in targets if t in first}
+    lines: list[str] = []
+    for i in sorted({first[t] for t in found}):
+        lines.extend(RC.parse(corpus.read(caches[i]) or b""))
+    return lines, found
+
+
 def _borrow_closure(targets: list[str], out_dir: Path, hid: str) -> list[str]:
     """Cache lines for ``targets`` and everything they reach, taken from the
     shipped caches that already preload them (the way `poi` swaps do it)."""
     if not targets:
         return []
     _refuse_paid(hid, targets)
-    from ...engine import corpus
     from .poi import _reachable
-    lines: list[str] = []
-    found: set[str] = set()
-    # Definitions first; then entities, whose caches are the only ones naming
-    # some art (a skin's full-resolution material: a herodef lists _LowRes).
-    import itertools
-    for def_rel in itertools.chain(corpus.rels("Definitions/", ".gen"),
-                                   corpus.rels("EntitySettings/", ".gen")):
-        raw = corpus.read(RC.cache_path_for(def_rel))
-        if raw is None:
-            continue
-        cache = RC.parse(raw)
-        refs = {ln.split("|")[1] for ln in cache if ln.count("|") == 2}
-        hit = [t for t in targets if t in refs and t not in found]
-        if hit:
-            found.update(hit)
-            lines.extend(cache)
-        if found == set(targets):
-            break
+    lines, found = _preloading_lines(targets)
     missing = sorted(set(targets) - found)
     if missing:
         raise ContentError(f"{hid}: no shipped preload cache lists "
