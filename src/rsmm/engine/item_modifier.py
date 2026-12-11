@@ -146,8 +146,26 @@ class ModifierSurvey:
 
 @functools.cache
 def modifier_survey() -> ModifierSurvey:
-    """Walk every shipped entity's modifiers once (~3 s) and count, per stat
-    key, how they are used. Empty when no game data is reachable."""
+    """Walk every shipped entity's modifiers once (~3 s; ~8 s read from the
+    install) and count, per stat key, how they are used. Empty when no game
+    data is reachable. Kept on disk between processes."""
+    import sys
+
+    from . import cooked, corpus, corpus_cache
+    from . import entity_append as EA
+    from . import entity_fields as EF
+    from . import entity_graph as EG
+    from . import entity_strings as ES
+    doc = corpus_cache.load_or_build(
+        "modifier_survey", corpus.root(), _modifier_sweep,
+        code=(sys.modules[__name__], cooked, corpus, EA, EF, EG, ES))
+    # JSON keys are strings; the survey's are stat keys.
+    used, hit, own, ints = ({int(k): v for k, v in d.items()} for d in doc)
+    return ModifierSurvey(used, hit, own, ints)
+
+
+def _modifier_sweep() -> list[dict[int, int]]:
+    """:func:`modifier_survey`'s counts, uncached: used, on hit, on self, int."""
     from . import cooked, corpus
     from . import entity_fields as EF
     from . import entity_graph as EG
@@ -188,7 +206,7 @@ def modifier_survey() -> ModifierSurvey:
                 hit[key] = hit.get(key, 0) + 1
             elif kinds == {"oCSelfEntityCollectorSettings"}:
                 own[key] = own.get(key, 0) + 1
-    return ModifierSurvey(used, hit, own, ints)
+    return [used, hit, own, ints]
 
 
 def game_state_keys() -> frozenset[int]:
