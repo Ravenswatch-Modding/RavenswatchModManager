@@ -156,7 +156,7 @@ python rsmm rebuild-asset-map            # then git diff data/asset_map.*: order
 python tools/update_symbols.py class-versions --baseline <snapshots>/<old-sha12>/class_versions.json
 python -m rsmm.engine.entity_scope --write   # then git diff data/entity_scope.json
 pnpm test:python:fast
-pytest -n auto -m slow
+pytest -n 4 --dist worksteal -m slow   # not -n auto: a worker holds ~1.5 GB
 ruff check .
 ```
 

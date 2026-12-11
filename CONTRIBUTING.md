@@ -14,6 +14,8 @@ are all welcome.
   Python CLI, the desktop app, the website and the loader.
 - **How it fits together:** [Architecture](https://docs.rsmm.me/architecture/overview/).
   `CLAUDE.md` is a dense technical brief of the whole repo.
+- **While you work:** `pnpm test:python:changed` runs only the Python tests your
+  change affects (seconds instead of minutes).
 - **Before you open a PR:**
   ```sh
   ruff check .                 # Python lint
