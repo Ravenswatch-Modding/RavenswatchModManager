@@ -1734,6 +1734,24 @@ travel_until = 0.35     # seconds; default 55% of the clip
   named `"<mod id>:<Name>"`, also needs `status_duration` (seconds); a status of
   your own takes an optional `status_amount`:
   `{ at = 0.3, radius = 4, damage = 100, status = "mymod:Marked", status_duration = 4 }`.
+- `while_state` and `while_values` change a hit's numbers while a state is on.
+  `while_state` names a state of the hero, and `while_values` gives the numbers
+  to use meanwhile, under `damage` or any of `stun`, `knockback` and `stagger`,
+  each within the range of the plain key. Otherwise the hit keeps its own
+  number. It is how shipped talents change an ability without touching it:
+  Piper's Defensive reads its pushback through a selector that feeds it an
+  inverted pushback while Implosive is on. This pulls only while the power's
+  hits land during the special:
+  `{ at = 0.3, radius = 4, damage = 100, knockback = 40, while_state = "State Special Ability", while_values = { knockback = -40 } }`.
+  The states you can name are the hero's own that stay on once switched on:
+  `State <Button> Ability` for each button written from data (`Power`,
+  `Special`, `Defense`, `Trait`, `Ultimate`, `Ultimate2`, `Attack`, `Custom Dash`), its
+  combo steps `State Attack Ability Step <n>` and `State Attack Ability Finisher Off`,
+  a strike `State <Button> Ability Strike` (and `... Strike Window`), a passive
+  `State <Button> Ability Passive`, and a talent's own `Skill <Talent>`, on
+  while the player owns it. A name the hero does not have fails the build and
+  lists the valid ones. The base hero's states, the lent buttons' states and the
+  one-frame `Event ...` states are not offered.
 - `bleed = 30` makes the hit apply Bleed that deals 30, in the same units as
   `damage` (30% of a normal hit at the hero's level), spread over 5 seconds. For
   Poison, or to set the time, write `status = "Bleed"` or `"Poison"` with
