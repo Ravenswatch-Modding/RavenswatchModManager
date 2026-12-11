@@ -38,10 +38,11 @@ number that was not a pointer, would load and misbehave with nothing logged.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import struct
 import uuid
-from collections import defaultdict, deque
+from collections import OrderedDict, defaultdict, deque
 from dataclasses import dataclass
 from functools import cache, lru_cache
 
@@ -118,6 +119,22 @@ def _lstr(s: str) -> bytes:
     return struct.pack("<I", len(b)) + b
 
 
+@lru_cache(maxsize=1 << 16)
+def _component_at(raw: bytes, si: int, classes: tuple[str, ...], picker: int):
+    """`EG.component_at`, once per distinct part. A kit build loads the same
+    shipped entities hundreds of times (1,603 loads of 593 files in one
+    `apply`), and each fresh EntityFile read every part again: 1.94 M parses
+    of 37,290 distinct parts. Nothing mutates a Component (graph() already
+    hands one object to every caller of a file)."""
+    return EG.component_at(raw, si, list(classes), picker)
+
+
+#: Pointer scans by file content, across EntityFile instances (the same
+#: reloads). Results are read-only to callers (`_scanned`'s contract).
+_SCANS: OrderedDict[bytes, tuple] = OrderedDict()
+_SCANS_MAX = 256
+
+
 class EntityFile:
     def __init__(self, raw: bytes, name: str = ""):
         self.cf = cooked.parse(raw)
@@ -132,6 +149,7 @@ class EntityFile:
         self._pointers_key: tuple | None = None
         self._pointers: tuple = ({}, {})
         self._index: tuple | None = None
+        self._scan_slot: list = [None, None]
         self._parts_classes: list[str] = []
 
     # ---- reading ---------------------------------------------------------
@@ -153,7 +171,8 @@ class EntityFile:
                             + [cooked.Section(bytes(o)) for o in self.objects]
                             + [cooked.Section(bytes(self.trailer))])
         return place_new_components(cooked.emit(self.cf), self._first_new,
-                                    {c.index - 1: c.name for c in self.graph().components})
+                                    {c.index - 1: c.name for c in self.graph().components},
+                                    cf=self.cf)
 
     def graph(self) -> EG.EntityGraph:
         # Each part is read once and kept until its bytes change: an edit
@@ -163,12 +182,13 @@ class EntityFile:
         if classes != self._parts_classes:
             self._parts, self._parts_classes = {}, classes
         picker = classes.index("oCEntityCpntPicker") if "oCEntityCpntPicker" in classes else -1
+        ctuple = tuple(classes)
         comps = []
         for i, o in enumerate(self.objects):
             hit = self._parts.get(i)
             if hit is None or hit[0] != o:
                 raw = bytes(o)
-                hit = (raw, EG.component_at(raw, i + 1, classes, picker))
+                hit = (raw, _component_at(raw, i + 1, ctuple, picker))
                 self._parts[i] = hit
             if hit[1] is not None:
                 comps.append(hit[1])
@@ -207,8 +227,24 @@ class EntityFile:
         key = (tuple(c.name for c in self.cf.classes), bytes(self.trailer))
         if (self._pointers_key is None or self._pointers_key[0] != key
                 or self._pointers_key[1] != self.objects):
-            self._pointers = self._scan_pointers()
-            self._pointers_key = (key, [bytes(o) for o in self.objects])
+            objs = [bytes(o) for o in self.objects]
+            # The same content scanned by another instance (a reload) is the
+            # same answer: the scan reads only the classes, objects and trailer.
+            h = hashlib.sha1(repr(key[0]).encode())
+            h.update(key[1])
+            for o in objs:
+                h.update(len(o).to_bytes(4, "little"))
+                h.update(o)
+            digest = h.digest()
+            hit = _SCANS.get(digest)
+            if hit is None:
+                hit = _SCANS[digest] = [self._scan_pointers(), None]
+                if len(_SCANS) > _SCANS_MAX:
+                    _SCANS.popitem(last=False)
+            else:
+                _SCANS.move_to_end(digest)
+            self._pointers, self._scan_slot = hit[0], hit
+            self._pointers_key = (key, objs)
             self._index = None
         return self._pointers
 
@@ -371,6 +407,9 @@ class EntityFile:
         owned, ambiguous = self._scanned()
         if self._index is not None:
             return self._index
+        if self._scan_slot[1] is not None:          # built by another instance of this content
+            self._index = self._scan_slot[1]
+            return self._index
         children: dict[int, list[int]] = defaultdict(list)
         for x in sorted(owned):
             children[owned[x].owner].append(x)
@@ -389,7 +428,7 @@ class EntityFile:
         for x, cands in ambiguous.items():
             fit = [p for p in cands if (self._owner_class(p.owner), self._class(x)) in pairs]
             suspects.append((x, fit or [p for p in cands if self._owner_class(p.owner) in owners]))
-        self._index = (dict(children), suspects)
+        self._index = self._scan_slot[1] = (dict(children), suspects)
         return self._index
 
     # ---- clone -------------------------------------------------------------

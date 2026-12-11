@@ -55,6 +55,41 @@ def test_subtree_sees_an_in_place_edit_of_the_same_length():
 
 
 @needs
+def test_a_scan_shared_by_two_loads_of_one_file_does_not_leak_an_edit():
+    """Scans are shared across EntityFile instances of the same bytes (a kit
+    reloads the same entities hundreds of times); an edit to one load must
+    not reach the other, and the shared answer must be the fresh one."""
+    import struct
+
+    a, b = _piper(), _piper()
+    assert a.pointers() == b.pointers() == a._scan_pointers()
+    owned, _ = a.pointers()
+    x, ptr = min(owned.items())
+    struct.pack_into("<I", a.objects[ptr.owner], ptr.offset, a.component_ids[0])
+    assert x not in a.pointers()[0]
+    assert x in b.pointers()[0] and x in b.subtree({ptr.owner})
+    assert a.pointers() == a._scan_pointers()
+
+
+@needs
+def test_writing_with_the_emitted_cf_matches_a_reparse_and_leaves_it_alone():
+    from rsmm.engine import cooked
+    from rsmm.engine.entity_append import place_new_components
+
+    ef = _piper()
+    names = [c.name for c in ef.graph().groups()["Ability Secondary"]]
+    ef.clone(names, rename={n: n + " B" for n in names},
+             group={"Ability Secondary": "Ability Secondary B"}, seed="t")
+    names = {c.index - 1: c.name for c in ef.graph().components}
+    raw = ef._emit()
+    trailer = bytes(ef.cf.sections[-1].payload)
+    emitted = cooked.emit(ef.cf)
+    assert place_new_components(emitted, ef._first_new, names, cf=ef.cf) == raw
+    assert place_new_components(emitted, ef._first_new, names) == raw
+    assert bytes(ef.cf.sections[-1].payload) == trailer
+
+
+@needs
 def test_a_cloned_ability_links_to_its_copies_and_owns_its_own_sub_objects():
     ef = _piper()
     n0 = len(ef.objects)
