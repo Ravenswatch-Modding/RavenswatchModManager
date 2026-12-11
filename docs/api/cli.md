@@ -6,7 +6,7 @@ Every `rsmm` subcommand, auto-generated from the dispatch table (`rsmm.cli._disp
 Do not edit by hand — run `rsmm docs-gen` after adding or renaming a subcommand. For task-oriented prose, see the [CLI guide](/reference/cli/).
 :::
 
-**68 commands.**
+**70 commands.**
 
 | Command | Module | Summary |
 |---|---|---|
@@ -47,6 +47,7 @@ Do not edit by hand — run `rsmm docs-gen` after adding or renaming a subcomman
 | `rsmm merge` | `rsmm.cli.merge` | Patch-merge layer. |
 | `rsmm modpack` | `rsmm.cli.cmd_modpack` | rsmm modpack — the identity of this install's applied mod set. |
 | `rsmm new` | `rsmm.cli.cmd_new` | rsmm new — scaffold a mod directory. |
+| `rsmm numbers` | `rsmm.cli.cmd_numbers` | `rsmm numbers [<Hero>]` — a shipped hero's cooldowns, damage and radii. |
 | `rsmm overlay` | `rsmm.cli.cmd_overlay` | rsmm overlay — read the live HUD data a mod publishes. |
 | `rsmm pack` | `rsmm.cli.cmd_pack` | rsmm pack — bundle a mod for distribution. |
 | `rsmm playtest` | `rsmm.cli.cmd_playtest` | `rsmm playtest <mod>` — did the game place the mod's pinned tiles, once each? |
@@ -69,6 +70,7 @@ Do not edit by hand — run `rsmm docs-gen` after adding or renaming a subcomman
 | `rsmm talents` | `rsmm.cli.cmd_talents` | `rsmm talents` — discover + edit hero talent ("Skill") values. |
 | `rsmm templates` | `rsmm.cli.cmd_templates` | `rsmm templates` — every shipped button a hero written from scratch can lend. |
 | `rsmm test` | `rsmm.cli.test` | rsmm test — diff a mod's patch plan against a checked-in fixture. |
+| `rsmm timings` | `rsmm.cli.cmd_timings` | `rsmm timings <Hero>` — when things happen in a shipped hero's moves. |
 | `rsmm uncook` | `rsmm.cli.uncook` | rsmm uncook — extract a cooked asset to an editable source-format file. |
 | `rsmm unify` | `rsmm.cli.unify` | rsmm unify — assemble one Blender-loadable GLB per hero. |
 | `rsmm update` | `rsmm.cli.update_cmd` | `rsmm update` — pull updates for installed mods from configured repos. |

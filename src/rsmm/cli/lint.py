@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import logging
 import re
 import sys
 from pathlib import Path
@@ -110,7 +111,8 @@ def _report_unknown(mod_s: str, where: str, block: dict, allowed,
     return len(bad)
 
 
-def lint_one(entry: Path, *, translations: bool = False) -> tuple[int, int]:
+def lint_one(entry: Path, *, translations: bool = False,
+             content: bool = False) -> tuple[int, int]:
     """Return (errors, warnings)."""
     mf = entry / "manifest.toml"
     mod_s = _ST.bold(entry.name)
@@ -396,6 +398,22 @@ def lint_one(entry: Path, *, translations: bool = False) -> tuple[int, int]:
                            mod_root=entry, mod_id=m.get("id") or entry.name)
     errs += ce
     warns += cw
+    if content:
+        # The same list apply builds: [[content]] plus def folders
+        # (heroes/<id>/hero.toml, items/<id>/item.toml, ...).
+        blocks = t.get("content", []) or []
+        try:
+            from rsmm.sdk.discovery import discover, merge_with_manifest
+            blocks = merge_with_manifest(blocks, discover(entry))
+        except Exception as e:  # noqa: BLE001 - a broken def folder is a finding
+            print(f"  {_T_FAIL} {_ST.bold(entry.name)}: content discovery failed: "
+                  f"{type(e).__name__}: {e}")
+            errs += 1
+        ee, ew = _lint_emit(entry.name, entry, blocks,
+                            experimental=bool(m.get("experimental", False)),
+                            mod_id=m.get("id") or entry.name)
+        errs += ee
+        warns += ew
     errs += _lint_poi_components(entry.name, entry, t.get("content", []) or [])
     warns += _lint_field_names(entry)
 
@@ -775,6 +793,86 @@ def _lint_ability_edits(mod_s: str, where: str, kind: str, block: dict) -> tuple
     return errs, warns
 
 
+class _Grab(logging.Handler):
+    """The warnings a build logs (a hit after its button ends ...), for
+    ``--content`` to count; ``apply`` prints the same ones."""
+
+    def __init__(self, out: list[str]):
+        super().__init__(logging.WARNING)
+        self.out = out
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.out.append(record.getMessage())
+
+
+def build_findings(entry: Path, blocks: list[dict], *, experimental: bool,
+                   mod_id: str) -> tuple[list[str], list[str]]:
+    """Emit the mod's ``[[content]]`` into a scratch copy, as ``apply`` would,
+    and return (errors, warnings): what fails to build, files apply would
+    skip, the build's own warnings, and parts built as the wrong kind of
+    state. Touches neither the game nor the mod's ``assets/``. Slow for a
+    hero on a cold cache."""
+    import shutil
+    import tempfile
+
+    from rsmm.cli.apply_mods import audit_states, unplaceable
+    from rsmm.sdk.content import ContentError, ContentRegistry, SchemaNotMined, block_id
+    errors: list[str] = []
+    warnings: list[str] = []
+    if not blocks:
+        return errors, warnings
+    with tempfile.TemporaryDirectory(prefix="rsmm-lint-") as tmp:
+        root = Path(tmp) / "mod"
+        shutil.copytree(entry, root, ignore=shutil.ignore_patterns("assets", ".git"))
+        out = root / "assets"
+        out.mkdir()
+        seen: list[str] = []
+        grab = _Grab(seen)
+        logging.getLogger("rsmm").addHandler(grab)
+        try:
+            cr = ContentRegistry(mod_id=mod_id, experimental=experimental)
+            # One block at a time, as apply does: a bad block is reported and
+            # the rest still build. A malformed value trips as whatever the
+            # kind hits first (TypeError, KeyError, ...), so catch them all.
+            for c in blocks:
+                kind, cid = c.get("kind"), block_id(c)
+                if not kind or not cid:
+                    continue
+                try:
+                    cr.register(kind, id=cid,
+                                **{k: v for k, v in c.items() if k not in ("kind", "id")})
+                except SchemaNotMined:
+                    raise
+                except ContentError as e:
+                    errors.append(f"content does not build: {e}")
+                except Exception as e:  # noqa: BLE001 - malformed value: report, go on
+                    errors.append(f"content does not build: {kind} {cid}: "
+                                  f"{type(e).__name__}: {e}")
+            cr.emit(out)
+            warnings += dict.fromkeys(seen)
+            errors += [f"{d}: apply would skip it (the game ships no file in that folder; "
+                       "put it in one it does)" for d in unplaceable(out)]
+            warnings += audit_states(out)
+        except SchemaNotMined as e:
+            warnings.append(f"--content skipped, schema not mined: {e}")
+        except (ContentError, OSError, ValueError) as e:
+            errors.append(f"content does not build: {e}")
+        except Exception as e:  # noqa: BLE001 - malformed value, as apply catches it
+            errors.append(f"content does not build: {type(e).__name__}: {e}")
+        finally:
+            logging.getLogger("rsmm").removeHandler(grab)
+    return errors, warnings
+
+
+def _lint_emit(modname: str, entry: Path, blocks: list[dict], *, experimental: bool,
+               mod_id: str) -> tuple[int, int]:
+    """``--content``: :func:`build_findings`, printed."""
+    errors, warnings = build_findings(entry, blocks, experimental=experimental, mod_id=mod_id)
+    for msg in errors:
+        print(f"  {_T_FAIL} {_ST.bold(modname)}: {msg}")
+    for msg in warnings:
+        print(f"  {_T_WARN} {_ST.bold(modname)}: {msg}")
+    return len(errors), len(warnings)
 def _lint_field_names(entry: Path) -> int:
     """Edits that name a positional field (``value_28``) with a readable name
     (``damage``). Only a build knows each part's class, so this reads what
@@ -1416,6 +1514,9 @@ def main() -> int:
     ap.add_argument("--translations", action="store_true",
                     help="also require EN/ZH-S coverage and matching brace placeholders "
                          "(optional; ordinary lint and publishing do not require translations)")
+    ap.add_argument("--content", action="store_true",
+                    help="also build each [[content]] block in a scratch copy and report "
+                         "what apply would reject (a bad frame key or value); slower")
     args = ap.parse_args()
 
     if not MODS_DIR.is_dir():
@@ -1443,7 +1544,7 @@ def main() -> int:
 
     total_e = total_w = 0
     for c in candidates:
-        e, w = lint_one(c, translations=args.translations)
+        e, w = lint_one(c, translations=args.translations, content=args.content)
         total_e += e
         total_w += w
 
