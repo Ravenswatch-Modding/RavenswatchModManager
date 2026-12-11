@@ -1728,7 +1728,14 @@ travel_until = 0.35     # seconds; default 55% of the clip
   (`0` = full circle); `forward` is only on `steps` (`hit` and `fire`), not
   `hits`.
 - `stun` (seconds), `knockback` and `stagger` are fields of the hit's damage
-  record; `knockback` is -200..200, and below 0 it pulls enemies in. `status`
+  record; `knockback` is -200..200, and below 0 it pulls enemies in. Four more
+  keys shape the push, each written when you give it (0 included) and left at
+  the damage record's 0 when you don't: `pushback_direction_mix` (-1..1; 0
+  pushes away from the impact, 1 along the attack), `full_force_distance` and
+  `zero_force_distance` (0..30 m; the push fades linearly between them) and
+  `pushback_duration` (0..1 s; 0 is one impulse). `fire` steps don't take
+  them: Projectile_Model holds these four as plain numbers no spawner value
+  reaches. `status`
   puts `Rooted`, `Weak`, `Vulnerable`, `Bleed`, `Chilled` or `Ignite` on whoever it hits (a copy of a shipped debuff, on only while the
   button runs). `Marked`, or a [status of your own](#status--a-status-of-your-own-with-a-hud-icon)
   named `"<mod id>:<Name>"`, also needs `status_duration` (seconds); a status of

@@ -143,6 +143,18 @@ HIT_FIELDS = {"stun": ("value_27", 0.0, 10.0),        # seconds the enemy is stu
               "knockback": ("value_4", -200.0, 200.0),  # pushback strength; < 0 pulls
               "stagger": ("value_31", 0.0, 100.0)}    # stagger power
 
+#: The rest of a damage record's push (names: entity_fields ALIASES). Each is
+#: written whenever the manifest gives the key, 0 included: the donor record
+#: (Hero_Common's Critical Health Explosion Damage) holds 0 in all four, so an
+#: omitted key leaves 0. Ranges are the shipped records' values (479 records:
+#: value_6 only 1, 0.5, -1 or 0; value_5 0..0.3 s; value_7 and value_8 0..5 m)
+#: widened for the duration (to 1 s) and the distances (to 30 m, the indicator's
+#: radius limit).
+HIT_PUSH = {"pushback_direction_mix": ("value_6", -1.0, 1.0),  # 0 off impact, 1 along attack
+            "full_force_distance": ("value_7", 0.0, 30.0),     # m: full force out to here
+            "zero_force_distance": ("value_8", 0.0, 30.0),     # m: no force from here
+            "pushback_duration": ("value_5", 0.0, 1.0)}        # s the push lasts; 0 = one impulse
+
 
 @dataclass
 class Hit:
@@ -152,6 +164,7 @@ class Hit:
     stun: float = 0.0         # seconds
     knockback: float = 0.0
     stagger: float = 0.0
+    push: dict = field(default_factory=dict)  # HIT_PUSH key -> value, only the keys given
     status: str = ""          # talent_status.STATUSES, Marked, or a mod's "<mod id>:<Name>"
     status_duration: float | None = None   # seconds: Marked and a custom status need one
     status_amount: float | None = None     # a custom status's amount (its value)
@@ -615,6 +628,8 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
         for key, (fld, _lo, _hi) in HIT_FIELDS.items():
             if getattr(hit, key):
                 ef.set_value(f"{pre} Damage", fld, float(getattr(hit, key)))
+        for key, v in hit.push.items():
+            ef.set_value(f"{pre} Damage", HIT_PUSH[key][0], float(v))
         _timer(w, f"{pre} Timer", max(hit.at, 0.0), on_end=TW.link_to(ef, f"Event {pre}"))
         timers.append(f"{pre} Timer")
     return timers
@@ -622,7 +637,7 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
 
 _HIT_KEYS = {"at", "radius", "damage", "status", "status_duration", "status_amount",
              "status_damage", "bleed", "fx",
-             "shake", "sound", "arc", "impact", "gain", *HIT_FIELDS}
+             "shake", "sound", "arc", "impact", "gain", *HIT_FIELDS, *HIT_PUSH}
 #: What every hit plays on each enemy it hits: 53 of 62 shipped ability damage
 #: records link ``ref_32`` to an "Event On ... Character Impact" (an Fx on the
 #: enemy + a light camera shake + a sound); a hit copied from the explosion
@@ -769,6 +784,14 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
             if not lo <= v <= hi:
                 raise AbilityError(f"{what}: hits[{n}].{key} = {v}: {lo}..{hi}")
             extra[key] = v
+        push = {}
+        for key, (_fld, lo, hi) in HIT_PUSH.items():
+            if key in h:
+                v = h[key]
+                if not _is_finite_num(v) or not lo <= v <= hi:
+                    raise AbilityError(f"{what}: hits[{n}].{key} = {v!r}: {lo}..{hi}")
+                push[key] = float(v)
+        extra["push"] = push
         status = str(h.get("status", ""))
         sdmg = h.get("status_damage")
         if "bleed" in h:
