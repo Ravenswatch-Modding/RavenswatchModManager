@@ -933,6 +933,8 @@
             "then": {
               "properties": {
                 "combine": {},
+                "effects": {},
+                "fx": {},
                 "hidden": {},
                 "hud_combine": {},
                 "icon": {},
