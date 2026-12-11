@@ -1,6 +1,6 @@
 /* Fonts are loaded via next/font (see layout.tsx) and exposed as CSS vars:
-   --font-display (headings), --font-body (text and UI), --font-fraktur (the
-   wordmark only) and --font-mono. */
+   --font-display (headings and wordmark), --font-body (text and UI),
+   and --font-mono. */
 
 @import "@rsmm/ui/dialog.css";
 @import '@rsmm/ui/tokens.css';
@@ -43,14 +43,7 @@
     background-blend-mode: normal, normal, normal;
   }
 
-  /* Blackletter: the wordmark only. Too hard to read for anything longer. */
-  .font-fraktur {
-    font-family: var(--font-fraktur), "UnifrakturMaguntia", serif;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-  }
-
-  /* Headings. */
+  /* Headings and wordmark. */
   .font-display {
     font-family: var(--font-display), Georgia, serif;
     font-weight: 800;

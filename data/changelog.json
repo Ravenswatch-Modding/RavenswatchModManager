@@ -1,6 +1,101 @@
 {
-  "generated": "2026-12-03",
+  "generated": "2026-12-11",
   "entries": [
+    {
+      "version": "",
+      "date": "2026-12-11",
+      "summary": "Frame heroes: copy named donor weapon parts, text slots on cards, button gauge cost, and fixes for lent talents and lent spawners.",
+      "highlights": [
+        "Frame hero buttons can spend a gauge with cost = { <Resource> = <amount> }.",
+        "frame.weapon.parts copies a donor hero's named weapon parts.",
+        "Frame hero cards take text slots, and a {N} placeholder with no slot is a build error.",
+        "Lent talents keep their bonuses, and a lent Beowulf Primary no longer burns on every cast."
+      ],
+      "cli_version": 60
+    },
+    {
+      "version": "",
+      "date": "2026-12-10",
+      "summary": "Mods can show a bar on the in-run HUD and fill a frame hero's own resource gauge.",
+      "highlights": [
+        "Mods can show a gauge on the in-run HUD.",
+        "A frame hero's resource gauge under the life bar now fills."
+      ],
+      "loader_version": 69
+    },
+    {
+      "version": "",
+      "date": "2026-12-08",
+      "summary": "Frame heroes with frame.entities build again when frame.edits re-points their links (#602). New round step writes card display mode 2 (#599).",
+      "highlights": [
+        "A frame hero's own entities are checked after frame.edits runs, so heroes like Blood Wolf build again.",
+        "New round step rounds a card's number display (display mode 2)."
+      ],
+      "cli_version": 59
+    },
+    {
+      "version": "",
+      "date": "2026-12-08",
+      "summary": "Frame hero fixes, game sound replacement, shop magical objects, and safer save and file handling.",
+      "highlights": [
+        "Frame heroes: fixed combos, animation slots, resource gauges, migration and projectiles",
+        "Frame buttons stay on for their whole duration when it outlasts the clip",
+        "Integer talent_number selectors now use the right selector mode",
+        "New sound kind replaces game sounds; R.audio plays events",
+        "Magical objects allowed in shop slots, and lint checks them",
+        "R.entity.send, an idle main tick and local_only stat modifies",
+        "Mod root overlays can no longer touch player saves",
+        "Hero Editor reads only files inside the hero's folder",
+        "Install path protection now catches 8.3 short names",
+        "The CLI reports the same version as its channel manifest"
+      ],
+      "cli_version": 58
+    },
+    {
+      "version": "",
+      "date": "2026-12-06",
+      "summary": "Additive hero upgrades (lent button fixes, frame counterparts for clone fields, custom hit statuses, and resource gauges), preserved hero save progress on disable, hand-written POI editing in the map editor, and override GUID linking fixes.",
+      "highlights": [
+        "Frame heroes (written from scratch) gain frame counterparts for clone fields (frame.hooks, none buttons, frame.edits lend, and any shipped effect) plus custom hit statuses and resource gauges.",
+        "Lent buttons now keep spawned-entity owner reads, follow their new slot's input (including alt-form buttons), repeat while held on attack, support cast-on-release, and keep spawned-entity listeners; hero bodies get one material slot per sub-mesh.",
+        "Disabling or reinstalling a custom hero mod now keeps the hero's save progress records instead of dropping them.",
+        "The map editor can open and edit hand-written POIs.",
+        "Override parts in entity edits now link by the base GUID they override."
+      ],
+      "cli_version": 57
+    },
+    {
+      "version": "6.2.2",
+      "date": "2026-12-04",
+      "summary": "Hero skins can wear their own meshes, new ability steps for bone physics and effects, a faster apply, and fewer mods wrongly marked Private games only.",
+      "highlights": [
+        "A skin can bring its own body and weapon meshes, or replace a hero's default look.",
+        "New ability steps add physics to hair, cloth or tails, and give an ability a new effect or another look.",
+        "Applying mods is faster after the first time: the desktop app keeps cooked assets between runs.",
+        "Cosmetic mods (skins, materials, animation clips, translated text, VFX settings) no longer get the Private games only label.",
+        "The mod page and website Mods and Collections tabs match the desktop app."
+      ],
+      "loader_version": 68
+    },
+    {
+      "version": "",
+      "date": "2026-12-04",
+      "summary": "The app no longer labels skins that ship hero entity files (such as Metal Legend) as changing the game",
+      "highlights": [
+        "The app no longer labels skins that ship hero entity files (such as Metal Legend) as changing the game"
+      ],
+      "cli_version": 55
+    },
+    {
+      "version": "",
+      "date": "2026-12-04",
+      "summary": "Faster apply: the desktop app keeps its asset cook cache between runs. The Private games only check counts translated text, VFX settings and skins that ship hero entity files as cosmetic.",
+      "highlights": [
+        "Applying mods is faster after the first time: the desktop app now keeps cooked assets between runs.",
+        "Mods that only add translated text, VFX settings or skins with their own hero files no longer get the Private games only label."
+      ],
+      "cli_version": 54
+    },
     {
       "version": "",
       "date": "2026-12-03",
@@ -431,89 +526,6 @@
         "Skigim Input V.10"
       ],
       "loader_version": 54
-    },
-    {
-      "version": "5.9.31",
-      "date": "2026-11-09",
-      "summary": "Paid content stays paid, plus a tidier repo and docs.",
-      "highlights": [
-        "Paid DLC heroes can't be cloned or have their art borrowed, and the save editor no longer changes outfit or achievement locks.",
-        "Example mods moved to examples/; ExampleSeedPin now uses the SDK instead of raw addresses.",
-        "New contributing guide, security policy and bug report form."
-      ],
-      "loader_version": 53
-    },
-    {
-      "version": "",
-      "date": "2026-11-09",
-      "summary": "Paid content stays paid: the hero-unlock helper no longer opens the DLC ownership gate, and the skin filter only shows outfit packs the loader itself created.",
-      "highlights": [
-        "Paid content stays paid: the hero-unlock helper no longer opens the DLC ownership gate, and the skin filter only shows outfit packs the loader itself created."
-      ],
-      "loader_version": 53
-    },
-    {
-      "version": "",
-      "date": "2026-11-09",
-      "summary": "Camera mods: pitch, distance and look height now carry to every hero camera; cameras that appear after the first scan (or that a hero ships its own of) are picked up; the camera search runs in slices so it no longer stalls.",
-      "highlights": [
-        "Camera mods: pitch, distance and look height now carry to every hero camera; cameras that appear after the first scan (or that a hero ships its own of) are picked up; the camera search runs in slices so it no longer stalls."
-      ],
-      "loader_version": 52
-    },
-    {
-      "version": "",
-      "date": "2026-11-06",
-      "summary": "fmod-sounds config picker: mute any in-game sound from a mod's config (categories, folders, one list per hero); multiselect config fixes",
-      "highlights": [
-        "New fmod-sounds config option source: lists every sound from the installed game, including one list per hero",
-        "Multi-choice mod settings are no longer lost when a mod saves another setting"
-      ],
-      "cli_version": 26
-    },
-    {
-      "version": "5.9.30",
-      "date": "2026-11-06",
-      "summary": "Mute any in-game sound you want, from a mod's config.",
-      "highlights": [
-        "New R.audio SDK: mute everything, a mixer category (music, voices, menus), a sound folder, or single sounds",
-        "New fmod-sounds config picker lists every sound from the installed game, including one list per hero",
-        "Multi-choice mod settings now reach a mod's Lua and are no longer lost when a mod saves another setting"
-      ],
-      "loader_version": 51
-    },
-    {
-      "version": "",
-      "date": "2026-11-06",
-      "summary": "R.audio: mute any in-game sound — everything, a mixer category (music, voices, menus), a folder, or single events (FMOD export hooks, no game addresses). Multiselect config values now reach mod Lua and survive config rewrites.",
-      "highlights": [
-        "R.audio: mute any in-game sound — everything, a mixer category (music, voices, menus), a folder, or single events (FMOD export hooks, no game addresses). Multiselect config values now reach mod Lua and survive config rewrites."
-      ],
-      "loader_version": 51
-    },
-    {
-      "version": "",
-      "date": "2026-11-05",
-      "summary": "Item actions: items can reset cooldowns, upgrade talents, duplicate items and spawn consumables; editor support; two content-emit fixes",
-      "highlights": [
-        "Items can now DO things: an effects entry with `action` resets a cooldown, upgrades talents, duplicates an item or spawns consumables, once on pickup or on a trigger",
-        "The item editor has a \"+ Action\" row for them",
-        "A typo in a talent or item patch list no longer stops the whole apply for every mod",
-        "Packed talent mods no longer fail to emit on the installing player's machine"
-      ],
-      "cli_version": 25
-    },
-    {
-      "version": "",
-      "date": "2026-11-01",
-      "summary": "Hero builder: one-byte flag fields can be set (bleed from a spawned bomb now respects armour plates); Hero tab writes lint-valid bases; Sun Wukong talents open again; greyed Save explains why",
-      "highlights": [
-        "Hero builder: set can now change one-byte flag fields (lets a bomb's bleed respect armour plates)",
-        "Editor Hero tab: heroes it creates no longer fail rsmm lint (base was written as Red_Update6)",
-        "Editor: Sun Wukong talent mods open again",
-        "Editor Hero tab: a greyed-out Save button now says why"
-      ],
-      "cli_version": 24
     }
   ]
 }

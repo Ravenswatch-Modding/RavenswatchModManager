@@ -191,6 +191,35 @@ def test_scan_dangerous_reports_every_root_overlay(tmp_path):
         ]
 
 
+@pytest.mark.parametrize("prefix", ["", "M/"])
+@pytest.mark.parametrize("rel", [
+    "_SAVE/example.ob",
+    "DarkTalesResources/usedrsclist.ot",
+    "DARKTA~1/USEDRS~1.OT",
+])
+def test_archive_preflight_refuses_protected_root_overlays(tmp_path, prefix, rel):
+    z = _zip(tmp_path / "a.zip", {
+        f"{prefix}manifest.toml": b"",
+        f"{prefix}assets/_root/{rel}": b"test",
+    })
+    with zipfile.ZipFile(z) as zf, pytest.raises(ArchiveError, match="protected game path"):
+        archive.scan_dangerous(zf, "M")
+
+
+@pytest.mark.parametrize("rel,expected", [
+    ("DARKTA~1/USEDRS~1.OT", True),
+    ("DarkTalesResources/USEDRS~1.OT", True),
+    ("x/../_Save/a.ob", True),
+    ("x\\..\\_Save\\a.ob", True),
+    ("./_Save/a.ob", True),
+    ("DarkTalesResources/./UsedRscList.ot", True),
+    ("DarkTalesResources/Settings.ot", False),
+    ("", False),
+])
+def test_protected_game_path_handles_short_names_and_dot_segments(rel, expected):
+    assert archive.protected_game_path(rel) is expected
+
+
 def test_root_overlay_gets_no_executable_exemption(tmp_path):
     """A downloaded mod may not ship a binary, least of all into the game root."""
     z = _zip(tmp_path / "a.zip", {"M/manifest.toml": b"", "M/_root/winhttp.dll": b"MZ"})
@@ -344,7 +373,10 @@ def test_pack_refuses_what_install_would_reject(tmp_path, monkeypatch, capsys):
     """
     _packable(tmp_path / "mods", "PackMe", {"hook.ps1": b"evil"})
     assert _run_pack(tmp_path, monkeypatch, "PackMe") == 1
-    assert "blocked file type" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "blocked file type" in err
+    assert "not executables" in err
+    assert "UsedRscList.ot" not in err
     assert not (tmp_path / "dist" / "PackMe.zip").exists()   # no artifact
 
 
@@ -354,6 +386,29 @@ def test_pack_warns_about_root_overlays_but_still_packs(tmp_path, monkeypatch, c
     assert _run_pack(tmp_path, monkeypatch, "Overlay") == 0
     assert "overwrites game install root file" in capsys.readouterr().err
     assert (tmp_path / "dist" / "Overlay.zip").is_file()
+
+
+def test_pack_refuses_a_protected_root_overlay(tmp_path, monkeypatch, capsys):
+    _packable(tmp_path / "mods", "Overlay",
+              {"assets/_root/DarkTalesResources/UsedRscList.ot": b"test"})
+    assert _run_pack(tmp_path, monkeypatch, "Overlay") == 1
+    err = capsys.readouterr().err
+    assert "protected game path" in err
+    assert "UsedRscList.ot" in err
+    assert "not executables" not in err
+    assert not (tmp_path / "dist" / "Overlay.zip").exists()
+
+
+def test_pack_explains_both_executables_and_protected_paths(tmp_path, monkeypatch, capsys):
+    _packable(tmp_path / "mods", "Both", {
+        "hook.exe": b"MZ",
+        "assets/_root/_Save/a.ob": b"test",
+    })
+    assert _run_pack(tmp_path, monkeypatch, "Both") == 1
+    err = capsys.readouterr().err
+    assert "not executables" in err
+    assert "UsedRscList.ot" in err
+    assert not (tmp_path / "dist" / "Both.zip").exists()
 
 
 def test_install_scan_reports_the_overlay_in_a_packed_archive(tmp_path, monkeypatch):

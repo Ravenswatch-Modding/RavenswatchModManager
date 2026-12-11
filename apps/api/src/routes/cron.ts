@@ -31,8 +31,8 @@ function timingSafeEqualStr(a: string, b: string): boolean {
  * Telemetry retention. The privacy policy states that usage and crash reports
  * are deleted after 12 months, so something has to actually delete them —
  * a stated retention period with no job behind it is a false statement, not a
- * policy. Runs on the same daily tick as the scan drain because Vercel's Hobby
- * plan allows exactly one cron.
+ * policy. Runs on every scan-drain tick (every 10 minutes); the deletes are
+ * no-ops on all but the first tick past each cutoff.
  */
 const RETENTION_DAYS = 365;
 
@@ -66,6 +66,19 @@ async function purgeExpiredSharedLogs(): Promise<number> {
   return rows.length;
 }
 
+/**
+ * Session retention. Better Auth refuses an expired session but never deletes
+ * the row, so its IP address and user-agent would outlive the session forever —
+ * the privacy policy says they are deleted when the session expires.
+ */
+async function purgeExpiredSessions(): Promise<number> {
+  const rows = await getDb()
+    .delete(schema.sessions)
+    .where(lt(schema.sessions.expiresAt, new Date()))
+    .returning({ id: schema.sessions.id });
+  return rows.length;
+}
+
 // How many queue items one cron invocation drains. Each drainOnce holds the
 // VirusTotal budget for the length of a scan and bails on a 429, so a small
 // batch clears a backlog over successive ticks without blowing the free-tier
@@ -79,9 +92,9 @@ const CRON_DRAIN_MAX = 3;
  * uploaded version whose VirusTotal analysis wasn't finished at upload time
  * would sit 'pending' forever (hidden by the fail-closed serve gate) once the
  * owner stopped watching. This endpoint gives the queue a drain independent of
- * that. Wired to a daily Vercel Cron backstop (Hobby caps crons at once/day;
- * see apps/api/vercel.json) — the fast path is the opportunistic kick on the
- * public browse endpoint (routes/mods.ts), which drains on organic traffic.
+ * that. Wired to a Vercel Cron every 10 minutes (apps/api/vercel.json, Pro
+ * plan); the GitHub Actions heartbeat that covered for Hobby's once-a-day cap
+ * (.github/workflows/scan-drain.yml) is disabled.
  *
  * Auth: Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`. We reject
  * anything else so the endpoint can't be used to trigger scans at will.
@@ -108,6 +121,12 @@ cronRouter.get('/scan-drain', async (c) => {
     if (purged.sharedLogs) log.info('cron shared-log purge', { deleted: purged.sharedLogs });
   } catch (err) {
     log.error('cron shared-log purge failed', { err: errString(err) });
+  }
+  try {
+    const sessions = await purgeExpiredSessions();
+    if (sessions) log.info('cron session purge', { deleted: sessions });
+  } catch (err) {
+    log.error('cron session purge failed', { err: errString(err) });
   }
 
   try {

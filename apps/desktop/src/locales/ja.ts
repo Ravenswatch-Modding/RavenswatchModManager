@@ -351,7 +351,6 @@ export const ja: Record<string, string> = {
   'Font size': 'フォントサイズ',
   'From now on updates install themselves — this is the last time you have to do this.':
     '今後はアップデートが自動でインストールされます — この操作はこれが最後です。',
-  Gallery: 'ギャラリー',
   Game: 'ゲーム',
   'Game install': 'ゲームのインストール先',
   'Game install path': 'ゲームのインストールパス',
@@ -735,10 +734,6 @@ export const ja: Record<string, string> = {
   'Sponsored content': 'スポンサーコンテンツ',
   Status: '状態',
   'Stop watching the log file': 'ログファイルの監視を停止',
-  'Support on Ko-fi': 'Ko-fiで支援',
-  'Not now': '今はしない',
-  'RSMM is free and made by one person. If it saves you time, a coffee keeps it going.':
-    'RSMMは無料で、一人で作られています。時間の節約になったなら、コーヒー1杯が開発の支えになります。',
   'System sans': 'システムのゴシック体',
   Tags: 'タグ',
   'That email is already registered. Try signing in instead.':
@@ -866,7 +861,6 @@ export const ja: Record<string, string> = {
   action: '操作',
   'ad slot offline': '広告枠オフライン',
   add: '追加',
-  'all installed': 'すべてインストール済み',
   'all sessions': 'すべてのセッション',
   'and {url} must be in the CSP connect-src (apps/desktop/src-tauri/tauri.conf.json).':
     'さらに {url} を CSP の connect-src に含める必要があります（apps/desktop/src-tauri/tauri.conf.json）。',
@@ -966,7 +960,6 @@ export const ja: Record<string, string> = {
     '{label} はURLではなく、ファイルシステムのパスにしてください。',
   '{mod} will load again on the next launch.': '{mod} は次回の起動で再び読み込まれます。',
   '{name} cover': '{name} のカバー',
-  '{name} cover art': '{name} のカバーアート',
   '{name} overlay closed.': '{name} オーバーレイを閉じました。',
   '{name} overlay opened.': '{name} オーバーレイを開きました。',
   '{name} overlay recentred.': '{name} オーバーレイを中央に戻しました。',

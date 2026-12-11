@@ -54,6 +54,8 @@ CLIENT_NAMESPACES: frozenset[str] = frozenset({
 CLIENT_CALLS: frozenset[str] = frozenset({
     "entity.hero", "entity.ready", "entity.capture_enabled",
     "entity.hp", "entity.hp_frac", "entity.max_hp",
+    # Evaluates one of the hero's value parts and returns it; changes nothing.
+    "entity.part",
     "stat.get", "stat.cached", "stat.keys", "stat.names", "stat.key",
     "hp.get", "hp.frac", "hp.max",
     "events.known", "events.count", "events.category",
@@ -71,7 +73,7 @@ CLIENT_CALLS: frozenset[str] = frozenset({
 
 
 #: `[[content]]` kinds whose whole output is a presentation-only asset.
-CLIENT_KINDS: frozenset[str] = frozenset({"mesh"})
+CLIENT_KINDS: frozenset[str] = frozenset({"mesh", "animation"})
 
 
 _IDENT = r"[A-Za-z_]\w*"
@@ -128,9 +130,20 @@ def asset_is_client_only(decoded: str) -> bool:
     # resource name, drawn on this machine only (collision is entity data).
     if name.endswith(".Geometry.gen"):
         return True
+    # Materials and animation clips are skin data: how a hero looks and moves
+    # on this machine. Hit timing, root motion and hitboxes live in the
+    # entity's states (EntitySettings), which stay gameplay.
+    if name.endswith((".Material.gen", ".Animation.gen")):
+        return True
+    # Particle effects: colour, shape and timing of what is drawn. Damage and
+    # hit areas are entity data, so a recoloured VFX changes nothing in play.
+    if name.endswith(".ScheduledVfxSettings.gen"):
+        return True
     if p.startswith("Audio/") and name.endswith(".bank"):
         return True
-    return p.startswith("Text/") and name.endswith(".LocalText.gen")
+    # A text bank ships one file per language: `.LocalText.gen.LangEN`, ...
+    lang_bank = re.search(r"\.LocalText\.gen(\.Lang[A-Za-z-]+)?$", name)
+    return p.startswith("Text/") and lang_bank is not None
 
 
 # ---- Lua --------------------------------------------------------------------
@@ -327,9 +340,9 @@ def manifest_reasons(manifest: dict) -> list[str]:
     reasons = []
     content = manifest.get("content")
     if content:
-        # `kind = "mesh"` only cooks one .Geometry.gen over a shipped mesh: a
-        # presentation override (see asset_is_client_only). Anything else, or
-        # a malformed entry, is gameplay.
+        # `kind = "mesh"` / `"animation"` only cook one .Geometry.gen /
+        # .Animation.gen over a shipped one: a presentation override (see
+        # asset_is_client_only). Anything else, or a malformed entry, is gameplay.
         if not isinstance(content, list):
             content = [content]
         n = sum(1 for c in content if not (isinstance(c, dict) and c.get("kind") in CLIENT_KINDS))
@@ -351,6 +364,33 @@ def _load_manifest(mod_dir: Path) -> tuple[dict, list[str]]:
         return {}, [f"manifest.toml cannot be read ({e})"]
 
 
+def is_hero_entity(rel: str) -> bool:
+    """A hero entity file, which `entity_scope` can accept as looks only."""
+    return rel.startswith("EntitySettings/Heroes/") and rel.endswith(".EntitySettingsResource.gen")
+
+
+def _check_entities(ents: dict[str, bytes]) -> tuple[set[str], dict[str, str]]:
+    """Hero entity files that only change looks (a skin, or a summon copy that
+    differs only in meshes), per `entity_scope`; and why the others are not."""
+    if not ents:
+        return set(), {}
+    from . import entity_scope
+    v = entity_scope.check(ents)
+    return v.accepted, v.reasons
+
+
+def _cosmetic_entities(assets: Path, files: list[Path]) -> tuple[set[str], dict[str, str]]:
+    ents = {}
+    for f in files:
+        rel = f.relative_to(assets).as_posix()
+        if is_hero_entity(rel):
+            try:
+                ents[rel] = f.read_bytes()
+            except OSError:
+                continue
+    return _check_entities(ents)
+
+
 def classify_mod_dir(mod_dir: Path) -> ScopeVerdict:
     """Classify a mod's source folder (what `rsmm lint` sees)."""
     mod_dir = Path(mod_dir)
@@ -369,11 +409,15 @@ def classify_mod_dir(mod_dir: Path) -> ScopeVerdict:
 
     assets = mod_dir / "assets"
     if assets.is_dir():
-        for f in sorted(p for p in assets.rglob("*") if p.is_file()):
+        files = sorted(p for p in assets.rglob("*") if p.is_file())
+        cosmetic, entity_reasons = _cosmetic_entities(assets, files)
+        for f in files:
             rel = f.relative_to(assets).as_posix()
             if rel.startswith("_root/"):
                 verdict.reasons.append(f"replaces a game-root file ({rel[6:]})")
-            elif not asset_is_client_only(rel):
+            elif rel in entity_reasons:
+                verdict.reasons.append(f"{rel} {entity_reasons[rel]}")
+            elif not asset_is_client_only(rel) and rel not in cosmetic:
                 verdict.reasons.append(f"overrides game data ({rel})")
     # `lang/` (the mod's own UI strings) is presentation; `_root/` replaces
     # files in the game folder itself, which is never presentation-only.
@@ -383,10 +427,14 @@ def classify_mod_dir(mod_dir: Path) -> ScopeVerdict:
     return verdict
 
 
-def classify_runtime(game_mod_dir: Path, decoded_assets: list[str]) -> ScopeVerdict:
+def classify_runtime(game_mod_dir: Path, decoded_assets: list[str],
+                     entities: dict[str, bytes] | None = None) -> ScopeVerdict:
     """Classify a mod as it is APPLIED to a game: its runtime folder under
     ``<game>/mods/`` (manifest + Lua the loader runs) and the decoded paths of
-    the asset overrides the apply journal records for it."""
+    the asset overrides the apply journal records for it. ``entities`` holds
+    the applied bytes of its hero entity files, by decoded path, so a skin's
+    entities count as looks the way `classify_mod_dir` counts them; one not
+    given (unreadable) is gameplay."""
     game_mod_dir = Path(game_mod_dir)
     manifest, reasons = _load_manifest(game_mod_dir)
     verdict = ScopeVerdict(str(manifest.get("mod", {}).get("id") or game_mod_dir.name))
@@ -399,8 +447,11 @@ def classify_runtime(game_mod_dir: Path, decoded_assets: list[str]) -> ScopeVerd
                 verdict.reasons.append(f"{lua.name} cannot be read")
                 continue
             verdict.reasons += [f"{lua.name}: {r}" for r in lua_reasons(text)]
+    cosmetic, entity_reasons = _check_entities(dict(entities or {}))
     for dec in decoded_assets:
-        if not asset_is_client_only(dec):
+        if dec in entity_reasons:
+            verdict.reasons.append(f"{dec} {entity_reasons[dec]}")
+        elif not asset_is_client_only(dec) and dec not in cosmetic:
             verdict.reasons.append(f"overrides game data ({dec})")
     verdict.reasons = sorted(set(verdict.reasons))
     return verdict

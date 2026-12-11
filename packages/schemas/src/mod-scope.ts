@@ -41,6 +41,7 @@ export const CLIENT_CALLS: ReadonlySet<string> = new Set([
   'entity.hp',
   'entity.hp_frac',
   'entity.max_hp',
+  'entity.part',
   'stat.get',
   'stat.cached',
   'stat.keys',
@@ -71,8 +72,13 @@ export function isClientOnlyAsset(decoded: string): boolean {
   if (name.endsWith('.Texture.dxt') || name.endsWith('.Texture.nrm')) return true;
   // A cooked mesh: same resource name, drawn on this machine only.
   if (name.endsWith('.Geometry.gen')) return true;
+  // Skin data: how a hero looks and moves here. Timing and hitboxes are entity data.
+  if (name.endsWith('.Material.gen') || name.endsWith('.Animation.gen')) return true;
+  // Particle effects: what is drawn. Damage and hit areas are entity data.
+  if (name.endsWith('.ScheduledVfxSettings.gen')) return true;
   if (p.startsWith('Audio/') && name.endsWith('.bank')) return true;
-  return p.startsWith('Text/') && name.endsWith('.LocalText.gen');
+  // A text bank ships one file per language: `.LocalText.gen.LangEN`, ...
+  return p.startsWith('Text/') && /\.LocalText\.gen(\.Lang[A-Za-z-]+)?$/.test(name);
 }
 
 /** Lua with comments removed; string literals kept (requires live in them). */
@@ -241,8 +247,9 @@ export function luaReasons(src: string): string[] {
 }
 
 /** `[[content]]` kinds whose whole output is a presentation-only asset
- *  (engine: CLIENT_KINDS). `mesh` cooks one .Geometry.gen over a shipped mesh. */
-export const CLIENT_KINDS: ReadonlySet<string> = new Set(['mesh']);
+ *  (engine: CLIENT_KINDS). `mesh` / `animation` cook one .Geometry.gen /
+ *  .Animation.gen over a shipped one. */
+export const CLIENT_KINDS: ReadonlySet<string> = new Set(['mesh', 'animation']);
 
 /** Why a manifest.toml changes the game: `[[content]]` or `[[patch]]` blocks
  *  (or those keys written any other TOML way, at the top level). A
@@ -313,9 +320,17 @@ export interface ModFile {
   text?: string | null;
 }
 
+/** A verdict on hero entity files, by path under `assets/` (the store's
+ *  entity check, `apps/api/src/entity-scope.ts`): the ones that only change
+ *  looks, and why each other one is gameplay. */
+export interface EntityScope {
+  accepted: ReadonlySet<string>;
+  reasons: ReadonlyMap<string, string>;
+}
+
 /** Why this mod changes the game; empty when it is client-only. Every reason
  *  is reported so an author can see what to change. */
-export function modScopeReasons(files: readonly ModFile[]): string[] {
+export function modScopeReasons(files: readonly ModFile[], entities?: EntityScope): string[] {
   const reasons = new Set<string>();
   const manifest = files.find((f) => f.path === 'manifest.toml');
   if (!manifest) reasons.add('has no manifest.toml at its root, so it cannot be checked');
@@ -332,7 +347,10 @@ export function modScopeReasons(files: readonly ModFile[]): string[] {
     if (p.startsWith('assets/')) {
       const rel = p.slice('assets/'.length);
       if (rel.startsWith('_root/')) reasons.add(`replaces a game-root file (${rel.slice(6)})`);
-      else if (rel && !isClientOnlyAsset(rel)) reasons.add(`overrides game data (${rel})`);
+      else if (entities?.reasons.has(rel)) reasons.add(`${rel} ${entities.reasons.get(rel)}`);
+      else if (rel && !isClientOnlyAsset(rel) && !entities?.accepted.has(rel)) {
+        reasons.add(`overrides game data (${rel})`);
+      }
     }
   }
   return [...reasons].sort();

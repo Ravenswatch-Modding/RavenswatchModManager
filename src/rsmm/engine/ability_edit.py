@@ -43,6 +43,9 @@ One step per table::
     percent = "Descripton Format.obj_4"   a card slot shown x100 as a percentage
     value = true                          (false: the plain number)
 
+    round = "Descripton Format.obj_4"     a card slot shown as a whole number,
+                                          truncated: 1.9 shows 1 (format 2)
+
     retarget = "My Spawner Value"         point the part's link into ANOTHER
     node = "Heroes\\Hero_Kintaro\\Hero_Kintaro_Special_Delayed_AOE.entity.ot|Radius"
                                           entity at that node (a spawner value's
@@ -111,6 +114,12 @@ One step per table::
     talent = "Attack Feral Bite"          talent, also shown on its card as
     values = [1, 2, 3, 4]                 the next ``{N}``; ``flag = true``
                                           adds the talent's owned flag
+
+    talent_text = "Hero_Name"             a text on the talent's card as the
+    talent = "Defense Dash"               next ``{N}``: key ``talent_text`` of
+                                          ``bank`` (default: the bank of the
+                                          card's own text). On a frame hero,
+                                          "Hero_Name" is the hero's own name
 
     owner_read = "Owner Bite Damage"      in a spawned entity (``entity``), a
     entity = "Wisp"                       value read from its owner's part
@@ -199,12 +208,13 @@ from .entity_graph_edit import _TEXT_EMPTY, EntityEditError, EntityFile, id_list
 
 MAX_NUMBERED_EDITS = 10_000
 
-_OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "add_subobject",
+_OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "round", "add_subobject",
         "replace_subobject", "switch_off", "override", "retarget", "retarget_targets", "event",
         "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip", "sound_volume",
         "add_selector", "unlink_reads", "add_physics", "set_physics", "remove_physics",
-        "add_effect", "set_effect",
-        "swap_ref", "scale_by_talent", "talent_number", "owner_read", "scale_with_level",
+        "add_effect", "set_effect", "lend",
+        "swap_ref", "scale_by_talent", "talent_number", "talent_text", "owner_read",
+        "scale_with_level",
         "level_linear", "add_status", "read", "label_format",
         # building blocks (expanded by _expand before the loop)
         "targets", "notify_owner", "no_damage")
@@ -215,7 +225,7 @@ _KEYS = {*_OPS, "value", "to", "entity", "as", "as_new", "suffix", "from", "rena
          "donor_index", "donor", "replace_ref", "node", "from_kind", "condition", "talent",
          "values", "tag", "flag", "factor", "base", "status", "switch", "duration", "amount",
          "accessor", "text", "inputs", "count", "radius", "hit", "parent", "preset",
-         "start"}
+         "start", "int", "bank"}
 
 #: `targets`: Kintaro's quest lightning carries the whole pick-targets set,
 #: linked among itself (computer -> traverser -> radius, computer -> max
@@ -297,6 +307,7 @@ def _read(ef: EntityFile, step: dict) -> None:
     acc = step.get("accessor")
     if not part or not step.get("to") or not isinstance(acc, int) or isinstance(acc, bool):
         raise AbilityEditError("read = 'Part.value_N', to = <part>, accessor = <int>")
+    fld = EF.canonical(ef.component(part).cls, fld)
     values = [x.name for x in EF.fields(ef.component(part)) if x.kind == "value"]
     if fld not in values:
         raise AbilityEditError(f"read: {part!r} has no value field {fld!r} ({', '.join(values)})")
@@ -307,7 +318,9 @@ def _read(ef: EntityFile, step: dict) -> None:
 #: shipped label that shows one: Play_Book_Page, Recap_Book_Page, Tuto_Page_7).
 _LABEL_READS_FORMAT = 0x13800d8d
 #: String Format input types (the oCDynamicTypePicker tag): 0 decimal, 1 int,
-#: 5 text (Character_Common "Alive Flags String Format").
+#: 5 text (Character_Common "Alive Flags String Format"). Only the tag's LOW
+#: BYTE means anything: 538 of 1515 shipped inputs carry garbage high bytes
+#: (00 cd cd cd), so a reader must mask with 0xff before comparing.
 _FORMAT_INPUT_TYPES = {"number": 0, "int": 1, "text": 5}
 
 
@@ -330,6 +343,7 @@ def _label_format(ef: EntityFile, step: dict, read, seed: str) -> None:
     # "Part.value_N": any text slot reads the format (a trait description)
     part, _, fld = label.rpartition(".")
     slot = None
+    fld = EF.canonical(next((c.cls for c in ef.graph().components if c.name == part), ""), fld)
     if part and fld.startswith("value_"):
         values = [x.name for x in EF.fields(ef.component(part)) if x.kind == "value"]
         if fld not in values:
@@ -521,12 +535,13 @@ def _preloaded(stem: str, vfx: str) -> None:
                                "pick a look the hero's own effects use")
 
 
-def _effect(ef: EntityFile, op: str, step: dict, seed: str) -> None:
+def _effect(ef: EntityFile, op: str, step: dict, seed: str, own_cache: bool) -> None:
     from . import hero_ability as HA
     vfx = str(step.get("value") or "")
     if not vfx.lower().endswith(".vfx.ot"):
         raise AbilityEditError(f"{op} needs value = <Settings\\...\\name.vfx.ot>")
-    _preloaded(ef.name, vfx)
+    if not own_cache:
+        _preloaded(ef.name, vfx)
     part = str(step[op])
     if op == "add_effect":
         if not step.get("donor") or not step.get("to"):
@@ -540,16 +555,62 @@ def _effect(ef: EntityFile, op: str, step: dict, seed: str) -> None:
         HA.set_fx(ef, part, vfx, old=old)
 
 
+def _lend(ef: EntityFile, step: dict, seed: str, read) -> None:
+    """A shipped hero's part and everything it reaches, copied into a hero
+    written from scratch as a button's template is (ability_template.lend),
+    started by nothing: a later step links it."""
+    from . import ability_template as AT
+    from . import hero_frame as HF
+    if not step.get("from"):
+        raise AbilityEditError("lend needs from = <the shipped hero> (Piper)")
+    if not any(c.name == HF.KIT_EVENT for c in ef.graph().components):
+        raise AbilityEditError("lend is for a hero made with frame and no base")
+    tpl = AT.Template(str(step["from"]).removeprefix("Hero_"), str(step["lend"]))
+    try:
+        AT.lend(ef, HF.common(read, "Hero_Common"), read, tpl, slot_ctl="",
+                seed=seed, sink=HF.KIT_EVENT, part=True)
+    except AT.TemplateError as e:
+        raise AbilityEditError(str(e)) from e
+
+
+#: ``Part.value_N -> name``: positional fields the steps named that have a
+#: readable name (``entity_fields.ALIASES``). The apply writes them beside the
+#: mod for ``rsmm lint`` to suggest; a step needs its part's class to know, so
+#: only a build can tell.
+HINTS: set[str] = set()
+
+
+def _hint(ef: EntityFile, spec) -> None:
+    from . import entity_fields as EF
+    if not isinstance(spec, str):
+        return
+    part, _, fld = spec.rpartition(".")
+    base = fld.partition("[")[0]
+    cls = next((c.cls for c in ef.graph().components if c.name == part), "") if part else ""
+    alias = EF.readable(cls, base)
+    if alias != base:
+        HINTS.add(f"{part}.{base} -> {alias}")
+
+
 def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
           read=None, aliases: dict[bytes, str] | None = None,
           refs: dict[str, str] | None = None,
-          clip_lengths: dict[str, float] | None = None) -> Result:
+          clip_lengths: dict[str, float] | None = None,
+          own_cache: bool = False, lend_seed: str | None = None,
+          check: bool = True) -> Result:
     """Apply ``steps`` to ``files`` (entity stem -> bytes, the base family).
     ``aliases`` (alias GUID -> entity ref) lets an override reach an ancestor
     the entity inherits by alias (a hero written from scratch reaches
     Hero_Common and Character_Common only that way). ``refs`` (stem -> entity
     ref) names the files edited together, so the check reads each one's
-    EDITED bytes when another of them links to it."""
+    EDITED bytes when another of them links to it. ``own_cache``: the files
+    get a preload cache written for them (a hero written from scratch), which
+    lists any look an effect step brings in, so no shipped cache must.
+    ``lend_seed``: the seed a ``lend`` step copies under (a button's template
+    lends under the hero's own), so parts a template button or an earlier
+    lend of the same donor copied are reused. ``check=False`` skips the
+    whole-file check (:func:`entity_check.check`) for a caller that edits
+    the files again and checks the finished bytes itself."""
     read = read or CK._corpus_reader
     edits: dict[str, EntityFile] = {}
     #: (step, stem, part, {GUID: label}): links an override copied from a
@@ -573,10 +634,10 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
     for n, step in flat:
         if not isinstance(step, dict):
             raise AbilityEditError(f"ability step {n} is not a table")
-        # `percent` is also scale_by_talent's / talent_number's bool option;
-        # only a slot name (a string) makes it the percent step.
+        # `percent` and `round` are also talent_number's bool options (`percent`
+        # is scale_by_talent's too); only a slot name (a string) makes either a step.
         ops = [op for op in _OPS
-               if op in step and not (op == "percent" and isinstance(step[op], bool))]
+               if op in step and not (op in ("percent", "round") and isinstance(step[op], bool))]
         if len(ops) != 1:
             raise AbilityEditError(f"ability step {n} needs exactly one of {', '.join(_OPS)}")
         unknown = set(step) - _KEYS
@@ -585,6 +646,7 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
         op = ops[0]
         try:
             ef = member(step)
+            _hint(ef, step[op])
             if op == "clone":
                 _clone(ef, step, f"{seed}:{n}", read)
             elif op == "add_subobject":
@@ -640,9 +702,9 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
             elif op == "swap_ref":
                 if not step.get("node") or not step.get("to"):
                     raise AbilityEditError("swap_ref needs node = <old part> and to = <new part>")
-                old = _source(ef, step, read).component(str(step["node"])).guid
-                ef.swap_refs(str(step["swap_ref"]), old, str(step["to"]),
-                             subobjects=True, cross_kind=True)
+                for old in _swap_node(ef, step, read):
+                    ef.swap_refs(str(step["swap_ref"]), old, str(step["to"]),
+                                 subobjects=True, cross_kind=True)
             elif op == "append_operand":
                 if not step.get("to"):
                     raise AbilityEditError("append_operand needs to = <part>")
@@ -651,6 +713,8 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                 edits[ef.name] = _scale_by_talent(ef, step, f"{seed}:{n}")
             elif op == "talent_number":
                 edits[ef.name] = _talent_number(ef, step, f"{seed}:{n}")
+            elif op == "talent_text":
+                _talent_text(ef, step)
             elif op == "owner_read":
                 _owner_read(ef, step, f"{seed}:{n}", files, edits, main, refs)
             elif op == "scale_with_level":
@@ -666,8 +730,10 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                               float(step.get("base", 0.0)), f"{seed}:{n}")
             elif op in ("add_physics", "set_physics", "remove_physics"):
                 _physics(ef, op, step)
+            elif op == "lend":
+                _lend(ef, step, lend_seed or f"{seed}:{n}", read)
             elif op in ("add_effect", "set_effect"):
-                _effect(ef, op, step, f"{seed}:{n}")
+                _effect(ef, op, step, f"{seed}:{n}", own_cache)
             elif op == "add_status":
                 _add_status(ef, step, f"{seed}:{n}")
             elif op == "read":
@@ -718,6 +784,10 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                     if not isinstance(step.get("value", True), bool):
                         raise AbilityEditError("percent takes value = true or false")
                     ef.set_format_mode(part, fld, step.get("value", True))
+                elif op == "round":
+                    if step.get("value", True) is not True:
+                        raise AbilityEditError("round takes value = true")
+                    ef.set_format_mode(part, fld, 2)
                 else:
                     base, _, idx = fld.partition("[")
                     if idx:
@@ -755,14 +825,15 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
         return by_ref.get(ref) or edited_map.get(stem) or read(ref)
 
     for stem, edited in edited_map.items():
-        issues = CK.check(edited, files[stem], name=stem, read=check_read)
-        errs = list(CK.errors(issues))
-        if errs:
-            raise AbilityEditError(
-                f"the ability edits to {stem} do not hold together:\n  "
-                + "\n  ".join(map(str, errs)))
-        out.warnings += [f"{stem}: {i}" for i in issues
-                         if not i.error and "no preload cache" not in i.message]
+        if check:
+            issues = CK.check(edited, files[stem], name=stem, read=check_read)
+            errs = list(CK.errors(issues))
+            if errs:
+                raise AbilityEditError(
+                    f"the ability edits to {stem} do not hold together:\n  "
+                    + "\n  ".join(map(str, errs)))
+            out.warnings += [f"{stem}: {i}" for i in issues
+                             if not i.error and "no preload cache" not in i.message]
         out.resources |= CK.resource_paths(edited) - CK.resource_paths(files[stem])
         out.files[stem] = edited
     return out
@@ -771,7 +842,7 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
 def _link_index(ef: EntityFile, part: str, field: str, to: str) -> int:
     """The position in ``part``'s reference list ``field`` of the link to ``to``."""
     from . import entity_fields as EF
-    f = next((x for x in EF.fields(ef.component(part)) if x.name == field), None)
+    f = EF.named(ef.component(part), field)
     if f is None or f.kind != "ref[]":
         raise AbilityEditError(f"{part!r} has no reference list {field!r}")
     hits = [i for i, x in enumerate(f.items)
@@ -898,6 +969,9 @@ def _talent_number(ef: EntityFile, step: dict, seed: str) -> EntityFile:
     if not step.get("talent") or "values" not in step:
         raise AbilityEditError("talent_number needs talent = <name> and values = [...]")
     talent, name = str(step["talent"]), str(step["talent_number"])
+    rounded = bool(step.get("round", False))
+    if rounded and step.get("percent"):
+        raise AbilityEditError("talent_number: round and percent cannot both be set")
     raw = ef.to_bytes()
     if step.get("flag"):
         raw, _ = TS.add_flag(raw, talent=talent, seed=seed)
@@ -905,10 +979,38 @@ def _talent_number(ef: EntityFile, step: dict, seed: str) -> EntityFile:
     out = EntityFile(raw, ef.name)
     w = TW.TalentWriter(out, f"{seed}:num:{name}", f"Skill {talent}")
     sel = f"{name} Selector"
-    w.value_of(name, w.rarity(sel, TW.link_to(out, ctl.name), TA.normalise_values(step["values"])))
+    whole = bool(step.get("int", False))
+    w.value_of(name, w.rarity(sel, TW.link_to(out, ctl.name), TA.normalise_values(step["values"]),
+                              whole=whole), whole=whole)
     if fmt:
-        out.add_format_slot(fmt.name, sel, percent=bool(step.get("percent", False)))
+        out.add_format_slot(fmt.name, sel, percent=bool(step.get("percent", False)),
+                            round=rounded)
     return out
+
+
+def _talent_text(ef: EntityFile, step: dict) -> None:
+    """Text key ``talent_text`` shown on ``talent``'s card as the next ``{N}``
+    of its description (a hero's name, as Beowulf's cards show it)."""
+    import re
+
+    from . import entity_fields as EF
+    from . import entity_graph as EG
+    from . import talent_add_stat as TA
+
+    key = step.get("talent_text")
+    if not isinstance(key, str) or not key or not step.get("talent"):
+        raise AbilityEditError("talent_text needs a text key and talent = <name>")
+    _ctl, _state, fmt = TA.card_parts(EG.parse(ef.to_bytes()), str(step["talent"]))
+    if fmt is None:
+        raise AbilityEditError(f"talent_text: {step['talent']!r} has no description format")
+    bank = step.get("bank")
+    if not bank:
+        own = next((f.text for f in EF.fields(ef.component(fmt.name)) if f.name == "value_2"), "")
+        m = re.match(r"text 'Text' '([^']+)'", own or "")
+        if m is None:
+            raise AbilityEditError(f"talent_text: {fmt.name!r} names no text bank; give bank")
+        bank = m.group(1)
+    ef.add_format_text_slot(fmt.name, str(bank), key)
 
 
 def _owner_read(ef: EntityFile, step: dict, seed: str, files: dict[str, bytes],
@@ -1049,6 +1151,31 @@ def _add_status(ef: EntityFile, step: dict, seed: str) -> None:
                       duration=step.get("duration"), amount=step.get("amount"))
 
 
+def _swap_node(ef: EntityFile, step: dict, read) -> list[bytes]:
+    """The GUIDs a link to ``swap_ref``'s ``node`` may carry: its own and, for
+    an override, the GUID of the part it overrides, which is what shipped
+    links name (#577: Beowulf's "Secondary Ability Wind Fx Selector"
+    overrides Hero_Beowulf_FX's, and his states link to that one). A part only
+    the hero's ``_FX`` file has gets an error giving the ``from`` to write."""
+    src = _source(ef, step, read)
+    node = str(step["node"])
+    try:
+        c = src.component(node)
+        return [c.guid, *([c.override.guid] if c.override is not None
+                          and any(c.override.guid) else [])]
+    except EntityEditError:
+        if src is ef or not src.name.startswith("Hero_"):
+            raise
+        fx_ref = f"Heroes\\{src.name}\\{src.name}_FX.entity.ot"
+        raw = read(fx_ref)
+        if raw is not None and any(c.name == node for c in EntityFile(
+                raw, f"{src.name}_FX").graph().components):
+            raise AbilityEditError(
+                f"swap_ref: {node!r} is in {src.name}_FX, not {src.name}: write "
+                f"from = \"Heroes/{src.name}/{src.name}_FX\"") from None
+        raise
+
+
 def _source(ef: EntityFile, step: dict, read) -> EntityFile:
     """The entity a step copies from: ``from`` (a hero or an entity path), or
     the one it edits."""
@@ -1078,7 +1205,7 @@ def _list_entry(ef: EntityFile, spec: str, what: str) -> tuple[str, str, int | N
 def _list_ids(ef: EntityFile, part: str, fld: str) -> list[int]:
     from . import entity_fields as EF
     c = ef.component(part)
-    f = next((x for x in EF.fields(c) if x.name == fld), None)
+    f = EF.named(c, fld)
     if f is None:
         raise AbilityEditError(f"{part!r} has no field {fld!r}")
     pad, tail = id_list_bounds(c, f)

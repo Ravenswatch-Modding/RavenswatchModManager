@@ -73,6 +73,12 @@ BUNDLE: list[tuple[str, str, bool]] = [
     # Offline fallback for `rsmm changelog` / the desktop "What's new" dialog
     # when the rolling channel is unreachable and nothing is cached yet.
     ("data/changelog.json", "data", True),
+    # The reference `rsmm pack`/`lint` compare hero entity files against to
+    # tell a skin from a gameplay change (rsmm.engine.entity_scope).
+    ("data/entity_scope.json", "data", True),
+    # The symbol map: lint's event/R.engine vocabulary, `rsmm symbols`, the
+    # editors. Missing, frozen lint warned every documented event "never fires".
+    ("data/symbols.json", "data", True),
     ("src/rsmm/cli/install_loader.sh", "src/rsmm/cli", True),
     ("src/rsmm/cli/install_loader.ps1", "src/rsmm/cli", True),
     ("src/rsmm/cli/install_loader.bat", "src/rsmm/cli", True),

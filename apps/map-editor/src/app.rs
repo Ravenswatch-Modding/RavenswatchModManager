@@ -155,6 +155,14 @@ struct TileSession {
     built: bool,
     /// A blank tile: nothing of its base kept; its kinds and ground height.
     blank: Option<(Vec<String>, f32)>,
+    /// The `pois/<folder>` of a mod this tile came from (File > Open): saves
+    /// go back into that poi.toml, its other lines left as written.
+    poi: Option<String>,
+    /// That POI's places / removes / moves, applied once the tile is built.
+    opened: Option<Value>,
+    /// The last `art` entries of `objects` are the POI's own models, drawn
+    /// locked: they stay in poi.toml as written and are never saved from here.
+    art: usize,
 }
 
 /// Tool::Place prefix for a saved prefab.
@@ -342,6 +350,10 @@ enum Cmd {
     SelectAll,
     DeselectAll,
     Invert,
+    SelectSimilar,
+    MirrorX,
+    MirrorZ,
+    Turn90,
     Hide,
     HideUnselected,
     UnhideAll,
@@ -406,15 +418,19 @@ const COMMANDS: &[(&str, &str, Cmd)] = &[
     ("Select all", "A", Cmd::SelectAll),
     ("Deselect all", "Alt+A", Cmd::DeselectAll),
     ("Invert selection", "Ctrl+I", Cmd::Invert),
+    ("Select all of the same kind", "Shift+G", Cmd::SelectSimilar),
+    ("Mirror left-right (across the selection's centre)", "", Cmd::MirrorX),
+    ("Mirror front-back (across the selection's centre)", "", Cmd::MirrorZ),
+    ("Turn 90°", "", Cmd::Turn90),
     ("Hide selected", "H", Cmd::Hide),
     ("Hide unselected", "Shift+H", Cmd::HideUnselected),
     ("Show all", "Alt+H", Cmd::UnhideAll),
     ("Lock selected", "L", Cmd::Lock),
     ("Unlock all", "Alt+L", Cmd::UnlockAll),
     ("Group selected", "Ctrl+G", Cmd::Group),
-    ("Array: repeat the selection…", "", Cmd::Array),
-    ("Save selection as prefab…", "", Cmd::SavePrefab),
-    ("Update prefab from selection", "", Cmd::UpdatePrefab),
+    ("Repeat the selection in a row or grid…", "", Cmd::Array),
+    ("Save selection for reuse…", "", Cmd::SavePrefab),
+    ("Update the saved set from the selection", "", Cmd::UpdatePrefab),
     ("Move (grab)", "G  then X/Y/Z, a number, Enter", Cmd::Grab),
     ("Rotate", "R  then X/Y/Z, a number, Enter", Cmd::Rotate),
     ("Scale", "S  then X/Y/Z, a number, Enter", Cmd::Scale),
@@ -435,8 +451,8 @@ const COMMANDS: &[(&str, &str, Cmd)] = &[
     ("Side view", "3", Cmd::ViewSide),
     ("Top view", "7", Cmd::ViewTop),
     ("Game camera view", "0", Cmd::ViewGame),
-    ("Split view: Scene + top", "Ctrl+2", Cmd::ToggleSplit),
-    ("Perspective / orthographic", "5", Cmd::ToggleOrtho),
+    ("Split view: map + top-down", "Ctrl+2", Cmd::ToggleSplit),
+    ("Perspective / flat (orthographic) view", "5", Cmd::ToggleOrtho),
     ("Move tool (gizmo)", "W", Cmd::ToolMove),
     ("Rotate tool (gizmo)", "E", Cmd::ToolRotate),
     ("Scale tool (gizmo)", "T", Cmd::ToolScale),
@@ -655,7 +671,8 @@ pub struct MapEditor {
     dirty: bool,
     shipped_draw: Vec<Vec<Instance>>,
     add_draw: Vec<(PartKey, Vec<Instance>)>,
-    pickables: Vec<(String, Mat4, Sel)>,
+    /// Mesh names are shared per part: a big chapter has tens of thousands of these.
+    pickables: Vec<(std::rc::Rc<str>, Mat4, Sel)>,
 
     // view
     camera: Camera,
@@ -699,6 +716,9 @@ pub struct MapEditor {
     env_shipped: Environment,
     env: Environment,
     show_env: bool,
+    /// The start screen is open; `welcomed` once it has been shown at all.
+    show_welcome: bool,
+    welcomed: bool,
     show_palette: bool,
     palette_query: String,
     show_shortcuts: bool,
@@ -921,6 +941,8 @@ impl MapEditor {
             env_shipped: Environment::default(),
             env: Environment::default(),
             show_env: false,
+            show_welcome: !prefs.welcomed && std::env::var_os("RSMM_NO_WELCOME").is_none(),
+            welcomed: prefs.welcomed,
             show_palette: false,
             palette_query: String::new(),
             show_shortcuts: false,
@@ -1002,6 +1024,7 @@ impl MapEditor {
             rot_step: Some(self.rot_step),
             scale_step: Some(self.scale_step),
             accent: None,
+            welcomed: self.welcomed || self.show_welcome,
             theme: Some(self.theme),
             env: self.env_saved.clone(),
             exposure: Some(self.exposure),
@@ -1395,7 +1418,7 @@ impl MapEditor {
             self.ensure_template(ctx, &e);
         }
         self.status = format!(
-            "Opened {}: {} scenery, {} recipe edits, {} brush dabs",
+            "Opened {}: {} object edits, {} room-rule edits, {} brush strokes",
             self.mod_id,
             self.edits.scenery_count(),
             self.edits.recipe_count(),
@@ -1439,7 +1462,8 @@ impl MapEditor {
         let n = self.open_seq;
         self.status = format!("Opening {id}…");
         self.spawn(ctx, move |be| {
-            let r = be.get_json(&format!("/map/api/mod?id={}", q(&id)));
+            // A map-editor mod, else a mod with pois/*/poi.toml.
+            let r = be.get_json(&format!("/map/api/mod?id={}", q(&id))).or_else(|e| be.get_json(&format!("/map/api/t3/mod?id={}", q(&id))).map_err(|e2| e.context(e2)));
             Ok(Event::Opened(id, n, r))
         });
     }
@@ -1577,6 +1601,13 @@ impl MapEditor {
                                     (o["entity"].as_str().unwrap_or_default().to_owned(), v3(&o["pos"]), Quat::from_xyzw(f(0, 0.0), f(1, 0.0), f(2, 0.0), f(3, 1.0)).normalize(), sc)
                                 })
                                 .collect();
+                            // An opened POI's own models stand last, locked.
+                            let art: Vec<Value> = ts.opened.as_ref().and_then(|p| p["art"].as_array().cloned()).unwrap_or_default();
+                            ts.art = art.len();
+                            for a in &art {
+                                let rel = a["model"].as_str().unwrap_or_default();
+                                ts.objects.push((format!("{}{rel}", crate::models::PREFIX), v3(&a["pos"]), crate::edit::read_rot(a), crate::edit::read_scale(&a["scale"])));
+                            }
                             let ents: BTreeSet<String> = ts.objects.iter().map(|o| o.0.clone()).collect();
                             for e in ents {
                                 self.ensure_template(ctx, &e);
@@ -1680,16 +1711,17 @@ impl MapEditor {
                         }
                         self.templates.insert(e, Some(t));
                         self.dirty = true;
-                        self.try_build_tile();
+                        self.try_build_tile(ctx);
                     }
                     Err(err) => {
                         // Draw nothing for it, but do not wait on it forever.
                         self.failed_assets.push(format!("{e}: {err:#}"));
                         self.templates.insert(e, Some(Vec::new()));
-                        self.try_build_tile();
+                        self.try_build_tile(ctx);
                     }
                 },
                 Event::Opened(id, n, r) if n == self.open_seq => match r {
+                    Ok(doc) if doc["pois"].is_array() => self.open_pois(ctx, id, doc),
                     Ok(doc) => {
                         let ch = doc["chapter"].as_str().unwrap_or_default().to_owned();
                         // A map mod applies to the map session, never a tile tab:
@@ -1733,7 +1765,7 @@ impl MapEditor {
             self.dirty = true;
         }
         if self.tile.as_ref().is_some_and(|t| !t.built) {
-            self.try_build_tile();
+            self.try_build_tile(ctx);
         }
         if self.look_pending {
             if let Some(r) = &mut self.renderer {
@@ -2989,7 +3021,11 @@ impl MapEditor {
             }
         }
         if any {
-            self.touched();
+            // Not touched(): a dab moves no object, and rebuilding every
+            // instance per dab halved the frame rate on a big chapter. The
+            // run preview's tiles follow the ground when the stroke ends.
+            self.result = None;
+            self.unsaved = true;
         }
     }
 
@@ -3254,7 +3290,7 @@ impl MapEditor {
             result: None,
             terrain: None,
             camera: Camera { pitch: 0.85, ..Camera::default() },
-            tile: Some(TileSession { tile: tile.clone(), origin: Vec3::ZERO, objects: Vec::new(), built: false, blank: None }),
+            tile: Some(TileSession { tile: tile.clone(), origin: Vec3::ZERO, objects: Vec::new(), built: false, blank: None, poi: None, opened: None, art: 0 }),
         });
         self.switch_tab(i);
         self.status = format!("Opening tile {name}…");
@@ -3273,7 +3309,7 @@ impl MapEditor {
     }
 
     /// Once every entity template is in: build the shown tile as a scene.
-    fn try_build_tile(&mut self) {
+    fn try_build_tile(&mut self, ctx: &egui::Context) {
         let Some(ts) = &self.tile else { return };
         if ts.built || ts.objects.is_empty() {
             return;
@@ -3350,6 +3386,7 @@ impl MapEditor {
         self.left_tab = LeftTab::Inspector;
         self.dirty = true;
         self.status = format!("Tile {}: {count} objects", tile_name(&tile_path));
+        self.apply_tile_opened(ctx);
         if fresh {
             // New tile: start it empty (blank: nothing of the base at all).
             let blank = self.new_tile_pending.take().and_then(|(_, b)| b);
@@ -3357,6 +3394,81 @@ impl MapEditor {
                 ts.blank = Some(b);
             }
             self.empty_tile();
+        }
+    }
+
+    /// File > Open of a mod's POIs: each in its own tile tab, saving back
+    /// into its own poi.toml.
+    fn open_pois(&mut self, ctx: &egui::Context, id: String, doc: Value) {
+        let pois = doc["pois"].as_array().cloned().unwrap_or_default();
+        if pois.is_empty() {
+            self.status = format!("{id} has no custom rooms to open");
+            return;
+        }
+        self.remember_recent(&id);
+        // The POIs' own models, drawn from the mod folder.
+        let folder = std::path::PathBuf::from(doc["folder"].as_str().unwrap_or_default());
+        let art: Vec<Value> = pois.iter().flat_map(|p| p["art"].as_array().cloned().unwrap_or_default()).collect();
+        self.register_mod_models(&Value::Array(art), &folder);
+        for p in &pois {
+            let Some(tile) = p["tile"].as_str().map(str::to_owned) else { continue };
+            self.enter_tile(ctx, tile, Vec3::ZERO);
+            self.mod_id = id.clone();
+            self.mod_name = doc["name"].as_str().unwrap_or_default().to_owned();
+            if let Some(ts) = self.tile.as_mut() {
+                ts.poi = p["poi"].as_str().map(str::to_owned);
+                ts.opened = Some(p.clone());
+            }
+            if let Some(name) = p["poi"].as_str() {
+                let i = self.active_tab;
+                self.tabs[i].title = format!("Custom room: {}", name.replace('_', " "));
+            }
+            self.apply_tile_opened(ctx);
+        }
+        let locked: u64 = pois.iter().filter_map(|p| p["locked"].as_u64()).sum();
+        self.status = format!("Opened {id}: {} custom room(s)", pois.len());
+        if locked > 0 {
+            self.status += &format!("; {locked} place(s) of the mod's own (its art, ingredients) are not shown and stay as poi.toml has them");
+        }
+    }
+
+    /// The opened POI's edits onto its tile, once the tile is built.
+    fn apply_tile_opened(&mut self, ctx: &egui::Context) {
+        let Some(ts) = self.tile.as_mut().filter(|t| t.built) else { return };
+        let Some(p) = ts.opened.take() else { return };
+        if let Some(b) = p["blank"].as_object() {
+            let kinds = b.get("kinds").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+            ts.blank = Some((kinds, b.get("height").and_then(Value::as_f64).unwrap_or(0.0) as f32));
+        }
+        let (origin, objects) = (ts.origin, ts.objects.clone());
+        let mut e = Edits::default();
+        e.load_objects(&p["places"]);
+        for a in &mut e.adds {
+            a.pos += origin;
+        }
+        for i in p["removed"].as_array().into_iter().flatten().filter_map(Value::as_u64) {
+            if (i as usize) < objects.len() {
+                e.removed.insert(i as usize);
+            }
+        }
+        for m in p["moves"].as_array().into_iter().flatten() {
+            let Some((_, _, r0, s0)) = m["index"].as_u64().and_then(|i| objects.get(i as usize)) else { continue };
+            let Some(pos) = m["pos"].as_array().filter(|a| a.len() == 3) else { continue };
+            let f = |i: usize| pos[i].as_f64().unwrap_or(0.0) as f32;
+            let rot = if m["quat"].is_array() { crate::edit::read_rot(m) } else { *r0 };
+            let scale = if m["scale"].is_null() { *s0 } else { crate::edit::read_scale(&m["scale"]) };
+            e.moves.insert(m["index"].as_u64().unwrap_or(0) as usize, Xf { pos: Vec3::new(f(0), f(1), f(2)) + origin, rot, scale });
+        }
+        let ents: Vec<String> = e.adds.iter().map(|a| a.entity.clone()).collect();
+        for i in objects.len().saturating_sub(self.tile.as_ref().map_or(0, |t| t.art))..objects.len() {
+            self.locked.insert(Sel::Obj(i));
+        }
+        self.edits = e;
+        self.history.clear();
+        self.unsaved = false;
+        self.dirty = true;
+        for en in ents {
+            self.ensure_template(ctx, &en);
         }
     }
 
@@ -3379,7 +3491,7 @@ impl MapEditor {
         let gone: Vec<usize> = self
             .tile
             .as_ref()
-            .map(|ts| (0..ts.objects.len()).filter(|&i| ts.blank.is_some() || !TILE_CLEAR_KEEP.iter().any(|k| ts.objects[i].0.contains(k))).collect())
+            .map(|ts| (0..ts.objects.len() - ts.art).filter(|&i| ts.blank.is_some() || !TILE_CLEAR_KEEP.iter().any(|k| ts.objects[i].0.contains(k))).collect())
             .unwrap_or_default();
         let n = gone.len();
         self.change(|e, _| {
@@ -3430,7 +3542,9 @@ impl MapEditor {
             })
             .collect();
         let mut moves = Vec::new();
-        for (&i, xf) in &self.edits.moves {
+        // The POI's own models (the last `art` objects) are not the tile's.
+        let base = ts.objects.len() - ts.art;
+        for (&i, xf) in self.edits.moves.range(..base) {
             let (e, p0, r0, s0) = &ts.objects[i];
             let mut m = json!({"entity": e, "at": r3(*p0), "pos": r3(xf.pos - ts.origin)});
             // A turned or resized object carries its new rotation / scale too.
@@ -3446,12 +3560,12 @@ impl MapEditor {
             }
             moves.push(m);
         }
-        let removes: Vec<Value> = self.edits.removed.iter().map(|&i| json!({"entity": ts.objects[i].0, "at": r3(ts.objects[i].1)})).collect();
+        let removes: Vec<Value> = self.edits.removed.range(..base).map(|&i| json!({"entity": ts.objects[i].0, "at": r3(ts.objects[i].1)})).collect();
         // Everything but what `clear` keeps is gone: an empty tile, saved as
         // `clear`. Not when a kept kind is removed too: `clear` would keep it.
         let keep = |i: usize| TILE_CLEAR_KEEP.iter().any(|k| ts.objects[i].0.contains(k));
         let cleared = ts.objects.len() > 1
-            && (0..ts.objects.len()).all(|i| self.edits.removed.contains(&i) || keep(i))
+            && (0..base).all(|i| self.edits.removed.contains(&i) || keep(i))
             && !self.edits.removed.iter().any(|&i| keep(i));
         let own = !moves.is_empty() || !removes.is_empty();
         let mut b = json!({"tile": ts.tile, "places": places, "own": own});
@@ -3468,6 +3582,12 @@ impl MapEditor {
             b["clear"] = json!(cleared);
             b["remove"] = if cleared { json!([]) } else { Value::Array(removes) };
             b["move"] = Value::Array(moves);
+        }
+        if let Some(p) = &ts.poi {
+            // Another mod's POI: the backend edits that poi.toml in place
+            // (a check needs the file too).
+            b["poi"] = json!(p);
+            b["mod_id"] = json!(self.mod_id.trim().to_lowercase());
         }
         if with_id {
             b["mod_id"] = json!(self.mod_id.trim().to_lowercase());
@@ -3550,6 +3670,50 @@ impl MapEditor {
                 self.select_only(all);
             }
             Cmd::DeselectAll => self.select_only([]),
+            Cmd::SelectSimilar => {
+                let kinds: HashSet<String> = self.sel.iter().filter_map(|x| self.entity_of(*x).map(|e| e.0)).collect();
+                if kinds.is_empty() {
+                    self.status = "Select an object first, then pick all of its kind".into();
+                    return;
+                }
+                let same: Vec<Sel> = self.all_objects().into_iter().filter(|x| self.selectable(*x) && self.entity_of(*x).is_some_and(|e| kinds.contains(&e.0))).collect();
+                self.status = format!("{} objects of the same kind selected", same.len());
+                self.select_only(same);
+            }
+            Cmd::MirrorX | Cmd::MirrorZ | Cmd::Turn90 => {
+                let (Some(s), Some(piv)) = (&self.scenery, self.pivot()) else { return };
+                let cur: Vec<(Sel, Xf)> = self.sel.iter().filter_map(|x| Some((*x, self.edits.xf(s, *x)?))).collect();
+                if cur.is_empty() {
+                    self.status = "Select something first".into();
+                    return;
+                }
+                let flip = match cmd {
+                    Cmd::MirrorX => Some(Vec3::new(-1.0, 1.0, 1.0)),
+                    Cmd::MirrorZ => Some(Vec3::new(1.0, 1.0, -1.0)),
+                    _ => None,
+                };
+                let turn = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+                let xfs = cur
+                    .into_iter()
+                    .map(|(sel, mut x)| {
+                        let d = x.pos - piv;
+                        match flip {
+                            // M·R·M: the object's facing seen in a mirror (its shape is not flipped).
+                            Some(m) => {
+                                let mm = glam::Mat3::from_diagonal(m);
+                                x.pos = piv + d * m;
+                                x.rot = Quat::from_mat3(&(mm * glam::Mat3::from_quat(x.rot) * mm));
+                            }
+                            None => {
+                                x.pos = piv + turn * d;
+                                x.rot = turn * x.rot;
+                            }
+                        }
+                        (sel, x)
+                    })
+                    .collect();
+                self.set_many(xfs);
+            }
             Cmd::Invert => {
                 let all: Vec<Sel> =
                     self.all_objects().into_iter().filter(|s| self.selectable(*s) && !self.sel.contains(s)).collect();
@@ -3581,14 +3745,14 @@ impl MapEditor {
                 if self.sel.iter().any(|s| !matches!(s, Sel::Spot(_))) {
                     self.prefab_name = Some(String::new());
                 } else {
-                    self.status = "Prefab: select the objects to save first".into();
+                    self.status = "Select the objects to save first".into();
                 }
             }
             Cmd::Array => {
                 if self.sel.iter().any(|s| !matches!(s, Sel::Spot(_))) {
                     self.show_array = true;
                 } else {
-                    self.status = "Array: select the objects to repeat first".into();
+                    self.status = "Select the objects to repeat first".into();
                 }
             }
             Cmd::Group => {
@@ -3996,6 +4160,7 @@ impl MapEditor {
         let renderer = self.renderer.as_ref();
         let meshes_ready = |mesh: &str| renderer.is_some_and(|r| r.has_mesh(mesh));
         self.pickables.clear();
+        let vfx_pick: Option<std::rc::Rc<str>> = meshes_ready(VFX_PICK).then(|| VFX_PICK.into());
         let tint_for = |sel: Sel, base: [f32; 4]| {
             if self.active == Some(sel) {
                 ACTIVE_TINT
@@ -4012,6 +4177,8 @@ impl MapEditor {
         let blank = self.blank_hides_shipped();
         for p in &s.parts {
             let mut v = Vec::with_capacity(p.base.len());
+            // Looked up once per part, not once per instance.
+            let mesh: Option<std::rc::Rc<str>> = (!p.key.decal && !p.key.vfx && meshes_ready(&p.key.mesh)).then(|| p.key.mesh.as_str().into());
             for (j, base) in p.base.iter().enumerate() {
                 let ow = p.owners[j] as usize;
                 let sel = Sel::Obj(ow);
@@ -4023,11 +4190,11 @@ impl MapEditor {
                     None => (*base, [0.0; 4]),
                 };
                 v.push(Instance { m: m.to_cols_array_2d(), tint: tint_for(sel, tint) });
-                if !p.key.decal && !p.key.vfx && meshes_ready(&p.key.mesh) && !self.locked.contains(&sel) {
-                    self.pickables.push((p.key.mesh.clone(), m, sel));
-                } else if p.key.vfx && meshes_ready(VFX_PICK) && !self.locked.contains(&sel) {
+                if let Some(mesh) = mesh.as_ref().filter(|_| !self.locked.contains(&sel)) {
+                    self.pickables.push((mesh.clone(), m, sel));
+                } else if let Some(vp) = vfx_pick.as_ref().filter(|_| p.key.vfx && !self.locked.contains(&sel)) {
                     // An effect is clicked through an invisible box around it.
-                    self.pickables.push((VFX_PICK.to_owned(), vfx_pick_mat(m), sel));
+                    self.pickables.push((vp.clone(), vfx_pick_mat(m), sel));
                 }
             }
             shipped.push(v);
@@ -4041,17 +4208,17 @@ impl MapEditor {
             }
             let Some(Some(t)) = self.templates.get(&a.entity) else { continue };
             let world = a.xf().mat();
-            if meshes_ready(VFX_PICK) && !self.locked.contains(&sel) {
+            if let Some(vp) = vfx_pick.as_ref().filter(|_| !self.locked.contains(&sel)) {
                 if a.entity.starts_with(crate::edit::COLLIDER) {
                     // Clicked through its boxes (the pick box stands on y = 0).
                     for b in a.col.iter().flatten() {
                         let m = world * b.mat() * Mat4::from_scale_rotation_translation(b.size, Quat::IDENTITY, Vec3::new(0.0, -b.size.y * 0.5, 0.0));
-                        self.pickables.push((VFX_PICK.to_owned(), m, sel));
+                        self.pickables.push((vp.clone(), m, sel));
                     }
                 } else if !t.iter().any(|(k, _)| !k.decal && !k.vfx) {
                     // A spawner / camp: clicked through a box at its marker.
                     let m = Mat4::from_scale_rotation_translation(Vec3::new(3.0, 3.0, 3.0), Quat::IDENTITY, a.pos);
-                    self.pickables.push((VFX_PICK.to_owned(), m, sel));
+                    self.pickables.push((vp.clone(), m, sel));
                 }
             }
             for (key, mats) in t {
@@ -4059,9 +4226,9 @@ impl MapEditor {
                     let m = world * *local;
                     by_key.entry(key.clone()).or_default().push(Instance { m: m.to_cols_array_2d(), tint: tint_for(sel, ADDED_TINT) });
                     if !key.decal && !key.vfx && meshes_ready(&key.mesh) && !self.locked.contains(&sel) {
-                        self.pickables.push((key.mesh.clone(), m, sel));
-                    } else if key.vfx && meshes_ready(VFX_PICK) && !self.locked.contains(&sel) {
-                        self.pickables.push((VFX_PICK.to_owned(), vfx_pick_mat(m), sel));
+                        self.pickables.push((key.mesh.as_str().into(), m, sel));
+                    } else if let Some(vp) = vfx_pick.as_ref().filter(|_| key.vfx && !self.locked.contains(&sel)) {
+                        self.pickables.push((vp.clone(), vfx_pick_mat(m), sel));
                     }
                 }
             }
@@ -4082,7 +4249,7 @@ impl MapEditor {
                         let m = world * *local;
                         by_key.entry(key.clone()).or_default().push(Instance { m: m.to_cols_array_2d(), tint: tint_for(sel, [0.0; 4]) });
                         if !key.decal && !key.vfx && meshes_ready(&key.mesh) && !self.locked.contains(&sel) {
-                            self.pickables.push((key.mesh.clone(), m, sel));
+                            self.pickables.push((key.mesh.as_str().into(), m, sel));
                         }
                     }
                 }
@@ -4125,10 +4292,10 @@ impl MapEditor {
         let r = self.renderer.as_ref()?;
         let mut cands: Vec<(f32, usize)> = Vec::new();
         for (k, (mesh, m, sel)) in self.pickables.iter().enumerate() {
-            if skip.contains(sel) || (solid && mesh == VFX_PICK) {
+            if skip.contains(sel) || (solid && &**mesh == VFX_PICK) {
                 continue;
             }
-            let Some(g) = r.meshes.get(mesh) else { continue };
+            let Some(g) = r.meshes.get(&**mesh) else { continue };
             let c = m.transform_point3(g.center);
             let sc = m.x_axis.truncate().length().max(m.y_axis.truncate().length()).max(m.z_axis.truncate().length());
             let rad = g.radius * sc;
@@ -4147,7 +4314,7 @@ impl MapEditor {
                 break;
             }
             let (mesh, m, sel) = &self.pickables[k];
-            let g = &r.meshes[mesh];
+            let g = &r.meshes[&**mesh];
             let inv = m.inverse();
             let (lo, ld) = (inv.transform_point3(o), inv.transform_vector3(d));
             let bvh = g.bvh.get_or_init(|| crate::bvh::Bvh::build(&g.cpu.vertices, &g.cpu.indices));
@@ -4166,10 +4333,10 @@ impl MapEditor {
         let r = self.renderer.as_ref()?;
         let mut out: Option<(Vec3, Vec3)> = None;
         for (mesh, m, s) in &self.pickables {
-            if !sel.contains(s) || mesh == VFX_PICK {
+            if !sel.contains(s) || &**mesh == VFX_PICK {
                 continue;
             }
-            if let Some(g) = r.meshes.get(mesh) {
+            if let Some(g) = r.meshes.get(&**mesh) {
                 let (lo, hi) = world_box(*m, g.lo, g.hi);
                 out = Some(out.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
             }
@@ -4189,14 +4356,14 @@ impl MapEditor {
         let centre = (lo + hi) * 0.5;
         let mut best: [Option<(f32, Vec3, Vec3)>; 3] = [None; 3]; // (shift, guide a, guide b)
         for (mesh, mm, s) in &self.pickables {
-            if skip.contains(s) || mesh == VFX_PICK {
+            if skip.contains(s) || &**mesh == VFX_PICK {
                 continue;
             }
             let at = mm.transform_point3(Vec3::ZERO);
             if (at - centre).with_y(0.0).length() > near {
                 continue;
             }
-            let Some(g) = r.meshes.get(mesh) else { continue };
+            let Some(g) = r.meshes.get(&**mesh) else { continue };
             let (olo, ohi) = world_box(*mm, g.lo, g.hi);
             for a in 0..3 {
                 if m.lock.mask()[a] == 0.0 && !matches!(m.lock, Lock::Free) || (a == 1 && matches!(m.lock, Lock::Free | Lock::Plane(1))) {
@@ -4240,11 +4407,11 @@ impl MapEditor {
         let mut out = Vec::new();
         for (mesh, m, s) in &self.pickables {
             // Effects and colliders are clicked through stand-in boxes: no outline.
-            if !self.sel.contains(s) || mesh == VFX_PICK {
+            if !self.sel.contains(s) || &**mesh == VFX_PICK {
                 continue;
             }
-            if let Some(g) = r.meshes.get(mesh) {
-                let (lo, hi) = aabb(&g.cpu.vertices);
+            if let Some(g) = r.meshes.get(&**mesh) {
+                let (lo, hi) = (g.lo, g.hi);
                 let col = if self.active == Some(*s) { [1.0, 0.85, 0.4, 0.95] } else { [1.0, 0.6, 0.2, 0.8] };
                 box_lines(&mut out, *m, lo, hi, col);
             }
@@ -4520,6 +4687,7 @@ impl MapEditor {
             } else {
                 if self.last_dab.take().is_some() {
                     self.minimap_stale = true; // a stroke ended: redraw the minimap
+                    self.dirty = true; // and stand the previewed tiles on the new ground
                 }
             }
             if !typing {
@@ -4550,7 +4718,7 @@ impl MapEditor {
                 self.grid_last = None;
             }
             let name = entity.rsplit(['/', '\\', ':']).next().unwrap_or(&entity).to_owned();
-            egui::Window::new("Grid")
+            egui::Window::new("Paint on a grid")
                 .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-12.0, 12.0))
                 .resizable(false)
                 .collapsible(false)
@@ -4569,7 +4737,7 @@ impl MapEditor {
             let mut place = !typing && ctx.input(|i| i.key_pressed(egui::Key::Enter));
             let n = crate::path::along(&self.path_pts, self.path_spacing).len();
             let name = entity.rsplit(['/', '\\', ':']).next().unwrap_or(&entity).to_owned();
-            egui::Window::new("Path")
+            egui::Window::new("Line of props")
                 .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-12.0, 12.0))
                 .resizable(false)
                 .collapsible(false)
@@ -4613,7 +4781,7 @@ impl MapEditor {
                 }
             }
             let name = entity.rsplit(['/', '\\', ':']).next().unwrap_or(&entity).to_owned();
-            egui::Window::new("Scatter")
+            egui::Window::new("Scatter props")
                 .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-12.0, 12.0))
                 .resizable(false)
                 .collapsible(false)
@@ -5300,6 +5468,30 @@ let lights_now = self.lights_near(self.camera.target);
         if self.show_minimap && self.tile.is_none() {
             self.draw_minimap(ui, rect, aspect);
         }
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("rsmm_view_rect"), rect));
+        // What can I do right now? Keycaps bottom-left, never wider than the room before the minimap.
+        {
+            let hint = self.viewport_hint();
+            let font = egui::FontId::proportional(12.5);
+            let limit = rect.left() + (rect.width() - 240.0).max(160.0);
+            let y = rect.bottom() - 14.0;
+            let mut x = rect.left() + 12.0;
+            for (key, what) in hint {
+                let kg = painter.layout_no_wrap(key.to_owned(), font.clone(), egui::Color32::WHITE);
+                let wg = painter.layout_no_wrap(what.to_owned(), font.clone(), egui::Color32::from_white_alpha(215));
+                let need = kg.size().x + 12.0 + 6.0 + wg.size().x + 16.0;
+                if x + need > limit {
+                    break;
+                }
+                let cap = egui::Rect::from_min_size(egui::pos2(x, y - 11.0), egui::vec2(kg.size().x + 12.0, 22.0));
+                painter.rect(cap, 5.0, egui::Color32::from_black_alpha(190), egui::Stroke::new(1.0, egui::Color32::from_white_alpha(70)), egui::StrokeKind::Inside);
+                painter.galley(cap.center() - kg.size() * 0.5, kg, egui::Color32::WHITE);
+                let tx = cap.right() + 6.0;
+                painter.rect_filled(egui::Rect::from_min_size(egui::pos2(tx - 4.0, y - 11.0), egui::vec2(wg.size().x + 8.0, 22.0)), 5.0, egui::Color32::from_black_alpha(120));
+                painter.galley(egui::pos2(tx, y - wg.size().y * 0.5), wg.clone(), egui::Color32::WHITE);
+                x = tx + wg.size().x + 16.0;
+            }
+        }
         // View label (top-left) like Blender.
         let view = format!("{} · {}", if self.camera.ortho { "Orthographic" } else { "Perspective" }, view_name(&self.camera));
         painter.text(rect.left_top() + egui::vec2(10.0, 8.0), egui::Align2::LEFT_TOP, view, egui::FontId::proportional(13.0), egui::Color32::from_white_alpha(210));
@@ -5522,6 +5714,8 @@ let lights_now = self.lights_near(self.camera.target);
             Some(Cmd::Lock)
         } else if alt && p(egui::Key::G) {
             Some(Cmd::ResetTransform)
+        } else if p(egui::Key::G) && ctx.input(|i| i.modifiers.shift) && !self.sel.is_empty() {
+            Some(Cmd::SelectSimilar)
         } else if p(egui::Key::G) && !self.sel.is_empty() {
             Some(Cmd::Grab)
         } else if p(egui::Key::R) && matches!(self.tool, Tool::Grid(_)) {
@@ -5693,6 +5887,7 @@ let lights_now = self.lights_near(self.camera.target);
                 item(ui, "All", "A", Cmd::SelectAll);
                 item(ui, "None", "Alt+A", Cmd::DeselectAll);
                 item(ui, "Invert", "Ctrl+I", Cmd::Invert);
+                item(ui, "All of the same kind", "Shift+G", Cmd::SelectSimilar);
             });
             ui.menu_button("Object", |ui| {
                 item(ui, "Move", "G", Cmd::Grab);
@@ -5700,9 +5895,12 @@ let lights_now = self.lights_near(self.camera.target);
                 item(ui, "Scale", "S", Cmd::Scale);
                 item(ui, "Reset transform", "Alt+G", Cmd::ResetTransform);
                 item(ui, "Drop to ground", "End", Cmd::DropToGround);
-                item(ui, "Array…", "", Cmd::Array);
-                item(ui, "Save as prefab…", "", Cmd::SavePrefab);
-                item(ui, "Update prefab from selection", "", Cmd::UpdatePrefab);
+                item(ui, "Turn 90°", "", Cmd::Turn90);
+                item(ui, "Mirror left-right", "", Cmd::MirrorX);
+                item(ui, "Mirror front-back", "", Cmd::MirrorZ);
+                item(ui, "Repeat in a row or grid…", "", Cmd::Array);
+                item(ui, "Save selection for reuse…", "", Cmd::SavePrefab);
+                item(ui, "Update the saved set from selection", "", Cmd::UpdatePrefab);
                 ui.menu_button("Align", |ui| {
                     for (label, _, c) in COMMANDS.iter().filter(|(_, _, c)| matches!(c, Cmd::Align(..))) {
                         if ui.button(label.trim_start_matches("Align ")).clicked() {
@@ -5739,11 +5937,18 @@ let lights_now = self.lights_near(self.camera.target);
                 item(ui, "Side", "3", Cmd::ViewSide);
                 item(ui, "Top", "7", Cmd::ViewTop);
                 item(ui, "Game camera", "0", Cmd::ViewGame);
-                item(ui, "Split view: Scene + top", "Ctrl+2", Cmd::ToggleSplit);
+                {
+                    let tid = egui::Id::new("rsmm_tech");
+                    let mut tech = ui.ctx().data(|d| d.get_temp::<bool>(tid)).unwrap_or(false);
+                    if ui.checkbox(&mut tech, "Show technical details in the status bar").changed() {
+                        ui.ctx().data_mut(|d| d.insert_temp(tid, tech));
+                    }
+                }
+                item(ui, "Split view: map + top-down", "Ctrl+2", Cmd::ToggleSplit);
                 item(ui, "Perspective / Orthographic", "5", Cmd::ToggleOrtho);
                 ui.separator();
                 ui.checkbox(&mut self.show_grid, "Grid");
-                ui.checkbox(&mut self.show_lights, "Prop lights").on_hover_text("Lanterns and point lights light the Scene (the 16 nearest; their colour is a guess)");
+                ui.checkbox(&mut self.show_lights, "Prop lights").on_hover_text("Lanterns and point lights light the map (the 16 nearest; their colour is a guess)");
                 ui.checkbox(&mut self.show_walk, "Walkability").on_hover_text("Blocked ground in red, every wall (orange) and walkable box (green)");
                 ui.checkbox(&mut self.snap, "Snap to grid");
                 ui.add(egui::Slider::new(&mut self.grid_size, 0.25..=16.0).logarithmic(true).text("move step m"));
@@ -5774,6 +5979,10 @@ let lights_now = self.lights_near(self.camera.target);
                 }
             });
             ui.menu_button("Help", |ui| {
+                if ui.button("Start here: what do you want to do?").clicked() {
+                    self.show_welcome = true;
+                    ui.close();
+                }
                 item(ui, "Keyboard shortcuts", "F1", Cmd::Shortcuts);
                 item(ui, "Command palette", "F3", Cmd::Palette);
                 ui.separator();
@@ -5800,59 +6009,6 @@ let lights_now = self.lights_near(self.camera.target);
                         }
                     }
                 }
-            }
-            ui.separator();
-            // Chapter + tools, right in the bar.
-            let cur = self
-                .chapter
-                .as_ref()
-                .and_then(|k| self.chapters.iter().find(|c| &c.key == k))
-                .map(|c| c.label.clone())
-                .unwrap_or_else(|| "Chapter…".into());
-            ui.label(egui::RichText::new(cur).strong());
-            if !self.mod_id.is_empty() {
-                ui.label(egui::RichText::new(format!("· {}{}", self.mod_id, if self.unsaved { " •" } else { "" })).weak());
-            } else if self.unsaved {
-                ui.label(egui::RichText::new("· unsaved").weak());
-            }
-            ui.separator();
-            for (mode, icon, tip) in [
-                (GizmoMode::Move, Icon::Move, "Move tool (W)"),
-                (GizmoMode::Rotate, Icon::Rotate, "Rotate tool (E)"),
-                (GizmoMode::Scale, Icon::Scale, "Scale tool (T)"),
-            ] {
-                if icons::button(ui, icon, self.gizmo == mode, tip).clicked() {
-                    self.gizmo = mode;
-                }
-            }
-            if icons::button(ui, Icon::Local, self.gizmo_local, if self.gizmo_local { "Local: move and rotate along the object's own axes (click for World)" } else { "World: move and rotate along the map's axes (click for Local)" }).clicked() {
-                self.gizmo_local = !self.gizmo_local;
-            }
-            ui.separator();
-            if icons::button(ui, Icon::Magnet, self.snap, "Snap to grid (hold Ctrl to invert)").clicked() {
-                self.snap = !self.snap;
-            }
-            if icons::button(ui, Icon::Surface, self.snap_surface, "Snap to surfaces: a dragged object lands on whatever is under the pointer").clicked() {
-                self.snap_surface = !self.snap_surface;
-            }
-            if icons::button(ui, Icon::Align, self.snap_objects, "Snap to objects: edges and centres line up with nearby objects (blue guides)").clicked() {
-                self.snap_objects = !self.snap_objects;
-            }
-            if icons::button(ui, Icon::Ruler, self.tool == Tool::Measure, "Measure: click two points (Esc ends)").clicked() {
-                if self.tool == Tool::Measure {
-                    self.tool = Tool::Select;
-                    self.measure = None;
-                } else {
-                    self.tool = Tool::Measure;
-                    self.measure = None;
-                    self.status = "Measure: click a first point".into();
-                }
-            }
-            if icons::button(ui, Icon::Grid, self.show_grid, "Grid").clicked() {
-                self.show_grid = !self.show_grid;
-            }
-            if icons::button(ui, Icon::Sun, self.show_env, "Environment: light & fog").clicked() {
-                self.show_env = !self.show_env;
             }
         });
         if let Some((k, h)) = open_blank {
@@ -5882,24 +6038,157 @@ let lights_now = self.lights_near(self.camera.target);
         }
     }
 
+    /// Modes, as big labelled buttons: what you want to do, not a tab name.
+    fn ui_rail(&mut self, ui: &mut egui::Ui) {
+        let n = self.edits.count();
+        let mut modes = vec![(LeftTab::Inspector, Icon::Move, "Select")];
+        if self.tile.is_none() {
+            modes.push((LeftTab::Terrain, Icon::Brush, "Terrain"));
+            modes.push((LeftTab::Spots, Icon::Grid, "Layout"));
+            modes.push((LeftTab::Pois, Icon::Folder, "Tiles"));
+        }
+        modes.push((LeftTab::Changes, Icon::Undo, "Changes"));
+        ui.spacing_mut().item_spacing.y = 4.0;
+        for (tab, icon, label) in modes {
+            let on = self.left_tab == tab;
+            let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 62.0), egui::Sense::click());
+            let accent = ui.visuals().selection.bg_fill;
+            if on {
+                ui.painter().rect_filled(r, 8.0, accent.gamma_multiply(0.2));
+                ui.painter().rect_filled(egui::Rect::from_min_size(r.left_top() + egui::vec2(0.0, 12.0), egui::vec2(3.0, r.height() - 24.0)), 2.0, accent);
+            } else if resp.hovered() {
+                ui.painter().rect_filled(r, 8.0, ui.visuals().widgets.hovered.weak_bg_fill);
+            }
+            let col = if on { accent } else if resp.hovered() { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
+            icons::paint(ui.painter(), egui::Rect::from_center_size(r.center_top() + egui::vec2(0.0, 22.0), egui::vec2(24.0, 24.0)), icon, col);
+            ui.painter().text(r.center_bottom() - egui::vec2(0.0, 11.0), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(12.5), col);
+            if tab == LeftTab::Changes && n > 0 {
+                let c = r.center_top() + egui::vec2(16.0, 12.0);
+                ui.painter().circle_filled(c, 8.0, accent);
+                ui.painter().text(c, egui::Align2::CENTER_CENTER, n.min(99).to_string(), egui::FontId::proportional(10.0), egui::Color32::BLACK);
+            }
+            if resp.on_hover_text(match tab {
+                LeftTab::Inspector => "Select and edit objects",
+                LeftTab::Terrain => "Sculpt and paint the ground",
+                LeftTab::Spots => "Where tiles can appear in a run",
+                LeftTab::Pois => "The tiles a run is built from",
+                LeftTab::Changes => "Everything changed, with undo",
+            }).clicked() {
+                self.left_tab = tab;
+                if tab == LeftTab::Terrain {
+                    self.tool = Tool::Brush;
+                }
+            }
+        }
+    }
+
+    /// Second bar: what is open on the left, then the tools in groups.
+    fn ui_toolbar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            // The object list is the first thing a small window gives up; this brings it back.
+            let hid = egui::Id::new("rsmm_hier_open");
+            let narrow = ui.ctx().content_rect().width() < 1100.0;
+            let open = ui.ctx().data(|d| d.get_temp::<bool>(hid)).unwrap_or(!narrow);
+            if icons::tool(ui, Icon::Folder, "List", open, "Show or hide the list of map objects").clicked() {
+                ui.ctx().data_mut(|d| d.insert_temp(hid, !open));
+            }
+            crate::theme::group_gap(ui);
+            let cur = self
+                .chapter
+                .as_ref()
+                .and_then(|k| self.chapters.iter().find(|c| &c.key == k))
+                .map(|c| c.label.clone())
+                .unwrap_or_else(|| "Chapter…".into());
+            let cur = if cur.chars().count() > 16 { format!("{}…", cur.chars().take(15).collect::<String>()) } else { cur };
+            ui.label(egui::RichText::new(cur).strong());
+            crate::theme::group_gap(ui);
+            for (mode, icon, name, tip) in [
+                (GizmoMode::Move, Icon::Move, "Move", "Move: drag the arrows (W)"),
+                (GizmoMode::Rotate, Icon::Rotate, "Rotate", "Rotate: drag the rings (E)"),
+                (GizmoMode::Scale, Icon::Scale, "Scale", "Scale: drag the handles (T)"),
+            ] {
+                if icons::tool(ui, icon, name, self.gizmo == mode, tip).clicked() {
+                    self.gizmo = mode;
+                }
+            }
+            if icons::tool(ui, Icon::Local, if self.gizmo_local { "Local axes" } else { "World axes" }, self.gizmo_local, if self.gizmo_local { "Local: move and rotate along the object's own axes (click for World)" } else { "World: move and rotate along the map's axes (click for Local)" }).clicked() {
+                self.gizmo_local = !self.gizmo_local;
+            }
+            crate::theme::group_gap(ui);
+            if icons::tool(ui, Icon::Magnet, "Grid snap", self.snap, "Snap to grid (hold Ctrl to invert)").clicked() {
+                self.snap = !self.snap;
+            }
+            if icons::tool(ui, Icon::Surface, "Snap surface", self.snap_surface, "Snap to surfaces: a dragged object lands on whatever is under the pointer").clicked() {
+                self.snap_surface = !self.snap_surface;
+            }
+            if icons::tool(ui, Icon::Align, "Snap objects", self.snap_objects, "Snap to objects: edges and centres line up with nearby objects (blue guides)").clicked() {
+                self.snap_objects = !self.snap_objects;
+            }
+            if icons::tool(ui, Icon::Ruler, "Measure", self.tool == Tool::Measure, "Measure: click two points (Esc ends)").clicked() {
+                if self.tool == Tool::Measure {
+                    self.tool = Tool::Select;
+                    self.measure = None;
+                } else {
+                    self.tool = Tool::Measure;
+                    self.measure = None;
+                    self.status = "Measure: click a first point".into();
+                }
+            }
+            if icons::tool(ui, Icon::Grid, "Grid", self.show_grid, "Show the grid").clicked() {
+                self.show_grid = !self.show_grid;
+            }
+            if icons::tool(ui, Icon::Sun, "Light", self.show_env, "Environment: light & fog").clicked() {
+                self.show_env = !self.show_env;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let busy = self.pending.is_some();
+                let can_play = !busy && !self.playing && self.tile.is_none();
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if ui.add_enabled_ui(can_play, |ui| crate::theme::wide_button(ui, 96.0, "Play", false)).inner.on_hover_text("F5: save, apply this mod and start Ravenswatch").clicked() {
+                    self.run(&ui.ctx().clone(), Cmd::Play);
+                }
+                let label = if self.unsaved { "Save  ●" } else { "Save" };
+                if ui.add_enabled_ui(!busy, |ui| crate::theme::wide_button(ui, 96.0, label, true)).inner.on_hover_text(if self.mod_id.is_empty() { "Not saved yet: opens Save As" } else { "Ctrl+S" }).clicked() {
+                    self.run(&ui.ctx().clone(), Cmd::Save);
+                }
+                if ui.add_enabled_ui(!busy, |ui| crate::theme::wide_button(ui, 64.0, "Check", false)).inner.on_hover_text("Build it and list what would change, without saving").clicked() {
+                    self.submit(Pending::Check);
+                }
+                if busy {
+                    ui.spinner();
+                }
+                if ui.ctx().content_rect().width() >= 1500.0 {
+                    let name = if self.mod_id.is_empty() { "not saved yet".to_owned() } else { format!("mods/{}", self.mod_id) };
+                    let name = if name.chars().count() > 24 { format!("{}…", name.chars().take(23).collect::<String>()) } else { name };
+                    ui.label(egui::RichText::new(name).small().weak());
+                }
+            });
+        });
+    }
+
     fn ui_tabs(&mut self, ui: &mut egui::Ui) {
         let mut go = None;
         let mut close = None;
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
             for (i, t) in self.tabs.iter().enumerate() {
                 let on = i == self.active_tab;
                 let dirty = if on { self.unsaved } else { t.parked.as_ref().is_some_and(|p| p.unsaved) };
-                let label = format!("{}{}{}", if t.tile.is_some() { "Tile: " } else { "" }, t.title, if dirty { " •" } else { "" });
+                let kind = if i == 0 { "Map" } else if t.title.starts_with("Custom room: ") { "Custom room" } else { "Tile" };
+                let name = t.title.trim_start_matches("Custom room: ");
+                let label = format!("{kind} · {name}{}", if dirty { " •" } else { "" });
                 egui::Frame::new()
-                    .fill(if on { ui.visuals().selection.bg_fill.gamma_multiply(0.5) } else { ui.visuals().faint_bg_color })
-                    .corner_radius(4.0)
-                    .inner_margin(egui::Margin::symmetric(8, 3))
+                    .fill(if on { ui.visuals().selection.bg_fill.gamma_multiply(0.22) } else { egui::Color32::TRANSPARENT })
+                    .stroke(egui::Stroke::new(1.0, if on { ui.visuals().selection.bg_fill.gamma_multiply(0.6) } else { ui.visuals().widgets.noninteractive.bg_stroke.color }))
+                    .corner_radius(6.0)
+                    .inner_margin(egui::Margin::symmetric(10, 3))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            if ui.add(egui::Label::new(egui::RichText::new(label).strong()).sense(egui::Sense::click())).clicked() {
+                            if ui.add(egui::Label::new(egui::RichText::new(label).strong().color(if on { ui.visuals().strong_text_color() } else { ui.visuals().weak_text_color() })).sense(egui::Sense::click())).clicked() {
                                 go = Some(i);
                             }
-                            if i > 0 && ui.small_button("x").on_hover_text("Close tab").clicked() {
+                            if i > 0 && ui.add(egui::Button::new("×").frame(false)).on_hover_text("Close this tab and go back").clicked() {
                                 close = Some((i, dirty));
                             }
                         });
@@ -5920,12 +6209,12 @@ let lights_now = self.lights_near(self.camera.target);
     fn ui_hierarchy(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.menu_button(egui::RichText::new(" + ").strong(), |ui| self.ui_create_menu(ui)).response.on_hover_text("Create");
-            ui.label(egui::RichText::new("Hierarchy").strong());
+            crate::theme::title(ui, "Map objects");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("Collapse").on_hover_text("Close every section").clicked() {
+                if ui.add(egui::Button::new(egui::RichText::new("Collapse").small()).frame(false)).on_hover_text("Close every section").clicked() {
                     self.tree_open = Some(false);
                 }
-                if ui.small_button("Expand").on_hover_text("Open the top sections").clicked() {
+                if ui.add(egui::Button::new(egui::RichText::new("Expand").small()).frame(false)).on_hover_text("Open the top sections").clicked() {
                     self.tree_open = Some(true);
                 }
             });
@@ -5933,7 +6222,7 @@ let lights_now = self.lights_near(self.camera.target);
         if !self.sel.is_empty() {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(format!("{} selected", self.sel.len())).small().strong());
-                if ui.small_button("Clear").on_hover_text("Deselect all (Esc)").clicked() {
+                if ui.add(egui::Button::new(egui::RichText::new("Clear").small()).frame(false)).on_hover_text("Deselect all (Esc)").clicked() {
                     self.select_only([]);
                 }
             });
@@ -5945,18 +6234,20 @@ let lights_now = self.lights_near(self.camera.target);
     /// The Inspector side: the selection's properties, and the tool windows
     /// docked beside it as tabs.
     fn ui_inspector_side(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::horizontal().id_salt("inspector_tabs").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            ui.selectable_value(&mut self.left_tab, LeftTab::Inspector, "Inspector");
-            if self.tile.is_none() {
-                ui.selectable_value(&mut self.left_tab, LeftTab::Terrain, "Terrain");
-                ui.selectable_value(&mut self.left_tab, LeftTab::Spots, "Spots");
-                ui.selectable_value(&mut self.left_tab, LeftTab::Pois, "Tiles");
-            }
-            let n = self.edits.count();
-            ui.selectable_value(&mut self.left_tab, LeftTab::Changes, if n > 0 { format!("Changes ({n})") } else { "Changes".into() });
-        }));
-        ui.separator();
+        let (name, help) = match self.left_tab {
+            LeftTab::Inspector => ("Select & edit", "Click things on the map."),
+            LeftTab::Terrain => ("Terrain", "Shape and paint the ground."),
+            LeftTab::Spots => ("Layout", "Where rooms can appear."),
+            LeftTab::Pois => ("Tiles", "The rooms a run is built from."),
+            LeftTab::Changes => ("Changes", "Everything you changed."),
+        };
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new(name).heading().strong());
+        ui.label(egui::RichText::new(help).weak());
+        ui.add_space(6.0);
+        if self.result.is_some() {
+            egui::Panel::bottom("save_footer").frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 0, right: 0, top: 6, bottom: 4 })).show_separator_line(false).show(ui, |ui| self.ui_save_panel(ui));
+        }
         if self.tile.is_some() && matches!(self.left_tab, LeftTab::Spots | LeftTab::Terrain | LeftTab::Pois) {
             self.left_tab = LeftTab::Inspector;
         }
@@ -5967,7 +6258,7 @@ let lights_now = self.lights_near(self.camera.target);
         match self.left_tab {
             LeftTab::Inspector => self.ui_inspector_tab(ui),
             LeftTab::Spots => self.ui_spots(ui),
-            LeftTab::Pois => self.ui_pois(ui),
+            LeftTab::Pois => self.ui_pois_side(ui),
             LeftTab::Terrain => {
                 egui::ScrollArea::vertical().id_salt("terrain").show(ui, |ui| self.ui_terrain(ui));
             }
@@ -5978,10 +6269,14 @@ let lights_now = self.lights_near(self.camera.target);
     /// Unity's Project + Console, docked at the bottom.
     fn ui_bottom(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.bottom_tab, BottomTab::Project, "Project");
             let errs = self.failed_assets.len();
-            ui.selectable_value(&mut self.bottom_tab, BottomTab::Console, if errs > 0 { format!("Console ({errs})") } else { "Console".into() });
-            ui.selectable_value(&mut self.bottom_tab, BottomTab::History, "History");
+            let items = [
+                (BottomTab::Project, "Library".to_owned()),
+                (BottomTab::Console, if errs > 0 { format!("Console ({errs})") } else { "Console".into() }),
+                (BottomTab::History, "History".to_owned()),
+            ];
+            ui.spacing_mut().item_spacing.x = 14.0;
+            crate::theme::tabs(ui, &mut self.bottom_tab, &items);
         });
         ui.separator();
         match self.bottom_tab {
@@ -6038,10 +6333,10 @@ let lights_now = self.lights_near(self.camera.target);
             self.pick_files(ui.ctx());
             ui.close();
         }
-        if ui.button("Prop…").on_hover_text("Pick one in the Project panel, then click the ground, or drag it into the scene").clicked() {
+        if ui.button("Prop…").on_hover_text("Pick one in the Library, then click the ground, or drag it onto the map").clicked() {
             self.show_bottom = true;
             self.bottom_tab = BottomTab::Project;
-            self.status = "Project panel: click a prop then the ground, or drag it into the scene".into();
+            self.status = "Library: click a prop then the ground, or drag it onto the map".into();
             ui.close();
         }
         // Enemy camps the chapter already preloads: a camp stands its monsters
@@ -6095,29 +6390,29 @@ let lights_now = self.lights_near(self.camera.target);
         let ok = self.needs_map() && self.tile.is_none() && self.terrain.is_some();
         let prefabs = session::list_prefabs();
         ui.add_enabled_ui(!prefabs.is_empty(), |ui| {
-            ui.menu_button("Prefab", |ui| {
+            ui.menu_button("Saved sets", |ui| {
                 let mut drop = None;
                 for n in &prefabs {
                     ui.horizontal(|ui| {
                         if ui.button(n.replace('_', " ")).on_hover_text("Click, then click the ground (Esc to stop)").clicked() {
                             self.tool = Tool::Place(format!("{PREFAB}{n}"));
-                            self.status = format!("Click the ground to place prefab {n}");
+                            self.status = format!("Click the ground to place {n}");
                             ui.close();
                         }
-                        if icons::button(ui, Icon::Trash, false, "Delete this prefab").clicked() {
+                        if icons::button(ui, Icon::Trash, false, "Delete this saved set").clicked() {
                             drop = Some(n.clone());
                         }
                     });
                 }
                 if let Some(n) = drop {
                     session::delete_prefab(&n);
-                    self.status = format!("Deleted prefab {n}");
+                    self.status = format!("Deleted {n}");
                 }
             });
         })
         .response
-        .on_disabled_hover_text("No prefabs yet: select objects, then Object > Save as prefab…");
-        if ui.add_enabled(self.sel.iter().any(|s| !matches!(s, Sel::Spot(_))), egui::Button::new("Save selection as prefab…")).clicked() {
+        .on_disabled_hover_text("Nothing saved yet: select objects, then Object > Save selection for reuse…");
+        if ui.add_enabled(self.sel.iter().any(|s| !matches!(s, Sel::Spot(_))), egui::Button::new("Save selection for reuse…")).clicked() {
             self.prefab_name = Some(String::new());
             ui.close();
         }
@@ -6128,7 +6423,7 @@ let lights_now = self.lights_near(self.camera.target);
         ui.separator();
         if self.tile.is_none() {
             if let Some(r) = self.recipe.clone() {
-                ui.menu_button("Tile spot", |ui| {
+                ui.menu_button("Room spot", |ui| {
                     for g in &r.groups {
                         if ui.button(format!("{g} spot")).clicked() {
                             self.tool = Tool::AddSpot(g.clone());
@@ -6628,8 +6923,8 @@ let lights_now = self.lights_near(self.camera.target);
         let mut open = true;
         let mut save = false;
         let Some(name) = self.prefab_name.as_mut() else { return };
-        egui::Window::new("Save as prefab").open(&mut open).resizable(false).collapsible(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-            ui.label(egui::RichText::new("The selection, reusable on any map: Create > Prefab.").small().weak());
+        egui::Window::new("Save selection for reuse").open(&mut open).resizable(false).collapsible(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            ui.label(egui::RichText::new("The selection, reusable on any map: Create > Saved sets.").small().weak());
             let r = ui.add(egui::TextEdit::singleline(name).hint_text("Market stall"));
             r.request_focus();
             save = (ui.button("Save").clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))) && !name.trim().is_empty();
@@ -6639,8 +6934,8 @@ let lights_now = self.lights_near(self.camera.target);
             let doc = self.prefab_doc();
             let n = doc["items"].as_array().map_or(0, Vec::len);
             self.status = match session::save_prefab(&name, &doc) {
-                Ok(()) => format!("Saved prefab {} ({n} objects): Create > Prefab", session::prefab_slug(&name)),
-                Err(e) => format!("Prefab not saved: {e}"),
+                Ok(()) => format!("Saved {} ({n} objects): Create > Saved sets", session::prefab_slug(&name)),
+                Err(e) => format!("Not saved: {e}"),
             };
         } else if !open {
             self.prefab_name = None;
@@ -6659,7 +6954,7 @@ let lights_now = self.lights_near(self.camera.target);
     fn place_prefab_doc(&mut self, ctx: &egui::Context, name: &str, doc: &Value, level: &str, at: Vec3) -> usize {
         let (items, skipped) = self.prefab_items(name, doc, level);
         let n = self.paste_items(ctx, items, at);
-        self.status = format!("Placed prefab {name}: {n} objects{}", if skipped > 0 { format!(" ({skipped} models of another mod skipped)") } else { String::new() });
+        self.status = format!("Placed {name}: {n} objects{}", if skipped > 0 { format!(" ({skipped} models of another mod skipped)") } else { String::new() });
         n
     }
 
@@ -6673,13 +6968,13 @@ let lights_now = self.lights_near(self.camera.target);
             _ => None,
         });
         let Some(link) = link else {
-            self.status = "Select objects placed from a prefab (Create > Prefab) first".into();
+            self.status = "Select objects placed from a saved set (Create > Saved sets) first".into();
             return None;
         };
         let doc = self.prefab_doc();
         if save {
             if let Err(e) = session::save_prefab(&link.name, &doc) {
-                self.status = format!("Prefab not saved: {e}");
+                self.status = format!("Not saved: {e}");
                 return None;
             }
         }
@@ -6724,7 +7019,7 @@ let lights_now = self.lights_near(self.camera.target);
         }
         self.prune_selection();
         self.touched();
-        self.status = format!("Prefab {} updated: {} other placement(s) rebuilt", link.name, others.len());
+        self.status = format!("{} updated: {} other placement(s) rebuilt", link.name, others.len());
         Some(others.len())
     }
 
@@ -6825,7 +7120,7 @@ let lights_now = self.lights_near(self.camera.target);
             }
         }
         let n = self.paste_items(ctx, all, at);
-        self.status = format!("Array: {n} copies");
+        self.status = format!("Repeated: {n} copies");
     }
 
     /// Play in game, after a save: enable this mod and `rsmm run` (which
@@ -7145,7 +7440,8 @@ let lights_now = self.lights_near(self.camera.target);
         ui.horizontal(|ui| {
             let clear = !self.tree_filter.is_empty();
             let w = ui.available_width() - if clear { 24.0 } else { 0.0 };
-            ui.add(egui::TextEdit::singleline(&mut self.tree_filter).hint_text("Search objects…").desired_width(w));
+            let hint = format!("Search {} objects…", self.scenery.as_ref().map_or(0, |s| s.obj_xf.len()));
+            ui.add(egui::TextEdit::singleline(&mut self.tree_filter).hint_text(hint).desired_width(w));
             if clear && ui.small_button("×").on_hover_text("Clear the search").clicked() {
                 self.tree_filter.clear();
             }
@@ -7271,7 +7567,7 @@ let lights_now = self.lights_near(self.camera.target);
                 }
                 if !by_group.is_empty() {
                     let all: Vec<Sel> = by_group.values().flatten().map(|(s, _)| *s).collect();
-                    egui::CollapsingHeader::new(egui::RichText::new(format!("Tile spots  ({})", all.len())).strong()).id_salt("spots").open(self.tree_open).show(ui, |ui| {
+                    egui::CollapsingHeader::new(egui::RichText::new(format!("Room spots  ({})", all.len())).strong()).id_salt("spots").open(self.tree_open).show(ui, |ui| {
                         for (g, list) in &by_group {
                             let members: Vec<Sel> = list.iter().map(|(s, _)| *s).collect();
                             egui::CollapsingHeader::new(format!("{g}  ({})", list.len())).id_salt(("spotg", g)).open(self.tree_open.filter(|o| !o)).show(ui, |ui| {
@@ -7391,76 +7687,117 @@ let lights_now = self.lights_near(self.camera.target);
     fn ui_spots(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let Some(r) = self.recipe.clone() else {
-            ui.label("Loading the generation recipe…");
+            ui.label("Loading…");
             return;
         };
-        ui.label(egui::RichText::new("Spots are where a run can place a tile (a POI). Clicks pick spots first while this tab is open.").small().weak());
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.show_spots, "Show spots");
-            if ui.checkbox(&mut self.show_tiles, "Show tiles").changed() {
-                self.dirty = true;
-            }
-        });
-        if r.scenarios.len() > 1 {
-            egui::ComboBox::from_label("Scenario").selected_text(r.scenarios.get(self.scen).cloned().unwrap_or_default()).show_ui(ui, |ui| {
-                for (i, sc) in r.scenarios.iter().enumerate() {
-                    ui.selectable_value(&mut self.scen, i, sc);
+        // 1. What the map shows.
+        crate::theme::section(ui, "Show on the map", |ui| {
+            ui.horizontal(|ui| {
+                crate::theme::chip(ui, &mut self.show_spots, true, "Spots").on_hover_text("The squares where a room can go");
+                if crate::theme::chip(ui, &mut self.show_tiles, true, "Rooms").on_hover_text("The rooms a test run placed").changed() || ui.input(|i| i.pointer.any_released()) {
+                    self.dirty = true;
                 }
             });
-        }
-        ui.horizontal(|ui| {
-            if ui.button(if self.layout.is_empty() { "Preview a run" } else { "Roll again" }).on_hover_text("Fill the spots with tiles roughly the way a run would").clicked() {
-                self.roll(&ctx);
-            }
-            if !self.layout.is_empty() && ui.button("Clear").clicked() {
-                self.layout.clear();
-                self.dirty = true;
-            }
         });
-        ui.separator();
-        ui.label(egui::RichText::new("Add a spot").strong());
-        ui.horizontal_wrapped(|ui| {
-            for g in &r.groups {
-                let on = self.tool == Tool::AddSpot(g.clone());
-                if ui.selectable_label(on, g).on_hover_text("Click the ground to place (Esc to stop)").clicked() {
-                    self.tool = if on { Tool::Select } else { Tool::AddSpot(g.clone()) };
+
+        // 2. Add a spot.
+        crate::theme::section(ui, "Add a spot", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for g in &r.groups {
+                    let on = self.tool == Tool::AddSpot(g.clone());
+                    if size_chip(ui, g, on, "Pick a size, then click the map. Esc stops.").clicked() {
+                        self.tool = if on { Tool::Select } else { Tool::AddSpot(g.clone()) };
+                    }
                 }
+            });
+            if matches!(self.tool, Tool::AddSpot(_)) {
+                ui.label(egui::RichText::new("Now click the map.").color(self.accent32()));
             }
         });
-        ui.separator();
-        ui.label(egui::RichText::new("Tile kinds per run").strong());
-        ui.label(egui::RichText::new("Click a name to light up the spots it can use (green fits, amber allowed but wrong size).").small().weak());
+
+        // 3. Try it.
+        crate::theme::section(ui, "Try a run", |ui| {
+            if r.scenarios.len() > 1 {
+                ui.horizontal_wrapped(|ui| {
+                    for (i, sc) in r.scenarios.iter().enumerate() {
+                        crate::theme::chip(ui, &mut self.scen, i, sc);
+                    }
+                });
+            }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let first = self.layout.is_empty();
+                if crate::theme::wide_button(ui, if first { ui.available_width() } else { 110.0 }, if first { "Preview a run" } else { "Roll again" }, true).on_hover_text("Fill the spots with rooms the way a run would").clicked() {
+                    self.roll(&ctx);
+                }
+                if !first && crate::theme::wide_button(ui, 70.0, "Clear", false).clicked() {
+                    self.layout.clear();
+                    self.dirty = true;
+                }
+            });
+        });
+
+        // 4. The room rules are a table: they get their own window.
+        crate::theme::section(ui, "What a run gets", |ui| {
+            let n = self.kinds_now().len();
+            ui.label(format!("{n} kinds of room"));
+            if crate::theme::wide_button(ui, ui.available_width(), "Edit room rules…", false).on_hover_text("How many of each room, how far apart, which spot sizes").clicked() {
+                ctx.data_mut(|d| d.insert_temp(egui::Id::new("rsmm_rules"), true));
+            }
+            if let Some(k) = self.kind_focus.clone() {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(format!("Showing spots for {}", k.replace('_', " "))).small().color(self.accent32()));
+                    if ui.add(egui::Button::new(egui::RichText::new("stop").small()).frame(false)).clicked() {
+                        self.kind_focus = None;
+                    }
+                });
+            }
+        });
+    }
+
+    /// Room rules as a table: one row per kind, wide enough to read.
+    fn ui_room_rules(&mut self, ctx: &egui::Context) {
+        let id = egui::Id::new("rsmm_rules");
+        if !ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false) {
+            return;
+        }
+        let Some(r) = self.recipe.clone() else { return };
+        let mut open = true;
         let mut changes: Vec<(String, KindVals)> = Vec::new();
-        egui::ScrollArea::vertical().id_salt("kinds").max_height(ui.available_height() * 0.55).show(ui, |ui| {
-            for (k, v) in self.kinds_now() {
-                let focus = self.kind_focus.as_deref() == Some(&k.name);
-                egui::CollapsingHeader::new(egui::RichText::new(format!("{}  ×{}", k.name.replace('_', " "), v.count)).strong())
-                    .id_salt(("kind", &k.name))
-                    .show(ui, |ui| {
+        egui::Window::new("Room rules").open(&mut open).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).default_size([860.0, 560.0]).show(ctx, |ui| {
+            ui.label(egui::RichText::new("Per run = how many a run gets. Apart = the least distance between two.").weak());
+            ui.add_space(6.0);
+            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                egui::Grid::new("rules").num_columns(5).spacing([16.0, 10.0]).striped(true).show(ui, |ui| {
+                    for h in ["Room", "Per run", "Apart", "Fits these spot sizes", ""] {
+                        ui.label(egui::RichText::new(h).small().strong().weak());
+                    }
+                    ui.end_row();
+                    for (k, v) in self.kinds_now() {
+                        let focus = self.kind_focus.as_deref() == Some(&k.name);
                         let mut nv = v.clone();
-                        if ui.selectable_label(focus, "Show where it can go").clicked() {
-                            self.kind_focus = if focus { None } else { Some(k.name.clone()) };
-                        }
+                        ui.label(egui::RichText::new(k.name.replace('_', " ")).strong());
+                        ui.add(egui::DragValue::new(&mut nv.count).range(0..=200).prefix("× "));
+                        ui.add(egui::DragValue::new(&mut nv.min_distance).range(0.0..=500.0).suffix(" m"));
                         ui.horizontal(|ui| {
-                            ui.label("Per run");
-                            ui.add(egui::DragValue::new(&mut nv.count).range(0..=200));
-                            ui.label("Spacing");
-                            ui.add(egui::DragValue::new(&mut nv.min_distance).range(0.0..=500.0).suffix(" m"));
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label("Fits");
+                            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
                             for g in &r.groups {
-                                let mut on = nv.footprints.get(g).copied().unwrap_or(false);
-                                if ui.checkbox(&mut on, g).changed() {
-                                    nv.footprints.insert(g.clone(), on);
+                                let on = nv.footprints.get(g).copied().unwrap_or(false);
+                                if size_chip(ui, g, on, "Click to allow or forbid this size").clicked() {
+                                    nv.footprints.insert(g.clone(), !on);
                                 }
                             }
                         });
+                        if crate::theme::chip(ui, &mut focus.clone(), true, "Show on map").clicked() {
+                            self.kind_focus = if focus { None } else { Some(k.name.clone()) };
+                        }
+                        ui.end_row();
                         if nv != v {
                             changes.push((k.name.clone(), nv));
                         }
-                    });
-            }
+                    }
+                });
+            });
         });
         for (name, nv) in changes {
             let shipped = r.kinds.iter().find(|k| k.name == name).map(|k| k.vals.clone());
@@ -7472,24 +7809,90 @@ let lights_now = self.lights_near(self.camera.target);
                 }
             });
         }
-        ui.label(egui::RichText::new("The tiles themselves are in the POIs tab.").small().weak());
+        if !open {
+            ctx.data_mut(|d| d.insert_temp(id, false));
+        }
     }
 
-    /// The tile pool as an overview: cards grouped by what the tile is,
-    /// filterable by name and footprint; Open edits a tile in its own tab.
-    fn ui_pois(&mut self, ui: &mut egui::Ui) {
-        let ctx = ui.ctx().clone();
-        if self.pool.is_empty() {
-            ui.label("Loading the tile pool…");
+    /// What the mouse and keys do right now, as (key, action) pairs.
+    fn viewport_hint(&self) -> Vec<(&'static str, &'static str)> {
+        if self.modal.is_some() {
+            return vec![("Mouse", "change"), ("Click", "confirm"), ("Esc", "cancel"), ("0-9", "exact value")];
+        }
+        match &self.tool {
+            Tool::Brush => vec![("Drag", "paint"), ("Ctrl", "opposite"), ("Shift", "smooth"), ("[ ]", "size")],
+            Tool::Measure => vec![("Click", "two points"), ("Esc", "stop")],
+            Tool::Place(_) => vec![("Click", "place"), ("Esc", "stop")],
+            Tool::AddSpot(_) => vec![("Click", "place spot"), ("Esc", "stop")],
+            Tool::Scatter(_) => vec![("Drag", "scatter"), ("Ctrl", "remove"), ("Esc", "stop")],
+            Tool::Path(_) => vec![("Click", "add point"), ("Enter", "fill"), ("Esc", "stop")],
+            Tool::Grid(_) => vec![("Click", "paint"), ("Ctrl", "erase"), ("R", "turn")],
+            Tool::Select if self.sel.is_empty() => vec![("Click", "select"), ("Drag", "box select"), ("Right-drag", "look"), ("Scroll", "zoom")],
+            Tool::Select => vec![("Arrows", "move"), ("W E T", "tool"), ("Del", "remove"), ("Ctrl+Z", "undo")],
+        }
+    }
+
+    /// The start screen: four plain choices, each lands in the right mode.
+    fn ui_welcome(&mut self, ctx: &egui::Context) {
+        if !self.show_welcome || (self.headless() && std::env::var_os("RSMM_SHOW_WELCOME").is_none()) {
             return;
         }
-        // A tile of your own: an emptied copy of the most common tile of a
-        // size and kind (the kind decides where the run spawns it).
+        self.welcomed = true;
+        let mut open = true;
+        let mut go: Option<u8> = None;
+        egui::Window::new("What do you want to do?").open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).default_width(560.0).show(ctx, |ui| {
+            ui.label(egui::RichText::new("You can switch any time with the buttons on the left.").weak());
+            ui.add_space(8.0);
+            let w = (ui.available_width() - 10.0) / 2.0;
+            let choices = [
+                ("Move, add or remove things", "Trees, rocks, props."),
+                ("Reshape the ground", "Hills, grass, roads, water."),
+                ("Change where rooms appear", "Where camps and bosses show up."),
+                ("Build a new room or camp", "Your own room or camp."),
+            ];
+            egui::Grid::new("welcome_grid").num_columns(2).spacing([10.0, 10.0]).show(ui, |ui| {
+                for (i, (h, b)) in choices.iter().enumerate() {
+                    if crate::theme::choice(ui, w, h, b).clicked() {
+                        go = Some(i as u8);
+                    }
+                    if i % 2 == 1 {
+                        ui.end_row();
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new("Nothing changes in your game until you press Save.").small().weak());
+        });
+        if let Some(i) = go {
+            match i {
+                0 => self.left_tab = LeftTab::Inspector,
+                1 => {
+                    self.left_tab = LeftTab::Terrain;
+                    self.tool = Tool::Brush;
+                }
+                2 => self.left_tab = LeftTab::Spots,
+                _ => {
+                    self.left_tab = LeftTab::Pois;
+                    ctx.data_mut(|d| d.insert_temp(egui::Id::new("rsmm_new_tile"), true));
+                }
+            }
+            open = false;
+        }
+        if !open {
+            self.show_welcome = false;
+        }
+    }
+
+    /// The new-tile dialog: size, purpose, start point, then Create.
+    fn ui_new_tile(&mut self, ctx: &egui::Context) {
+        let id = egui::Id::new("rsmm_new_tile");
+        if self.pool.is_empty() || !ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false) {
+            return;
+        }
+        let mut open = true;
         let mut fresh: Option<(String, Option<(Vec<String>, f32)>)> = None;
-        egui::Frame::group(ui.style()).fill(ui.visuals().selection.bg_fill.gamma_multiply(0.15)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new("New tile").strong());
-            let mut sizes: Vec<i64> = self.pool.iter().map(|t| t.width).collect();
+        egui::Window::new("New tile").open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).default_width(440.0).show(ctx, |ui| {
+            let mut sizes: Vec<i64> = self.pool.iter().map(|t| t.width).filter(|w| *w > 0).collect();
             sizes.sort_unstable();
             sizes.dedup();
             let w = *self.new_tile_size.get_or_insert(sizes.first().copied().unwrap_or(40));
@@ -7503,44 +7906,108 @@ let lights_now = self.lights_near(self.camera.target);
                 }
             }
             if !kinds.contains_key(&self.new_tile_kind) {
-                self.new_tile_kind = kinds.keys().next().cloned().unwrap_or_default();
+                self.new_tile_kind = ["Combat_Room", "Combat Room"].iter().find(|k| kinds.contains_key(**k)).map(|k| k.to_string()).or_else(|| kinds.keys().next().cloned()).unwrap_or_default();
             }
-            ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("new_tile_size").selected_text(format!("{w} × {w} m")).show_ui(ui, |ui| {
-                    for sz in &sizes {
-                        ui.selectable_value(&mut self.new_tile_size, Some(*sz), format!("{sz} × {sz} m"));
-                    }
-                });
-                egui::ComboBox::from_id_salt("new_tile_kind").selected_text(self.new_tile_kind.replace('_', " ")).show_ui(ui, |ui| {
-                    for k in kinds.keys() {
-                        ui.selectable_value(&mut self.new_tile_kind, k.clone(), k.replace('_', " "));
-                    }
-                });
+            ui.label(egui::RichText::new("A tile is one room, camp or boss area.").weak());
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new("1  How big?").strong());
+            ui.horizontal_wrapped(|ui| {
+                for sz in &sizes {
+                    crate::theme::chip(ui, &mut self.new_tile_size, Some(*sz), &format!("{sz} × {sz} m"));
+                }
             });
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new("2  What is it for?").strong());
+            ui.horizontal_wrapped(|ui| {
+                for k in kinds.keys() {
+                    crate::theme::chip(ui, &mut self.new_tile_kind, k.clone(), &k.replace('_', " "));
+                }
+            });
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new("3  Start from").strong());
+            let blank_id = ui.scope_id().with("new_tile_blank");
+            let mut blank = ui.memory(|m| m.data.get_temp::<bool>(blank_id).unwrap_or(true));
+            ui.horizontal_wrapped(|ui| {
+                crate::theme::chip(ui, &mut blank, true, "Nothing (blank)").on_hover_text("No objects, no enemies, no invisible walls; flat ground on big tiles");
+                crate::theme::chip(ui, &mut blank, false, "A copy of a typical one").on_hover_text("The most common tile of this size and kind, emptied but for its enemies, camp reward and terrain shapes");
+            });
+            ui.memory_mut(|m| m.data.insert_temp(blank_id, blank));
             let base = kinds.get(&self.new_tile_kind).map(|b| b.0.clone());
-            if w >= 40 {
-                ui.add(egui::Slider::new(&mut self.new_tile_height, -20.0..=20.0).step_by(0.5).text("ground m"));
+            if blank && w >= 40 {
+                ui.add(egui::Slider::new(&mut self.new_tile_height, -20.0..=20.0).step_by(0.5).text("ground height m"));
             }
+            ui.add_space(6.0);
             let ok = base.is_some() && self.tile.is_none();
-            ui.horizontal(|ui| {
-                if ui.add_enabled(ok, egui::Button::new("Create blank tile")).on_hover_text("Nothing of any shipped tile: no objects, no enemies, no invisible walls; flat ground (big tiles); this kind").clicked() {
-                    fresh = base.clone().map(|b| (b, Some((vec![self.new_tile_kind.clone()], self.new_tile_height))));
-                }
-                if ui.add_enabled(ok, egui::Button::new("Empty copy")).on_hover_text("The most common tile of this size and kind, emptied but for its enemies, camp reward and terrain shapes; its own ground").clicked() {
-                    fresh = base.clone().map(|b| (b, None));
-                }
-            });
-            ui.label(egui::RichText::new("Opens in a tab: build it, then Save As. The run spawns it where it puts that kind, beside the shipped tiles.").small().weak());
+            let hint = if self.tile.is_some() { "Go back to the map first" } else if base.is_none() { "No tile of this size and kind: pick another" } else { "Create it" };
+            if ui.add_enabled_ui(ok, |ui| crate::theme::wide_button(ui, ui.available_width(), "Create tile", true)).inner.on_hover_text(hint).clicked() {
+                fresh = base.clone().map(|b| (b, blank.then(|| (vec![self.new_tile_kind.clone()], self.new_tile_height))));
+            }
+            ui.label(egui::RichText::new("Opens in a new tab. Press Back to the map when done.").small().weak());
         });
+        if let Some((path, blank)) = fresh {
+            ctx.data_mut(|d| d.insert_temp(id, false));
+            self.start_new_tile(ctx, path, blank);
+        } else if !open {
+            ctx.data_mut(|d| d.insert_temp(id, false));
+        }
+    }
+
+    /// Tiles page in the sidebar: two actions and a count. The browser is a window.
+    fn ui_pois_side(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        if self.pool.is_empty() {
+            ui.label("Loading…");
+            return;
+        }
+        crate::theme::card(ui, |ui| {
+            ui.label(format!("{} tiles in the game", self.pool.len()));
+            ui.add_space(4.0);
+            if crate::theme::wide_button(ui, ui.available_width(), "Browse tiles…", true).clicked() {
+                ctx.data_mut(|d| d.insert_temp(egui::Id::new("rsmm_tile_lib"), true));
+            }
+            if crate::theme::wide_button(ui, ui.available_width(), "+  New tile…", false).clicked() {
+                ctx.data_mut(|d| d.insert_temp(egui::Id::new("rsmm_new_tile"), true));
+            }
+        });
+    }
+
+    /// The tile browser, as a window big enough to read.
+    fn ui_tile_library(&mut self, ctx: &egui::Context) {
+        let id = egui::Id::new("rsmm_tile_lib");
+        if !ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false) {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("Tiles").open(&mut open).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).default_size([820.0, 620.0]).show(ctx, |ui| self.ui_pois(ui));
+        if !open || self.tile.is_some() {
+            ctx.data_mut(|d| d.insert_temp(id, false));
+        }
+    }
+
+    /// The tile pool as an overview: cards grouped by what the tile is,
+    /// filterable by name and footprint; Open edits a tile in its own tab.
+    fn ui_pois(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        if self.pool.is_empty() {
+            ui.label("Loading the tile pool…");
+            return;
+        }
+        // A tile of your own: an emptied copy of the most common tile of a
+        // size and kind (the kind decides where the run spawns it).
+        let mut fresh: Option<(String, Option<(Vec<String>, f32)>)> = None;
+        if crate::theme::wide_button(ui, ui.available_width(), "+  New tile…", true).on_hover_text("Make your own room, camp or boss area").clicked() {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("rsmm_new_tile"), true));
+        }
         ui.add_space(6.0);
         ui.add(egui::TextEdit::singleline(&mut self.poi_filter).hint_text("Search tiles…").desired_width(f32::INFINITY));
         let mut sizes: Vec<i64> = self.pool.iter().map(|t| t.width).collect();
         sizes.sort_unstable();
         sizes.dedup();
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.poi_size, None, "All sizes");
+            crate::theme::chip(ui, &mut self.poi_size, None, "All sizes");
             for sz in sizes {
-                ui.selectable_value(&mut self.poi_size, Some(sz), format!("{sz}x{sz}"));
+                let label = if sz == 0 { "No size".to_owned() } else { format!("{sz}x{sz}") };
+                crate::theme::chip(ui, &mut self.poi_size, Some(sz), &label);
             }
         });
         // How many of each the current preview placed.
@@ -7564,29 +8031,47 @@ let lights_now = self.lights_near(self.camera.target);
                     .id_salt(("poi", g))
                     .default_open(groups.len() <= 6 || !f.is_empty())
                     .show(ui, |ui| {
-                        for t in list {
-                            let col = recipe::group_color(&format!("{}x{}", t.width, t.height));
-                            let c32 = egui::Color32::from_rgb((col[0] * 255.0) as u8, (col[1] * 255.0) as u8, (col[2] * 255.0) as u8);
-                            egui::Frame::group(ui.style()).inner_margin(6.0).show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.horizontal(|ui| {
-                                    ui.label(egui::RichText::new(format!("{}x{}", t.width, t.height)).color(c32).monospace().strong());
-                                    ui.label(egui::RichText::new(pretty_tile(&t.name)).strong());
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // A gallery: each tile a small card with its footprint drawn to scale.
+                        let cols = (((ui.available_width() + 8.0) / 184.0) as usize).max(1);
+                        for row in list.chunks(cols) {
+                          ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                            for t in row {
+                                let col = recipe::group_color(&format!("{}x{}", t.width, t.height));
+                                let c32 = egui::Color32::from_rgb((col[0] * 255.0) as u8, (col[1] * 255.0) as u8, (col[2] * 255.0) as u8);
+                                // Fixed-size card so the grid lines up.
+                                let (rect, _) = ui.allocate_exact_size(egui::vec2(176.0, 140.0), egui::Sense::hover());
+                                let rect = rect.shrink2(egui::vec2(4.0, 0.0));
+                                ui.painter().rect(rect, 8.0, ui.visuals().faint_bg_color, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
+                                let inner = rect.shrink(8.0);
+                                let thumb = egui::Rect::from_min_size(inner.min, egui::vec2(inner.width(), 50.0));
+                                let side = (t.width.max(0) as f32 / 64.0 * 46.0).clamp(10.0, 46.0);
+                                ui.painter().rect(egui::Rect::from_center_size(thumb.center(), egui::vec2(side, side)), 3.0, c32.gamma_multiply(0.3), egui::Stroke::new(1.5, c32), egui::StrokeKind::Inside);
+                                let name = pretty_tile(&t.name);
+                                let name_pos = egui::pos2(inner.left(), thumb.bottom() + 4.0);
+                                let name_rect = egui::Rect::from_min_size(name_pos, egui::vec2(inner.width(), 34.0));
+                                ui.scope_builder(egui::UiBuilder::new().max_rect(name_rect), |ui| {
+                                    ui.set_clip_rect(name_rect);
+                                    ui.add(egui::Label::new(egui::RichText::new(name).strong().size(13.0)).truncate());
+                                });
+                                let mut info = if t.width > 0 { format!("{}x{}", t.width, t.height) } else { "no size".into() };
+                                if let Some(n) = on_map.get(t.path.as_str()) {
+                                    info += &format!(" · {n} in preview");
+                                }
+                                ui.painter().text(egui::pos2(inner.left(), name_pos.y + 36.0), egui::Align2::LEFT_TOP, info, egui::FontId::proportional(11.0), ui.visuals().weak_text_color());
+                                let btns = egui::Rect::from_min_max(egui::pos2(inner.left(), inner.bottom() - 24.0), inner.max);
+                                ui.scope_builder(egui::UiBuilder::new().max_rect(btns), |ui| {
+                                    ui.horizontal(|ui| {
                                         if ui.button("Open").on_hover_text("Edit this tile in its own tab").clicked() {
                                             open = Some(t.path.clone());
                                         }
-                                        if ui.button("New from this").on_hover_text("An empty copy of this tile (same size, kind and ground) to build your own").clicked() {
+                                        if ui.button("Copy").on_hover_text("An empty copy of this tile (same size, kind and ground) to build your own").clicked() {
                                             fresh = Some((t.path.clone(), None));
                                         }
                                     });
                                 });
-                                let mut info = t.flags.join(" · ");
-                                if let Some(n) = on_map.get(t.path.as_str()) {
-                                    info += &format!("   ·   {n} in the preview");
-                                }
-                                ui.label(egui::RichText::new(info).small().weak());
-                            });
+                            }
+                          });
                         }
                     });
             }
@@ -7601,21 +8086,122 @@ let lights_now = self.lights_near(self.camera.target);
 
     fn ui_terrain(&mut self, ui: &mut egui::Ui) {
         let painting = self.tool == Tool::Brush;
-        if ui.add(egui::Button::new(if painting { "Brush on (B)" } else { "Pick up the brush (B)" }).selected(painting)).clicked() {
+        if crate::theme::wide_button(ui, ui.available_width(), if painting { "Brush on  (B)" } else { "Pick up the brush  (B)" }, painting).clicked() {
             self.tool = if painting { Tool::Select } else { Tool::Brush };
         }
-        ui.label(egui::RichText::new("Left-drag paints · Ctrl inverts · Shift smooths · [ ] size · right-drag still looks around").small().weak());
+        ui.label(egui::RichText::new("Drag = paint · Ctrl = opposite · Shift = smooth").small().weak());
+        ui.add_space(6.0);
         ui.separator();
+        ui.add_space(2.0);
+        let win_id = egui::Id::new("rsmm_brush_win");
+        let shown = ui.ctx().data(|d| d.get_temp::<bool>(win_id)).unwrap_or(false);
+        ui.add_space(6.0);
+        ui.label(egui::RichText::new("The brush bar is on the map: mode, size, strength.").weak());
+        if crate::theme::wide_button(ui, ui.available_width(), if shown { "Hide all brush options" } else { "All brush options…" }, false).clicked() {
+            ui.ctx().data_mut(|d| d.insert_temp(win_id, !shown));
+        }
+        ui.add_space(8.0);
+        if crate::theme::wide_button(ui, ui.available_width(), "Ground textures and map options…", false).clicked() {
+            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("rsmm_terrain_extras"), true));
+        }
+    }
+
+    /// The brush on the map: mode, size and strength in one slim bar, no panel to open.
+    fn ui_brush_bar(&mut self, ctx: &egui::Context) {
+        if self.left_tab != LeftTab::Terrain || self.tile.is_some() || self.tool != Tool::Brush {
+            return;
+        }
+        let view = ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::new("rsmm_view_rect"))).unwrap_or(egui::Rect::from_min_size(egui::pos2(300.0, 100.0), egui::vec2(900.0, 600.0)));
+        let slots: Vec<(usize, String)> = self
+            .look_base
+            .as_ref()
+            .map(|l| (1..l.slots.len()).filter(|k| l.channel_sources.get(k - 1).is_some_and(Option::is_some)).map(|k| (k, l.slots[k].label.clone())).collect())
+            .unwrap_or_default();
+        let mut modes: Vec<(BrushMode, String)> = vec![
+            (BrushMode::Raise, "Raise".into()),
+            (BrushMode::Lower, "Lower".into()),
+            (BrushMode::Flatten, "Flatten".into()),
+            (BrushMode::Smooth, "Smooth".into()),
+            (BrushMode::Level, "Set height".into()),
+            (BrushMode::Layer, "Terrace".into()),
+        ];
+        for (k, l) in &slots {
+            modes.push((BrushMode::Paint(*k), format!("Paint: {l}")));
+        }
+        for (k, l) in &slots {
+            modes.push((BrushMode::Erase(*k), format!("Erase: {l}")));
+        }
+        modes.extend([(BrushMode::Tint, "Tint".into()), (BrushMode::Water, "Water".into()), (BrushMode::Block, "Block walking".into())]);
+        let cur = modes.iter().find(|(m, _)| *m == self.brush.mode).map(|(_, l)| l.clone()).unwrap_or_else(|| "Brush".into());
+        let (lo, hi, unit) = match self.brush.mode {
+            BrushMode::Raise | BrushMode::Lower => (0.02, 3.0, " m"),
+            _ => (0.01, 1.0, ""),
+        };
+        let more_id = egui::Id::new("rsmm_brush_win");
+        let more = ctx.data(|d| d.get_temp::<bool>(more_id)).unwrap_or(false);
+        let mut toggle_more = false;
+        // Drag it by its edge or the dotted handle; it stays where it is put (inside the map view).
+        egui::Area::new(egui::Id::new("rsmm_brush_bar")).order(egui::Order::Foreground).movable(true).constrain_to(view).default_pos(egui::pos2(view.center().x - 290.0, view.top() + 34.0)).show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    // The grip: three dots that say "pick me up".
+                    let (g, gr) = ui.allocate_exact_size(egui::vec2(10.0, 22.0), egui::Sense::drag());
+                    for k in 0..3 {
+                        ui.painter().circle_filled(egui::pos2(g.center().x, g.center().y - 6.0 + k as f32 * 6.0), 1.6, ui.visuals().weak_text_color());
+                    }
+                    gr.on_hover_text("Drag to move the bar").on_hover_cursor(egui::CursorIcon::Grab);
+                    let b = &mut self.brush;
+                    egui::ComboBox::from_id_salt("brush_mode_bar").width(170.0).selected_text(cur).show_ui(ui, |ui| {
+                        for (m, l) in &modes {
+                            ui.selectable_value(&mut b.mode, *m, l);
+                        }
+                    });
+                    ui.label(egui::RichText::new("Size").small().weak());
+                    ui.add(egui::Slider::new(&mut b.radius, 1.0..=120.0).logarithmic(true).show_value(true).suffix(" m").trailing_fill(true));
+                    ui.label(egui::RichText::new("Strength").small().weak());
+                    ui.add(egui::Slider::new(&mut b.strength, lo..=hi).logarithmic(true).suffix(unit).trailing_fill(true));
+                    if crate::theme::chip(ui, &mut more.clone(), true, "More").on_hover_text("Shapes, tip, falloff, water level…").clicked() {
+                        toggle_more = true;
+                    }
+                });
+            });
+        });
+        if toggle_more {
+            ctx.data_mut(|d| d.insert_temp(more_id, !more));
+        }
+    }
+
+    /// The brush tools, floating over the map so the sidebar stays short.
+    fn ui_brush_window(&mut self, ctx: &egui::Context) {
+        if self.left_tab != LeftTab::Terrain || self.tile.is_some() {
+            return;
+        }
+        let id = egui::Id::new("rsmm_brush_win");
+        if !ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false) {
+            return;
+        }
+        let mut open = true;
+        let view = ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::new("rsmm_view_rect"))).unwrap_or(egui::Rect::from_min_size(egui::pos2(300.0, 100.0), egui::vec2(900.0, 600.0)));
+        egui::Window::new("Brush").open(&mut open).default_pos(view.left_top() + egui::vec2(12.0, 36.0)).default_width(300.0).resizable(false).show(ctx, |ui| {
+            egui::ScrollArea::vertical().max_height((view.height() - 80.0).max(200.0)).show(ui, |ui| self.ui_brush_tools(ui));
+        });
+        if !open {
+            ctx.data_mut(|d| d.insert_temp(id, false));
+        }
+    }
+
+    fn ui_brush_tools(&mut self, ui: &mut egui::Ui) {
         let slots: Vec<(usize, String)> = self
             .look_base
             .as_ref()
             .map(|l| (1..l.slots.len()).filter(|k| l.channel_sources.get(k - 1).is_some_and(Option::is_some)).map(|k| (k, l.slots[k].label.clone())).collect())
             .unwrap_or_default();
         let b = &mut self.brush;
-        ui.label(egui::RichText::new("Shape").strong());
+        crate::theme::section(ui, "Sculpt", |ui| {
         ui.horizontal_wrapped(|ui| {
             for (m, l) in [(BrushMode::Raise, "Raise"), (BrushMode::Lower, "Lower"), (BrushMode::Flatten, "Flatten"), (BrushMode::Smooth, "Smooth"), (BrushMode::Level, "Set height"), (BrushMode::Layer, "Layer")] {
-                ui.selectable_value(&mut b.mode, m, l);
+                crate::theme::chip(ui, &mut b.mode, m, l);
             }
         });
         if b.mode == BrushMode::Level {
@@ -7625,41 +8211,61 @@ let lights_now = self.lights_near(self.camera.target);
             ui.add(egui::Slider::new(&mut b.step, 1.0..=8.0).step_by(1.0).text("step m"));
             ui.label(egui::RichText::new("Each drag paints one flat terrace a step above the ground you start on (Ctrl: below). The shipped chapters use 4 m steps, sometimes 2 m.").small().weak());
         }
-        ui.label(egui::RichText::new("Paint the ground").strong());
+        });
+        crate::theme::section(ui, "Paint the ground", |ui| {
+        // One layer picker and a Paint / Erase switch, not two copies of the list.
+        let erase_id = ui.scope_id().with("terrain_erase");
+        let mut erase = matches!(b.mode, BrushMode::Erase(_)) || (!matches!(b.mode, BrushMode::Paint(_)) && ui.memory(|m| m.data.get_temp::<bool>(erase_id).unwrap_or(false)));
+        let cur = match b.mode {
+            BrushMode::Paint(k) | BrushMode::Erase(k) => Some(k),
+            _ => None,
+        };
+        let was = erase;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let mut e = erase;
+            crate::theme::chip(ui, &mut e, false, "Paint");
+            crate::theme::chip(ui, &mut e, true, "Erase");
+            erase = e;
+        });
         ui.horizontal_wrapped(|ui| {
             for (k, label) in &slots {
-                ui.selectable_value(&mut b.mode, BrushMode::Paint(*k), label);
+                let mut on = cur == Some(*k);
+                if crate::theme::chip(ui, &mut on, true, label).clicked() {
+                    b.mode = if erase { BrushMode::Erase(*k) } else { BrushMode::Paint(*k) };
+                }
             }
         });
-        if !slots.is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Erase");
-                for (k, label) in &slots {
-                    ui.selectable_value(&mut b.mode, BrushMode::Erase(*k), label);
-                }
-            });
+        if erase != was {
+            ui.memory_mut(|m| m.data.insert_temp(erase_id, erase));
+            if let Some(k) = cur {
+                b.mode = if erase { BrushMode::Erase(k) } else { BrushMode::Paint(k) };
+            }
         }
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut b.mode, BrushMode::Tint, "Tint");
+            crate::theme::chip(ui, &mut b.mode, BrushMode::Tint, "Tint");
             if b.mode == BrushMode::Tint {
                 ui.color_edit_button_rgb(&mut b.color);
             }
         });
-        ui.label(egui::RichText::new("Water").strong());
+        });
+        crate::theme::section(ui, "Water and walking", |ui| {
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut b.mode, BrushMode::Water, "Water").on_hover_text("Paint a water surface at the level below (Ctrl dries the ground). Water shows where it is above the ground.");
+            crate::theme::chip(ui, &mut b.mode, BrushMode::Water, "Water").on_hover_text("Paint a water surface at the level below (Ctrl dries the ground). Water shows where it is above the ground.");
         });
         if b.mode == BrushMode::Water {
             ui.add(egui::Slider::new(&mut b.level, -50.0..=50.0).text("water level m"));
             ui.label(egui::RichText::new("Water stands where its level is above the ground: dig a hollow, then fill it.").small().weak());
         }
-        ui.label(egui::RichText::new("Walking").strong());
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut b.mode, BrushMode::Block, "Block").on_hover_text("Paint ground heroes and enemies cannot enter (Ctrl clears). Saved as invisible walls.");
+            crate::theme::chip(ui, &mut b.mode, BrushMode::Block, "Block").on_hover_text("Paint ground heroes and enemies cannot enter (Ctrl clears). Saved as invisible walls.");
             if b.mode == BrushMode::Block {
                 ui.label(egui::RichText::new("Ctrl clears · red in the scene").small().weak());
             }
         });
+        });
+        let mut pick_stamp = false;
+        crate::theme::section(ui, "Brush", |ui| {
         ui.add(egui::Slider::new(&mut b.radius, 1.0..=120.0).logarithmic(true).text("size m"));
         let (lo, hi, unit) = match b.mode {
             BrushMode::Raise | BrushMode::Lower => (0.02, 3.0, " m/dab"),
@@ -7668,13 +8274,12 @@ let lights_now = self.lights_near(self.camera.target);
         ui.add(egui::Slider::new(&mut b.strength, lo..=hi).logarithmic(true).text(format!("strength{unit}")));
         egui::ComboBox::from_label("falloff").selected_text(b.falloff).show_ui(ui, |ui| {
             for f in ["smooth", "linear", "constant"] {
-                ui.selectable_value(&mut b.falloff, f, f);
+                crate::theme::chip(ui, &mut b.falloff, f, f);
             }
         });
-        let mut pick_stamp = false;
         ui.horizontal_wrapped(|ui| {
-            ui.label("Shape");
-            ui.selectable_value(&mut b.stamp, None, "Round");
+            ui.label("Tip");
+            crate::theme::chip(ui, &mut b.stamp, None, "Round");
             for st in crate::brush::Stamp::builtin() {
                 let on = b.stamp.as_ref().is_some_and(|s| s.name == st.name);
                 if ui.selectable_label(on, st.name.as_str()).clicked() {
@@ -7686,12 +8291,31 @@ let lights_now = self.lights_near(self.camera.target);
             }
             pick_stamp = ui.button("Picture…").on_hover_text("Any .png: bright, opaque parts paint, dark or clear parts do not").clicked();
         });
+        });
         if pick_stamp {
             self.spawn(ui.ctx(), |_| Ok(Event::StampPicked(rfd::FileDialog::new().set_title("Brush shape").add_filter("Picture", &["png"]).pick_file())));
         }
-        ui.separator();
-        ui.label(egui::RichText::new("Layer textures").strong());
-        ui.label(egui::RichText::new("Draw a layer with your own picture (a tiling .png). It saves into the mod's art/terrain/.").small().weak());
+    }
+
+    /// The ground's own textures and the map-wide terrain options, in a window of their own.
+    fn ui_terrain_window(&mut self, ctx: &egui::Context) {
+        let id = egui::Id::new("rsmm_terrain_extras");
+        if !ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false) {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("Ground textures and map options").open(&mut open).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).default_width(520.0).default_height(520.0).show(ctx, |ui| {
+            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.ui_terrain_extras(ui));
+        });
+        if !open {
+            ctx.data_mut(|d| d.insert_temp(id, false));
+        }
+    }
+
+    fn ui_terrain_extras(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(8.0);
+        crate::theme::title(ui, "Layer textures");
+        ui.label(egui::RichText::new("Use your own tiling .png for a layer.").small().weak());
         let names: Vec<(String, String)> = self
             .look_base
             .as_ref()
@@ -7701,8 +8325,10 @@ let lights_now = self.lights_near(self.camera.target);
         let mut reset = None;
         let mut tiling_set: Option<(String, Option<f32>)> = None;
         for (slot, label) in &names {
+            ui.add_space(3.0);
+            crate::theme::card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(label);
+                ui.label(egui::RichText::new(label).strong());
                 match self.surfaces.get(slot) {
                     Some((rel, _)) => {
                         ui.label(egui::RichText::new(rel).small());
@@ -7734,6 +8360,7 @@ let lights_now = self.lights_near(self.camera.target);
                 if set.is_some() && ui.small_button("Shipped").on_hover_text(format!("Back to {shipped:.3}")).clicked() {
                     tiling_set = Some((slot.clone(), None));
                 }
+            });
             });
         }
         if let Some((slot, v)) = tiling_set {
@@ -7768,11 +8395,13 @@ let lights_now = self.lights_near(self.camera.target);
             self.unsaved = true;
             self.refresh_look();
         }
+        ui.add_space(6.0);
         ui.separator();
+        ui.add_space(2.0);
         let n = self.edits.strokes.len();
-        ui.label(format!("{n} brush dabs"));
+        ui.label(format!("{n} brush strokes"));
         if n > 15000 {
-            ui.colored_label(egui::Color32::LIGHT_RED, "Close to the 20000-dab limit: use a bigger brush");
+            ui.colored_label(egui::Color32::LIGHT_RED, "Close to the limit of 20000 strokes: use a bigger brush");
         }
         ui.label(egui::RichText::new("Terrain edits save as a new map (a copy of this chapter). Height, paths and walkability follow the painted height in game.").small().weak());
         if ui.checkbox(&mut self.export_minimap, "Redraw the in-game minimap on Save").on_hover_text("Save draws the edited ground as the chapter's minimap (art/minimap.png). Untested in game: check it draws the right way round.").changed() {
@@ -7834,7 +8463,7 @@ let lights_now = self.lights_near(self.camera.target);
               egui::ScrollArea::vertical().id_salt("project_tree").auto_shrink([false, false]).show(ui, |ui| {
                 fn tree(ui: &mut egui::Ui, all: &std::collections::BTreeSet<String>, dir: &str, cur: &str, open: &mut Option<String>, act: &mut FolderActs) {
                     let kids = crate::project::children(all, dir);
-                    let label = crate::project::leaf(dir).replace('_', " ");
+                    let label = crate::project::display(crate::project::leaf(dir));
                     let row = |ui: &mut egui::Ui, open: &mut Option<String>, act: &mut FolderActs| {
                         ui.horizontal(|ui| {
                             let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 12.0), egui::Sense::hover());
@@ -7868,14 +8497,14 @@ let lights_now = self.lights_near(self.camera.target);
             });
             // ---- the open folder
             egui::CentralPanel::default().show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.prop_filter).hint_text("Search all…").desired_width(180.0));
-                    ui.checkbox(&mut self.all_props, "Gameplay objects").on_hover_text("Also list spawners, FX, chests…");
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.prop_filter).hint_text("Search props, models and effects to place…").desired_width(280.0));
+                    ui.checkbox(&mut self.all_props, "Include spawners and effects").on_hover_text("Also list spawners, FX, chests…");
                     if icons::text_button(ui, Icon::Import, "Import…").on_hover_text(".glb models (metres, Y up) and .png textures; or drop files on the window").clicked() {
                         import = true;
                     }
                     ui.add(egui::Slider::new(&mut self.tile_size, 56.0..=220.0).show_value(false).text("Icon size"))
-                        .on_hover_text("Or Ctrl + mouse wheel over the icons");
+                        .on_hover_text("Icon size (or Ctrl + mouse wheel over the icons)");
                 });
                 ui.horizontal_wrapped(|ui| {
                     // Breadcrumb: each part opens that folder.
@@ -7886,7 +8515,7 @@ let lights_now = self.lights_near(self.camera.target);
                             acc.push('/');
                         }
                         acc.push_str(seg);
-                        if ui.link(seg).clicked() {
+                        if ui.link(crate::project::display(seg)).clicked() {
                             open_dir = Some(acc.clone());
                         }
                     }
@@ -7915,7 +8544,7 @@ let lights_now = self.lights_near(self.camera.target);
                         if !searching {
                             let mut act = FolderActs::default();
                             for d in P::children(&folders, &self.project_dir) {
-                                let r = project_tile(ui, P::leaf(d), TileIcon::Folder, false, d, tile, None);
+                                let r = project_tile(ui, &P::display(P::leaf(d)), TileIcon::Folder, false, d, tile, None);
                                 if r.double_clicked() || r.clicked() {
                                     open_dir = Some(d.to_owned());
                                 }
@@ -7955,7 +8584,7 @@ let lights_now = self.lights_near(self.camera.target);
                                         remove.extend(multi.iter().filter(|e| e.starts_with(crate::models::PREFIX)).cloned());
                                         ui.close();
                                     }
-                                    if ui.button("Scatter paint").clicked() {
+                                    if ui.button("Scatter props").clicked() {
                                         scatter = Some(entity.clone());
                                         ui.close();
                                     }
@@ -7963,7 +8592,7 @@ let lights_now = self.lights_near(self.camera.target);
                                         replace = Some(entity.clone());
                                         ui.close();
                                     }
-                                    if ui.button("Place along a path").clicked() {
+                                    if ui.button("Place in a line").clicked() {
                                         path = Some(entity.clone());
                                         ui.close();
                                     }
@@ -8012,7 +8641,7 @@ let lights_now = self.lights_near(self.camera.target);
                             }
                             r.context_menu(|ui| {
                                 bulk_menu(ui, &multi, &p.entity, &mut place_all, &mut clear_multi);
-                                if ui.button("Scatter paint").clicked() {
+                                if ui.button("Scatter props").clicked() {
                                     scatter = Some(p.entity.clone());
                                     ui.close();
                                 }
@@ -8020,7 +8649,7 @@ let lights_now = self.lights_near(self.camera.target);
                                     replace = Some(p.entity.clone());
                                     ui.close();
                                 }
-                                if ui.button("Place along a path").clicked() {
+                                if ui.button("Place in a line").clicked() {
                                     path = Some(p.entity.clone());
                                     ui.close();
                                 }
@@ -8042,7 +8671,7 @@ let lights_now = self.lights_near(self.camera.target);
                             ui.label("Loading the game's props…");
                         }
                         if self.project_dir == P::ASSETS && self.models.is_empty() && !searching {
-                            ui.label(egui::RichText::new("Your models go here: press Import… or drop .glb / .png files on the window. A .png goes on the model with the same name. Right-click for a new folder.").weak());
+                            ui.label(egui::RichText::new("Drop .glb models and .png textures here, or press Import.").weak());
                         }
                     });
                     // Empty space below the icons: a new folder here.
@@ -8466,43 +9095,53 @@ let lights_now = self.lights_near(self.camera.target);
     fn ui_changes(&mut self, ui: &mut egui::Ui) {
         let Some(s) = &self.scenery else { return };
         if self.edits.is_empty() {
-            ui.label("No scenery changes yet.");
+            ui.add_space(24.0);
+            ui.vertical_centered(|ui| {
+                ui.label(egui::RichText::new("No changes yet").heading().weak());
+                ui.label(egui::RichText::new("Moves, additions and removals show here.").weak());
+            });
         }
         let mut revert: Option<Sel> = None;
         let mut unremove: Option<usize> = None;
         let mut select: Option<Sel> = None;
+        // One row per change: a kind badge, what it is, the undo on the right.
+        let row = |ui: &mut egui::Ui, badge: &str, col: egui::Color32, label: &str, link: bool, action: &str| -> (bool, bool) {
+            let (mut sel, mut act) = (false, false);
+            ui.horizontal(|ui| {
+                ui.add_sized([58.0, 18.0], egui::Label::new(egui::RichText::new(badge.to_uppercase()).small().strong().color(col)));
+                if link {
+                    sel = ui.add(egui::Label::new(label).truncate().sense(egui::Sense::click())).clicked();
+                } else {
+                    ui.add(egui::Label::new(label).truncate());
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    act = ui.add(egui::Button::new(egui::RichText::new(action).small()).frame(false)).clicked();
+                });
+            });
+            (sel, act)
+        };
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            for &i in self.edits.moves.keys() {
-                ui.horizontal(|ui| {
-                    if ui.link(format!("Moved {} #{}", s.object_name(i), s.obj_id[i])).clicked() {
-                        select = Some(Sel::Obj(i));
+            if !self.edits.is_empty() {
+                crate::theme::card(ui, |ui| {
+                    for &i in self.edits.moves.keys() {
+                        let (sl, ac) = row(ui, "Moved", egui::Color32::from_rgb(110, 170, 240), &format!("{} #{}", s.object_name(i), s.obj_id[i]), true, "revert");
+                        if sl { select = Some(Sel::Obj(i)); }
+                        if ac { revert = Some(Sel::Obj(i)); }
                     }
-                    if ui.small_button("revert").clicked() {
-                        revert = Some(Sel::Obj(i));
+                    for &i in &self.edits.removed {
+                        let (_, ac) = row(ui, "Removed", egui::Color32::from_rgb(230, 110, 100), &format!("{} #{}", s.object_name(i), s.obj_id[i]), false, "restore");
+                        if ac { unremove = Some(i); }
                     }
-                });
-            }
-            for &i in &self.edits.removed {
-                ui.horizontal(|ui| {
-                    ui.label(format!("Removed {} #{}", s.object_name(i), s.obj_id[i]));
-                    if ui.small_button("restore").clicked() {
-                        unremove = Some(i);
-                    }
-                });
-            }
-            for a in &self.edits.adds {
-                ui.horizontal(|ui| {
-                    if ui.link(format!("Added {}", a.name())).clicked() {
-                        select = Some(Sel::Add(a.uid));
-                    }
-                    if ui.small_button("remove").clicked() {
-                        revert = Some(Sel::Add(a.uid));
+                    for a in &self.edits.adds {
+                        let (sl, ac) = row(ui, "Added", egui::Color32::from_rgb(120, 200, 120), &a.name(), true, "remove");
+                        if sl { select = Some(Sel::Add(a.uid)); }
+                        if ac { revert = Some(Sel::Add(a.uid)); }
                     }
                 });
             }
             if let Some(k) = self.keep_edits.as_object().filter(|o| !o.is_empty()) {
                 ui.separator();
-                ui.label(format!("Kept from the opened mod: recipe edits ({})", k.keys().cloned().collect::<Vec<_>>().join(", ")));
+                ui.label(format!("Kept from the opened mod: room-rule edits ({})", k.keys().cloned().collect::<Vec<_>>().join(", ")));
             }
             if self.keep_map.is_some() {
                 ui.label("Kept from the opened mod: map clone (pool / pinned tiles / terrain)");
@@ -8533,18 +9172,27 @@ let lights_now = self.lights_near(self.camera.target);
                 if let Some(ts) = &self.tile {
                     let name = ts.tile.rsplit('\\').next().unwrap_or(&ts.tile).trim_end_matches(".tiledef.ot").to_owned();
                     let built = ts.built;
+                    let poi = ts.poi.clone();
                     let mut exit = false;
                     let mut empty_tile = false;
                     egui::Frame::group(ui.style()).fill(ui.visuals().selection.bg_fill.gamma_multiply(0.25)).show(ui, |ui| {
+                        if let Some(p) = &poi {
+                            ui.label(egui::RichText::new(format!("Custom room: {}", p.replace('_', " "))).strong());
+                            ui.label(egui::RichText::new(format!(
+                                "pois/{p}/poi.toml, built on the tile {}. Save changes only its places, removed and moved objects; its own models are locked and stay as written.",
+                                pretty_tile(&name)
+                            )).small());
+                        } else {
                         ui.label(egui::RichText::new(format!("Tile: {}", pretty_tile(&name))).strong());
                         ui.label(egui::RichText::new(if built {
                             "Added objects appear in every spawn of this tile. Moving or removing the game's own objects saves an own copy of the tile (the original still spawns)."
                         } else {
                             "Loading its objects…"
                         }).small());
+                        }
                         ui.horizontal(|ui| {
-                            exit = ui.button("Close this tab").clicked();
-                            let empty = ui.add_enabled(built, egui::Button::new("Empty this tile")).on_hover_text(
+                            exit = crate::theme::wide_button(ui, 140.0, "Back to the map", true).clicked();
+                            let empty = ui.add_enabled(built, egui::Button::new("Clear this tile")).on_hover_text(
                                 "Start from scratch: remove every object but its enemies, camp reward, terrain shapes and reward pedestal. The tile keeps its size, kind and ground; it saves as an own copy.",
                             );
                             if empty.clicked() {
@@ -8597,29 +9245,28 @@ let lights_now = self.lights_near(self.camera.target);
                     ui.add_space(8.0);
                 }
                 self.ui_inspector(ui);
-                ui.add_space(10.0);
-                ui.separator();
-                self.ui_save_panel(ui);
         });
     }
 
     fn ui_inspector(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Properties");
         let Some(s) = &self.scenery else { return };
         if self.sel.len() > 1 {
-            ui.label(egui::RichText::new(format!("{} objects selected", self.sel.len())).strong().size(15.0));
+            crate::theme::card(ui, |ui| {
+                ui.label(egui::RichText::new(format!("{} objects selected", self.sel.len())).strong().size(15.0));
+                ui.label(egui::RichText::new("Edits apply to all of them together.").small().weak());
+            });
             if let Some(p) = self.pivot() {
                 // Their centre, editable: moving it moves them all.
                 let mut c = p;
                 let (mut started, mut changed) = (false, false);
-                ui.horizontal(|ui| {
-                    ui.label("Centre");
+                crate::theme::section(ui, "Centre", |ui| ui.horizontal(|ui| {
+                    ui.spacing_mut().interact_size.x = ((ui.available_width() - 2.0 * 6.0) / 3.0).max(48.0);
                     for (k, col) in AXIS_COL.iter().enumerate() {
                         let r = ui.add(egui::DragValue::new(&mut c[k]).speed(0.05).fixed_decimals(2).prefix(egui::RichText::new(["X ", "Y ", "Z "][k]).color(*col).text()));
                         started |= r.drag_started() || r.gained_focus();
                         changed |= r.changed();
                     }
-                });
+                }));
                 if started {
                     self.history.push(&self.edits);
                 }
@@ -8640,6 +9287,7 @@ let lights_now = self.lights_near(self.camera.target);
                 let mixed_k = xfs.iter().any(|(_, x)| (x.scale.x - k0).abs() > 1e-4);
                 let (mut yaw, mut k) = (yaw0, k0);
                 let (mut started, mut changed) = (false, false);
+                crate::theme::section(ui, "Turn and size", |ui| {
                 ui.horizontal(|ui| {
                     ui.label("Turn");
                     let r = ui.add(egui::DragValue::new(&mut yaw).speed(1.0).suffix("°").fixed_decimals(1));
@@ -8658,6 +9306,7 @@ let lights_now = self.lights_near(self.camera.target);
                         ui.label(egui::RichText::new("mixed: scales them all by the ratio").small().weak());
                     }
                 });
+                });
                 if started {
                     self.history.push(&self.edits);
                 }
@@ -8669,18 +9318,27 @@ let lights_now = self.lights_near(self.camera.target);
                     return;
                 }
             }
+            ui.add_space(4.0);
             ui.label(egui::RichText::new("G / R / S move, rotate and scale them together around their centre.").small().weak());
-            ui.horizontal_wrapped(|ui| {
+            ui.add_space(4.0);
+            let half = (ui.available_width() - 6.0) / 2.0;
+            egui::Grid::new("multi_actions").num_columns(2).spacing([6.0, 6.0]).min_col_width(half).show(ui, |ui| {
                 let ctx = ui.ctx().clone();
-                for (label, c) in [
+                for (n, (label, c)) in [
                     ("Align X", Cmd::Align(0, 0)),
                     ("Align Z", Cmd::Align(2, 0)),
                     ("Same height", Cmd::Align(1, 0)),
                     ("Spread X", Cmd::Distribute(0)),
                     ("Spread Z", Cmd::Distribute(2)),
                     ("Drop to ground", Cmd::DropToGround),
+                    ("Turn 90°", Cmd::Turn90),
+                    ("Mirror left-right", Cmd::MirrorX),
+                    ("Mirror front-back", Cmd::MirrorZ),
                     ("Group", Cmd::Group),
-                ] {
+                ].into_iter().enumerate() {
+                    if n > 0 && n % 2 == 0 {
+                        ui.end_row();
+                    }
                     let icon = match c {
                         Cmd::DropToGround => Some(Icon::Down),
                         Cmd::Group => Some(Icon::Folder),
@@ -8698,7 +9356,23 @@ let lights_now = self.lights_near(self.camera.target);
             return;
         }
         let Some(sel) = self.active.filter(|a| self.sel.contains(a)) else {
-            ui.label(egui::RichText::new("Click an object, drag a box on empty ground, or pick one in the Hierarchy.").weak());
+            crate::theme::card(ui, |ui| {
+                crate::theme::title(ui, "Getting started");
+                let step = |ui: &mut egui::Ui, n: &str, head: &str, body: &str| {
+                    ui.horizontal_top(|ui| {
+                        ui.label(egui::RichText::new(n).strong().color(ui.visuals().selection.bg_fill));
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new(head).strong());
+                            ui.label(egui::RichText::new(body).weak());
+                        });
+                    });
+                    ui.add_space(4.0);
+                };
+                step(ui, "1", "Click an object", "or drag a box around several");
+                step(ui, "2", "Change it", "W move · E turn · T size");
+                step(ui, "3", "Save, then Play", "tests it in the game");
+                ui.label(egui::RichText::new("F1 = all shortcuts").small().weak());
+            });
             return;
         };
         if let Sel::Spot(id) = sel {
@@ -8725,7 +9399,7 @@ let lights_now = self.lights_near(self.camera.target);
             }
             Sel::Spot(_) => return,
         };
-        ui.horizontal(|ui| {
+        crate::theme::card(ui, |ui| ui.horizontal(|ui| {
             // A picture of it (the Project panel's preview, made on demand).
             let (r, _) = ui.allocate_exact_size(egui::vec2(56.0, 56.0), egui::Sense::hover());
             ui.painter().rect_filled(r, 6.0, ui.visuals().extreme_bg_color);
@@ -8770,8 +9444,7 @@ let lights_now = self.lights_near(self.camera.target);
                     }
                 });
             });
-        });
-        ui.separator();
+        }));
         let mut new = xf;
         let (yaw, pitch, roll) = xf.rot.to_euler(glam::EulerRot::YXZ);
         let mut ypr = [yaw.to_degrees(), pitch.to_degrees(), roll.to_degrees()];
@@ -8792,8 +9465,10 @@ let lights_now = self.lights_near(self.camera.target);
                 }
             });
         };
-        egui::CollapsingHeader::new(egui::RichText::new("Transform").strong()).id_salt("insp_xf").default_open(true).show(ui, |ui| {
-        egui::Grid::new("xf").num_columns(4).spacing([6.0, 4.0]).show(ui, |ui| {
+        crate::theme::section(ui, "Transform", |ui| {
+        let col_w = ((ui.available_width() - 64.0 - 3.0 * 6.0) / 3.0).max(48.0);
+        ui.spacing_mut().interact_size.x = col_w;
+        egui::Grid::new("xf").num_columns(4).spacing([6.0, 6.0]).show(ui, |ui| {
             ui.label("");
             for (a, c) in ["X", "Y", "Z"].iter().zip(AXIS_COL) {
                 ui.label(egui::RichText::new(*a).color(c).strong());
@@ -8862,7 +9537,7 @@ let lights_now = self.lights_near(self.camera.target);
             .map(|t| t.iter().filter(|(k, _)| k.vfx).map(|(k, _)| (k.texture.clone().unwrap_or_default(), k.color.clone())).collect())
             .unwrap_or_default();
         if !fx.is_empty() {
-            egui::CollapsingHeader::new(egui::RichText::new(format!("Effects  {}", fx.len())).strong()).id_salt("insp_fx").default_open(false).show(ui, |ui| {
+            crate::theme::section(ui, &format!("Effects  {}", fx.len()), |ui| {
                 for (tex, col) in &fx {
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
@@ -8871,7 +9546,7 @@ let lights_now = self.lights_near(self.camera.target);
                         ui.label(egui::RichText::new(tex.rsplit('/').next().unwrap_or(tex).trim_end_matches(".png").replace('_', " ")).small());
                     });
                 }
-                ui.checkbox(&mut self.animate_fx, "Play effects in the Scene");
+                ui.checkbox(&mut self.animate_fx, "Play effects on the map");
                 ui.label(egui::RichText::new("A preview: the game simulates them in full.").small().weak());
             });
         }
@@ -8882,6 +9557,7 @@ let lights_now = self.lights_near(self.camera.target);
         }
         let locked = self.locked.contains(&sel);
         let hidden = self.hidden.contains(&sel);
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
             let mut l = locked;
             if ui.checkbox(&mut l, "Locked").changed() {
@@ -8894,16 +9570,19 @@ let lights_now = self.lights_near(self.camera.target);
                 self.dirty = true;
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            let ctx = ui.ctx().clone();
-            for (label, icon, c) in [
+        let ctx = ui.ctx().clone();
+        egui::Grid::new("obj_actions").num_columns(2).spacing([6.0, 6.0]).min_col_width((ui.available_width() - 6.0) / 2.0).show(ui, |ui| {
+            for (n, (label, icon, c)) in [
                 ("Drop to ground", Icon::Down, Cmd::DropToGround),
                 ("Reset", Icon::Undo, Cmd::ResetTransform),
                 ("Duplicate", Icon::Copy, Cmd::Duplicate),
                 ("Delete", Icon::Trash, Cmd::Delete),
-            ] {
+            ].into_iter().enumerate() {
                 if icons::text_button(ui, icon, label).clicked() {
                     self.run(&ctx, c);
+                }
+                if n % 2 == 1 {
+                    ui.end_row();
                 }
             }
         });
@@ -8918,18 +9597,22 @@ let lights_now = self.lights_near(self.camera.target);
         let ctx = ui.ctx().clone();
         let (Some(s), Some(sp)) = (&self.scenery, self.scenery.as_ref().and_then(|s| self.edits.spot(s, id))) else { return };
         let _ = s;
-        ui.label(egui::RichText::new(self.name_of(Sel::Spot(id))).strong().size(15.0));
-        ui.label(egui::RichText::new(format!("{} m footprint · {:.1}, {:.1}", recipe::group_size(&sp.group), sp.pos.x, sp.pos.z)).small().weak());
         let mut p = sp.pos;
         let mut changed = false;
         let mut started = false;
-        ui.horizontal(|ui| {
-            ui.label("Position");
-            for k in [0, 2] {
-                let r = ui.add(egui::DragValue::new(&mut p[k]).speed(0.1).fixed_decimals(1).prefix(if k == 0 { "X " } else { "Z " }));
-                started |= r.drag_started() || r.gained_focus();
-                changed |= r.changed();
-            }
+        crate::theme::card(ui, |ui| {
+            ui.label(egui::RichText::new(self.name_of(Sel::Spot(id))).strong().size(15.0));
+            ui.label(egui::RichText::new(format!("{} m footprint", recipe::group_size(&sp.group))).small().weak());
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label("Position");
+                ui.spacing_mut().interact_size.x = ((ui.available_width() - 2.0 * 6.0) / 2.0).max(48.0);
+                for k in [0, 2] {
+                    let r = ui.add(egui::DragValue::new(&mut p[k]).speed(0.1).fixed_decimals(1).prefix(if k == 0 { "X " } else { "Z " }));
+                    started |= r.drag_started() || r.gained_focus();
+                    changed |= r.changed();
+                }
+            });
         });
         if started {
             self.history.push(&self.edits);
@@ -8938,11 +9621,9 @@ let lights_now = self.lights_near(self.camera.target);
             p.y = self.ground_y(p.x, p.z).unwrap_or(p.y);
             self.set_live(&[(Sel::Spot(id), Xf { pos: p, rot: Quat::IDENTITY, scale: Vec3::ONE })]);
         }
-        ui.separator();
-        ui.label(egui::RichText::new("Tiles this spot may take").strong());
         let kinds = self.kinds_now();
         let mut toggles = Vec::new();
-        egui::Grid::new("allow").num_columns(2).striped(true).show(ui, |ui| {
+        crate::theme::section(ui, "Tiles this spot may take", |ui| egui::Grid::new("allow").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             for (k, v) in &kinds {
                 let mut on = sp.allow.get(&k.name).copied().unwrap_or(false);
                 let fits = v.footprints.get(&sp.group).copied().unwrap_or(false);
@@ -8952,7 +9633,7 @@ let lights_now = self.lights_near(self.camera.target);
                 ui.label(egui::RichText::new(if fits { "fits" } else { "wrong size" }).small().color(if fits { egui::Color32::LIGHT_GREEN } else { egui::Color32::from_gray(140) }));
                 ui.end_row();
             }
-        });
+        }));
         for (k, on) in toggles {
             self.change(|e, s| e.set_allow(s, id, &k, on));
         }
@@ -8961,13 +9642,13 @@ let lights_now = self.lights_near(self.camera.target);
             Some(path) => {
                 let name = path.rsplit('\\').next().unwrap_or(&path).trim_end_matches(".tiledef.ot").to_owned();
                 ui.label(format!("Preview tile here: {name}"));
-                if ui.button("Edit this tile (POI)").clicked() {
+                if ui.button("Edit this room").clicked() {
                     let gy = self.ground_y(sp.pos.x, sp.pos.z).unwrap_or(sp.pos.y);
                     self.enter_tile(&ctx, path, Vec3::new(sp.pos.x, gy, sp.pos.z));
                 }
             }
             None => {
-                ui.label(egui::RichText::new("Spots & POIs → Preview a run to see a tile here.").small().weak());
+                ui.label(egui::RichText::new("Layout > Preview a run shows a room here.").small().weak());
             }
         }
         if ui.button("Delete spot").clicked() {
@@ -9136,7 +9817,7 @@ let lights_now = self.lights_near(self.camera.target);
             (b, if saving { "/map/api/t3/save" } else { "/map/api/t3/check" })
         } else {
             if self.edits.strokes.len() > 20000 {
-                self.save_fail(format!("{} brush dabs: the map kind takes at most 20000 — undo some, or use a bigger brush", self.edits.strokes.len()));
+                self.save_fail(format!("{} brush strokes: a map takes at most 20000. Undo some, or use a bigger brush", self.edits.strokes.len()));
                 return;
             }
             let Some(b) = self.save_body(saving) else {
@@ -9146,7 +9827,7 @@ let lights_now = self.lights_near(self.camera.target);
             (b, if saving { "/map/api/save" } else { "/map/api/check" })
         };
         self.log(format!(
-            "{} → {target}: {} scenery edit(s), {} brush dab(s), {} blocked cell(s), {} KB",
+            "{} → {target}: {} object edit(s), {} brush stroke(s), {} blocked cell(s), {} KB",
             if saving { "Save" } else { "Check" },
             self.edits.scenery_count(),
             self.edits.strokes.len(),
@@ -9167,32 +9848,8 @@ let lights_now = self.lights_near(self.camera.target);
     }
 
     fn ui_save_panel(&mut self, ui: &mut egui::Ui) {
-        egui::CollapsingHeader::new(egui::RichText::new("Save").strong()).default_open(true).show(ui, |ui| {
-            if self.mod_id.is_empty() {
-                ui.label(egui::RichText::new("Not saved yet: File > Save As").weak());
-            } else {
-                ui.label(format!("mods/{}", self.mod_id));
-            }
-            let busy = self.pending.is_some();
-            ui.horizontal(|ui| {
-                if ui.add_enabled_ui(!busy, |ui| icons::text_button(ui, Icon::Check, "Check")).inner.clicked() {
-                    self.submit(Pending::Check);
-                }
-                if ui.add_enabled_ui(!busy, |ui| icons::text_button(ui, Icon::Save, "Save")).inner.clicked() {
-                    self.run(&ui.ctx().clone(), Cmd::Save);
-                }
-                if ui.add_enabled_ui(!busy, |ui| icons::text_button(ui, Icon::Save, "Save As…")).inner.clicked() {
-                    self.show_save_as = true;
-                }
-                let can_play = !busy && !self.playing && self.tile.is_none();
-                let play = ui.add_enabled_ui(can_play, |ui| icons::text_button(ui, Icon::Play, "Play")).inner;
-                if play.on_hover_text("F5: save, apply this mod and start Ravenswatch").clicked() {
-                    self.run(&ui.ctx().clone(), Cmd::Play);
-                }
-                if busy {
-                    ui.spinner();
-                }
-            });
+        crate::theme::card(ui, |ui| {
+            crate::theme::title(ui, "Last check");
             match &self.result {
                 Some(Ok(changes)) => {
                     ui.colored_label(egui::Color32::LIGHT_GREEN, format!("{} change(s) build cleanly", changes.len()));
@@ -9358,7 +10015,7 @@ let lights_now = self.lights_near(self.camera.target);
                         ("Orbit", "Alt + left-drag"),
                         ("Pan", "Middle-drag"),
                         ("Zoom", "Wheel, or Alt + right-drag"),
-                        ("Frame selection", "F (or double-click it in the Hierarchy)"),
+                        ("Frame selection", "F (or double-click it in Map objects)"),
                         ("Up / down", "PageUp / PageDown"),
                         ("Views", "1 front · 3 side · 7 top · 5 ortho"),
                         ("Minimap", "M; click it to jump"),
@@ -9440,37 +10097,40 @@ let lights_now = self.lights_near(self.camera.target);
     }
 
     fn ui_status(&mut self, ui: &mut egui::Ui) {
+        let tech = ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("rsmm_tech"))).unwrap_or(false);
         ui.horizontal(|ui| {
             let n = self.sel.len();
-            ui.label(match n {
-                0 => "Nothing selected".to_owned(),
-                1 => format!("1 selected: {}", self.active.map(|a| self.name_of(a)).unwrap_or_default()),
-                _ => format!("{n} selected"),
-            });
-            ui.separator();
-            if let Some(c) = self.cursor {
-                ui.monospace(format!("X {:7.2}  Y {:6.2}  Z {:7.2}", c.x, c.y, c.z));
-                ui.separator();
-            }
-            if let Some(r) = &self.renderer {
-                let st = r.stats;
-                ui.label(egui::RichText::new(format!(
-                    "{} objects · {} drawn · {:.1}M tris · {:.1} ms",
-                    self.all_objects().len(),
-                    st.drawn_instances,
-                    st.drawn_triangles as f64 / 1e6,
-                    self.frame_ms
-                ))
-                .weak());
+            let sel = match n {
+                0 => egui::RichText::new("Nothing selected").weak(),
+                1 => egui::RichText::new(self.active.map(|a| self.name_of(a)).unwrap_or_default()).strong(),
+                _ => egui::RichText::new(format!("{n} selected")).strong(),
+            };
+            ui.label(sel);
+            crate::theme::group_gap(ui);
+            if self.unsaved {
+                ui.label(egui::RichText::new("● Unsaved changes").color(self.accent32()));
+            } else {
+                ui.label(egui::RichText::new("All changes saved").weak());
             }
             if !self.hidden.is_empty() || !self.locked.is_empty() {
-                ui.separator();
+                crate::theme::group_gap(ui);
                 ui.label(egui::RichText::new(format!("{} hidden · {} locked", self.hidden.len(), self.locked.len())).weak());
             }
             if self.pending_assets > 0 {
-                ui.separator();
+                crate::theme::group_gap(ui);
                 ui.spinner();
                 ui.label(format!("loading {} assets", self.pending_assets));
+            }
+            if tech {
+                if let Some(c) = self.cursor {
+                    crate::theme::group_gap(ui);
+                    ui.label(egui::RichText::new(format!("X {:7.2}  Y {:6.2}  Z {:7.2}", c.x, c.y, c.z)).monospace().weak());
+                }
+                if let Some(r) = &self.renderer {
+                    let st = r.stats;
+                    crate::theme::group_gap(ui);
+                    ui.label(egui::RichText::new(format!("{} drawn · {:.1}M tris · {:.1} ms", st.drawn_instances, st.drawn_triangles as f64 / 1e6, self.frame_ms)).weak());
+                }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let r = ui.add(egui::Label::new(&self.status).truncate().sense(egui::Sense::click())).on_hover_text("Click to copy · every message is in the Console");
@@ -9543,16 +10203,27 @@ impl eframe::App for MapEditor {
             });
         }
 
+        // The layout follows the window: nothing keeps a size that leaves the map no room.
+        let (win_w, win_h) = (ui.max_rect().width(), ui.max_rect().height());
+        let compact = win_w < 1650.0;
+        let narrow = win_w < 1100.0;
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("rsmm_compact"), compact));
+        let hier_id = egui::Id::new("rsmm_hier_open");
+        let hier_open = ctx.data(|d| d.get_temp::<bool>(hier_id)).unwrap_or(!narrow);
         egui::Panel::top("menu").show(ui, |ui| self.ui_menu(ui));
+        egui::Panel::top("toolbar").frame(crate::theme::bar_frame(ui)).show(ui, |ui| self.ui_toolbar(ui));
         if self.tabs.len() > 1 {
             egui::Panel::top("tabs").show(ui, |ui| self.ui_tabs(ui));
         }
-        egui::Panel::bottom("status").show(ui, |ui| self.ui_status(ui));
+        egui::Panel::bottom("status").frame(crate::theme::bar_frame(ui).inner_margin(egui::Margin::symmetric(10, 2))).show(ui, |ui| self.ui_status(ui));
+        egui::Panel::left("rail").exact_size(if compact { 64.0 } else { 76.0 }).resizable(false).frame(egui::Frame::new().fill(ui.visuals().extreme_bg_color).inner_margin(egui::Margin::symmetric(6, 8))).show(ui, |ui| self.ui_rail(ui));
         // Unity's layout: Hierarchy left, Inspector right, Project/Console below, Scene in the middle.
-        egui::Panel::left("hierarchy").resizable(true).default_size(280.0).size_range(200.0..=460.0).show(ui, |ui| self.ui_hierarchy(ui));
-        egui::Panel::right("inspector").resizable(true).default_size(330.0).size_range(260.0..=520.0).show(ui, |ui| self.ui_inspector_side(ui));
+        if hier_open {
+            egui::Panel::left("hierarchy").resizable(true).default_size((win_w * 0.15).clamp(200.0, 300.0)).size_range(170.0..=(win_w * 0.28).max(200.0)).show(ui, |ui| self.ui_hierarchy(ui));
+        }
+        egui::Panel::right("inspector").resizable(true).default_size((win_w * 0.2).clamp(290.0, 380.0)).size_range(270.0..=(win_w * 0.34).max(300.0)).show(ui, |ui| self.ui_inspector_side(ui));
         if self.show_bottom {
-            egui::Panel::bottom("project").resizable(true).default_size(210.0).size_range(90.0..=600.0).show(ui, |ui| self.ui_bottom(ui));
+            egui::Panel::bottom("project").resizable(true).default_size((win_h * 0.22).clamp(120.0, 240.0)).size_range(90.0..=(win_h * 0.45).max(120.0)).show(ui, |ui| self.ui_bottom(ui));
         }
         let active_before = self.active;
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.ui_viewport(ui, frame));
@@ -9595,6 +10266,13 @@ impl eframe::App for MapEditor {
                 None => {}
             }
         }
+        self.ui_new_tile(&ctx);
+        self.ui_room_rules(&ctx);
+        self.ui_tile_library(&ctx);
+        self.ui_terrain_window(&ctx);
+        self.ui_brush_window(&ctx);
+        self.ui_brush_bar(&ctx);
+        self.ui_welcome(&ctx);
         if self.show_palette {
             self.ui_palette(&ctx);
         }
@@ -9620,7 +10298,7 @@ impl eframe::App for MapEditor {
 /// The theme of prefs saved before View > Theme…: dark or light, plus the
 /// accent chosen by name in the old menu.
 fn legacy_theme(light: bool, accent: Option<&str>) -> crate::theme::Theme {
-    let mut t = crate::theme::PRESETS[if light { 1 } else { 0 }].1;
+    let mut t = crate::theme::PRESETS[if light { 2 } else { 1 }].1;
     if let Some(rgb) = accent.and_then(|a| [("Blue", [52, 120, 210]), ("Green", [60, 150, 80]), ("Purple", [140, 90, 200]), ("Red", [190, 60, 60])].into_iter().find(|(n, _)| *n == a)) {
         t.accent = rgb.1;
     }
@@ -9652,6 +10330,25 @@ impl MapEditor {
             self.save_prefs();
         }
     }
+}
+
+/// A map colour for a spot size group.
+fn group_color32(g: &str) -> egui::Color32 {
+    let c = recipe::group_color(g);
+    egui::Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8)
+}
+
+/// A toggle with a colour dot, for spot sizes.
+fn size_chip(ui: &mut egui::Ui, g: &str, on: bool, tip: &str) -> egui::Response {
+    let col = group_color32(g);
+    let galley = ui.painter().layout_no_wrap(g.to_owned(), egui::FontId::proportional(13.0), egui::Color32::WHITE);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(galley.size().x + 30.0, 24.0), egui::Sense::click());
+    let p = ui.painter();
+    p.rect(rect, 6.0, if on { col.gamma_multiply(0.4) } else { egui::Color32::TRANSPARENT }, egui::Stroke::new(1.0, col.gamma_multiply(if on { 1.0 } else { 0.45 })), egui::StrokeKind::Inside);
+    p.circle_filled(egui::pos2(rect.left() + 12.0, rect.center().y), 4.5, col);
+    let tc = if on { egui::Color32::WHITE } else { ui.visuals().text_color() };
+    p.galley(egui::pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, tc);
+    resp.on_hover_text(tip)
 }
 
 fn view_name(c: &Camera) -> &'static str {
@@ -9986,16 +10683,6 @@ fn seg_dist(p: egui::Pos2, a: egui::Pos2, b: egui::Pos2) -> f32 {
     let ab = b - a;
     let t = ((p - a).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
     (p - (a + ab * t)).length()
-}
-
-fn aabb(v: &[crate::assets::Vertex]) -> (Vec3, Vec3) {
-    let mut lo = Vec3::splat(f32::MAX);
-    let mut hi = Vec3::splat(f32::MIN);
-    for p in v {
-        lo = lo.min(Vec3::from(p.pos));
-        hi = hi.max(Vec3::from(p.pos));
-    }
-    (lo, hi)
 }
 
 /// The world-axis box around a local box `lo..hi` under `m`.

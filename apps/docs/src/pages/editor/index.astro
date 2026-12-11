@@ -15,6 +15,18 @@ import Analytics from '@vercel/analytics/astro';
 import workerSource from './_worker.js?raw';
 
 const workerJson = JSON.stringify(workerSource).replaceAll('</', '<\\/');
+// Where the engine comes from. Production takes the latest `src/rsmm` from
+// main, packed by the Deploy workflow into the `editor-bundle` branch, so a
+// Python change reaches the editor without rebuilding this site. Its own copy
+// (rsmm.bundle, packed at build time) is the fallback, and the only source in
+// previews and `astro dev`, which test their own commit's engine.
+const GITHUB_BUNDLE =
+  'https://raw.githubusercontent.com/Ravenswatch-Modding/RavenswatchModManager/editor-bundle/rsmm.bundle';
+const bundles =
+  process.env.VERCEL_ENV === 'production'
+    ? [GITHUB_BUNDLE, '/editor/rsmm.bundle']
+    : ['/editor/rsmm.bundle'];
+const bundlesJson = JSON.stringify(bundles);
 const title = 'Web editor · RSMM';
 const description =
   'Build item, talent, hero and ability mods for Ravenswatch in your browser. Runs locally on your own game files.';
@@ -142,6 +154,7 @@ const description =
 <div id="toast" hidden></div>
 
 <script type="application/json" id="rsmm-worker" set:html={workerJson}></script>
+<script type="application/json" id="rsmm-bundles" set:html={bundlesJson}></script>
 <script is:inline>
 "use strict";
 const TABS = {
@@ -164,6 +177,8 @@ $("folder").webkitdirectory = true;
 // /rsmm.bundle, which 404s.
 const editorRoot = new URL("/editor/", location.origin);
 const appRoot = new URL("app/", editorRoot);          // mount paths live under /editor/app/
+// Engine sources, tried in turn across start attempts (see the frontmatter).
+const BUNDLES = JSON.parse($("rsmm-bundles").textContent);
 
 // ---- worker -------------------------------------------------------------------
 // One worker per start attempt: a download cut off mid-way can leave Pyodide
@@ -237,7 +252,8 @@ async function boot() {
   for (let attempt = 0; attempt < TRIES; attempt++) {
     startWorker();
     try {
-      engineId = (await call("init", { bundle: new URL("rsmm.bundle", editorRoot).href, attempt }))?.engine || "";
+      const bundle = new URL(BUNDLES[attempt % BUNDLES.length], editorRoot).href;
+      engineId = (await call("init", { bundle, attempt }))?.engine || "";
       setProgress(readyText(), "ok");
       setPickerState("ready");
       return;

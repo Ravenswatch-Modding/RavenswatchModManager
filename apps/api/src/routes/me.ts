@@ -271,6 +271,7 @@ meRouter.get('/mods', async (c) => {
       category: schema.mods.category,
       authorName: schema.mods.authorName,
       imageUrl: schema.mods.imageUrl,
+      takedownStatus: schema.mods.takedownStatus,
       updatedAt: schema.mods.updatedAt,
       createdAt: schema.mods.createdAt,
       latestVersion: sql<string | null>`(
@@ -408,6 +409,7 @@ meRouter.get('/follows', async (c) => {
         from ${schema.modVersions}
         where ${schema.modVersions.modId} = ${schema.mods.id}
           and ${schema.modVersions.scanStatus} in ('clean', 'skipped')
+          and not ${schema.modVersions.hidden}
         order by ${schema.modVersions.createdAt} desc
         limit 1
       )`,

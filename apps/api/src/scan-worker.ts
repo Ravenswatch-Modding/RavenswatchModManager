@@ -60,6 +60,15 @@ export function kickScanWorker(): void {
       if (r) log.info('scan worker kick', r);
     })
     .catch((err) => log.error('scan worker kick failed', { err: errString(err) }));
+  keepAlive(work);
+}
+
+/**
+ * Let `work` finish after the response is sent: registered with Vercel's
+ * waitUntil when present so the instance is not suspended; elsewhere it just
+ * runs detached.
+ */
+export function keepAlive(work: Promise<unknown>): void {
   try {
     const ctx = (
       globalThis as {

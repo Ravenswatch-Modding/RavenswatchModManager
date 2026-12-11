@@ -204,13 +204,10 @@ export function createApiClient(options: ApiClientOptions) {
         credentials: 'include',
       });
     } catch (err) {
-      if (
-        (err instanceof DOMException && err.name === 'AbortError') ||
-        (err instanceof Error && err.name === 'AbortError')
-      ) {
-        if (ctrl.signal.reason === 'timeout') {
-          throw new ApiTimeoutError(path, timeoutMs);
-        }
+      // Browsers reject with the abort reason itself (the string 'timeout'),
+      // not an AbortError: the signal says which it was either way.
+      if (ctrl.signal.aborted && ctrl.signal.reason === 'timeout') {
+        throw new ApiTimeoutError(path, timeoutMs);
       }
       throw err;
     } finally {
@@ -350,6 +347,8 @@ export function createApiClient(options: ApiClientOptions) {
     category: z.string().nullable(),
     authorName: z.string().nullable(),
     imageUrl: z.string().nullable(),
+    // Optional: older servers omit it.
+    takedownStatus: z.enum(['active', 'unlisted', 'hidden', 'removed']).optional(),
     updatedAt: z.string(),
     createdAt: z.string(),
     latestVersion: z.string().nullable(),
@@ -686,6 +685,13 @@ export function createApiClient(options: ApiClientOptions) {
         ),
       remove: (slug: string) =>
         request(`/api/mods/${encodeURIComponent(slug)}/delete`, { method: 'DELETE' }, okSchema),
+      /** Hide one version from the public version list (or show it again). Mod team only. */
+      setVersionHidden: (versionId: string, hidden: boolean) =>
+        request(
+          `/api/mods/versions/${encodeURIComponent(versionId)}/visibility`,
+          { method: 'PATCH', body: JSON.stringify({ hidden }) },
+          z.object({ ok: z.literal(true), hidden: z.boolean() }),
+        ),
       removeVersion: (versionId: string) =>
         request(
           `/api/mods/versions/${encodeURIComponent(versionId)}`,

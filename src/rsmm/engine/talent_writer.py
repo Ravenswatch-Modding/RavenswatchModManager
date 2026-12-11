@@ -44,7 +44,7 @@ _COLLECTORS = "oCEntityCollectorSelectorSettings"
 
 #: Accessors a value picker reads another part through.
 STATE_ON, STATE_OFF = 0x0FD2832A, 0x0FD2833C
-READ_VALUE = 0x0FD2C964
+READ_VALUE, READ_INT = 0x0FD2C964, 0x0FD2C965
 #: The controller's tier bools, in the order shipped selectors test them.
 _TIER_ORDER = ("Legendary", "Epic", "Rare")
 _TIER_KEY = {name: key for key, name in TV.TIER_KEYS.items()}
@@ -93,21 +93,23 @@ class TalentWriter(P.PartWriter):
     def _entry(self, cond: P.Num, value: P.Num) -> bytes:
         return self.obj(_ENTRY, P.num_bytes(cond, self.ci) + P.num_bytes(value, self.ci))
 
-    def _selector(self, name: str, entries: list[bytes]) -> P.Link:
+    def _selector(self, name: str, entries: list[bytes], *, value_type: int = 0) -> P.Link:
         # Written as a body: the selector's own first field is also called
         # `mode`, so its field values cannot sit in one table with the prefix's.
-        body = (struct.pack("<II", 0, len(entries)) + b"".join(entries)
+        body = (struct.pack("<II", value_type, len(entries)) + b"".join(entries)
                 + b"\x00\x00" + P.num_bytes(self._bool(False), self.ci))
         return self.add(_SELECTOR, name, flags=0x101, group=self.group, body=body)
 
     # -- numbers --
 
-    def rarity(self, name: str, controller: P.Link, amounts: dict[str, float]) -> P.Link:
+    def rarity(self, name: str, controller: P.Link, amounts: dict[str, float], *,
+               whole: bool = False) -> P.Link:
         """A number per rarity of the card ``controller`` draws."""
+        num = (lambda v: P.Num.int(int(round(v)))) if whole else P.Num.f32
         entries = [self._entry(self._read(controller, _TIER_KEY[t], self._bool(False)),
-                               P.Num.f32(amounts[t])) for t in _TIER_ORDER]
-        entries.append(self._entry(self._bool(True), P.Num.f32(amounts["Common"])))
-        return self._selector(name, entries)
+                               num(amounts[t])) for t in _TIER_ORDER]
+        entries.append(self._entry(self._bool(True), num(amounts["Common"])))
+        return self._selector(name, entries, value_type=1 if whole else 0)
 
     def when(self, name: str, state: P.Link, then: P.Link, otherwise: float = 0.0) -> P.Link:
         """``then`` while ``state`` is active, else ``otherwise``."""
@@ -125,11 +127,16 @@ class TalentWriter(P.PartWriter):
                         self._read(then, READ_VALUE, P.Num.f32(0))),
             self._entry(self._bool(True), P.Num.f32(otherwise))])
 
-    def value_of(self, name: str, source: P.Link, *, flag: bool = False) -> P.Link:
+    def value_of(self, name: str, source: P.Link, *, flag: bool = False,
+                 whole: bool = False) -> P.Link:
         """A Value holding ``source``: its number, or (``flag``) whether that
         state is active."""
-        num = (self._read(source, STATE_ON, self._bool(False)) if flag
-               else self._read(source, READ_VALUE, P.Num.f32(0)))
+        if flag:
+            num = self._read(source, STATE_ON, self._bool(False))
+        elif whole:
+            num = self._read(source, READ_INT, P.Num.int(0))
+        else:
+            num = self._read(source, READ_VALUE, P.Num.f32(0))
         return self._add(_VALUE, name, {"value": num, "flag": 0}, flags=0x101)
 
     def multiply(self, name: str, a: P.Link, a_key: int, b: P.Link, b_key: int, *,
@@ -174,17 +181,19 @@ class TalentWriter(P.PartWriter):
         STAY on (an ability running, a talent owned) takes ``flags=PERSISTENT``,
         as 1049 of 1049 shipped "State ..." states do."""
         return self._add(_STATE, name, {
-            "activates": list(activates), "deactivates?": list(deactivates), "list_2": [],
-            "on_exit?": [], "disables_while_active?": [], "on_enter?": [],
+            "activates": list(activates), "on_enter_deactivate": list(deactivates),
+            "on_spawn_activate": [], "no_spawn_activate": [], "on_exit_activate": [],
+            "on_exit_deactivate": [],
             "while_active": list(while_active)}, flags=flags, mode=mode)
 
     def timer(self, name: str, seconds: float, ends: P.Link) -> P.Link:
         """A timer of ``seconds`` that switches ``ends`` off when it runs out."""
         c = self.ef.cf.classes[self.ci(_TIMER)]
-        tail = {"ref_tail?": _NONE} if (c.version_major, c.version_minor) >= _TIMER_TAIL_AT \
-            else {}
+        new = (c.version_major, c.version_minor) >= _TIMER_TAIL_AT
+        tail = {"on_tick_deactivate": _NONE} if new else {}
         return self._add(_TIMER, name, {
-            "bias?": P.Num.f32(0), "count": P.Num.int(1), "on_tick": _NONE, "on_end": _NONE,
+            "random_deviation": P.Num.f32(0), "count": P.Num.int(1), "on_tick": _NONE,
+            "on_end": _NONE,
             "state": ends, "paused?": self._bool(False), "duration": P.Num.f32(seconds),
             "flag": 0, **tail}, flags=0x1)
 

@@ -57,22 +57,14 @@ struct BackendTarget {
     std::string url;  // as configured, for the log
 };
 
-std::string dll_dir() {
-    char buf[MAX_PATH];
-    if (!GetModuleFileNameA(GetModuleHandleA("winhttp.dll"), buf, sizeof(buf))) return {};
-    std::string p(buf);
-    auto slash = p.find_last_of("\\/");
-    return slash == std::string::npos ? std::string() : p.substr(0, slash);
-}
-
 std::string configured_url() {
     char buf[512] = {};
     DWORD n = GetEnvironmentVariableA("RSMM_BACKEND_URL", buf, sizeof(buf));
     if (n > 0 && n < sizeof(buf)) return buf;
 
-    const std::string dir = dll_dir();
+    const auto dir = Loader::get().game_dir();
     if (dir.empty()) return {};
-    std::ifstream f(dir + "\\mods\\.rsmm_backend");
+    std::ifstream f(dir / "mods" / ".rsmm_backend");
     std::string line;
     if (f && std::getline(f, line)) {
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
@@ -236,6 +228,7 @@ void note_first_call(const char* fn, const std::string& detail) {
 
 using GetAuthTicketForWebApiFn = std::uint32_t (*)(void* self, const char* identity);
 GetAuthTicketForWebApiFn g_real_get_ticket = nullptr;
+void** g_vtable_slot = nullptr;
 
 std::uint32_t probe_get_auth_ticket_for_web_api(void* self, const char* identity) {
     char buf[128] = {};
@@ -296,6 +289,7 @@ void install_identity_probe_once() {
             Loader::get().log_err("[backend] VirtualProtect on ISteamUser vtable failed");
             return;
         }
+        g_vtable_slot = slot;
         g_real_get_ticket = reinterpret_cast<GetAuthTicketForWebApiFn>(*slot);
         *slot = reinterpret_cast<void*>(&probe_get_auth_ticket_for_web_api);
         DWORD tmp = 0;
@@ -310,6 +304,22 @@ bool identity_probe_wanted() {
 }
 
 } // namespace
+
+void backend_shutdown() {
+    if (!g_vtable_slot || !g_real_get_ticket) return;
+    if (!mem_readable(g_vtable_slot, sizeof(void*))) {
+        g_vtable_slot = nullptr;
+        return;
+    }
+    if (*g_vtable_slot == reinterpret_cast<void*>(&probe_get_auth_ticket_for_web_api)) {
+        DWORD old = 0, tmp = 0;
+        if (VirtualProtect(g_vtable_slot, sizeof(void*), PAGE_READWRITE, &old)) {
+            *g_vtable_slot = reinterpret_cast<void*>(g_real_get_ticket);
+            VirtualProtect(g_vtable_slot, sizeof(void*), old, &tmp);
+        }
+    }
+    g_vtable_slot = nullptr;
+}
 
 bool install_backend_redirect() {
     {

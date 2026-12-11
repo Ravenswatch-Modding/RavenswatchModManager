@@ -36,6 +36,7 @@ return {
   ["EntityComponent_Activate"] = { pattern = "EntityComponent_Activate", offset = 0x0, sig = "vpp" },
   ["EntityComponent_RunActivate"] = { pattern = "EntityComponent_RunActivate", offset = 0x0, sig = "vp" },
   ["EntityComponent_RunDeactivate"] = { pattern = "EntityComponent_RunDeactivate", offset = 0x0, sig = "vp" },
+  ["EntityCpntValue_Evaluate"] = { pattern = "EntityCpntValue_Evaluate", offset = 0x0, sig = "ppppp" },
   ["EntityEventTrigger_Fire"] = { pattern = "EntityEventTrigger_Fire", offset = 0x0, sig = "vp" },
   ["EntityStore_CreateEntity"] = { pattern = "EntityStore_CreateEntity", offset = 0x0, sig = "ppppp" },
   ["EntityValueEntry_Ctor"] = { pattern = "EntityValueEntry_Ctor", offset = 0x0, sig = "vpp" },

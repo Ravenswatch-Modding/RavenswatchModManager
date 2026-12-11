@@ -9,7 +9,6 @@ import {
   BarChart3,
   Eye,
   EyeOff,
-  Loader2,
   Package,
   Pencil,
   Trash2,
@@ -32,6 +31,7 @@ import { FileDrop } from '../../components/file-drop';
 import { MDEditor } from '../../components/md-editor';
 import { ModStats } from '../../components/mod-stats';
 import { ModTeam } from '../../components/mod-team';
+import { SessionLoading, SignInGate } from '../../components/session-gate';
 import { ListingLeaveDialog, ListingSaveBar } from './listing-save-bar';
 import { ScreenshotEditor } from './screenshot-editor';
 import './editor.css';
@@ -661,6 +661,17 @@ function ManageModEditor({ slug }: { slug: string }) {
     },
   });
 
+  // Hide one version from the store's version list, or show it again.
+  const versionVisibility = useMutation({
+    mutationFn: ({ id, hidden }: { id: string; hidden: boolean }) =>
+      api.mods.setVersionHidden(id, hidden),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['my-mod', slug] });
+      qc.invalidateQueries({ queryKey: ['mods', 'detail', slug] });
+      qc.invalidateQueries({ queryKey: ['registry'] });
+    },
+  });
+
   const remove = useMutation({
     mutationFn: () => api.mods.remove(slug),
     onSuccess: () => {
@@ -671,29 +682,11 @@ function ManageModEditor({ slug }: { slug: string }) {
   });
 
   if (sessionLoading || detail.isLoading) {
-    return (
-      <main className="container mx-auto px-6 py-16">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-        </div>
-      </main>
-    );
+    return <SessionLoading />;
   }
 
   if (!session) {
-    return (
-      <main className="container mx-auto px-6 py-16">
-        <div className="mx-auto max-w-md text-center">
-          <h1 className="text-3xl font-bold tracking-tight">Sign in required</h1>
-          <Link
-            href={{ pathname: '/auth/signin' }}
-            className="mt-6 inline-flex h-10 items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            Sign in
-          </Link>
-        </div>
-      </main>
-    );
+    return <SignInGate title="Sign in to edit this listing" />;
   }
 
   if (detail.isError || !detail.data) {
@@ -709,7 +702,7 @@ function ManageModEditor({ slug }: { slug: string }) {
   if (!canEdit) {
     return (
       <main className="container mx-auto px-6 py-16">
-        <h1 className="text-2xl font-semibold">You can’t edit this listing</h1>
+        <h1 className="font-display text-3xl text-parchment">You can’t edit this listing</h1>
         <Link href={`/registry/${slug}` as Route} className="mt-4 inline-block underline">
           View mod
         </Link>
@@ -1013,6 +1006,14 @@ function ManageModEditor({ slug }: { slug: string }) {
                     . Only the mod&apos;s owner can delete versions.
                   </p>
                 ) : null}
+                {versionVisibility.isError ? (
+                  <p className="text-sm text-danger">
+                    Could not change that version&apos;s visibility
+                    {versionVisibility.error instanceof Error
+                      ? `: ${versionVisibility.error.message}`
+                      : ''}
+                  </p>
+                ) : null}
                 {versions.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No versions published yet.</p>
                 ) : (
@@ -1042,7 +1043,29 @@ function ManageModEditor({ slug }: { slug: string }) {
                               </div>
                               <div className="flex items-center gap-2">
                                 <ScanBadge versionId={v.id} />
+                                {v.hidden ? <Badge variant="outline">Hidden</Badge> : null}
                                 <Badge variant="outline">{v.sha256.slice(0, 12)}</Badge>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={versionVisibility.isPending}
+                                  aria-label={
+                                    v.hidden
+                                      ? `Show version ${v.version} on the website`
+                                      : `Hide version ${v.version} from the website`
+                                  }
+                                  title={v.hidden ? 'Show on the website' : 'Hide from the website'}
+                                  onClick={() =>
+                                    versionVisibility.mutate({ id: v.id, hidden: !v.hidden })
+                                  }
+                                >
+                                  {v.hidden ? (
+                                    <Eye className="h-3.5 w-3.5" aria-hidden />
+                                  ) : (
+                                    <EyeOff className="h-3.5 w-3.5" aria-hidden />
+                                  )}
+                                </Button>
                                 <Button
                                   type="button"
                                   variant="ghost"
@@ -1075,6 +1098,13 @@ function ManageModEditor({ slug }: { slug: string }) {
                                 {v.scanStatus === 'flagged'
                                   ? 'Flagged by malware scanning — the file was removed and this version cannot be downloaded.'
                                   : 'In review — only you can see this version until the malware scan clears (usually a few minutes).'}
+                              </p>
+                            ) : null}
+                            {v.hidden ? (
+                              <p className="mt-2 text-xs text-muted-foreground">
+                                Hidden — not listed on the website and never offered as the latest
+                                version. Anyone who already has this exact version can still
+                                download it.
                               </p>
                             ) : null}
                             {cl ? (

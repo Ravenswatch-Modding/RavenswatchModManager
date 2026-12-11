@@ -368,6 +368,16 @@ class _Accessors:
                 self.cls_of[g] = names[struct.unpack_from("<I", sec.payload, 0)[0]] \
                     if struct.unpack_from("<I", sec.payload, 0)[0] < len(names) else "?"
                 self._section_of[g] = i
+        # An override record is linked by the GUID it overrides (its header
+        # picker), not its own: that is the only GUID the engine registers it
+        # under, and the one EntityFile._picker writes.
+        head = cooked.MARK_BEGIN + struct.pack("<I", self.picker)
+        for g, i in list(self._section_of.items()):
+            p = cf.sections[i].payload
+            o = p[12:28]
+            if p[4:12] == head and any(o) and o not in self.cls_of:
+                self.cls_of[o] = self.cls_of[g]
+                self._section_of[o] = i
         pat = cooked.MARK_BEGIN + struct.pack("<I", self.picker)
         for sec in cf.sections:
             p = sec.payload

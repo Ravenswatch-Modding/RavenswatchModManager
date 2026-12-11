@@ -196,8 +196,25 @@ remove_physics = "DEF.PHY.HatF"
 copies an effect part of the same file (same bone, same offset) under a new
 name, gives it a look and starts it from an animatic at `start` seconds. The
 look must be one the hero already loads, such as another of its own effects:
-anything else is refused, because it would load as nothing. The animatic
+anything else is refused, because it would load as nothing. A hero made with
+`frame` and no `base` writes its own preload list, so it can take any look a
+shipped preload list names, another hero's or a map's. The animatic
 needs at least one cine bloc of its own. Not yet seen in game.
+
+**Lending a part.** On a hero made with `frame` and no `base`,
+`{ lend = "<part>", from = "<Hero>" }` copies a shipped hero's part and
+everything it reaches, the way a button's `template` does, including its
+effects file. Nothing starts the copy until a later step links it:
+
+```toml
+edits = [
+  { lend = "Event Defensive Ability Active", from = "Piper" },
+  { add_link = "Event Secondary Ability Activate.activates", to = "Event Defensive Ability Active" },
+]
+```
+
+A controller, a talent part or a shared part cannot be lent. Not yet seen
+in game.
 
 ```toml
 [[content.abilities]]
@@ -945,6 +962,73 @@ them, including the well's rising price.
 
 ---
 
+## `sound` — replace a game sound with your own
+
+**What the player sees.** Your sound plays wherever the game played the one
+you replaced: an attack, a pickup, a menu click.
+
+Find the event, hear what it plays now, and check your file:
+
+```sh
+rsmm sound list piper                       # event paths
+rsmm sound export "event:/Heroes/Piper/Voice/HP_Whistle_LaunchRats" -o out/
+rsmm sound check sounds/whistle.ogg
+```
+
+```toml
+[mod]
+id           = "NewWhistle"
+name         = "New Whistle"
+version      = "0.1.0"
+author       = "you"
+description  = "The Piper's rat whistle plays a different tune."
+experimental = true
+
+[[content]]
+kind   = "sound"
+id     = "whistle"
+sounds = { "event:/Heroes/Piper/Voice/HP_Whistle_LaunchRats" = "sounds/whistle.ogg" }
+```
+
+The file must be Ogg Vorbis at 32, 44.1 or 48 kHz, mono or stereo:
+`ffmpeg -i in.wav -c:a libvorbis -q:a 5 -ar 48000 sounds/whistle.ogg`. The
+game's FMOD only plays encodings it has a table entry for, and the build
+refuses any other.
+
+**Prove it.** After `rsmm apply`, trigger the event in game and listen.
+
+**Trap.** An event with random variants plays your file for every variant.
+A sound shared by several events changes in all of them. Some sounds have a
+copy in a second bank; when the game plays that copy, yours is not heard, and
+the build log names the other bank. The mod ships the whole rebuilt bank, so
+two mods that change sounds in the same bank conflict.
+
+### Add a new sound
+
+FMOD banks cannot gain events, so a new sound takes over one of the ten
+events the game never plays. `rsmm sound slots` lists them. Put a slot and
+your file in `adds`, then play the slot from Lua:
+
+```toml
+[[content]]
+kind = "sound"
+id   = "bell"
+adds = { "event:/GUI/MainBook/Settings/GUI_Settings_Hover" = "sounds/bell.ogg" }
+```
+
+```lua
+R.audio.play("event:/GUI/MainBook/Settings/GUI_Settings_Hover")
+```
+
+The build appends your file to `Master.bank` and points the slot at it; every
+other event still plays what it did. `sounds` and `adds` can sit in one block.
+
+**Trap.** Every mod that adds sounds changes `Master.bank`, so only one of
+them works at a time. A game update can change which events are free; run
+`rsmm sound slots` again after one.
+
+---
+
 ## `challenge` — a new entry on the challenge screen
 
 **What the player sees.** A new challenge beside DodgeIt and Rush Hour: a title
@@ -1351,7 +1435,31 @@ give one value per index. A range can expand to at most 10,000 edits.
   parts (states, timers, tests, spawners, values) inside the hero's entity;
   `rsmm entity-graph Piper --group "Ability Secondary"` lists one ability's
   parts and links, and `--show "<part>"` shows a part's fields by name. Each
-  step is one of:
+  step is one of the steps below.
+
+  Some parts have readable field names: damage records, ability and talent
+  controllers, counters, animations and the damage-over-time owner. On those
+  parts, `--show` prints `damage_multiplier (value_28)`. A step can name the field
+  either way: `"Bleed Damage.damage_multiplier"` and `"Bleed Damage.value_28"` are the
+  same field. A name ending in `?` is a best guess from the shipped data. A
+  field name the part doesn't have fails the build, and the error lists the
+  names it does have. After `rsmm apply`, `rsmm lint` lists the positional
+  names in your manifest that have a readable one. `snap_direction?`,
+  `has_cooldown?` and `alternate_input` (now `use_alternate_input`) are
+  former names that still work, and so are the damage record's `base_damage`
+  (now `flat_damage`), `damage` (now `damage_multiplier`) and `on_kill` (now
+  `on_character_killed`; `on_kill_or_destroy` is the base class's kill event,
+  props included).
+
+  | Part | Readable names |
+  |---|---|
+  | Damage record | `flat_damage`, `pushback_scale`, `knockback`, `pushback_duration`, `pushback_direction_mix`, `full_force_distance`, `zero_force_distance`, `impulse_radius`, `linear_impulse`, `radial_impulse`, `impulse_rotation?`, `on_damage_dealt`, `on_kill_or_destroy`, `only_damage_master`, `network_prediction`, `pull_start_speed`, `pull_target`, `displacement_mode`, `pull_max_speed`, `pull_duration`, `pull_acceleration`, `pull_slow_down_distance`, `pull_snap_on_timeout`, `pull_deceleration`, `hit_feedback?`, `stun`, `damage_multiplier`, `on_impact_no_effect`, `use_owner_base_damage`, `stagger`, `on_hit`, `on_character_killed`, `on_non_character_impact`, `ability_type`, `debuffs`, `can_crit`, `stopped_by_intangible`, `can_be_blocked`, `interrupts_interaction`, `on_first_hit`, `pet_damage`, `on_blocked`, `ignore_invincible`, `ignore_armour`, `ignore_status_effects`, `on_hit_method?`, `ignore_shield`, `owner`, `delayed_damage_ratio`, `extra_values` |
+  | Ability controller | `ability_type`, `state`, `send_end_event`, `cooldown`, `freeze_cooldown`, `duration`, `charges`, `interruptible`, `disable_move`, `snap_direction`, `consume_charge`, `ignore_input`, `alternate_input_icons`, `hold_repeats`, `enabled`, `has_cooldown`, `background?`, `desc_format`, `name`, `flags`, `use_alternate_input`, `show_alternate_glyph`, `skill_controller`, `has_display_max_cooldown`, `display_max_cooldown`, `show_counter`, `counter`, `send_used_event`, `can_be_cursed`, `direction_source`, `custom_direction`, `stop_on_release`, `finish_when_removed?`, `type_from_flags`, `type_label`, `on_used` |
+  | Talent controller | `hero_controller`, `state`, `skill_type`, `name`, `icon`, `quest_count`, `quest_max`, `highlight?`, `desc_format`, `tips`, `cooldown`, `cooldown_timer`, `on_rarity_changed`, `before_upgrade`, `after_upgrade`, `on_chosen`, `locked`, `locked_text` |
+  | Counter | `start`, `on_full`, `max`, `events` |
+  | Animation | `player`, `root_motion`, `speed` |
+  | Damage-over-time owner | `ignite`, `bleed`, `poison`, `ignite_explosion`, `lightning_explode`, `lightning_bolt`, `rose_seed`, `rose_seed_2?`, `chilled` |
+
   - `clone = "<group>"` + `as = "<new group>"` copies a group under new part
     names (`suffix`, default `" " + as`). Use a clone map to name individual
     parts. Links among the copies point at the copies, and everything they own
@@ -1383,6 +1491,21 @@ give one value per index. A range can expand to at most 10,000 edits.
     and point the node's angle at a value of your own
     (`link = "Attack Shoot 3d Node 02 Copy.obj_4[5]"`).
   - `add_link = "Part.list"` + `to`, and `remove_link = "Part.list[i]"`.
+
+    A state's lists, in the order the game runs them: on entry it switches
+    off `on_enter_deactivate`, switches on `activates`, then
+    `on_spawn_activate` or `no_spawn_activate` (both deprecated by the game),
+    and holds `while_active` on while the state lasts. On exit it switches
+    off `while_active` and `on_exit_deactivate`, then switches on
+    `on_exit_activate`.
+
+    Some fields had guessed names until their meaning was found, and the
+    old names still work: `deactivates?`, `list_2`, `on_exit?`,
+    `disables_while_active?` and `on_enter?` on a state; a tester's `ref_2`,
+    `ref_4`, `ref_6` and `ref_7` (`deactivate_on_false`,
+    `deactivate_on_true`, `while_true`, `while_false`); a timer's `bias?`,
+    `state` and `ref_tail?` (`random_deviation`, `on_end_deactivate`,
+    `on_tick_deactivate`). `--show` prints the current names.
   - `override = "Part"` + `from = "<ancestor entity>"`: the hero's own
     version of a part it INHERITS (from `Hero_Common`, `Hero_Alt_Form_Common`,
     ...). The copy replaces the ancestor's part; a `clone` would be a second
@@ -1513,7 +1636,9 @@ power = { replace = true, steps = [
   `speed`. Projectiles also take `damage` (%), `lifetime` (s), `size`,
   `knockback`, `stagger`, `explode` (radius), status effects `burn`, `poison`,
   `root` (seconds) and `curse`, `vulnerable` (`true`), set per shot on the
-  generic projectile model. `ricochet` (bounces) and `ricochet_damage` (%)
+  generic projectile model (`vulnerable` sets `Projectile_Model`'s `Hero Is
+  Vulnerable` flag rather than enemy `Vulnerable`; use an `own:` projectile or
+  `add_status` for enemy `Vulnerable`). `ricochet` (bounces) and `ricochet_damage` (%)
   work on Juliet's projectiles. A projectile that reads its own hero
   (Kintaro's axe: rebounds, so it RETURNS; the Snow Queen's shard: seeking,
   each hit REFRESHING its lifetime) fires as a copy of your hero's own;
@@ -1598,10 +1723,76 @@ travel       = 1.5      # metres forward, fast at first, easing out
 travel_until = 0.35     # seconds; default 55% of the clip
 ```
 
+- `damage` in `hits` is a percentage of a normal hit (`100` deals 10 at base
+  attack). `arc` is the total cone angle in degrees centered ahead of the hero
+  (`0` = full circle); `forward` is only on `steps` (`hit` and `fire`), not
+  `hits`.
 - `stun` (seconds), `knockback` and `stagger` are fields of the hit's damage
   record; `status` puts `Rooted`, `Weak`, `Vulnerable`, `Bleed`, `Chilled` or
   `Ignite` on whoever it hits (a copy of a shipped debuff, on only while the
-  button runs).
+  button runs). `Marked`, or a [status of your own](#status--a-status-of-your-own-with-a-hud-icon)
+  named `"<mod id>:<Name>"`, also needs `status_duration` (seconds); a status of
+  your own takes an optional `status_amount`:
+  `{ at = 0.3, radius = 4, damage = 100, status = "mymod:Marked", status_duration = 4 }`.
+- `gain` fills a gauge of the hero's own by an amount for each
+  enemy the hit reaches (in standard `hits` or `combo` step `hits`), up to the
+  gauge's `max`. Declare the gauge under `frame.resources` (one per hero for
+  now), optionally setting `color` (`"#RRGGBB"` or `[r, g, b, a]` in `0..1`)
+  and `show_value = true` to display the numeric count on the bar:
+
+  ```toml
+  [content.frame.resources.Energy]
+  max        = 30
+  color      = "#3399ff"
+  show_value = true
+
+  [content.frame.abilities.power]
+  hits = [ { at = 0.3, radius = 4, damage = 100, gain = { Energy = 2 } } ]
+  ```
+
+  The gauge shows on the hero's life bar, drawn like Carmilla's blood gauge,
+  and starts empty each run. A critical hit gives no extra. Built from the
+  game's data; not yet tried in game.
+- `cost` makes a single-state button spend that gauge: `cost = { <Resource> =
+  <amount> }`, above 0 and at most the gauge's `max`. The button starts only
+  while the gauge holds at least the amount, and taking it away is part of the
+  start (never below 0). With too little gauge the button does nothing and
+  its cooldown does not start. A combo, a passive and the dash can't have a
+  cost.
+  `requires` and a cost that scales with the gauge are not built yet.
+
+  ```toml
+  [content.frame.abilities.special]
+  clip     = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+  cooldown = 2
+  hits     = [ { at = 0.3, radius = 4, damage = 200 } ]
+  cost     = { Energy = 10 }
+  ```
+
+  In game, a button with `cost = { Energy = 10 }` and a 30 Energy gauge fired
+  three times on a full gauge and refused the fourth press. The gauge's
+  display waits on `R.ui`, so to watch the amount, log the gauge's parts from
+  a mod's `init.lua`. Tag the mod `debug`, or `rsmm lint` warns about
+  `R.debug`. `R.debug` reads game memory, so the loader runs it only when
+  the player opts in: add `"RSMM_ALLOW_RAW_NATIVE"` to the list in
+  `rsmm_loader_flags.json` in the game folder, or on Linux set
+  `RSMM_ALLOW_RAW_NATIVE=1` in the game's launch options. Without it the log
+  shows `raw native access disabled`. Each gain and each spend changes bytes
+  of the `<Resource> Current` part, and the log shows which:
+
+  ```lua
+  local R = require "rsmm"
+
+  R.on("run:start", function()
+      R.schedule.after_main(3, function()
+          R.debug.watch_components("^Energy Current$", { len = 0x100, baseline = 16, label = "gauge" })
+      end)
+  end)
+  ```
+
+  Press the button with a full gauge, then with an empty one. The log should
+  change on the first press only. Which byte holds the amount is not known
+  yet; compare the changed bytes against the gain you expect.
 - Every hit counts as its button's damage, so the hero's per-ability talents
   (`Crit chance basic`, `Attack power secondary`, `Increase trait damage for
   each debuff` ...) apply to it.
@@ -1617,7 +1808,23 @@ travel_until = 0.35     # seconds; default 55% of the clip
   `clips = { "<its clip>" = "<new clip>" }`; `frame.edits` can edit any of
   its parts by name afterwards. `cooldown`, `name`, `description` and `icon`
   still apply. `clip`, `hits` and the other keys below don't: a template's
-  behaviour is the donor's.
+  behaviour is the donor's. When the button spawns an entity that reads the
+  donor's own numbers (Melusine's wave reads her wave width and length), the
+  hero fires a copy of that entity, and the copy reads the hero's lent parts
+  instead. Its reads of the donor's talents find nothing, as they would for a
+  hero without those talents. A button that waits for its own button (pressed
+  again, let go) waits for the slot's button instead. `release = "<one of its
+  states>"` starts that state when the button is let go, once per cast. It
+  must name a state of the copy, and the attack slot refuses it. For example,
+  Merlin's Cataclysm casts on a second press, and with
+  `release = "State Ultimate 2 Primary Out"` it would cast on release. Merlin
+  is a paid DLC hero, though, so the build refuses to lend his buttons: the
+  example shows the shape only. `release` hasn't been played in game yet.
+  The attack button's input value is inferred from shipped basic attacks. A lent button
+  that waits for a second press or a release hasn't been played on the attack slot.
+  Beowulf's Trait and first ultimate and Geppetto's Secondary also take the
+  always-on listeners that their spawned entities report to. Those lent
+  listeners haven't been played in game either.
 
   ```toml
   [content.frame.abilities.power]
@@ -1636,6 +1843,9 @@ travel_until = 0.35     # seconds; default 55% of the clip
   it only for the first that many seconds.
 - `loop = true` loops `clip` for the button's whole `duration` instead of
   playing it once (not on a combo).
+- A `duration` longer than the clip keeps the button running after the clip
+  ends, so later `hits` still apply their `status`. Without `duration` the
+  button ends with its clip.
 - `passive = true` makes the slot a passive trait: no clip, no cooldown, a
   state that is on from the moment the hero spawns. Its `add_stats` (the same
   list a talent takes) hang off that state, so they always apply.
@@ -1677,17 +1887,20 @@ in game.
 Projectiles of the hero's own, `[content.frame.projectiles.<id>]`, are fired
 with `fire = "own:<id>"`: each is the engine's generic hero projectile (flight,
 hit, despawn) wearing your `model` (a static glb, +Y = flight) and `albedo` /
-`mra` / `normal`, with its own `scale`, `lifetime`, `trail` and `impact`
-effects (any shipped `.vfx.ot`), and `splash = <m>` for area damage of that
-radius wherever it hits (the projectile base's own splash, as Piper's Big
-Shots). Speed, damage, size, explode, knockback and
+`mra` / `normal`, with its own `scale`, `lifetime`, `pierce` (`false` stops at
+the first enemy hit; default `true`, passes through enemies), `size`, `pitch`,
+`trail` and `impact` effects (any shipped `.vfx.ot`), and `splash = <m>` for
+area damage of that radius wherever it hits (the projectile base's own splash,
+as Piper's Big Shots). Speed, damage, size, explode, knockback and
 statuses are set per shot in the `fire` step:
 
 ```toml
 [content.frame.projectiles.Bean]
-model  = "art/projectiles/bean.glb"
-albedo = "art/projectiles/props_alb.png"
-trail  = "Settings\\Heroes\\Hero_Kintaro_FX\\Kintaro_Skill_Forest_Spirit_Trail.vfx.ot"
+model    = "art/projectiles/bean.glb"
+albedo   = "art/projectiles/props_alb.png"
+lifetime = 0.5
+pierce   = false
+trail    = "Settings\\Heroes\\Hero_Kintaro_FX\\Kintaro_Skill_Forest_Spirit_Trail.vfx.ot"
 
 [content.frame.abilities.trait]
 steps = [ { fire = "own:Bean", angles = [0, 90, 180, 270], speed = 14, root = 2 } ]
@@ -1786,14 +1999,27 @@ what every shipped hero fills in the shared hero base; all unproven in game
   the physics layer (fur, cloth, hair) are the rig's, when the hero's body has
   the rig's bones: the rig mesh, or a `model` of your own on that armature.
 
+- **Idle and movement animation slots.** By default the rig lends its idle,
+  walk/run, dash, deathdoor and book animations automatically. To override
+  idle or movement clips explicitly, set the shared slots under
+  `frame.slots`:
+
+  ```toml
+  [content.frame.slots."Default Idle Anim"]
+  clip = "anim:Idle"
+
+  [content.frame.slots."Default Move Anim"]
+  clip = ["anim:Walk", "anim:Run"]     # walk, then run
+  ```
+
 ##### More a button can do
 
 ```toml
 [content.frame.abilities.attack]
-combo = [                     # two to four steps
-  { clip = "anim:Claw1", hit_at = 0.2, hits = [ { radius = 2.8, damage = 150 } ] },
-  { clip = "anim:Claw2", hit_at = 0.2, hits = [ { radius = 2.8, damage = 150 } ] },
-  { clip = "anim:Finisher", hit_at = 0.3, hits = [ { radius = 3.2, damage = 180, status = "Bleed" } ] },
+combo = [                     # two or more steps
+  { clip = "anim:Claw1", hit_at = 0.15, link_at = 0.25, exit_at = 0.35, hits = [ { radius = 2.8, damage = 150 } ] },
+  { clip = "anim:Claw2", hit_at = 0.25, link_at = 0.45, exit_at = 0.55, hits = [ { radius = 2.8, damage = 150 } ] },
+  { clip = "anim:Finisher", hit_at = 0.3, exit_at = 0.9, duration = 1.4, hits = [ { radius = 3.2, damage = 180, status = "Bleed" } ] },
 ]
 
 [content.frame.abilities.trait]
@@ -1808,8 +2034,44 @@ icon          = "Heroes\\Red\\Ability_Wolf_Special.png"
 icon_disabled = "Heroes\\Red\\Ability_WOLF_Special_Disabled.png"   # when its name is not "<icon>_Disabled"
 ```
 
+Each combo step's cadence is timed in seconds from the start of its clip:
+`hit_at` is when the hit lands, `link_at` is when the next press chains into
+the next step, `exit_at` is when movement (or, on the last step, restarting the
+chain) can begin, and `duration` overrides the clip's total length (`attack`
+does not use `cooldown` when `combo` is set).
+
+The build checks two timing rules. `exit_at` may not go past the step's length.
+On every step but the last, `duration` must be at least `exit_at` + 0.5 s, so
+the next press can chain while the step still plays. Left out, `hit_at` is 35%
+of the clip's length, `link_at` is `hit_at` + 0.1 s and `exit_at` is `hit_at` +
+0.2 s.
+
 A talent's `actions` also fire on `attack` and `trait` now, beside `dash`,
 `power`, `special`, `defense` and `ultimate`.
+
+A button set to `"none"` does nothing. The hero keeps no ability on it:
+
+```toml
+[content.frame.abilities]
+dash = "none"
+```
+
+Without a `dash` entry the hero keeps the shared base's dash. `"none"` points
+the button's controller at no state, as the base's empty slots are. It has been
+seen in game: the dash does nothing.
+
+`[[content.frame.hooks]]` hangs steps on any state, free of the buttons. It is
+the `kit.talents` of a clone. `when` is a state name and `steps` is a
+non-empty list, the same steps a button takes:
+
+```toml
+[[content.frame.hooks]]
+when  = "Event Dismounted Basic Attack Active Finisher"
+steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
+```
+
+An `anim` step is an error on a hero written from scratch. Set the button's
+animation with `clip` (`clip = "anim:<name>"` for one of your own).
 
 ##### Entities of its own
 
@@ -1834,10 +2096,16 @@ steps = [ { summon = "Enemies/Wolves/Standard_Wolf_Dire", lifetime = 20, burst =
 It gets identities of its own and is preloaded with the hero, with whatever
 its edits brought in.
 
+Don't give one a `Remote Damage Owner` of its own (a `clone` from
+`Character_Common`). That part owns the Bleed, Burn and Poison it deals. When
+the entity despawns, enemies it hit still point at it, and the next such hit
+on them crashes the game. No shipped bomb, projectile or zone has one; the
+damage over time belongs to the hero. The build warns when one does.
+
 `[content.frame] edits = [ ... ]` runs the same edit steps on the hero's own
 main entity once it is built: copy a part from a shipped hero, override a
 part of the shared base (`override` + `from = "Character_Common/Character_Common"`),
-put a debuff on one of its hits (`add_subobject` on `"<Button> Ability Hit <n> Damage.bytes_36"`).
+put a debuff on one of its hits (`add_subobject` on `"<Button> Ability Hit <n> Damage.debuffs"`).
 A value `"own:<Id>"` names one of its own entities:
 
 ```toml
@@ -1850,6 +2118,44 @@ edits = [
 
 A summon step's `look` (`{ albedo = "art/x.png" }`) is
 written for a from-scratch hero too.
+
+##### Moving a clone to a frame hero
+
+See [Migrating a clone hero to frame](/guides/migrating-hero-clones/) for the
+full step-by-step walkthrough, before-and-after example, and workarounds for
+fields with no frame counterpart yet. If you already have a `frame` hero from
+an earlier CLI channel, see [Updating existing frame heroes](/guides/frame-hero-compatibility/).
+
+A hero with `base` is a clone. A hero with `frame` and no `base` is written
+from scratch. A scratch hero takes only `frame`, `name`, `description` and
+`memoirs`. Any other clone field is an error that names the `frame` key to use.
+Keep `base` for a clone: it still works.
+
+| Clone field | On a frame hero |
+|---|---|
+| `kit` | `frame.abilities` (per button: `clip`, `steps`), `frame.pets`, `frame.hooks` |
+| `kit.dash = "none"` | `frame.abilities.dash = "none"` |
+| `kit.talents` | `frame.hooks` |
+| `abilities` | `frame.edits` and `frame.entities` |
+| `attacks` | `frame.projectiles`, fired by a step `fire = "own:<id>"` |
+| `talents` | `frame.talents` |
+| `values` | `set` steps in `frame.edits`. See the note below the table. |
+| `skills` | the `name` and `description` of each button and talent |
+| `effects` | no frame counterpart yet. A clone's `effects` tints the base's own effects. `frame.effects` defines new effects from `layers`. |
+| `materials` | no frame counterpart yet. A clone's `materials` retextures a shipped material by stem. `frame.materials` defines new named materials, used as `"mat:<Name>"` in `frame.edits`. |
+| `model`, `albedo` | `frame.model`, `frame.albedo` |
+| `mra`, `normal` | `frame.materials.<Name>.mra` and `.normal`, on a named material, not the body |
+| `portrait` | `frame.portrait` |
+| `animations` | `frame.animations` (a new clip) and a button's `clip` |
+| `weapons` | `frame.weapon` |
+| `own_entity` | nothing to set: a frame hero always has its own entities |
+| `outfits` | no frame counterpart yet. `frame.skins` adds the alternate skins of a shipped hero (`from`), not skins with a model of their own. |
+| `transform`, `placeholder`, `borrow`, `hide`, `references` | no frame counterpart yet |
+
+A `set` step names a part of the hero's own entity, such as
+`"Power Ability Hit 1 Damage"`. No command lists those names for a frame hero
+before it is built. `rsmm entity-graph "Heroes\Hero_Common\Hero_Common.entity.ot"`
+lists the shared base's parts, which every frame hero starts from.
 
 ---
 
@@ -1896,7 +2202,9 @@ which registers the status at boot.
 **Apply it.** A talent's hits put the status on enemies through
 [`on_hit`](/guides/talent-tutorial-advanced/#make-hits-put-a-status-on-enemies-on_hit),
 naming it as `status = "frost:Frostbite"` with a `duration` and an optional
-`amount`.
+`amount`. A hero built with `frame` puts it on from a button's hit instead:
+`status = "frost:Frostbite"` with `status_duration` and an optional
+`status_amount` (see `hits` above).
 
 **Prove it.** The loader log names each registered status. In game, a hit
 from the talent shows the status's icon on the enemy until the duration ends.

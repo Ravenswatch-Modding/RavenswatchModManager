@@ -350,7 +350,6 @@ export const zhCN: Record<string, string> = {
   'Font size': '字号',
   'From now on updates install themselves — this is the last time you have to do this.':
     '从今往后更新会自动完成——这是最后一次需要你动手。',
-  Gallery: '图库',
   Game: '游戏',
   'Game install': '游戏安装目录',
   'Game install path': '游戏安装路径',
@@ -720,10 +719,6 @@ export const zhCN: Record<string, string> = {
   'Sponsored content': '赞助内容',
   Status: '状态',
   'Stop watching the log file': '停止监视日志文件',
-  'Support on Ko-fi': '在 Ko-fi 上支持',
-  'Not now': '以后再说',
-  'RSMM is free and made by one person. If it saves you time, a coffee keeps it going.':
-    'RSMM 免费，由一个人开发。如果它为你节省了时间，请我喝杯咖啡让它继续下去。',
   'System sans': '系统无衬线体',
   Tags: '标签',
   'That email is already registered. Try signing in instead.': '该邮箱已注册，请改为登录。',
@@ -838,7 +833,6 @@ export const zhCN: Record<string, string> = {
   action: '操作',
   'ad slot offline': '广告位离线',
   add: '添加',
-  'all installed': '已全部安装',
   'all sessions': '全部会话',
   'and {url} must be in the CSP connect-src (apps/desktop/src-tauri/tauri.conf.json).':
     '并且 {url} 必须在 CSP connect-src 中（apps/desktop/src-tauri/tauri.conf.json）。',
@@ -933,7 +927,6 @@ export const zhCN: Record<string, string> = {
   '{label} must be a filesystem path, not a URL.': '{label} 必须是文件系统路径，而不是网址。',
   '{mod} will load again on the next launch.': '{mod} 会在下次启动时重新加载。',
   '{name} cover': '{name} 封面',
-  '{name} cover art': '{name} 封面图',
   '{name} overlay closed.': '已关闭 {name} 悬浮窗。',
   '{name} overlay opened.': '已打开 {name} 悬浮窗。',
   '{name} overlay recentred.': '{name} 悬浮窗已重新居中。',

@@ -42,9 +42,10 @@ bool fn_verify(std::string_view name, std::uintptr_t va);
 // Returns false when the table cannot be read, so callers fail CLOSED.
 bool fn_is_function_start(std::uintptr_t va);
 
-// Diagnostics for `rsmm doctor` & logs.
-size_t fn_resolver_pattern_count();
-size_t fn_resolver_resolved_count();
+// True if `va` lies inside Ravenswatch.exe's executable .text section.
+// Used to constrain default-sandboxed Lua calls/hooks to game code so they
+// cannot invoke arbitrary Win32/CRT APIs or heap shellcode.
+bool fn_in_text_section(std::uintptr_t va);
 
 // Ground-truth dump: force-resolve every SEMANTIC pattern (names not of the
 // form FUN_<addr>) against the live exe and write {name, va, first-16-bytes}

@@ -265,3 +265,27 @@ def test_engine_migration_warns_for_debug_mod_and_alias(tmp_path, capsys):
     assert lint._lint_lua_api("LuaMod", mod) == (0, 2)
     output = capsys.readouterr().out
     assert "S.engine.call_safe" in output and "S.engine.fn.Foo" in output
+
+
+def test_mod_namespaced_event_does_not_warn(tmp_path):
+    # R.emit refuses the loader's reserved prefixes, so "<mod>:<name>" can
+    # only be a mod's own event; a typo under a reserved prefix still warns.
+    d = _mod(
+        tmp_path,
+        'local R = require "rsmm"\n'
+        'R.on("lintrepro:ping", function() end)\n'
+        'R.on("run:strat", function() end)\n',
+    )
+    assert lint._lint_lua_api("LuaMod", d) == (0, 1)
+
+
+def test_sdk_derived_events_resolve_from_repo_root(monkeypatch, tmp_path):
+    # Frozen, lint.py sits under _internal/ while rsmm.lua sits under
+    # REPO_ROOT (= _MEIPASS); the path must follow REPO_ROOT.
+    from rsmm.engine import paths
+    lib = tmp_path / "src" / "loader" / "lib"
+    lib.mkdir(parents=True)
+    real = paths.REPO_ROOT / "src" / "loader" / "lib" / "rsmm.lua"
+    (lib / "rsmm.lua").write_text(real.read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setattr(paths, "REPO_ROOT", tmp_path)
+    assert "run:start" in lint._sdk_derived_events()

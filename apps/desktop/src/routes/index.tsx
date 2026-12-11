@@ -18,7 +18,6 @@ import { LibraryEmptyState } from '../components/library-empty-state';
 import { OverlayButton } from '../components/overlay-button';
 import { ProfilePopover } from '../components/profile-popover';
 import { SetupBanner } from '../components/setup-banner';
-import { SupportNudge } from '../components/support-nudge';
 import { useDialog, useToast } from '../components/toast';
 import { UpdatesPanel } from '../components/updates-panel';
 import { useModToggle } from '../components/use-mod-toggle';
@@ -325,7 +324,6 @@ function LibraryPage() {
   return (
     <div className="space-y-app">
       <SetupBanner />
-      <SupportNudge />
       <UpdatesPanel />
       <LibraryHeader
         controls={

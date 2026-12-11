@@ -352,7 +352,6 @@ export const ru: Record<string, string> = {
   'Font size': 'Размер шрифта',
   'From now on updates install themselves — this is the last time you have to do this.':
     'Теперь обновления будут устанавливаться сами — это последний раз, когда вам нужно это делать.',
-  Gallery: 'Галерея',
   Game: 'Игра',
   'Game install': 'Установленная игра',
   'Game install path': 'Путь к игре',
@@ -739,10 +738,6 @@ export const ru: Record<string, string> = {
   'Sponsored content': 'Спонсорский контент',
   Status: 'Статус',
   'Stop watching the log file': 'Перестать следить за файлом журнала',
-  'Support on Ko-fi': 'Поддержать на Ko-fi',
-  'Not now': 'Не сейчас',
-  'RSMM is free and made by one person. If it saves you time, a coffee keeps it going.':
-    'RSMM бесплатен, и его делает один человек. Если он экономит вам время, чашка кофе помогает ему жить дальше.',
   'System sans': 'Системный без засечек',
   Tags: 'Теги',
   'That email is already registered. Try signing in instead.':
@@ -867,7 +862,6 @@ export const ru: Record<string, string> = {
   action: 'действие',
   'ad slot offline': 'рекламный блок недоступен',
   add: 'добавить',
-  'all installed': 'все установлены',
   'all sessions': 'все сессии',
   'and {url} must be in the CSP connect-src (apps/desktop/src-tauri/tauri.conf.json).':
     'и {url} должен быть в connect-src политики CSP (apps/desktop/src-tauri/tauri.conf.json).',
@@ -964,7 +958,6 @@ export const ru: Record<string, string> = {
     '{label} должен быть путём в файловой системе, а не URL.',
   '{mod} will load again on the next launch.': '{mod} снова загрузится при следующем запуске.',
   '{name} cover': 'Обложка {name}',
-  '{name} cover art': 'Обложка {name}',
   '{name} overlay closed.': 'Оверлей {name} закрыт.',
   '{name} overlay opened.': 'Оверлей {name} открыт.',
   '{name} overlay recentred.': 'Оверлей {name} возвращён в центр.',

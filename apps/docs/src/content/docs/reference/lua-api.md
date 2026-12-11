@@ -18,6 +18,10 @@ why.
   `R.schedule.next_main(function() ... end)`. An event callback such as
   `R.on("gameplay:ABILITY_EXIT", ...)` runs inside the game's own dispatch;
   schedule from it rather than calling directly.
+  The main-thread queue (`next_main`, `after_main`, `every_main`) runs about
+  20 times a second from the game's input poll, so it keeps running while the
+  player stands still or sits in a menu. Loaders older than that only ran it
+  on gameplay events.
 - **The hero must act once.** Hero calls go to the hero's event dispatcher,
   which the SDK learns from the hero's first attack or ability. Until then they
   refuse with "no hero dispatcher yet".
@@ -184,6 +188,31 @@ R.control.lock()
 R.schedule.after_main(3, function() R.control.release() end)
 ```
 
+## Your own event into an entity — `R.entity.send`
+
+Entity data can listen for a named event: a state that is entered on it, or a
+counter that goes up. `R.on("gameplay:<NAME>")` lets Lua hear the entity's
+events. `R.entity.send` goes the other way:
+
+```lua
+R.entity.send("MYMOD_CHARGE_READY")                       -- to the local hero
+R.entity.send("MYMOD_STACK", { value = 3 })               -- carries an int
+R.entity.send("MYMOD_PULSE", { entity = ent, value = 0.5 }) -- another entity, a float
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `entity` | the local hero | an `oCEntity` pointer, for example one from `R.interact` |
+| `value` | `true` | a boolean, an integer (sent as int) or a number (sent as float) |
+
+The call queues the event for the main thread and returns `true`. It returns
+`false` for a name that isn't letters, digits and `_`, or for one of the game's
+own events. Those events have their own `R.*` calls, and their handlers expect
+a payload this event doesn't carry. When the event is sent, the SDK refuses it
+and logs why if the local hero's dispatcher belongs to an ally, if `entity` is
+no longer a live `oCEntity`, or if the dispatcher offset isn't known yet. The
+offset is learned when the hero first interacts with something. Status: not yet tested in game.
+
 ## Chapter and run — `R.run`
 
 These go to the **world**, not the hero, and act for the session host only — a
@@ -280,6 +309,72 @@ Indices are 1-based. A page that closes first reports its pending `ui:menus_chan
 events, then `ui:menus_close`. Nesting is limited to 8 pages: `open` returns
 `false` and "too deep (max 8)" beyond that. `R.ui.menus` needs the native menu
 (the Settings build hook); with it off or failed, `available()` is `false`.
+
+## HUD gauges (R.ui.hud)
+
+A gauge is a bar on the in-run HUD. It starts empty and visible. The loader
+hides every gauge outside a run by itself and shows the visible ones again when
+the HUD updates. Call `R.ui.hud.gauge` from `init.lua`, and use colon syntax on
+the handle.
+
+| Call | Does |
+|---|---|
+| `R.ui.hud.available()` | `true`, or `false` and a reason |
+| `R.ui.hud.gauge{ x, y, w, h, color, widget, show_value }` | draw a bar, or drive one the game shows; returns a handle, or `nil` and a reason |
+| `handle:set(cur, max)` | fill the bar to `cur / max` (empty when `max` is 0 or less) |
+| `handle:show()` / `handle:hide()` | show or hide the bar |
+| `handle:remove()` | delete the bar; later calls on the handle do nothing |
+
+`x`, `y`, `w` and `h` are HUD pixels and default to 60, 280, 300 and 20. `w`
+and `h` must be above 0. `color` is `"#rrggbb"` or `"#rrggbbaa"` and defaults to
+`"#3399ff"`. The bar borrows the textures of a gauge already on the HUD. With
+`show_value = true`, `set` also writes the label `"<cur> / <max>"` beside the bar.
+
+`widget` names a gauge the game already shows, such as `"BLOOD_GAUGE"` in a life
+bar your mod emits. The loader then fills that gauge instead of drawing a new
+one. `x`, `y`, `w` and `h` are ignored, `color` is optional (without it the
+game's colors stay), and the game decides when the gauge is visible until you
+call `hide()`.
+
+```lua
+local R = require "rsmm"
+local bar = R.ui.hud.gauge{ show_value = true, color = "#cc2233" }
+R.schedule.every_main(0.25, function()
+    local cur, max = read_current(), read_max()   -- your own readers
+    if bar then bar:set(cur, max) end
+end)
+```
+
+## Sound — `R.audio`
+
+Play the game's own sound events, and mute game sound. Event paths come from
+`rsmm sound list <filter>`. These calls change sound on this machine only:
+other players in a co-op game do not hear a sound you play.
+
+| Call | Does |
+|---|---|
+| `R.audio.play(path, opts)` | start an event; returns a handle, or `nil` and a reason |
+| `R.audio.stop(handle, immediate)` | fade out one sound you started (`immediate = true` cuts it) |
+| `R.audio.stop_all(immediate)` | stop every sound you started |
+| `R.audio.can_play()` | `false` on a loader without playback (`rsmm update-loader`) |
+| `R.audio.select{ "bus:/Music", "event:/GUI", "all" }` | mute these buses, events or event folders; `select{}` releases them |
+| `R.audio.mute(on)` / `unmute()` / `toggle()` / `muted()` | the master mute on its own |
+| `R.audio.status()` | counters, including `plays`, `playing` and `play_errors` |
+
+`opts` is a volume (`1` plays the event as the game authored it) or a table
+`{ volume = 0.5, params = { Distance = 3 } }`; params are the event's FMOD
+parameters, set before it starts.
+
+```lua
+local id = R.audio.play("event:/GUI/MainBook/GUI_Generic_Validate", 0.8)
+```
+
+An event plays only when its bank is loaded. A hero's sounds load with that
+hero, so another hero's events can be silent; the log names the path once. A
+muted path stays muted for sounds you play. A one-shot sound frees itself; a
+looping one plays until you stop it. To play a sound of your own, add it to a
+free event with a [`sound` content block](/guides/first-mod-by-kind/#add-a-new-sound)
+and play that event.
 
 ## When a call returns `false`
 

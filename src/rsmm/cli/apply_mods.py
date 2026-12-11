@@ -133,6 +133,7 @@ from rsmm.sdk.archive import (
     DANGEROUS_EXTENSIONS,
     ROOT_OVERLAY_DIR,
     ArchiveError,
+    protected_game_path,
     windows_name,
 )
 from rsmm.sdk.manifest import include_names, include_paths, load_manifest
@@ -1299,9 +1300,23 @@ def emit_content_blocks(mods: list[Mod], game_dir: Path | None = None) -> int:
         from rsmm.engine.cook_memo import _Capture
         cap = _Capture()
         logging.getLogger("rsmm").addHandler(cap)
+        from rsmm.engine import ability_edit as _AE
+        _AE.HINTS.clear()
         try:
             written = cr.emit(out_dir)
             total += len(written)
+            # Positional field names with a readable one, for `rsmm lint`:
+            # only those the mod's own files spell (steps RSMM writes for a
+            # kit or a building block are not the author's to rename). A kept
+            # emit keeps the file from the run that wrote it.
+            try:
+                own = "".join(p.read_text(encoding="utf-8", errors="replace")
+                              for p in m.root.rglob("*.toml"))
+                hints = sorted(h for h in _AE.HINTS if h.split(" -> ")[0] in own)
+                (m.root / ".rsmm_fields.json").write_text(
+                    json.dumps(hints, indent=2), encoding="utf-8")
+            except OSError:
+                pass
             new_rel = sorted(
                 str(p.relative_to(out_dir).as_posix()) for p in written
                 if out_dir in p.parents
@@ -1673,10 +1688,16 @@ _MANAGER_ROOT_FILES = frozenset({
 })
 
 
+def _protected_root_overlay(enc: str) -> bool:
+    return enc.startswith(ROOT_PREFIX) and protected_game_path(enc[len(ROOT_PREFIX):])
+
+
 def _root_refusal(enc: str) -> str | None:
     """Why a `_root` overlay may not write `enc`, or None when it may."""
     if not enc.startswith(ROOT_PREFIX):
         return None
+    if _protected_root_overlay(enc):
+        return "protected game file"
     parts = [windows_name(p).lower() for p in enc[len(ROOT_PREFIX):].split("\\")]
     name = parts[-1]
     if Path(name).suffix in _DANGEROUS_ROOT_EXTS:
@@ -1854,6 +1875,13 @@ def restore_one(enc: str, cooking: Path, game_dir: Path,
     Returns True if the file was fully handled (restored / dropped / skipped),
     False if the operation failed and the state entry should be kept for retry.
     """
+    if _protected_root_overlay(enc):
+        # An older version may have recorded this overlay before the game
+        # updated the live file. Preserve both the live file and its backup.
+        print(f"  [WARN] skipping legacy overlay cleanup for protected game file {enc}",
+              file=sys.stderr)
+        state.active.pop(enc, None)
+        return True
     dest = encoded_to_dest(enc, cooking, game_dir)
     bak = dest.parent / (dest.name + BACKUP_SUFFIX)
     entry = state.active.get(enc) or {}
@@ -3225,7 +3253,7 @@ def cmd_restore_all(args, repo: Path, cooking: Path, game_dir: Path) -> int:
         for mod in mods:
             for src, decoded in mod.files():
                 enc = dec2enc.get(decoded) or resolve_special(decoded, dec2enc, index=index)
-                if not enc:
+                if not enc or _protected_root_overlay(enc):
                     continue
                 dest = encoded_to_dest(enc, cooking, game_dir)
                 if not dest.exists() or not src.exists():
@@ -3276,7 +3304,7 @@ def cmd_restore_all(args, repo: Path, cooking: Path, game_dir: Path) -> int:
                 for src, decoded in mod.files():
                     enc = dec2enc.get(decoded) or resolve_special(decoded, dec2enc, index=index)
                     key = (enc or "", str(src))
-                    if not enc or key in seen:
+                    if not enc or key in seen or _protected_root_overlay(enc):
                         continue
                     seen.add(key)
                     dest = encoded_to_dest(enc, cooking, game_dir)
@@ -3316,7 +3344,7 @@ def cmd_restore_all(args, repo: Path, cooking: Path, game_dir: Path) -> int:
         for mod in mods:
             for src, decoded in mod.files():
                 enc = dec2enc.get(decoded) or resolve_special(decoded, dec2enc, index=index)
-                if not enc:
+                if not enc or _protected_root_overlay(enc):
                     continue
                 dest = encoded_to_dest(enc, cooking, game_dir)
                 if not dest.exists() or not src.exists():
@@ -3507,14 +3535,15 @@ def _ensure_asset_map() -> bool:
 
 
 def _protect_save_items(game_dir: Path, dry_run: bool) -> None:
-    """Put back the item records the game wrote out of the profile while an
-    item was out of the catalog (see `rsmm.engine.save_item_ledger`). Runs
-    under the install lock with the game closed, after apply AND restore."""
-    from rsmm.engine import save_item_ledger
+    """Put back the profile records (items, heroes and their talents) the game
+    wrote out of the profile while their content was not loaded (see
+    `rsmm.engine.save_ledger`). Runs under the install lock with the game
+    closed, after apply AND restore."""
+    from rsmm.engine import save_ledger
     try:
-        save_item_ledger.sync(game_dir, dry_run)
+        save_ledger.sync(game_dir, dry_run)
     except Exception as e:  # noqa: BLE001 - never fail an apply over the save guard
-        print(f"  [warn] save: item records not checked ({e})", file=sys.stderr)
+        print(f"  [warn] save: profile records not checked ({e})", file=sys.stderr)
 
 
 def main() -> int:

@@ -190,6 +190,7 @@ MANIFEST_CASES = [
     '[mod]\nid = "a"\n\n[[content]]\nkind = "mesh"\ntarget = "X.fbx"\n\n'
     '[content.transform]\nkind = "hero"\nskin = "gltf"\n',
     '[mod]\nid = "a"\n\n[[content]]\nkind = "mesh"\n\n[[content]]\nkind = "item"\n',
+    '[mod]\nid = "a"\n\n[[content]]\nkind = "animation"\ntarget = "X.fbx"\n',
     '[mod]\nid = "a"\n\n[[content]]\ntarget = "X.fbx"\n\n[content.transform]\nkind = "mesh"\n',
 ]
 ASSET_CASES = [
@@ -197,6 +198,13 @@ ASSET_CASES = [
     "EntitySettings/Heroes/Hero_X.entity.ot.EntitySettingsResource.gen",
     "Definitions/Heroes/X.herodef.ot.DtHeroDefinition.gen", "_root/DarkTalesResources/x.ot",
     "3D/Characters/Heroes/X/X_GEO.fbx.Geometry.gen",
+    "3D/Characters/Heroes/X/Textures/M_X_Skin.mat.ot.Material.gen",
+    "3D/Characters/Heroes/X/Animations/X_Run.fbx.Animation.gen",
+    "FX/Settings/Heroes/Hero_X_FX/X_Rose_01.vfx.ot.ScheduledVfxSettings.gen",
+    "Text/Hero_X_Common~GAM.xls.LocalText.gen.LangEN",
+    "Text/Hero_X_Common~GAM.xls.LocalText.gen.LangPT-BR",
+    "Text/Hero_X_Common~GAM.xls.LocalText.gen.Backup",
+    "EntitySettings/X.LocalText.gen.LangEN",
 ]
 
 

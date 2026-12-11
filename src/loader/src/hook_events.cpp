@@ -445,19 +445,19 @@ void WINAPI gameplay_dispatch_detour(void* dispatcher, void* event) {
         // mined table cannot). `decoded` stops the generic vftable decode below
         // from emitting the same offsets again under mechanical names.
         bool decoded = false;
-        if (std::strcmp(name, "GIVE_MAGICAL_OBJECT") == 0
-            && committed_readable(reinterpret_cast<std::uintptr_t>(ev + 0x50), 0x10)) {
+        const auto ev_addr = reinterpret_cast<std::uintptr_t>(ev);
+        if (std::strcmp(name, "GIVE_MAGICAL_OBJECT") == 0) {
             // oe::dt::NamedEventGiveMagicalObject (0x60): MO definition GUID.
-            const auto lo = *reinterpret_cast<const std::uint64_t*>(ev + 0x50);
-            const auto hi = *reinterpret_cast<const std::uint64_t*>(ev + 0x58);
-            json_append(buf, n, kRoom,
-                        ",\"mo_guid_lo\":\"0x%llx\",\"mo_guid_hi\":\"0x%llx\"",
-                        static_cast<unsigned long long>(lo),
-                        static_cast<unsigned long long>(hi));
-            decoded = true;
-        } else if ((std::strcmp(name, "NETWORK_DAMAGE") == 0
-                    || std::strcmp(name, "NETWORK_DAMAGE_RESPONSE") == 0)
-                   && committed_readable(reinterpret_cast<std::uintptr_t>(ev + 0x40), 0x10)) {
+            std::uint64_t guid[2] = {};
+            if (mem_copy_from(guid, ev_addr + 0x50, sizeof(guid))) {
+                json_append(buf, n, kRoom,
+                            ",\"mo_guid_lo\":\"0x%llx\",\"mo_guid_hi\":\"0x%llx\"",
+                            static_cast<unsigned long long>(guid[0]),
+                            static_cast<unsigned long long>(guid[1]));
+                decoded = true;
+            }
+        } else if (std::strcmp(name, "NETWORK_DAMAGE") == 0
+                   || std::strcmp(name, "NETWORK_DAMAGE_RESPONSE") == 0) {
             // oCGameNamedEventNetworkDamage (0x110): f32 value @+0x40, source
             // net-id @+0x48, embedded oCEntityHitData @+0x50.
             //
@@ -482,15 +482,16 @@ void WINAPI gameplay_dispatch_detour(void* dispatcher, void* event) {
             //
             // What survives the wire is `value` and `source_id`. The victim is the
             // entity the event was dispatched INTO, i.e. `dispatcher` above.
-            const auto value  = *reinterpret_cast<const float*>(ev + 0x40);
-            const auto srcid  = *reinterpret_cast<const std::uint64_t*>(ev + 0x48);
-            json_append(buf, n, kRoom,
-                        ",\"value\":%g,\"source_id\":\"0x%llx\"",
-                        static_cast<double>(value),
-                        static_cast<unsigned long long>(srcid));
-            decoded = true;
-        } else if (std::strcmp(name, "POWER_UP_COLLECT_REQUEST") == 0
-                   && committed_readable(reinterpret_cast<std::uintptr_t>(ev + 0x38), 0x28)) {
+            float value = 0.0f;
+            std::uint64_t srcid = 0;
+            if (mem_load(ev_addr + 0x40, &value) && mem_load(ev_addr + 0x48, &srcid)) {
+                json_append(buf, n, kRoom,
+                            ",\"value\":%g,\"source_id\":\"0x%llx\"",
+                            static_cast<double>(value),
+                            static_cast<unsigned long long>(srcid));
+                decoded = true;
+            }
+        } else if (std::strcmp(name, "POWER_UP_COLLECT_REQUEST") == 0) {
             // oCDtNamedEventPowerUpCollectRequest — fired when the player picks a
             // level-up / reward card; the payload carries the picked card's
             // identity. The exact offset is not yet *confirmed* (the class
@@ -505,30 +506,32 @@ void WINAPI gameplay_dispatch_detour(void* dispatcher, void* event) {
             // GIVE template's last field; if the pick event omits the Network layer
             // it may be smaller, so the high window fields can read a few bytes of
             // adjacent heap — benign garbage filtered by the pin step. The whole
-            // +0x38..+0x58 window is page-guarded above, so an event object that
+            // +0x38..+0x58 window is fault-guarded below, so an event object that
             // really does end early degrades to the envelope instead of faulting.
             // NOTE: this event fires for
             // EVERY power-up collect (level-up cards AND world orbs/globes), so the
             // identity GUID is what distinguishes a specific talent card. Once
             // pinned this collapses to one decoded "card" field. See
             // docs/_re/kinds/talents-pick.md.
-            const auto* q = reinterpret_cast<const std::uint64_t*>(ev);
-            // `card` = the tentative decoded identity (the +0x50/+0x58 GUID, the
-            // GIVE-template payload slot). R.talent.on_pick("<lo>:<hi>", cb) matches
-            // on it, so string-id pickable talents work today; the p38..p58 window
-            // stays so the offset can be confirmed/corrected in one session.
-            json_append(buf, n, kRoom,
-                        ",\"card\":\"0x%llx:0x%llx\","
-                        "\"p38\":\"0x%llx\",\"p40\":\"0x%llx\","
-                        "\"p48\":\"0x%llx\",\"p50\":\"0x%llx\",\"p58\":\"0x%llx\"",
-                               static_cast<unsigned long long>(q[10]),
-                               static_cast<unsigned long long>(q[11]),
-                               static_cast<unsigned long long>(q[7]),
-                               static_cast<unsigned long long>(q[8]),
-                               static_cast<unsigned long long>(q[9]),
-                               static_cast<unsigned long long>(q[10]),
-                               static_cast<unsigned long long>(q[11]));
-            decoded = true;
+            std::uint64_t q[5] = {};  // +0x38, +0x40, +0x48, +0x50, +0x58
+            if (mem_copy_from(q, ev_addr + 0x38, sizeof(q))) {
+                // `card` = the tentative decoded identity (the +0x50/+0x58 GUID, the
+                // GIVE-template payload slot). R.talent.on_pick("<lo>:<hi>", cb) matches
+                // on it, so string-id pickable talents work today; the p38..p58 window
+                // stays so the offset can be confirmed/corrected in one session.
+                json_append(buf, n, kRoom,
+                            ",\"card\":\"0x%llx:0x%llx\","
+                            "\"p38\":\"0x%llx\",\"p40\":\"0x%llx\","
+                            "\"p48\":\"0x%llx\",\"p50\":\"0x%llx\",\"p58\":\"0x%llx\"",
+                            static_cast<unsigned long long>(q[3]),
+                            static_cast<unsigned long long>(q[4]),
+                            static_cast<unsigned long long>(q[0]),
+                            static_cast<unsigned long long>(q[1]),
+                            static_cast<unsigned long long>(q[2]),
+                            static_cast<unsigned long long>(q[3]),
+                            static_cast<unsigned long long>(q[4]));
+                decoded = true;
+            }
         }
         // Typed payload, keyed by the event object's OWN vftable. This is what
         // turns the ~24 payload-carrying event classes from an opaque envelope
@@ -816,10 +819,11 @@ bool hero_plausible(void* p1) {
     // clobbering the real promoted hero on every later give. `mx >= 0.5` cuts
     // off the entire denormal range; current HP may legitimately exceed max
     // (overheal / shields), so it is only bounded as finite-and-sane.
-    if (!committed_readable(addr + kHeroHpOff, 2 * sizeof(float))) return false;
-    float hp = *reinterpret_cast<float*>(addr + kHeroHpOff);
-    float mx = *reinterpret_cast<float*>(addr + kHeroMaxHpOff);
-    if (!(mx >= 0.5f && mx < 1.0e6f)) return false;
+    float hp = 0.0f, mx = 0.0f;
+    if (!mem_load(addr + kHeroHpOff, &hp) || !mem_load(addr + kHeroMaxHpOff, &mx)) return false;
+    // Exactly 0 is valid: +kHeroMaxHpOff is the HUD-displayed Dream Shard count
+    // (issue #483) and a hero starts a run at 0 shards. Denormals still fail.
+    if (!((mx == 0.0f || mx >= 0.5f) && mx < 1.0e6f)) return false;
     if (!(hp >= 0.0f && hp < 1.0e6f)) return false;
     // (2) the HUD HP-mirror pointer at +0x1d80 is a valid, readable pointer.
     // This is the hero discriminator: Entity_ModifyHealth dereferences
@@ -833,15 +837,16 @@ bool hero_plausible(void* p1) {
     // hero, the one R.combat should target. (The engine's own local/remote test
     // is the authority flag on Entity_GetNetComponent(entity)+0x130; we don't
     // need it here because the mirror is a cheaper, read-only proxy.)
-    if (!committed_readable(addr + kHeroHudMirrorOff, sizeof(void*))) return false;
-    auto mirror = *reinterpret_cast<std::uintptr_t*>(addr + kHeroHudMirrorOff);
+    std::uintptr_t mirror = 0;
+    if (!mem_load(addr + kHeroHudMirrorOff, &mirror)) return false;
     if (mirror == 0 || (mirror & 7)) return false;
     // mirror is dereferenced as **(hero+0x1d80) and *(*(hero+0x1d80)+0x10).
     if (!committed_readable(mirror, 0x14)) return false;
     // The mirror's first float is the HUD-rendered HP — bound it like hp so a
     // random committed pointer (the misfire's 0x11ED68 was low but readable)
     // can't pass on readability alone.
-    float mv = *reinterpret_cast<float*>(mirror);
+    float mv = 0.0f;
+    if (!mem_load(mirror, &mv)) return false;
     return mv >= 0.0f && mv < 1.0e6f;
 }
 
@@ -852,8 +857,9 @@ bool hero_plausible(void* p1) {
 int hero_local_byte(std::uint64_t p) {
     if (p == 0 || (p & 7)) return -1;
     const auto addr = static_cast<std::uintptr_t>(p);
-    if (!committed_readable(addr + kHeroIsLocalOff, 1)) return -1;
-    return *reinterpret_cast<const std::uint8_t*>(addr + kHeroIsLocalOff);
+    std::uint8_t b = 0;
+    if (!mem_load(addr + kHeroIsLocalOff, &b)) return -1;
+    return b;
 }
 
 // May `cand` replace the hero published in slot 0?
@@ -1053,11 +1059,11 @@ void publish_value_ctx(void* ctx) {
     if (!ctx) { ctx_note("rejected (null)", ctx, 0); return; }
     auto addr = reinterpret_cast<std::uintptr_t>(ctx);
     if (addr & 7) { ctx_note("rejected (misaligned)", ctx, 0); return; }
-    if (!committed_readable(addr + kValueCtxStoreOff, sizeof(void*))) {
+    std::uintptr_t store = 0;
+    if (!mem_load(addr + kValueCtxStoreOff, &store)) {
         ctx_note("rejected (+0x4c8 unreadable)", ctx, 0);
         return;
     }
-    auto store = *reinterpret_cast<std::uintptr_t*>(addr + kValueCtxStoreOff);
     if (store == 0 || (store & 7)) {
         ctx_note("rejected (store null/misaligned)", ctx, store);
         return;
@@ -1072,9 +1078,9 @@ void publish_value_ctx(void* ctx) {
     auto cur = shared_get(kHeroValueCtxSlot);
     if (cur != 0 && cur != addr) {
         auto c = static_cast<std::uintptr_t>(cur);
-        if (committed_readable(c + kValueCtxStoreOff, sizeof(void*))) {
-            auto cs = *reinterpret_cast<std::uintptr_t*>(c + kValueCtxStoreOff);
-            if (cs != 0 && committed_readable(cs, 0x20)) return;
+        std::uintptr_t cs = 0;
+        if (mem_load(c + kValueCtxStoreOff, &cs) && cs != 0 && committed_readable(cs, 0x20)) {
+            return;
         }
     }
     shared_set(kHeroValueCtxSlot, static_cast<std::uint64_t>(addr));

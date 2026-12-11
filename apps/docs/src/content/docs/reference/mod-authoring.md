@@ -1054,7 +1054,7 @@ The shop screen shows two of each tier's three offers (the offer, the copy
 offer and the random magical object), so all three are slots you can fill.
 `medium_object` and `major_object` ship with no item list — they sell a random
 magical object of the listed rarities — and giving one `items` makes it sell
-those instead (its weights switch to `powerup`, the only quality they have).
+those instead (its weights switch to match the chosen items' qualities).
 
 A slot whose list differs from the game's gets its own pool tag
 (`RSMM_Shop_minor`), and each chosen item gets that tag appended to its flags.
@@ -1068,8 +1068,9 @@ divide by zero). The `shop` kind refuses a Minor `count` below 2 and a Minor
 pool with fewer than two items, from `slots`, `offers` or a config grid alike.
 Give the editor's Minor section `count = { min = 2, … }` so it never offers the
 value in the first place.
-::: Only powerups that carry flags of their own qualify (45 of them),
-and a `*_duplicate` slot only takes the powerups that copy an object.
+::: Every catalogued magical object (Common through Cursed) and every powerup
+that carries flags of its own qualifies, and a `*_duplicate` slot only takes
+the powerups that copy an object.
 
 **Editing it from a config screen instead.** Point the shop at an
 [`item-grid`](#editors-for-lists-of-game-items-item-grid) field backed by the
@@ -1194,10 +1195,10 @@ to       = "Crit Chance Modifier Active Tester Pebbles"
 remove_link = "On Damage Received.activates"              # the permanent grant
 to          = "Modifier"
 [[content.steps]]
-remove_link = "On Damage Received.deactivates?"           # keep listening: every
-to          = "Shield Protection Up State"              # hit restarts the 5 s
+remove_link = "On Damage Received.on_enter_deactivate"  # keep listening: every
+to          = "Shield Protection Up State"     # hit restarts the 5 s
 [[content.steps]]
-add_link = "On Damage Received.deactivates?"               # restart: off, then on
+add_link = "On Damage Received.on_enter_deactivate"     # restart: off, then on
 to       = "Crit Chance Modifier Timer Pebbles"
 [[content.steps]]
 add_link = "On Damage Received.activates"
@@ -1218,6 +1219,37 @@ value   = true
 
 A card slot shows its number plain or x100 as a percentage; a shield's shows
 it plain, so a stat that is a fraction needs a `percent` step.
+
+A `round` step shows the slot as a whole number, the way damage numbers show.
+It cuts the fraction off rather than rounding: `29.9993` shows `29` and `1.9`
+shows `1`. The game has no round-to-nearest format, so for a value that comes
+out just under a whole number, nudge the number itself up a little.
+
+```toml
+[[content.steps]]
+round = "Descripton Format.obj_4"
+```
+
+A slot can also show a text. Shipped cards put the hero's name in this way:
+Beowulf's Shield Charge card reads "{0} ... {1}%", where `{0}` is the text
+`Hero_Name` and `{1}` a number. A `talent_text` step adds a text slot to a
+talent's card as the next `{N}`. `bank` defaults to the bank of the card's own
+text. On a frame hero, `talent_text = "Hero_Name"` shows the hero's own name.
+
+```toml
+[[content.frame.edits]]
+talent_text = "Hero_Name"          # {0}
+talent      = "Defense Charge"
+[[content.frame.edits]]
+talent_number = "Charge Damage"    # {1}
+talent        = "Defense Charge"
+values        = [0.1, 0.2, 0.3, 0.4]
+percent       = true
+```
+
+A frame hero's build checks each card it writes text for. A `{N}` with no
+slot fails the build, because the game shows nothing there. A slot no `{N}`
+shows prints a warning.
 
 ### A timed bonus (`effect`)
 
@@ -1388,8 +1420,9 @@ effects = [
   playtested with three or four players.
 - **`radius`** is how far it looks, in metres (default 8).
 - **`height = [below, above]`** is how far below and above the holder a hero
-  still counts, in metres. The default `[-0.5, 1.5]` is every shipped hero
-  search's band.
+  still counts, in metres, e.g. `[-0.5, 1.5]`. rsmm adds a height check to
+  the search, as Sun Wukong's searches have. Without it the search is flat:
+  a hero counts at any height, as with Holy Grail. Not yet playtested.
 - Effects with the same `radius` and `height` share one detector; a super
   effect gets its own.
 
@@ -1506,6 +1539,10 @@ Four sources land on the same bus:
 it is stamped by the loader, so it can be trusted. **Only `"gameplay"` handlers
 run on the game's main thread**; anything else must route engine-mutating work
 through `R.schedule.next_main` (see [the thread model](/reverse-engineering/event-systems/)).
+
+`run:end` normally carries the analytics `run_end` fields. A run left by quitting
+to the main menu gets no `run_end`; it is closed at the next `run:start` instead,
+with `reason = "menu"`. `R.run.active()` is already false in the main menu.
 
 **150 gameplay events are catalogued** — mined out of the shipped exe by
 `tools/mine_event_names.py` and browsable without launching anything:
@@ -1898,6 +1935,22 @@ switches cameras. Pass `{ all = false }` to write the default camera only.
 `R.camera.FIELDS[name].proven` says whether a field has been checked in game;
 yaw, distance and look_offset have.
 
+`R.camera.get("fov")` returns `nil, reason` on the default camera: its FOV comes
+from the linked "Camera FOV Operation" value, not from the number in the record.
+
+The default camera, measured against six on-screen markers by the RW Mod Studio
+authors (0.3 to 0.4 px error): yaw 45°, pitch 54°, distance 33, look_offset 1,
+vertical FOV 31°. With the look-at point `L` (the hero's position moved by
+look_offset toward the camera):
+
+```
+eye     = L + distance * (cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw))
+forward = normalize(L - eye),  up = (0, 1, 0),  right = forward × up   (right-handed)
+```
+
+That agrees with the view function the SDK reads (`rsmm/camera.lua`). It is a
+fit of the projection. It doesn't prove the writes that `proven` tracks.
+
 ### Camera zoom (`R.camera.zoom`)
 
 ```lua
@@ -2208,7 +2261,7 @@ nothing) but changes the game. Declare `deterministic-shared` or
 For Lua, the client-only calls are the whole of `R.log`,
 `R.on`/`R.on_match`/`R.off`/`R.once`, `R.overlay`, `R.config`, `R.kv`, `R.schedule`,
 `R.exp`, `R.health`, `R.i18n`, `R.damage`, `R.camera`, `R.audio`, `R.input` and `R.ui`,
-plus these reads: `R.entity.hero`/`ready`/`capture_enabled`/`hp`/`hp_frac`/`max_hp`,
+plus these reads: `R.entity.hero`/`ready`/`capture_enabled`/`hp`/`hp_frac`/`max_hp`/`part`,
 `R.stat.get`/`cached`/`keys`/`names`/`key`, `R.hp.get`/`frac`/`max`,
 `R.game.get`/`flag`/`cached`/`ready`/`describe`,
 `R.events.known`/`count`/`category`, `R.net.peers`,

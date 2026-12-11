@@ -62,7 +62,11 @@ each piece is wired the way it is. NOT YET PROVEN IN GAME.
         the hero has animations of its own. ``mesh`` / ``material`` name its
         body (a ``materials`` repaint applies); ``slots`` overrides any slot's
         fill. Talent rows become empty cards of its own (text from ``skills``).
-        Not yet with ``kit``, ``abilities``, ``attacks`` or ``talents``.
+        Not with ``kit``, ``abilities``, ``attacks`` or ``talents`` on a
+        clone. Without ``base`` they live in ``frame``: ``kit`` as
+        ``frame.abilities`` (per button), ``frame.pets`` and ``frame.hooks``;
+        ``abilities`` as ``frame.edits`` and ``frame.entities``; ``attacks``
+        as ``frame.projectiles``; ``talents`` as ``frame.talents``.
         WITHOUT ``base`` (``_emit_scratch``): nothing of any hero is copied;
         its herodef (engine/herodef_frame.py), alias, text and preload lists
         are its own, and ``rig`` lends assets only. Then ``frame`` also takes
@@ -174,6 +178,7 @@ each piece is wired the way it is. NOT YET PROVEN IN GAME.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import sys
@@ -196,6 +201,11 @@ _HERO_CLASS = "oCDtHeroDefinition"
 DLC_HEROES: Final[frozenset[str]] = frozenset({"Merlin"})
 _PAID_REF = re.compile(
     r"(?:^|[\\/_])(?:" + "|".join(sorted(DLC_HEROES)) + r")(?:[\\/_.]|$)", re.IGNORECASE)
+
+#: The component class that owns damage over time on a character. Every
+#: character inherits one from Character_Common; a hero's spawned entity
+#: (bomb, zone, thrown thing) must not get one of its own (see the warning).
+_DAMAGE_OWNER = b"oCDtEntityCpntRemoteDamageOwnerSettings"
 
 
 def _refuse_paid(hid: str, refs) -> None:
@@ -864,7 +874,7 @@ def _emit_custom(mod_id: str, defn: ContentDef, out_dir: Path, base: str,
                 # off from the model parts it overrides). A pet's reads of its
                 # owner (where an attack order sends it) aimed at this hero.
                 blob = c.data
-                if c.reads:
+                if c.reads or c.flags:
                     mref = R.entity_ref(main_ref)
                     blob = HK.build_copy(c, family[H.entity_rel(mref)], mref)
                 put(H.entity_rel(c.ref), blob)
@@ -1297,7 +1307,30 @@ _SCRATCH_FIELDS = frozenset({"rig", "mesh", "material", "albedo", "materials", "
                              "talents", "sort", "portrait", "animations", "model",
                              "projectiles", "book", "new_hero", "skin_icon", "codex",
                              "banner", "effects", "sounds", "entities", "pets", "edits",
-                             "skeleton", "skins"})
+                             "skeleton", "skins", "hooks", "resources"})
+#: Where a clone's field lives on a hero written from scratch, for the error a
+#: scratch hero gets when it passes one (anything missing has no counterpart).
+_CLONE_TO_FRAME = {
+    "kit": "frame.abilities (per button: clip, steps), frame.pets, frame.hooks",
+    "abilities": "frame.edits and frame.entities",
+    "attacks": "frame.projectiles, fired by a step `fire = \"own:<id>\"`",
+    "talents": "frame.talents",
+    "values": "`set` steps in frame.edits (no command lists a frame hero's part names "
+              "before it is built)",
+    "skills": "the name and description of each frame.abilities button and frame.talents entry",
+    "effects": "has no frame counterpart yet for a tint (frame.effects defines new effects "
+               "from `layers`)",
+    "materials": "has no frame counterpart yet for retexturing a shipped material by stem "
+                 "(frame.materials defines new named materials, `mat:<Name>`)",
+    "model": "frame.model",
+    "albedo": "frame.albedo",
+    "mra": "frame.materials.<Name>.mra (a named material, not the body)",
+    "normal": "frame.materials.<Name>.normal (a named material, not the body)",
+    "portrait": "frame.portrait",
+    "animations": "frame.animations (a new clip) and a button's `clip`",
+    "weapons": "frame.weapon",
+    "own_entity": "has no frame counterpart: a frame hero always has its own entities",
+}
 #: ``frame.skeleton``: the model's own armature in place of the rig's.
 _SKELETON_FIELDS = frozenset({"sockets", "split", "fallback"})
 #: Bones the shared hero parts name (their locators, the health bar, the
@@ -1363,6 +1396,20 @@ def _descends(skel, i: int, ancestor: int) -> bool:
     return False
 
 
+def _refuse_anim(hid: str, where: str, steps) -> None:
+    """A kit `anim` step swaps a clone's slot clip. A hero written from scratch
+    sets its button's clip with `clip`, so an `anim` step would be dropped."""
+    from ...engine import hero_kit as HK
+    try:
+        has_anim = any("anim" in b for _t, b in HK.timeline(steps))
+    except HK.KitError as e:
+        raise ContentError(f"hero {hid}: {where}: {e}") from e
+    if has_anim:
+        raise ContentError(f"hero {hid}: {where}: an `anim` step does nothing on a hero "
+                           "written from scratch; set the button's animation with "
+                           "frame.abilities.<slot>.clip (or clip = \"anim:<name>\")")
+
+
 def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     """A hero written from scratch (no ``base``): its own gameplay entities
     (engine/hero_frame.py), its own buttons (engine/hero_ability.py), its own
@@ -1388,8 +1435,12 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         raise ContentError(f"hero {hid}: frame is a table of {', '.join(sorted(_SCRATCH_FIELDS))}")
     unknown = sorted(set(f) - {"frame", "name", "description", "memoirs"})
     if unknown:
-        raise ContentError(f"hero {hid}: a hero written from scratch takes frame, name, "
-                           f"description, memoirs (not yet {', '.join(unknown)})")
+        raise ContentError(
+            f"hero {hid}: a hero written from scratch takes frame, name, description and "
+            "memoirs. " + "; ".join(
+                (f"{k} {_CLONE_TO_FRAME[k]}" if _CLONE_TO_FRAME[k].startswith("has no")
+                 else f"{k} to {_CLONE_TO_FRAME[k]}") if k in _CLONE_TO_FRAME
+                else f"{k} has no frame counterpart yet" for k in unknown))
     rig = str(frame.get("rig") or "")
     mesh, material = str(frame.get("mesh") or ""), str(frame.get("material") or "")
     if not (rig and mesh and material):
@@ -1417,7 +1468,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         if default_raw is None:
             raise SchemaNotMined(f"hero {hid}: {default_skin.entity} is missing")
         slots_for_material = [slot for slot, ref in frame_materials(default_raw).items()
-                              if slot.endswith(" Mesh Material Value")
+                              if " Mesh " in slot and slot.endswith(" Material Value")
                               and ref.casefold() == material.casefold()]
         if len(slots_for_material) != 1:
             raise ContentError(f"hero {hid}: frame.skins requires a material matching "
@@ -1669,6 +1720,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     # with the glb armature's rest pose (engine/skeleton_codec.py), so mesh,
     # skeleton and the clips retargeted onto that armature agree.
     retarget_rest = None
+    own_submeshes: int | None = None
     # Its own skeleton (frame.skeleton): the model's armature replaces the
     # rig's outright, so none of the rig's clips or bone layers can play on it;
     # every clip is one of its own (frame.animations, cooked by
@@ -1725,6 +1777,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         put(PC.art_cooked_path(own_mesh), geo)
         art.append(f"3D|{own_mesh}|oCGeometry")
         mesh = own_mesh
+        own_submeshes = HF.geometry_submeshes(geo)
     elif frame.get("model"):
         from ...engine import skeleton_codec as SK
         glb = _mod_source(out_dir, frame["model"], hid, "frame.model").read_bytes()
@@ -1767,6 +1820,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         put(PC.art_cooked_path(own_mesh), geo)
         art.append(f"3D|{own_mesh}|oCGeometry")
         mesh = own_mesh
+        own_submeshes = HF.geometry_submeshes(geo)
 
     rig_dir = mesh.rsplit("\\", 1)[0] + "\\Animations"
     retargeted: dict[str, str] = {}
@@ -1944,6 +1998,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             effects[name] = fx_spec
         for na, act in enumerate(t.get("actions") or [], 1):
             if isinstance(act, dict) and act.get("steps"):
+                _refuse_anim(hid, f"frame.talents[{n}].actions[{na - 1}].steps", act["steps"])
                 # A talent action's kit timeline, on its own action state.
                 from ...engine import talent_add_stat as TA
                 hooks.append({"when": TA.action_state_name(name, na), "steps": act["steps"],
@@ -1985,9 +2040,13 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     wspec = frame.get("weapon")
     if wspec is not None:
         if not isinstance(wspec, dict) or not wspec.get("from") or \
-                set(wspec) - {"from", "mesh", "material", "model", "albedo"}:
+                set(wspec) - {"from", "mesh", "material", "model", "albedo", "parts"}:
             raise ContentError(f"hero {hid}: weapon is {{ from = <shipped hero>, mesh = <fbx>, "
-                               "material = <mat.ot>, model = <glb>, albedo = <png> }")
+                               "material = <mat.ot>, model = <glb>, albedo = <png>, "
+                               "parts = [<donor weapon part>, ...] }")
+        w_parts = wspec.get("parts") or []
+        if not isinstance(w_parts, list) or not all(isinstance(x, str) for x in w_parts):
+            raise ContentError(f"hero {hid}: weapon.parts is a list of part names")
         from ...engine.entity_graph_edit import EntityFile as _WEF
         wref = f"Heroes\\Hero_{wspec['from']}\\Hero_{wspec['from']}.entity.ot"
         wraw = read(wref)
@@ -2034,7 +2093,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 w_mat = f"{w_here}\\Textures\\M_{scope}_Weapon.mat.ot"
                 put(PC.art_cooked_path(w_mat), PC.clone_material(donor_mat_raw, repoint, roots))
                 art += [f"3D|{w_tex}|oCTexture", f"3D|{w_mat}|oCMaterial"]
-        weapon = (donor_ef, w_mesh, w_mat)
+        weapon = (donor_ef, w_mesh, w_mat, tuple(w_parts))
 
     rig_ef: list = []
 
@@ -2056,10 +2115,21 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
 
     abilities = []
     button_steps: dict[str, list] = {}
+    off: list[str] = []                 # buttons set to "none"
     for slot, raw in (frame.get("abilities") or {}).items():
+        if raw == "none":
+            if slot not in HA.CONTROLLERS:
+                raise ContentError(f"hero {hid}: frame.abilities.{slot}: a button is one of "
+                                   f"{', '.join(HA.CONTROLLERS)}")
+            off.append(str(slot))
+            continue
+        if not isinstance(raw, dict):
+            raise ContentError(f"hero {hid}: frame.abilities.{slot}: a button is a table "
+                               f"or \"none\", not {raw!r}")
         raw = dict(raw)
         word = HA.slot_word(str(slot))
         if raw.get("steps"):
+            _refuse_anim(hid, f"frame.abilities.{slot}.steps", raw["steps"])
             hooks.append({"when": f"State {word} Ability", "steps": raw["steps"],
                           "slot": str(slot)})
             button_steps[str(slot)] = raw["steps"]
@@ -2123,6 +2193,11 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                     "wait, lengthen `duration`, or give the delay to what it fires "
                     "(an entity of its own with its own timer)")
 
+    from ...engine import hero_resource as HR
+    try:
+        resources = HR.parse(frame.get("resources"))
+    except HR.ResourceError as e:
+        raise ContentError(f"hero {hid}: frame.{e}") from e
     try:
         slots = HF.rig_slots(read, rig)
         if skel_spec is not None:
@@ -2175,11 +2250,12 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             read, scope=scope, fx_ref=fx_ref, common_alias=aliases["Hero_Common"].guid,
             mesh=mesh, material=body_mat, slots=slots, talents=talents,
             abilities=abilities, effects=effects, seed=f"{mod_id}:{hid}", indicators=False,
-            ultimates=ultimates, weapon=weapon, sounds=sounds, rig=rig, bones=n_bones,
+            off=off, ultimates=ultimates, weapon=weapon, sounds=sounds, rig=rig, bones=n_bones,
             own_bones=([(b.name, b.parent) for b in own_skel.bones]
                        if skel_spec is not None else None),
             split=str((skel_spec or {}).get("split") or ""),
-            level_up=_level_up(frame.get("level_up"), hid))
+            level_up=_level_up(frame.get("level_up"), hid),
+            submeshes=own_submeshes, resources=resources)
     except (HF.FrameError, HA.AbilityError) as e:
         raise ContentError(f"hero {hid}: {e}") from e
 
@@ -2273,6 +2349,9 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     # summon's `burst`. Its identities are its own (restamped when written).
     extra_targets: set[str] = set()
     made_entities: list[bytes] = []
+    # (id, source stem, source bytes, own ref): checked once `frame.edits`
+    # has run, since its `entity = ...` steps may still re-point their links.
+    unchecked: list[tuple[str, str, bytes, str]] = []
     # One built from another of its own ("own:Bomb") comes after that one.
     for eid, spec in sorted(_table(frame.get("entities"), "frame.entities", hid).items(),
                             key=lambda kv: (str((kv[1] or {}).get("from", "")
@@ -2300,15 +2379,27 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         src_stem = src_ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot")
         try:
             res = AE.apply({src_stem: src_raw}, [dict(st) for st in spec.get("edits") or []],
-                           main=src_stem, seed=f"{mod_id}:{hid}:entity:{eid}")
+                           main=src_stem, seed=f"{mod_id}:{hid}:entity:{eid}",
+                           own_cache=True, check=False)
         except AE.AbilityEditError as e:
             raise ContentError(f"hero {hid}: entities.{eid}: {e}") from e
-        for w in res.warnings:
-            print(f"warning: hero {hid}: entities.{eid}: {w}", file=sys.stderr)
         ref = f"{folder}\\{scope}_{eid}.entity.ot"
+        # One made from another of its own is judged against the shipped entity
+        # that one came from: the other's bytes are unchecked yet.
+        root = next((u for u in unchecked if u[3] == src_ref), None)
+        unchecked.append((str(eid), *(root[1:3] if root else (src_stem, src_raw)), ref))
         own_projectiles[ref] = res.files[src_stem]
         own_ref[str(eid)] = ref
         made_entities.append(res.files[src_stem])
+        if _DAMAGE_OWNER in res.files[src_stem] and _DAMAGE_OWNER not in src_raw:
+            # ponytail: a warning for one release (shipped mods carry it),
+            # then a ContentError.
+            logging.getLogger("rsmm.hero").warning(
+                "hero %s: entities.%s gets a Remote Damage Owner of its own; when it "
+                "despawns, enemies it hit with Bleed, Burn or Poison still point at "
+                "it, and the next such hit on them crashes the game. Leave the "
+                "damage over time to the hero's own Remote Damage Owner (no shipped "
+                "bomb, projectile or zone has one)", hid, eid)
         # it preloads what its source does, and what its edits brought in
         extra_targets |= {*([] if spec["from"].startswith("own:") else [src_ref]),
                           *res.resources}
@@ -2346,6 +2437,19 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 st["steps"] = own_fire(st["steps"], slot)
             out.append(st)
         return out
+    free = frame.get("hooks")
+    if free is not None:
+        if not isinstance(free, list) or not free or not all(isinstance(h, dict) for h in free):
+            raise ContentError(f"hero {hid}: frame.hooks is a list of "
+                               "{ when = <state>, steps = [...] }")
+        for n, h in enumerate(free):
+            if (not isinstance(h.get("when"), str) or not h["when"].strip()
+                    or not isinstance(h.get("steps"), list) or not h["steps"]
+                    or set(h) - {"when", "steps"}):
+                raise ContentError(f"hero {hid}: frame.hooks[{n}] is {{ when = <state>, "
+                                   "steps = [...] }} (a state name and a non-empty list)")
+            _refuse_anim(hid, f"frame.hooks[{n}].steps", h["steps"])
+            hooks.append({"when": h["when"], "steps": h["steps"]})
     hooks = [{**{k: v for k, v in h.items() if k != "slot"},
               "steps": own_fire(h["steps"], h.get("slot", ""))} for h in hooks]
     # Pets of its own (the kit's `pets`: Hero_Pet_Model, so they follow the
@@ -2370,6 +2474,14 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     # hero builder's kit, given donors of its own, run on its own states.
     kit_copies: list = []
     kit_resources: set[str] = set()
+    # A lent button's spawned entity that reads its donor's own parts fires
+    # as a copy of the hero's own (hero_kit.lent_reads).
+    from ...engine import hero_kit as HK
+    try:
+        main = HK.lent_reads(main, scope, hid=hid, folder=_SCRATCH_FOLDER,
+                              copies=kit_copies, read=read, seed=f"{mod_id}:{hid}")
+    except HK.KitError as e:
+        raise ContentError(f"hero {hid}: {e}") from e
     if hooks or pets is not None:
         from ...engine import ability_edit as AE
         from ...engine import hero_kit as HK
@@ -2453,11 +2565,17 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                      **proj_by_stem}
         try:
             steps = [own_values(e) for e in AE.expand_numbered_steps(edits)]
+            # A card's hero name, as shipped cards write it, is this hero's own
+            # (its cards read the frame bank, which has no "Hero_Name").
+            steps = [{**s, "talent_text": f"{scope}_Name"}
+                     if s.get("talent_text") == "Hero_Name" and not s.get("bank") else s
+                     for s in steps]
             res = AE.apply(edit_files, steps, main=scope,
                            seed=f"{mod_id}:{hid}:edits", read=edit_read,
+                           lend_seed=f"{mod_id}:{hid}",
                            aliases={a.guid: a.stream for a in H.aliases(app)},
                            refs=edit_refs,
-                           clip_lengths=dict(own_clips.values()))
+                           clip_lengths=dict(own_clips.values()), own_cache=True)
         except AE.AbilityEditError as e:
             raise ContentError(f"hero {hid}: edits: {e}") from e
         main = res.files[scope]
@@ -2468,6 +2586,31 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         kit_resources |= set(res.resources)
         for w in res.warnings:
             print(f"warning: hero {hid}: edits: {w}", file=sys.stderr)
+        # A spawner a `lend` step brought in fires a copy of its own too; the
+        # ones already pointed at a copy name no donor read, so are left.
+        try:
+            main = HK.lent_reads(main, scope, hid=hid, folder=_SCRATCH_FOLDER,
+                                 copies=kit_copies, read=read, seed=f"{mod_id}:{hid}")
+        except HK.KitError as e:
+            raise ContentError(f"hero {hid}: {e}") from e
+    # Each entity of its own against what it was made from, as finally written
+    # (its source restamped as it was, so the parts it kept keep their GUIDs).
+    if unchecked:
+        from ...engine import entity_check as CK
+
+        def own_read(ref: str):
+            return own_projectiles.get(ref) or CK._corpus_reader(ref)
+        for eid, stem, src_raw, ref in unchecked:
+            src = PC.restamp_entity_guids(src_raw, H.entity_rel(ref))
+            issues = CK.check(own_projectiles[ref], src, name=stem, read=own_read)
+            errs = list(CK.errors(issues))
+            if errs:
+                raise ContentError(
+                    f"hero {hid}: entities.{eid}: the ability edits to {stem} do not hold "
+                    "together:\n  " + "\n  ".join(map(str, errs)))
+            for i in issues:
+                if not i.error and "no preload cache" not in i.message:
+                    print(f"warning: hero {hid}: entities.{eid}: {stem}: {i}", file=sys.stderr)
     # Range discs last (hero_ability.add_indicator says why).
     if any(ab.indicator for ab in abilities):
         from ...engine.entity_graph_edit import EntityFile as _EF
@@ -2490,12 +2633,23 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         main = HF.link_overrides_by_base(main, scope, read)
     except HF.FrameError as e:
         raise ContentError(f"hero {hid}: {e}") from e
+    _check_card_slots(main, scope, pairs, hid)
     _no_effect([main, fx], put, art)
     from ...engine import vfx_writer as _VW
     own_fx_assets.add(_VW.NO_EFFECT)
     from ...engine import entity_append as _EA
     alias = H.alias_guid(mod_id, hid)
     entities = {main_ref: main, fx_ref: fx}
+    # its resource's gauge: a life bar of its own reading the hero's parts
+    life_bar_refs: set[str] = set()
+    for res, spec in resources.items():
+        try:
+            ref = HR.life_bar_ref(scope)
+            entities[ref] = HR.life_bar(read, scope, main_ref, main, res,
+                                        color=spec.color, show_value=spec.show_value)
+        except HR.ResourceError as e:
+            raise ContentError(f"hero {hid}: frame.resources.{res}: {e}") from e
+        life_bar_refs.add(ref)
     for ref, blob in own_projectiles.items():
         put(H.entity_rel(ref), _EA.group_class_runs(blob))
         art.append(f"EntitySettings|{ref}|oCEntitySettingsResource")
@@ -2546,6 +2700,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 sw[l_mat] = mref
             _looks[id(c.look)] = sw
         c.data = _ES.replace_strings(c.data, _looks[id(c.look)], require_all=False)
+    copy_blobs: dict[str, bytes] = {}
+    copy_origins: dict[str, bytes] = {}
     for c in kit_copies:
         if c.shipped:
             continue
@@ -2557,13 +2713,17 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 from dataclasses import replace as _replace
                 blob = HK.build_copy(_replace(c, data=src_own), main, main_ref)
             else:
-                blob = c.data if c.data is not None and not c.reads else \
+                blob = c.data if c.data is not None and not c.reads and not c.flags else \
                     HK.build_copy(c, main, main_ref)
         except HK.KitError as e:
             raise ContentError(f"hero {hid}: {e}") from e
         if c.data is None:
             blob = PC.restamp_entity_guids(blob, H.entity_rel(c.ref))
-        put(H.entity_rel(c.ref), _EA.group_class_runs(blob))
+            orig = src_own if src_own is not None else read(c.source)
+            if orig is not None:
+                copy_origins[c.ref] = PC.restamp_entity_guids(orig, H.entity_rel(c.ref))
+        copy_blobs[c.ref] = _EA.group_class_runs(blob)
+        put(H.entity_rel(c.ref), copy_blobs[c.ref])
         art.append(f"EntitySettings|{c.ref}|oCEntitySettingsResource")
     for ref in (skin_ref, lowres_ref):
         entities[ref] = HF.skin_frame(alias, HF.guid(scope, ref), skin_values,
@@ -2676,7 +2836,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     # Its preload lists: its own files, and the closure of every shipped asset
     # its files name (the rig's mesh and clips, the shared hero base, UI art),
     # taken from the game's own caches.
-    own = {main_ref, fx_ref, skin_ref, lowres_ref, *alternate_refs, *own_projectiles} | \
+    own = {main_ref, fx_ref, skin_ref, lowres_ref, *alternate_refs, *own_projectiles,
+           *life_bar_refs} | \
         {c.ref for c in kit_copies if not c.shipped}
     # its own projectiles preload the shared hero projectile they are written
     # on (and what it preloads) and their trail and impact effects
@@ -2722,37 +2883,133 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     put(RC.cache_path_for(_rel(hid)), RC.render(sorted(lines)))
     for ref in (skin_ref, lowres_ref, *alternate_refs):
         put(RC.cache_path_for(H.entity_rel(ref)), RC.render(sorted(lines - {_self_line(hid)})))
-    _check_scratch(hid, entities, app, H.Alias(alias, scope, main_ref), lines)
+    # Its own entities too (`frame.entities`, `projectiles`): a hero's spawner
+    # value naming one of them binds in it, and a read in one names its owner.
+    # Left out, links restamping moved passed unseen (#577).
+    own_copies = {ref: _EA.group_class_runs(blob) for ref, blob in own_projectiles.items()}
+    own_origins = {ref: PC.restamp_entity_guids(src, H.entity_rel(ref))
+                   for _eid, _stem, src, ref in unchecked}
+    _check_scratch(hid, entities, app, H.Alias(alias, scope, main_ref), lines,
+                   {**copy_blobs, **own_copies}, {**copy_origins, **own_origins},
+                   warn_reads=set(own_origins))
     return written
 
 
+#: A card text's number or text placeholder (``{0}``, inside ``&{0}~`` markup).
+_PLACEHOLDER = re.compile(r"\{(\d+)\}")
+
+
+def _check_card_slots(main: bytes, scope: str, pairs: dict[str, str], hid: str) -> None:
+    """Each card the manifest writes text for has a slot for every ``{N}`` it
+    uses: the game shows nothing where the slot is missing (#577: a card copied
+    from Beowulf's said ``{1}`` and had one slot). A slot no ``{N}`` shows is
+    only warned about."""
+    from ...engine import entity_fields as EF
+    from ...engine.entity_graph_edit import EntityFile
+    ef = EntityFile(main, scope)
+    problems = []
+    for c in ef.graph().components:
+        if not c.cls.endswith("StringFormatValueSettings"):
+            continue
+        own = next((f.text for f in EF.fields(c) if f.name == "value_2"), "") or ""
+        m = re.match(r"text 'Text' '[^']*' '([^']+)'", own)
+        if m is None or m.group(1) not in pairs:
+            continue
+        used = {int(n) for n in _PLACEHOLDER.findall(pairs[m.group(1)])}
+        have = len(ef._format_slots(c)[0])
+        missing = sorted(n for n in used if n >= have)
+        if missing:
+            problems.append(f"{c.name}: its text uses {', '.join(f'{{{n}}}' for n in missing)} "
+                            f"but it has {have} slot(s) ({{0}} to {{{have - 1}}})"
+                            if have else
+                            f"{c.name}: its text uses "
+                            f"{', '.join(f'{{{n}}}' for n in missing)} but it has no slot")
+        unused = [n for n in range(have) if n not in used]
+        if unused:
+            print(f"warning: hero {hid}: {c.name}: slot(s) "
+                  f"{', '.join(f'{{{n}}}' for n in unused)} are not in its text",
+                  file=sys.stderr)
+    if problems:
+        raise ContentError(f"hero {hid}: a card shows nothing where its text has no slot "
+                           "(add one with talent_number or talent_text, or change the "
+                           "text):\n  " + "\n  ".join(problems))
+
+
 def _check_scratch(hid: str, entities: dict[str, bytes], app: str, own_alias,
-                   lines: set[str]) -> None:
+                   lines: set[str], copies: dict[str, bytes] | None = None,
+                   copy_origins: dict[str, bytes] | None = None,
+                   warn_reads: set[str] | None = None) -> None:
     """Every file of a hero written from scratch, checked as a whole new file
     (engine/entity_check.py): it holds together, each link reaches a part it
     inherits (through parent paths AND aliases: its FX file reaches Hero_Common
     by alias) or one of its own files, each resource it names is preloaded.
     It has no original to vouch for its links, so nothing is waved through.
-    Errors stop the build; warnings are printed."""
+    Errors stop the build; warnings are printed. ``copies``: the entities of
+    its own it spawns, also checked here (against their restamped donor
+    baseline in ``copy_origins`` when present, plus unconditional preload and
+    owner-read checks)."""
     from ...engine import entity_check as CK
+    from ...engine import entity_graph as EG
     from ...engine import hero_cook as H
     aliases = {a.guid: a.stream for a in H.aliases(app)}
     aliases[own_alias.guid] = own_alias.stream
+    all_files = {**entities, **(copies or {})}
     by_stem = {ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot"): blob
-               for ref, blob in entities.items()}
+               for ref, blob in all_files.items()}
 
     def read(ref: str):
         own = by_stem.get(ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot"))
         return own if own is not None else CK._corpus_reader(ref)
     cache = RC.render(sorted(lines))
+    own_guids: dict[str, set[bytes]] = {}
+
+    def target_guids(ref: str) -> set[bytes]:
+        if ref not in own_guids:
+            b = all_files[ref]
+            own_guids[ref] = ({c.guid for c in EG.parse(b).components}
+                              | set(CK._ancestors(b, read, aliases)))
+        return own_guids[ref]
+
     problems = []
-    for ref, blob in entities.items():
+    for ref, blob in all_files.items():
         stem = ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot")
-        for i in CK.check(blob, None, name=stem, read=read, cache_text=cache, aliases=aliases):
+        orig = (copy_origins or {}).get(ref)
+        issues = CK.check(blob, orig, name=stem, read=read, cache_text=cache, aliases=aliases)
+        if orig is not None:
+            issues += CK._resources(blob, None, read, cache, None)
+        for i in issues:
             if i.error:
                 problems.append(f"{stem}: {i.where}: {i.message}")
             else:
                 print(f"warning: hero {hid}: {stem}: {i.where}: {i.message}", file=sys.stderr)
+        for c in EG.parse(blob, stem).components:
+            if c.cls != "oCEntityCpntGetValueSettings" or not c.refs:
+                continue
+            # A read of another hero's part in an entity of its own made from
+            # that hero's spawn: it reads an owner this hero is not, so it reads
+            # nothing. Right for a talent the hero lacks, wrong for a base
+            # number (#577: Beowulf's Shockwave read its damage multiplier
+            # that way and dealt none). Lent copies keep such reads on
+            # purpose, so only the entities a manifest copies are named.
+            foreign = [lit for lit in c.literals if lit.startswith("Heroes\\Hero_")
+                       and lit.endswith(".entity.ot") and lit not in all_files
+                       and "Hero_Common" not in lit]
+            if foreign and ref in (warn_reads or ()) \
+                    and any(r.guid != CK._UNBOUND for r in c.refs):
+                print(f"warning: hero {hid}: {stem}: {c.name} reads {c.refs[0].path} from "
+                      f"{foreign[0]}, which is not this hero, so it reads nothing; "
+                      "if this hero should supply it, read it with an owner_read step",
+                      file=sys.stderr)
+                continue
+            targets = [lit for lit in c.literals if lit in all_files]
+            if not targets:
+                continue
+            valid = set().union(*(target_guids(t) for t in targets))
+            for r in c.refs:
+                if r.guid != CK._UNBOUND and r.guid not in valid:
+                    problems.append(
+                        f"{stem}: {c.name}: reads {r.path} from {targets[0]}, "
+                        "which has no such part")
     if problems:
         raise ContentError(f"hero {hid}: {len(problems)} wiring problem(s), first: "
                            + "; ".join(problems[:3]))
@@ -2786,6 +3043,7 @@ def _frame_family(frame: dict, b, R, H, app: str, herodef: bytes, hero_alias: by
     if not mesh or not material:
         raise ContentError(f"hero {hid}: frame needs mesh and material (the base names none)")
     material = swaps.get(material, material)       # a `materials` repaint applies
+    _refuse_paid(hid, (rig, mesh, material))
     try:
         slots = HF.rig_slots(read, rig)
         for slot, fill in (frame.get("slots") or {}).items():
@@ -2808,8 +3066,17 @@ def _frame_family(frame: dict, b, R, H, app: str, herodef: bytes, hero_alias: by
         # Buttons written from data (engine/hero_ability.py); their card text
         # appended to the base's bank as the hero's own keys.
         from ...engine import hero_ability as HA
-        abilities = []
+        abilities, off = [], []
         for slot, raw in (frame.get("abilities") or {}).items():
+            if raw == "none":
+                if slot not in HA.CONTROLLERS:
+                    raise ContentError(f"hero {hid}: frame.abilities.{slot}: a button is one "
+                                       f"of {', '.join(HA.CONTROLLERS)}")
+                off.append(str(slot))
+                continue
+            if not isinstance(raw, dict):
+                raise ContentError(f"hero {hid}: frame.abilities.{slot}: a button is a table "
+                                   f"or \"none\", not {raw!r}")
             raw = dict(raw)
             card = {k: raw.pop(k) for k in ("name", "description") if k in raw}
             word = HA.slot_word(str(slot))
@@ -2824,7 +3091,7 @@ def _frame_family(frame: dict, b, R, H, app: str, herodef: bytes, hero_alias: by
         main, fx, skin = HF.build_hero(
             read, scope=f"Hero_{hid}", fx_ref=R.entity_ref(fx_base), common_alias=common_alias,
             mesh=mesh, material=material, slots=slots, talents=talents,
-            abilities=abilities, seed=f"{mod_id}:{hid}")
+            abilities=abilities, off=off, seed=f"{mod_id}:{hid}")
     except HA.AbilityError as e:
         raise ContentError(f"hero {hid}: {e}") from e
     except HF.FrameError as e:
@@ -2837,6 +3104,9 @@ def _frame_family(frame: dict, b, R, H, app: str, herodef: bytes, hero_alias: by
             name = R.entity_ref(ref)
             out[H.entity_rel(name)] = HF.skin_frame(hero_alias, HF.guid(f"Hero_{hid}", name),
                                                     skin, seed=f"{mod_id}:{hid}:{name}")
+    # what the lent buttons brought in, as a scratch hero's closure is checked
+    _refuse_paid(hid, {m.group(0).decode() for blob in out.values() for m in
+                       re.finditer(rb"[ -~]+?\.(?:fbx|png|mat\.ot|entity\.ot|vfx\.ot)", blob)})
     return out
 
 

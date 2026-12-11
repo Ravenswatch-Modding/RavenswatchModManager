@@ -11,6 +11,7 @@
 
 #include "hook_input.h"
 #include "hook_keybinds.h"   // keybinds_on_poll
+#include "hook_hud.h"        // hud_on_main_poll
 #include "hook_util.h"
 #include "loader.h"
 #include "mem_safe.h"
@@ -23,6 +24,17 @@ namespace {
 constexpr const char* kEvent = "input:wheel";
 constexpr const char* kDragEvent = "input:drag";
 constexpr const char* kMoveEvent = "input:mouse_move";
+
+// Main-thread heartbeat. R.schedule.next_main / after_main used to drain only
+// on gameplay-bus events, so with the player standing still nothing ran:
+// respawn and charge timers waited until the hero moved. Input_Poll runs every
+// frame on the game's main thread, menus and idle included, so it carries a
+// throttled event the SDK pumps its main-thread queue from. 20 Hz is plenty
+// for timers and keeps the cost of a Lua call into every mod state off the
+// per-frame path. A busy Lua lock skips the beat; the next frame retries.
+constexpr const char* kMainTickEvent = "rsmm:main_tick";
+constexpr ULONGLONG kMainTickMs = 50;
+ULONGLONG g_main_tick_at = 0;             // game main thread only
 
 // Input manager field the window procedure stores the wheel direction in
 // (+1 / -1, a dword) and Input_Poll zeroes once it has set the buttons.
@@ -466,6 +478,13 @@ void detour_poll(void* mgr, const void* frame_time) {
     g_real(mgr, frame_time);
     // Mod keybinds: registration on the first polls, then presses (hook_keybinds.cpp).
     keybinds_on_poll();
+    hud_on_main_poll();
+
+    const ULONGLONG now = GetTickCount64();
+    if (now - g_main_tick_at >= kMainTickMs && script_has_handler(kMainTickEvent)
+        && script_try_emit_event_json(kMainTickEvent, "{}")) {
+        g_main_tick_at = now;
+    }
 
     if (pre != 0) {
         hook_note_fire(g_poll_va);

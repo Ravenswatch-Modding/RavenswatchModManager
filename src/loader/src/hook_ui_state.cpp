@@ -260,24 +260,26 @@ struct FlowScope {
 };
 
 inline const UiClass* match(void* cpnt) {
-    // The runner's first act is to read through `cpnt`, so the component
-    // pointer is live; its first qword is the vftable.
-    const std::uintptr_t vft = *reinterpret_cast<const std::uintptr_t*>(cpnt);
+    // Fault-guarded load of the vftable pointer.
+    std::uintptr_t vft = 0;
+    if (!cpnt || !mem_load(cpnt, &vft)) return nullptr;
     for (std::size_t i = 0; i < g_vft_count; ++i)
         if (g_vfts[i] == vft) return g_vft_class[i];
     return nullptr;
 }
 
 inline bool is_active(std::uintptr_t ptr) {
-    return (*reinterpret_cast<const std::uint8_t*>(ptr + kFlagsOff) & kActiveBit) != 0;
+    std::uint8_t flags = 0;
+    return mem_load(ptr + kFlagsOff, &flags) && (flags & kActiveBit) != 0;
 }
 
 // is_active() for a component that may be gone: the memory must still be
 // readable and still carry the class's vftable, else it counts as not active.
 inline bool is_active_checked(std::uintptr_t ptr, const UiClass* cls) {
-    return mem_readable(reinterpret_cast<const void*>(ptr), kFlagsOff + 1) &&
-           *reinterpret_cast<const std::uintptr_t*>(ptr) == cls->vft &&
-           is_active(ptr);
+    std::uintptr_t vft = 0;
+    std::uint8_t flags = 0;
+    return mem_load(ptr, &vft) && vft == cls->vft
+        && mem_load(ptr + kFlagsOff, &flags) && (flags & kActiveBit) != 0;
 }
 
 // After a runner returns: compare the component's active bit with our record.

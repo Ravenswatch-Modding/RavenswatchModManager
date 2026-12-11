@@ -233,7 +233,10 @@ local function _hero_plausible(e)
     -- positive bar size — that's the real garbage-pointer discriminator, and
     -- the floor is 0.5 rather than >0 because the 2026-07-19 misfire's "max"
     -- was the DENORMAL 1.6e-43, which a bare >0 accepts.
-    if not (type(mx) == "number" and mx >= 0.5 and mx < 1e6
+    -- Exactly 0 is valid: +ENTITY_MAXHP_OFF is the HUD-displayed Dream Shard
+    -- count (RE, issue #483), and a hero starts a run at 0 shards. 0 and the
+    -- denormals are distinct, so the 0.5 floor still rejects 1.6e-43.
+    if not (type(mx) == "number" and (mx == 0 or mx >= 0.5) and mx < 1e6
         and type(cur) == "number" and cur >= 0 and cur < 1e6) then
         return false
     end
@@ -1153,9 +1156,9 @@ local function _modify_shards(delta)
         R.log("[rsmm.shards] no scratch memory for the call context — refusing modify")
         return false
     end
-    I.poke(ctx + 0x00, base + (FLAGLIST_VFT_VA - ENTITY_IMG_BASE), 8)
-    I.poke(ctx + 0x08, 0, 8)
-    I.poke(ctx + 0x10, 0, 8)
+    I.write_u64(ctx + 0x00, base + (FLAGLIST_VFT_VA - ENTITY_IMG_BASE))
+    I.write_u64(ctx + 0x08, 0)
+    I.write_u64(ctx + 0x10, 0)
     -- The old name is what players' installed pattern DB carries until it is
     -- republished; try the new one first so a fresh DB wins.
     local fn = I.resolve and (I.resolve("Hero_ModifyDreamShards")
@@ -1466,6 +1469,70 @@ function R.entity.value(key)
     local ok = pcall(R.engine.call, "EntityValue_Get", ctx, out, key)
     if not ok then return nil end
     if I.read_u32(out + EV_TAG_OFF) ~= EV_TAG_INLINE then return nil end
+    return I.read_f32(out + EV_VAL_OFF)
+end
+
+-- value parts, by name -------------------------------------------------------
+--
+-- A Value part written into a hero file (a frame resource's `<R> Current` and
+-- `<R> Max`, any oCEntityCpntValueSettings) is a component, not a key in the
+-- store above. It keeps no value of its own: +0x90 is an observable that only
+-- notifies its listeners. EntityCpntValue_Evaluate works the value out on read
+-- into an oCEntityValueUnion, as the part's own vf22 does. Proven in game
+-- 2026-12-09 on a frame hero's Energy parts (build e04db5c457dd).
+-- See docs/_re/kinds/hero-resource.md.
+local CPNT_SETTINGS_OFF = 0x10    -- component -> its settings
+local SETTINGS_NAME_OFF = 0xe8    -- settings -> the part's name, a C string
+local VALUE_TYPE_OFF    = 0xb0    -- oCEntityCpntValue: value type (settings+0x170)
+local VALUE_TYPE_F32    = 0       -- 2 is bool; only f32 is read
+-- A hero entity carries thousands of components (2799 and 3539 seen on a frame
+-- hero, 2026-12-09), so this walks the array itself: R.entity.components stops
+-- at 256 and returned nil for every hero.
+local PART_SCAN_MAX     = 8192
+local _parts = { entity = nil, by_name = {} }
+
+local function _part_name(c)
+    local st = I.read_u64(c + CPNT_SETTINGS_OFF)
+    if not st or not _ptr_plausible(st) then return nil end
+    local sp = I.read_u64(st + SETTINGS_NAME_OFF)
+    if not sp or not _ptr_plausible(sp) then return nil end
+    return I.read_cstr(sp, 160)
+end
+
+--- The current number held by the hero's value part `name`: a part in the
+--- hero file, such as a frame resource's "Energy Current" or "Energy Max".
+--- nil when there is no hero, no such part, or the part is not an f32.
+--- Call it on the main thread (an R.schedule.*_main callback), as it runs the
+--- part's own evaluation.
+function R.entity.part(name)
+    assert(type(name) == "string" and name ~= "", "R.entity.part: name must be a part's name")
+    local h = R.entity.hero(); if not h then return nil end
+    local ent = I.read_u64(h + 0x08)
+    if not ent or not _ptr_plausible(ent) or R.rtti.name(ent) ~= "oCEntity" then return nil end
+    if _parts.entity ~= ent then _parts.entity, _parts.by_name = ent, {} end
+    local c = _parts.by_name[name]
+    -- A cached part is checked by name before each use: the entity can be
+    -- rebuilt at the same address, and a stale slot then names something else.
+    if c == nil or (c and _part_name(c) ~= name) then
+        c = false
+        local arr = I.read_u64(ent + ENTITY_CPNT_ARRAY_OFF)
+        local n = I.read_u32(ent + ENTITY_CPNT_COUNT_OFF)
+        if not arr or not _ptr_plausible(arr) or not n or n == 0 or n > PART_SCAN_MAX then
+            return nil
+        end
+        for i = 0, n - 1 do
+            local e = I.read_u64(arr + i * 8)
+            if e and _ptr_plausible(e) and _part_name(e) == name then c = e; break end
+        end
+        _parts.by_name[name] = c
+    end
+    if not c then return nil end
+    if R.rtti.name(c) ~= "oCEntityCpntValue" then return nil end
+    if I.read_u8(c + VALUE_TYPE_OFF) ~= VALUE_TYPE_F32 then return nil end
+    local out = I.scratch(0x40)               -- zeroed; the engine builds the union
+    if not out or out == 0 then return nil end
+    local ok = pcall(R.engine.call, "EntityCpntValue_Evaluate", c, out, 0, 0)
+    if not ok or I.read_u32(out + EV_TAG_OFF) ~= EV_TAG_INLINE then return nil end
     return I.read_f32(out + EV_VAL_OFF)
 end
 

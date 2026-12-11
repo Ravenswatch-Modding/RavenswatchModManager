@@ -27,6 +27,7 @@ apps/*/.astro/
 apps/*/out/
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/binaries/rsmm-x86_64-pc-windows-msvc.exe
 packages/*/dist/
 
 # Env
@@ -90,6 +91,7 @@ docs/_re/project/
 !.claude/skills/
 .rsmm_emitted.json
 .rsmm_emit_cache.json
+.rsmm_fields.json
 .vercel
 .env*
 data/.symbol_remap.json

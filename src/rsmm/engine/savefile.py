@@ -28,7 +28,7 @@ EntitySettingsResource file (not the identity GUID `magic_item_cook` reads).
 The game writes a record only for items whose entity it loaded that session:
 some retired items keep theirs (their entity still loads), but an item missing
 from the LiveOps catalog for one session (an item ban, a disabled mod's item)
-loses its record at the next save. `save_item_ledger` puts those back.
+loses its record at the next save. `save_ledger` puts those back.
 The meaning of each flag is NOT known; what is known
 is the two states the game itself writes (`ITEM_STATES`), read from
 `oCDtMagicalObjectProfileData`'s vtable on build b9c3642884a8 (serializer
@@ -327,23 +327,35 @@ def append_item_records(save: Save, bodies: list[bytes]) -> None:
     if any(len(b) != _ITEM_BODY.size for b in bodies):
         raise ValueError(f"an item record body is {_ITEM_BODY.size} bytes")
     item_records(save)                       # refuses a save the walk does not account for
-    cls = next(i for i, c in enumerate(save.classes) if c.name == ITEM_CLASS)
+    head = struct.pack("<I", next(i for i, c in enumerate(save.classes) if c.name == ITEM_CLASS))
+    append_records(save, [_OPEN + head + b + _CLOSE for b in bodies], range(len(bodies)))
+
+
+def append_records(save: Save, recs: list[bytes], listed) -> None:
+    """Add whole records (open marker, class index, body, close marker) to the
+    save, in place. Record i takes object id ``len(object_table) + i``, so a
+    record that references another by id must come after it and already carry
+    that id; ``listed`` are the indices (into ``recs``) the profile itself
+    lists — the top-level ones, not the unlock conditions a lock owns. Existing
+    ids do not move. The caller checks the result decodes; re-sign before
+    writing."""
+    if not recs:
+        return
     d, o = bytes(save.data), save.data_start
     n = len(object_table(save))
     root = records(save)[-1]
     if save.classes[root.cls].name != "oCDtGameProfile":
         raise SaveFormatError(f"{save.path}: the last record is not the profile")
-    k = len(bodies)
+    ids = [n + i for i in listed]
     tend = o + 12 + 4 * n
     (m,) = struct.unpack_from("<I", d, root.start + 8)
     refs_end = root.start + 12 + 4 * m
-    head = struct.pack("<I", cls)
-    save.data[:] = (d[:o + 8] + struct.pack("<I", n + k) + d[o + 12:tend]
-                    + head * k + d[tend:root.start]
-                    + b"".join(_OPEN + head + b + _CLOSE for b in bodies)
-                    + d[root.start:root.start + 8] + struct.pack("<I", m + k)
+    save.data[:] = (d[:o + 8] + struct.pack("<I", n + len(recs)) + d[o + 12:tend]
+                    + b"".join(r[4:8] for r in recs) + d[tend:root.start]
+                    + b"".join(recs)
+                    + d[root.start:root.start + 8] + struct.pack("<I", m + len(ids))
                     + d[root.start + 12:refs_end]
-                    + struct.pack(f"<{k}I", *range(n, n + k)) + d[refs_end:])
+                    + struct.pack(f"<{len(ids)}I", *ids) + d[refs_end:])
 
 
 def set_item_state(save: Save, rec: ItemRecord, state: str) -> ItemRecord:

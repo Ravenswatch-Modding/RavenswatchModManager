@@ -3,7 +3,6 @@ import { buttonVariants } from '@rsmm/ui';
 import { GitHubIcon } from '@rsmm/ui/brand-icons';
 import { Analytics } from '@vercel/analytics/next';
 import { SpeedInsights } from '@vercel/speed-insights/next';
-import { Coffee } from 'lucide-react';
 import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import Link from 'next/link';
@@ -24,21 +23,9 @@ import './globals.css';
 // failed production deploys on 2026-11-16 and 11-17. Same families, weights and
 // styles as before; the latin subset is what the site used. next/font needs
 // literal arguments here, so the file lists are written out.
-const fraktur = localFont({
-  src: [
-    {
-      path: '../../node_modules/@fontsource/unifrakturcook/files/unifrakturcook-latin-700-normal.woff2',
-      weight: '700',
-      style: 'normal',
-    },
-  ],
-  display: 'swap',
-  variable: '--font-fraktur',
-});
-// Headings: Alegreya, a calligraphic serif with a storybook feel that stays
+// Headings and wordmark: Alegreya, a calligraphic serif with a storybook feel that stays
 // legible at size. Text and UI: Alegreya Sans, its sans companion, which holds
 // up at small sizes on a dark background where the old Garamond went thin.
-// Blackletter is kept for the wordmark only.
 const display = localFont({
   src: [
     {
@@ -223,10 +210,10 @@ const footerSections = [
       { href: '/about', label: 'About' },
       { href: '/changelog', label: 'Changelog' },
       { href: '/contact', label: 'Contact' },
+      { href: '/terms', label: 'Terms of Service' },
       { href: '/legal', label: 'Legal Notice' },
       { href: '/privacy', label: 'Privacy Policy' },
       { href: '/dmca', label: 'Content Policy' },
-      { href: 'https://ko-fi.com/W7W41FW3YE', label: 'Support on Ko-fi' },
     ],
   },
 ] as const;
@@ -235,7 +222,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`dark ${fraktur.variable} ${display.variable} ${body.variable} ${mono.variable}`}
+      className={`dark ${display.variable} ${body.variable} ${mono.variable}`}
     >
       <body className="flex min-h-screen flex-col">
         {/* Sitewide structured data: Organization (logo in knowledge panel) +
@@ -256,7 +243,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   logo: 'https://rsmm.me/logo.png',
                   // Ties this domain to the GitHub repo, which already ranks
                   // for the brand, so the two read as one entity.
-                  sameAs: [REPO, 'https://docs.rsmm.me', 'https://ko-fi.com/W7W41FW3YE'],
+                  sameAs: [REPO, 'https://docs.rsmm.me'],
                 },
                 {
                   '@type': 'WebSite',
@@ -299,7 +286,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     alt="Ravenswatch Mod Manager"
                     className="h-8 w-8 rounded-md object-cover"
                   />
-                  <span className="font-fraktur text-lg text-foreground">
+                  <span className="font-display text-lg text-foreground">
                     Ravenswatch Mod Manager
                   </span>
                 </Link>
@@ -321,15 +308,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   className={buttonVariants({ variant: 'ghost', size: 'sm' })}
                 >
                   <GitHubIcon />
-                </a>
-                <a
-                  href="https://ko-fi.com/W7W41FW3YE"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-                >
-                  <Coffee className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                  Support
                 </a>
               </div>
             </div>

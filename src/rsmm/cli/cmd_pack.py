@@ -104,7 +104,8 @@ def _is_local_only(rel: Path) -> bool:
     config.toml holds the packing user's edited values (config_schema.toml
     ships the defaults); .rsmm_state* is the runtime KV store the loader
     writes next to init.lua; .rsmm_emitted.json is apply-time bookkeeping
-    for stale-asset GC and .rsmm_emit_cache.json the emit cache's key, both
+    for stale-asset GC and .rsmm_emit_cache.json the emit cache's key (.rsmm_fields.json
+    lint's field-name hints), all
     regenerated on the installing machine.
     """
     if "__pycache__" in rel.parts:
@@ -114,6 +115,7 @@ def _is_local_only(rel: Path) -> bool:
         name == "config.toml"
         or name == ".rsmm_emitted.json"
         or name == ".rsmm_emit_cache.json"
+        or name == ".rsmm_fields.json"
         or name.startswith(".rsmm_state")
         or name.endswith(".tmp")
     )
@@ -295,13 +297,26 @@ def main(argv: list[str] | None = None) -> int:
     # Same policy the installers enforce, applied before anything is written.
     # Packing a mod that every user's `rsmm install` will refuse is a failure
     # the author should see here, not learn about from bug reports.
-    blocked, overlays = archive.classify_members(name for _f, name in members)
+    blocked, overlays = archive.classify_members(
+        (name for _f, name in members), strip_prefix=f"{mod_id}/",
+    )
     if blocked:
         print(f"refusing to pack: {archive.blocked_message(mod_id, blocked)}",
               file=sys.stderr)
-        print("\nmods ship data, not executables. `rsmm install` and the desktop "
-              "app both refuse these, so a published archive containing them "
-              "cannot be installed by anyone.", file=sys.stderr)
+        exec_count = sum(
+            Path(archive.windows_name(n.rsplit("/", 1)[-1])).suffix.lower()
+            in archive.DANGEROUS_EXTENSIONS
+            for n in blocked
+        )
+        if exec_count:
+            print("\nMods ship data, not executables. `rsmm install` and the "
+                  "desktop app both refuse these, so a published archive "
+                  "containing them cannot be installed by anyone.",
+                  file=sys.stderr)
+        if exec_count < len(blocked):
+            print("\nMods may not replace player saves or UsedRscList.ot "
+                  "(or use Windows 8.3 short names under _root/).",
+                  file=sys.stderr)
         return 1
     for rel in overlays:
         print(f"  [WARN] {mod_id} overwrites game install root file: {rel}",

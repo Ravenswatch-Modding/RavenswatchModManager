@@ -95,6 +95,14 @@ def _text_payload_size(p: bytes | bytearray, at: int) -> int | None:
     return i - at
 
 
+#: A String Format slot's trailing u32, the number format (FUN_1406dbbc0; the
+#: editor's names at 0x140f73ac8, exe 2026-10-12). Ratio is x100 as an int with
+#: no "%" sign; Int truncates (1.9 -> 1), Int up is ceil; nothing rounds to
+#: nearest. 7 is deprecated and acts as 5.
+FORMAT_MODES = ("Raw", "Ratio", "Int", "mm:ss", "hh:mm:ss", "Abs ratio", "Int up",
+                "Abs percent", "%.01f", "%.02f", "At most 1 digit", "At most 2 digits")
+
+
 class EntityEditError(ValueError):
     pass
 
@@ -392,12 +400,12 @@ class EntityFile:
               clear_override: bool = False) -> dict[str, str]:
         """Copy the named components (and everything they own) into this file.
 
-        ``rename`` maps old component names to new ones; ``group`` maps old
-        group names to new ones. Links among the copied components point at
-        the copies; links out of the set are left alone. ``source`` copies from
-        another entity (the class table is extended as needed). Returns
-        ``{old path: new path}``. Every copy gets a fresh GUID derived from
-        ``seed`` (keep it stable to rebuild byte-identically)."""
+        ``rename`` maps old component names or ``group\\name`` paths to new ones;
+        ``group`` maps old group names to new ones. Links among the copied
+        components point at the copies; links out of the set are left alone.
+        ``source`` copies from another entity (the class table is extended as
+        needed). Returns ``{old path: new path}``. Every copy gets a fresh GUID
+        derived from ``seed`` (keep it stable to rebuild byte-identically)."""
         src = source or self
         rename, group = rename or {}, group or {}
         g = src.graph()
@@ -419,7 +427,7 @@ class EntityFile:
             raise EntityEditError("a minted GUID collides; change the seed")
         paths: dict[str, str] = {}
         for c in by_name.values():
-            ng, nn = group.get(c.group, c.group), rename.get(c.name, c.name)
+            ng, nn = group.get(c.group, c.group), rename.get(c.path, rename.get(c.name, c.name))
             paths[c.path] = f"{ng}\\{nn}" if ng else nn
 
         # A copy from another entity is referenced by THIS file's name: a link
@@ -440,7 +448,7 @@ class EntityFile:
             p[:] = _rewrite_ref_paths(bytes(p), src.cf, paths, set(guid.values()), scope)
             if old in by_name:
                 c = by_name[old]
-                p[:] = _rewrite_header(bytes(p), rename.get(c.name, c.name),
+                p[:] = _rewrite_header(bytes(p), rename.get(c.path, rename.get(c.name, c.name)),
                                        group.get(c.group, c.group))
             if src is not self:
                 needed = class_closure(bytes(p), src.cf)
@@ -469,9 +477,12 @@ class EntityFile:
     def _field(self, comp: str, field: str) -> tuple[EG.Component, EF.Field, int]:
         c = self.component(comp)
         fs = {f.name: f for f in EF.fields(c)}
-        base, _, idx = field.partition("[")
+        base, _, idx = EF.canonical(c.cls, field).partition("[")
         if base not in fs:
-            raise EntityEditError(f"{c.name!r} has no field {base!r}; have {', '.join(fs)}")
+            have = ", ".join(f"{EF.readable(c.cls, n)} ({n})" if EF.readable(c.cls, n) != n
+                             else n for n in fs)
+            raise EntityEditError(f"{c.name!r} has no field {field.partition('[')[0]!r}; "
+                                  f"have {have}")
         f = fs[base]
         if idx:
             f = f.items[int(idx.rstrip("]"))]
@@ -483,7 +494,7 @@ class EntityFile:
         Returns the component, the item and ``n``."""
         base, _, idx = field.partition("[")
         c = self.component(comp)
-        f = next((x for x in EF.fields(c) if x.name == base), None)
+        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
         i, n = (int(x) for x in idx.rstrip("]").split("]["))
         if f is None or not 0 <= i < len(f.items) or f.items[i].kind != "obj":
             raise EntityEditError(f"{field!r}: {c.name!r} has no object entry {i} in {base!r}")
@@ -516,7 +527,7 @@ class EntityFile:
             return struct.unpack_from("<f", self.objects[sub], 4)[0]
         if idx:
             c = self.component(comp)
-            f = next((x for x in EF.fields(c) if x.name == base), None)
+            f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
             if f is not None and f.kind == "obj" and not f.items:
                 return self._get_obj_literal(c, f, int(idx.rstrip("]")), field)
         c, f, at = self._field(comp, field)
@@ -560,7 +571,7 @@ class EntityFile:
             return
         if idx:
             c = self.component(comp)
-            f = next((x for x in EF.fields(c) if x.name == base), None)
+            f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
             if f is not None and f.kind == "obj" and not f.items:
                 if isinstance(value, str):
                     self._set_obj_string(c, f, int(idx.rstrip("]")), value, field)
@@ -773,7 +784,7 @@ class EntityFile:
                           f"{c.name}.{field}")
             return
         c = self.component(comp)
-        fo = next((x for x in EF.fields(c) if x.name == base), None)
+        fo = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
         item, _, nth = idx.partition("][")
         if nth and fo is not None and fo.kind == "obj[]":
             i, n = int(item), int(nth.rstrip("]"))
@@ -1119,7 +1130,7 @@ class EntityFile:
         a true/false read of that component (a debuff's "is it on"). Returns the
         new sub-object's id. Fails closed on a donor that owns sub-objects."""
         c = self.component(owner)
-        f = next((x for x in EF.fields(c) if x.name == list_field), None)
+        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, list_field)), None)
         if f is None:
             raise EntityEditError(f"{owner!r} has no field {list_field!r}")
         pad, tail = id_list_bounds(c, f)
@@ -1143,7 +1154,7 @@ class EntityFile:
         changes. Fails closed on an entry that owns sub-objects, which would be
         left behind unreferenced."""
         c = self.component(owner)
-        f = next((x for x in EF.fields(c) if x.name == list_field), None)
+        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, list_field)), None)
         if f is None:
             raise EntityEditError(f"{owner!r} has no field {list_field!r}")
         pad, tail = id_list_bounds(c, f)
@@ -1165,7 +1176,7 @@ class EntityFile:
         ``switch`` writes) becomes a literal false, whatever it read before.
         Removing the entry instead would orphan its sub-object. Returns the id."""
         c = self.component(owner)
-        f = next((x for x in EF.fields(c) if x.name == list_field), None)
+        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, list_field)), None)
         if f is None:
             raise EntityEditError(f"{owner!r} has no field {list_field!r}")
         pad, tail = id_list_bounds(c, f)
@@ -1336,10 +1347,21 @@ class EntityFile:
         vp = (_B + struct.pack("<I", ci("oCEntityCpntValuePicker")) + b"\x01\x00"
               + self._picker(condition) + struct.pack("<I", acc)
               + _B + struct.pack("<III?", ci("oCEntityValueUnion"), 2, 0, False) + _E + _E)
-        entry = (_B + struct.pack("<I", ci("oCEntityCpntSelectorEntrySettings"))
-                 + self._picker(target) + vp + b"\x00" + _E)
         p = self.objects[c.index - 1]
         count = struct.unpack_from("<I", p, at + f.offset)[0]
+        # An entry's last byte: 1 = picked again whenever a condition
+        # changes; 0 = kept until its target signals (a clip playing out).
+        # Shipped selectors are mostly one or the other (all 76 controller
+        # selector entries 1, clip selectors mostly 0), so the new entry
+        # follows its siblings. A 0 on a controller selector kept the button
+        # on the first stance it picked (RW Mod Studio, 2026-12-08).
+        mode = b"\x01"
+        if count:
+            first = at + f.offset + 4
+            end = cooked._find_section_end(bytes(p), first + len(_B))
+            mode = bytes(p[end - len(_E) - 1:end - len(_E)])
+        entry = (_B + struct.pack("<I", ci("oCEntityCpntSelectorEntrySettings"))
+                 + self._picker(target) + vp + mode + _E)
         p[at + f.offset + 4:at + f.offset + 4] = entry
         struct.pack_into("<I", p, at + f.offset, count + 1)
 
@@ -1391,7 +1413,8 @@ class EntityFile:
         p[pos:pos] = self._picker(target)
         struct.pack_into("<I", p, at + f.offset, len(f.items) + 1)
 
-    def add_format_slot(self, comp: str, target: str, *, percent: bool = True) -> int:
+    def add_format_slot(self, comp: str, target: str, *, percent: bool = True,
+                        round: bool = False) -> int:
         """Append a value slot to the String Format ``comp``, reading ``target``.
 
         Returns the new slot's index: the ``{N}`` the card text uses for it.
@@ -1402,15 +1425,17 @@ class EntityFile:
             BEGIN oCStringFormatEntryPicker
               u32 0
               BEGIN oCEntityCpntValuePicker { flags, picker, accessor, union } END
-              u32 display mode      (1: shown x100, as a percentage; 0: plain;
-                                     2 on damage numbers)
+              u32 number format     (FORMAT_MODES: 0 plain, 1 x100 as a
+                                     percentage, 2 whole number, set by
+                                     ``round``)
             END
 
         The new slot is WRITTEN in that layout (u32 0, a picker reading
         ``target``, a decimal fallback of 0), not copied from another slot: a
         rebuilt card has none, and the slot copied from another card could hold a
         plain number with no reference to re-point (Kintaro, 2026-10-23).
-        ``percent`` sets the trailing flag.
+        ``percent`` sets the trailing format to 1 (else 0); ``round`` writes 2
+        instead, which truncates (1.9 shows 1): no format rounds to nearest.
         """
         c = self.component(comp)
         if not c.cls.endswith("StringFormatValueSettings"):
@@ -1420,8 +1445,10 @@ class EntityFile:
             raise EntityEditError(f"{c.name!r}: cannot find its slot count")
         t = self.component(target)
         from . import entity_fields as EF
-        is_int = any(f.name in ("value", "operations") and f.text and f.text.startswith("int ")
-                     for f in EF.fields(t))
+        is_int = any(
+            (f.name in ("value", "operations") and f.text and f.text.startswith("int "))
+            or (f.name == "entries" and any("  int " in it.text for it in f.items))
+            for f in EF.fields(t))
         acc = (self.INT_ACCESSOR if is_int else self.F32_ACCESSOR).get(t.cls)
         if acc is None:
             raise EntityEditError(f"{c.name!r}: no known way for a card slot to read a {t.cls}")
@@ -1437,7 +1464,7 @@ class EntityFile:
         picker = (_B + struct.pack("<I", ci("oCEntityCpntValuePicker")) + b"\x01\x00"
                   + self._picker(target) + struct.pack("<I", acc) + union + _E)
         slot = (_B + struct.pack("<II", entry, 1 if is_int else 0) + picker
-                + struct.pack("<I", 1 if percent else 0) + _E)
+                + struct.pack("<I", 2 if round else 1 if percent else 0) + _E)
 
         at = len(self.objects[c.index - 1]) - len(c.body)
         end = (slots[-1].offset + slots[-1].size) if slots else (count_f.offset + count_f.size)
@@ -1450,6 +1477,43 @@ class EntityFile:
             raise EntityEditError(f"{c.name!r}: the new slot did not parse back")
         if not is_int:
             self._slot_accessor(comp, target)
+        return len(slots)
+
+    def add_format_text_slot(self, comp: str, bank: str, key: str, *, row: int = -1) -> int:
+        """Append a text slot to the String Format ``comp``: the localized text
+        ``key`` of ``bank``, shown where the card text says the next ``{N}``.
+
+        Returns the new slot's index. Shipped cards put the hero's name in this
+        way (Hero_Beowulf "Skill String Desc Defense Dash": ``{0}`` is
+        ``Hero_Name``, ``{1}`` a number). The slot is written in that layout:
+        entry type 5, a picker holding text (flag ``00``, no link), the text
+        (``Text``, bank, row, key), display mode 1. ``row`` -1 is the row an
+        appended key takes until the build re-points it (``text_patches``)."""
+        c = self.component(comp)
+        if not c.cls.endswith("StringFormatValueSettings"):
+            raise EntityEditError(f"{c.name!r} is a {c.cls}, not a String Format")
+        slots, count_f = self._format_slots(c)
+        if count_f is None:
+            raise EntityEditError(f"{c.name!r}: cannot find its slot count")
+        from .entity_parts import PartWriter
+        ci = PartWriter(self, "").ci            # adds a class this file lacks
+        entry = cooked.format_entry_index([x.name for x in self.cf.classes])
+        if entry < 0:
+            entry = ci(cooked.FORMAT_ENTRY_CLASSES[0])
+        text = (struct.pack("<II", 0, 3) + _lstr("Text") + _lstr(bank)
+                + struct.pack("<i", row) + _lstr(key))
+        union = _B + struct.pack("<III", ci("oCEntityValueUnion"), 5, 0) + text + _E
+        picker = _B + struct.pack("<I", ci("oCEntityCpntValuePicker")) + b"\x00" + union + _E
+        slot = _B + struct.pack("<II", entry, 5) + picker + struct.pack("<I", 1) + _E
+
+        at = len(self.objects[c.index - 1]) - len(c.body)
+        end = (slots[-1].offset + slots[-1].size) if slots else (count_f.offset + count_f.size)
+        p = self.objects[c.index - 1]
+        p[at + end:at + end] = slot
+        struct.pack_into("<I", p, at + count_f.offset, len(slots) + 1)
+        new_slots, _ = self._format_slots(self.component(comp))
+        if len(new_slots) != len(slots) + 1:
+            raise EntityEditError(f"{c.name!r}: the new slot did not parse back")
         return len(slots)
 
     def _slot_accessor(self, comp: str, target: str) -> None:
@@ -1503,12 +1567,16 @@ class EntityFile:
         at = len(self.objects[c.index - 1]) - len(c.body) + f.offset + acc.offset
         self.objects[c.index - 1][at:at + 4] = want
 
-    def set_format_mode(self, comp: str, slot: str, percent: bool) -> None:
+    def set_format_mode(self, comp: str, slot: str, mode: int) -> None:
         """Show String Format ``comp``'s slot ``slot`` (its field name, e.g.
-        ``obj_4``) as a percentage (x100) or as the plain number: the slot's
+        ``obj_4``) in number format ``mode``, an index into FORMAT_MODES:
+        0 the plain number, 1 x100, 2 a truncated whole number. This is the slot's
         trailing display mode (see :meth:`add_format_slot`). A shield's card
         shows its value plain, so a copy turned into a 0.3 crit bonus read
         "+0%" until its slot was switched (2026-10-20)."""
+        if mode not in range(len(FORMAT_MODES)):
+            raise EntityEditError(f"display mode {mode!r} is not a number format "
+                                  f"0..{len(FORMAT_MODES) - 1}")
         c = self.component(comp)
         if not c.cls.endswith("StringFormatValueSettings"):
             raise EntityEditError(f"{c.name!r} is a {c.cls}, not a String Format")
@@ -1522,7 +1590,7 @@ class EntityFile:
             raise EntityEditError(f"{c.name!r}: unexpected slot layout; refusing to guess")
         at = len(self.objects[c.index - 1]) - len(c.body)
         struct.pack_into("<I", self.objects[c.index - 1], at + f.offset + f.size - 8,
-                         1 if percent else 0)
+                         int(mode))
 
     def clear_format_slots(self, comp: str) -> int:
         """Remove every value slot from the String Format ``comp``; returns how
@@ -1616,7 +1684,13 @@ class EntityFile:
         # (Melusine's caster reads `...Power_Caster_Model\Owner Skill ...`), not
         # `Scope\\Name`, which is what its empty-group path would give.
         path = t.path if t.group else t.name
-        return head + t.guid + _lstr(f"[{self._label(t.cls)}] {self._scope()}\\{path}") + _E
+        # The engine registers an override part only under the GUID it
+        # overrides (load sets the part's identity to the override GUID when
+        # non-zero), so a link to the record's own GUID resolves to NULL with
+        # no error: a scratch hero's physics found no Mesh Skeleton and never
+        # simulated. Shipped files never link to an override record's own GUID.
+        guid = t.override.guid if t.override is not None and any(t.override.guid) else t.guid
+        return head + guid + _lstr(f"[{self._label(t.cls)}] {self._scope()}\\{path}") + _E
 
     def _label(self, cls: str) -> str:
         """The ``[Kind]`` label for ``cls``: from this file's own references
@@ -1786,7 +1860,9 @@ def _rewrite_header(p: bytes, name: str, group: str) -> bytes:
 @cache
 def id_list_pad(cls: str, field: str) -> int:
     """Bytes before the ``u32 count`` of id list ``field``: a Gpn traverser's
-    ``bytes_3`` holds 4 of its own ahead of the list (the PR #149 kit edits)."""
+    ``bytes_3`` starts with its GPN layer (u32: 0 Default, 0x0F9E2000 Detection,
+    0x1724391E Detection Heroes, 0x0FF91FC7 Power Up, 0x15B5BE15 Interaction,
+    0x1AFFBE54 Proximity) ahead of the list (the PR #149 kit edits)."""
     return 4 if cls == "oCEntityCpntGpnTraverserSettings" and field == "bytes_3" else 0
 
 

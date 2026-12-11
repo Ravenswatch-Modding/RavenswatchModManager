@@ -195,6 +195,10 @@
       "gameplay": true
     },
     {
+      "src": "[mod]\nid = \"a\"\n\n[[content]]\nkind = \"animation\"\ntarget = \"X.fbx\"\n",
+      "gameplay": false
+    },
+    {
       "src": "[mod]\nid = \"a\"\n\n[[content]]\ntarget = \"X.fbx\"\n\n[content.transform]\nkind = \"mesh\"\n",
       "gameplay": true
     }
@@ -227,6 +231,34 @@
     {
       "path": "3D/Characters/Heroes/X/X_GEO.fbx.Geometry.gen",
       "client_only": true
+    },
+    {
+      "path": "3D/Characters/Heroes/X/Textures/M_X_Skin.mat.ot.Material.gen",
+      "client_only": true
+    },
+    {
+      "path": "3D/Characters/Heroes/X/Animations/X_Run.fbx.Animation.gen",
+      "client_only": true
+    },
+    {
+      "path": "FX/Settings/Heroes/Hero_X_FX/X_Rose_01.vfx.ot.ScheduledVfxSettings.gen",
+      "client_only": true
+    },
+    {
+      "path": "Text/Hero_X_Common~GAM.xls.LocalText.gen.LangEN",
+      "client_only": true
+    },
+    {
+      "path": "Text/Hero_X_Common~GAM.xls.LocalText.gen.LangPT-BR",
+      "client_only": true
+    },
+    {
+      "path": "Text/Hero_X_Common~GAM.xls.LocalText.gen.Backup",
+      "client_only": false
+    },
+    {
+      "path": "EntitySettings/X.LocalText.gen.LangEN",
+      "client_only": false
     }
   ],
   "client_namespaces": [
@@ -255,6 +287,7 @@
     "entity.hp",
     "entity.hp_frac",
     "entity.max_hp",
+    "entity.part",
     "entity.ready",
     "events.category",
     "events.count",

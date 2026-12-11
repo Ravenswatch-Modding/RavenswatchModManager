@@ -3,11 +3,32 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { ComponentProps, ReactNode, SyntheticEvent } from 'react';
 import {
+  IMAGE_MAX_AGE,
   type ThumbnailWidth,
   cacheableImageUrl,
   imageCache,
   thumbnailUrl,
 } from '../lib/image-cache';
+
+// Blob URLs already resolved this session. Without it every remount (switching
+// screens) rendered an empty <img> until IndexedDB answered, so cards flashed
+// their name with no icon. ponytail: entries live for the session, capped by
+// count; revoking an evicted URL is safe because a shown <img> keeps its decode.
+const MEMORY_MAX = 256;
+const memory = new Map<string, { url: string; at: number }>();
+function remember(src: string, blob: Blob): string {
+  const old = memory.get(src);
+  if (old) URL.revokeObjectURL(old.url);
+  memory.delete(src);
+  const url = URL.createObjectURL(blob);
+  memory.set(src, { url, at: Date.now() });
+  if (memory.size > MEMORY_MAX) {
+    const [oldest, entry] = memory.entries().next().value as [string, { url: string }];
+    URL.revokeObjectURL(entry.url);
+    memory.delete(oldest);
+  }
+  return url;
+}
 
 const ImageCacheContext = createContext(false);
 
@@ -43,16 +64,16 @@ function PlainImage({ src, alt, loading, onError, ...props }: ComponentProps<'im
   const cached = enabled && typeof src === 'string' && cacheableImageUrl(src);
   const element = useRef<HTMLImageElement>(null);
   const [resolved, setResolved] = useState<{ source: string; url: string }>();
+  const known = cached && src ? memory.get(src) : undefined;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `known` is read once per source
   useEffect(() => {
     if (!cached || !src) return;
+    if (known && Date.now() - known.at < IMAGE_MAX_AGE) return;
     let disposed = false;
-    const urls: string[] = [];
     const show = (blob: Blob | undefined) => {
       if (disposed) return;
-      const url = blob ? URL.createObjectURL(blob) : src;
-      if (blob) urls.push(url);
-      setResolved({ source: src, url });
+      setResolved({ source: src, url: blob ? remember(src, blob) : src });
     };
     const load = () => void imageCache.load(src, show).then(show);
     let observer: IntersectionObserver | undefined;
@@ -71,11 +92,14 @@ function PlainImage({ src, alt, loading, onError, ...props }: ComponentProps<'im
     return () => {
       disposed = true;
       observer?.disconnect();
-      for (const url of urls) URL.revokeObjectURL(url);
     };
   }, [cached, src, loading]);
 
-  const displaySrc = cached ? (resolved?.source === src ? resolved.url : undefined) : src;
+  const displaySrc = cached
+    ? resolved?.source === src
+      ? resolved.url
+      : memory.get(src as string)?.url
+    : src;
   // A server-rendered <img> can fail before React hydrates, and React never
   // replays that error event. Without this, a failed thumbnail on the website
   // never falls back to the original and the card stays blank.

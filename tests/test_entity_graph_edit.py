@@ -332,3 +332,78 @@ def test_get_value_reads_an_object_literal_by_index():
     assert ef.get_value(spawner, "transform[8]") == 1.0
     with pytest.raises(EE.EntityEditError, match="no index 11"):
         ef.get_value(spawner, "transform[11]")
+
+
+@needs
+def test_clone_renames_duplicate_names_by_path():
+    """Two components in different groups can share a name; path-keyed
+    ``rename`` renames each independently without overwriting the other."""
+    src = _piper()
+    c1 = src.component("Primary Ability Shots Delay")
+    c2 = next(c for c in src.graph().components
+              if c.group and c.group != c1.group and c.cls == c1.cls)
+    assert c1.group != c2.group
+    src.objects[c2.index - 1][:] = EE._rewrite_header(
+        bytes(src.objects[c2.index - 1]), c1.name, c2.group)
+    src = EE.EntityFile(src.to_bytes(), "Hero_Piper")
+    p1 = f"{c1.group}\\{c1.name}"
+    p2 = f"{c2.group}\\{c1.name}"
+
+    dst = _piper()
+    paths = dst.clone([p1, p2], rename={p1: "Dup A", p2: "Dup B"}, seed="dup", source=src)
+    assert paths == {p1: f"{c1.group}\\Dup A", p2: f"{c2.group}\\Dup B"}
+    back = EE.EntityFile(dst.to_bytes(), "Hero_Piper")
+    assert back.component("Dup A").group == c1.group
+    assert back.component("Dup B").group == c2.group
+
+
+@needs
+def test_a_link_to_an_override_part_carries_the_guid_it_overrides():
+    """Piper's Base\\Mesh Skeleton overrides Character_Common's; the engine
+    registers it only under that GUID, so a link must use it. Re-pointing the
+    physics skeleton at it rewrites the shipped bytes exactly."""
+    raw = corpus.read(PIPER)
+    ef = EE.EntityFile(raw, "Hero_Piper")
+    ef.set_ref("Piper PHYSIC", "ref_5", "Mesh Skeleton")
+    assert ef.to_bytes() == raw
+
+
+@needs
+def test_accessors_know_an_override_part_by_the_guid_it_overrides():
+    """A value picker links an override part by the GUID it overrides, so the
+    accessor tables must answer for that GUID too, or repointing a picker at
+    one raises "no value picker in this file reads a None"."""
+    from rsmm.engine import cooked
+    from rsmm.engine import entity_append as EA
+    from rsmm.engine import entity_graph as EG
+
+    raw = corpus.read(PIPER)
+    acc = EA._Accessors(cooked.parse(raw))
+    overrides = [c for c in EG.parse(raw, "Hero_Piper").components
+                 if c.override is not None and any(c.override.guid)]
+    assert overrides
+    for c in overrides:
+        assert acc.cls_of[c.override.guid] == c.cls
+        assert acc.value_type(c.override.guid) == acc.value_type(c.guid)
+
+
+@needs_red
+def test_a_prepended_selector_entry_keeps_its_siblings_switch_mode():
+    """An entry's last byte: 1 = picked again when a condition changes, 0 =
+    kept until its target signals. Every shipped controller selector entry
+    is 1; a 0 there kept the button on the first stance it picked (RW Mod
+    Studio, 2026-12-08). Clip selectors are mostly 0 and stay that way."""
+    from rsmm.engine import cooked
+
+    def first_mode(ef, sel):
+        c = ef.component(sel)
+        _c, f, at = ef._field(sel, "bytes_1")
+        p = bytes(ef.objects[c.index - 1])
+        end = cooked._find_section_end(p, at + f.offset + 4 + len(EE._B))
+        return p[end - len(EE._E) - 1]
+
+    ef = _red()
+    for sel, mode in (("Other Move Selector", 1), ("Wolf Basic Attack Clip Selector 2", 0)):
+        assert first_mode(ef, sel) == mode
+        ef.prepend_selector_entry(sel, "Wolf Basic Attack Clip 1", "Skill Basic Cleave")
+        assert first_mode(ef, sel) == mode

@@ -354,7 +354,6 @@ export const de: Record<string, string> = {
   'Font size': 'Schriftgröße',
   'From now on updates install themselves — this is the last time you have to do this.':
     'Ab jetzt installieren sich Updates von selbst – das ist das letzte Mal, dass du das tun musst.',
-  Gallery: 'Galerie',
   Game: 'Spiel',
   'Game install': 'Spielinstallation',
   'Game install path': 'Pfad der Spielinstallation',
@@ -744,10 +743,6 @@ export const de: Record<string, string> = {
   'Sponsored content': 'Gesponserte Inhalte',
   Status: 'Status',
   'Stop watching the log file': 'Protokolldatei nicht mehr beobachten',
-  'Support on Ko-fi': 'Auf Ko-fi unterstützen',
-  'Not now': 'Jetzt nicht',
-  'RSMM is free and made by one person. If it saves you time, a coffee keeps it going.':
-    'RSMM ist kostenlos und wird von einer Person entwickelt. Wenn es dir Zeit spart, hält ein Kaffee es am Laufen.',
   'System sans': 'System-Sans',
   Tags: 'Tags',
   'That email is already registered. Try signing in instead.':
@@ -876,7 +871,6 @@ export const de: Record<string, string> = {
   action: 'Aktion',
   'ad slot offline': 'Anzeigenplatz offline',
   add: 'hinzufügen',
-  'all installed': 'alle installiert',
   'all sessions': 'alle Sitzungen',
   'and {url} must be in the CSP connect-src (apps/desktop/src-tauri/tauri.conf.json).':
     'und {url} muss in der CSP connect-src stehen (apps/desktop/src-tauri/tauri.conf.json).',
@@ -974,7 +968,6 @@ export const de: Record<string, string> = {
     '{label} muss ein Dateisystempfad sein, keine URL.',
   '{mod} will load again on the next launch.': '{mod} wird beim nächsten Start wieder geladen.',
   '{name} cover': 'Cover von {name}',
-  '{name} cover art': 'Cover-Bild von {name}',
   '{name} overlay closed.': 'Overlay {name} geschlossen.',
   '{name} overlay opened.': 'Overlay {name} geöffnet.',
   '{name} overlay recentred.': 'Overlay {name} zentriert.',

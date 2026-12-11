@@ -794,6 +794,20 @@ do
     check(R.stat.modify("attack_power", 1, nil, { route = "bogus" }) == false,
           "an unknown route is refused")
 
+    -- local_only: no hero flagged as THIS machine's = refuse, on either
+    -- route, rather than fall back to whichever hero was captured (an ally
+    -- in co-op: MoreChoices granted the host AND the friend, 2026-11-07).
+    local real_hero = R.entity.hero
+    R.entity.hero = function(o)
+        if type(o) == "table" and o.local_only then return nil end
+        return real_hero(o)
+    end
+    before = R.stat.get("attack_power")
+    check(R.stat.modify("attack_power", 1, nil, { route = "direct", local_only = true }) == false,
+          "local_only refuses when no hero is provably local")
+    check(about(R.stat.get("attack_power"), before), "...and changes nothing")
+    R.entity.hero = real_hero
+
     -- int-kind stat rides the same union inline slot.
     check(R.stat.modify("dream_shards", 100, nil, { route = "direct" }) == true, "int-kind modify should apply")
 
@@ -874,6 +888,15 @@ do
     check(about(R.shards.get(), 80), "shards.get reads +0x15e8")
     check(R.shards.add(5) == true and about(R.shards.get(), 85), "shards.add grants")
     check(R.shards.spend(5) == true and about(R.shards.get(), 80), "shards.spend takes")
+    -- Issue #483: a hero at run start holds 0 shards in both fields, and that
+    -- is a live hero, not a refusal.
+    I.write_f32(HERO + MAXHP_OFF, 0.0)
+    I.write_f32(HERO + HP_OFF, 0.0)
+    I.write_f32(MIRROR, 0.0)
+    check(R.shards.add(5) == true and about(R.shards.get(), 5), "shards.add works at 0 shards")
+    I.write_f32(HERO + MAXHP_OFF, 100.0)
+    I.write_f32(HERO + HP_OFF, 80.0)
+    I.write_f32(MIRROR, 80.0)
     check(count("deprecated") == 0, "the R.shards API logs no deprecation")
 
     check(about(R.entity.hp(), 80), "entity.hp still reads the same field")
@@ -966,6 +989,72 @@ do
     I.write_u64(HERO + VALCTX_OFF, saved_ctx or 0)
     I.write_u64(HERO + 0x08, saved_owner or 0)
     I.write_u64(ENTITY + 0x78, saved_link or 0)
+end
+
+-- 7a2. R.entity.part: a hero file's value part, found by name ---------------
+-- entity = *(hero+0x8), components at entity+0x190 (count +0x198), settings at
+-- part+0x10, name at settings+0xe8, value type at part+0xb0 (0 = f32).
+do
+    -- 300 slots, parts last: a real hero has thousands of components, past
+    -- R.entity.components' 256 cap (which hid every part in game, 2026-12-09).
+    local N = 300
+    local ENT, ARR = scratch(0x200), scratch(N * 8)
+    local CUR, MAX, FLAG = scratch(0xc0), scratch(0xc0), scratch(0xc0)
+    local FILL = scratch(0xc0)
+    local function part(c, name, vtype)
+        local st, s = scratch(0x100), scratch(#name + 1)
+        for i = 1, #name do I.write_u8(s + i - 1, name:byte(i)) end
+        I.write_u64(c + 0x10, st)
+        I.write_u64(st + 0xe8, s)
+        I.write_u8(c + 0xb0, vtype)
+    end
+    part(CUR, "Energy Current", 0)
+    part(MAX, "Energy Max", 0)
+    part(FLAG, "Energy Gauge Off", 2)
+    part(FILL, "Some Other Part", 0)
+    for i = 0, N - 4 do I.write_u64(ARR + i * 8, FILL) end
+    I.write_u64(ARR + (N - 3) * 8, CUR)
+    I.write_u64(ARR + (N - 2) * 8, MAX)
+    I.write_u64(ARR + (N - 1) * 8, FLAG)
+    I.write_u64(ENT + 0x190, ARR)
+    I.write_u32(ENT + 0x198, N)
+    local values, tag, calls = { [CUR] = 12.5, [MAX] = 30.0 }, 4, 0
+    engine["EntityCpntValue_Evaluate"] = function(c, out)
+        calls = calls + 1
+        I.write_u64(out + 0x08, tag)
+        I.write_f32(out + 0x10, values[c] or 0)
+        return out
+    end
+    local saved_owner = I.read_u64(HERO + 0x08)
+    I.write_u64(HERO + 0x08, ENT)
+    local real_rtti = R.rtti.name
+    R.rtti.name = function(p)
+        if p == ENT then return "oCEntity" end
+        if p == CUR or p == MAX or p == FLAG then return "oCEntityCpntValue" end
+        return real_rtti(p)
+    end
+
+    check(about(R.entity.part("Energy Current") or -1, 12.5), "part reads the evaluated value")
+    check(about(R.entity.part("Energy Max") or -1, 30), "part finds a part by its settings name")
+    values[CUR] = 20.0
+    check(about(R.entity.part("Energy Current") or -1, 20), "part evaluates again on each read")
+    local n = calls
+    check(R.entity.part("Energy Gauge Off") == nil and calls == n,
+          "a part that is not an f32 is refused before the call")
+    check(R.entity.part("No Such Part") == nil and calls == n, "a missing part reads nil, no call")
+    tag = 0
+    check(R.entity.part("Energy Current") == nil, "a non-inline result reads nil")
+    tag = 4
+    R.rtti.name = function(p) if p == ENT then return "oCEntity" end return "oCSomethingElse" end
+    n = calls
+    check(R.entity.part("Energy Current") == nil and calls == n,
+          "a part that is not oCEntityCpntValue is never called")
+    R.rtti.name = function() return "oCSomethingElse" end
+    check(R.entity.part("Energy Current") == nil and calls == n, "a hero +0x8 that is not an entity reads nil")
+
+    R.rtti.name = real_rtti
+    engine["EntityCpntValue_Evaluate"] = nil
+    I.write_u64(HERO + 0x08, saved_owner or 0)
 end
 
 -- 7b. the ctor hook must be armed at `setup`, not on first read -------------
@@ -1461,6 +1550,26 @@ do
     check(R.ability.add_charge("trait") == true and sent.i == 1, "add_charge defaults to one")
     check(R.ability.remove_charge("basic") == true and sent.name == "REMOVE_BASIC_CHARGE",
           "remove_charge names the slot")
+
+    -- R.entity.send: a mod's OWN event into the local hero, on the main pump.
+    dispatched, sent = false, nil
+    check(R.entity.send("MY_BLUEPRINT_EVENT", { value = 3 }) == true, "entity.send queues")
+    check(not dispatched, "...and does not dispatch off the main thread")
+    R.schedule._main_tick()
+    check(sent and sent.disp == DISP and sent.name == "MY_BLUEPRINT_EVENT",
+          "...then dispatches on the main pump, to the hero dispatcher")
+    check(sent.type == 1 and sent.i == 3, "...an integer value goes as int")
+    R.entity.send("MY_BLUEPRINT_EVENT"); R.schedule._main_tick()
+    check(sent.type == 2 and sent.b == 1, "...no value = bool true")
+    R.entity.send("MY_BLUEPRINT_EVENT", { value = 0.5 }); R.schedule._main_tick()
+    check(sent.type == 0 and about(sent.f, 0.5), "...a float goes as f32")
+    for _, bad in ipairs({ { "CLEAR_CD" }, { "has space" }, { 7 },
+                           { "OK", { value = "x" } }, { "OK", { entity = 0x10 } } }) do
+        dispatched = false
+        check(R.entity.send(bad[1], bad[2]) == false, "entity.send refuses " .. tostring(bad[1]))
+        R.schedule._main_tick()
+        check(not dispatched, "...without reaching the engine")
+    end
     for _, bad in ipairs({
         { "reset_cooldown", "wings" }, { "reduce_cooldown", 0 }, { "reduce_cooldown", -1 },
         { "reduce_cooldown", "2" }, { "add_charge", nil, 1 }, { "add_charge", "dash", 0 },
@@ -1817,16 +1926,12 @@ do
     check(R.xp.grant(1) == false, "xp.grant must fail when va untrusted")
     va_trusted_val = true
 
-    -- (b) an implausible hero (garbage max-HP) is rejected: hero() goes nil, so
-    -- reads return nil and mutators refuse rather than deref a bad pointer.
+    -- (b) a hero whose second field reads exactly 0 is live: that field is the
+    -- HUD Dream Shard count (issue #483), and a hero starts a run at 0 shards.
     local saved = I.read_f32(HERO + MAXHP_OFF)
-    I.write_f32(HERO + MAXHP_OFF, 0.0)                 -- max HP 0 => implausible
-    check(R.entity.hero() == nil, "implausible hero must not be captured")
-    check(R.entity.hp() == nil, "hp() nil when no valid hero")
-    check(R.combat.heal(1) == false, "combat refuses without a plausible hero")
-    check(R.stat.set("attack_power", 1) == false, "stat.set refuses without a hero")
+    I.write_f32(HERO + MAXHP_OFF, 0.0)
+    check(R.entity.hero() ~= nil, "a hero at 0 shards must be captured")
     I.write_f32(HERO + MAXHP_OFF, saved)              -- restore
-    check(R.entity.hero() ~= nil, "hero recaptured after restore")
 
     -- (b2) the 2026-07-19 misfire shapes: a DENORMAL max-HP (1.6e-43, u32
     -- bits ~114 — passes a bare `> 0`) and a garbage current HP (7.6e+28)
@@ -2155,6 +2260,13 @@ do
     R.schedule._main_tick()
     check(main_ran, "next_main runs on the main-thread pump")
 
+    -- The idle heartbeat drains it too: with the player standing still no
+    -- gameplay event arrives, and respawn timers waited for the hero to move.
+    local idle_ran = false
+    R.schedule.next_main(function() idle_ran = true end)
+    fire("rsmm:main_tick", {})
+    check(idle_ran, "rsmm:main_tick (the input-poll beat) drains next_main")
+
     -- The main pump is not re-entered: main work that dispatches on the bus
     -- reaches _main_tick synchronously, and a repeater still due re-fired
     -- itself 66 times in one frame (an item grant, 2026-10-01).
@@ -2237,6 +2349,33 @@ do
     R.audio.select{}
     check(native.muted == false and #sent == 0, "an empty selection releases everything")
     I.audio_mute, I.audio_status, I.audio_targets = nil, nil, nil
+
+    -- play / stop: queue through the loader, refuse cleanly without it.
+    local id, why = R.audio.play("event:/GUI/MainBook/GUI_Generic_Validate")
+    check(id == nil and why:find("update%-loader"), "play on an old loader says how to fix it")
+    check(not R.audio.can_play() and not R.audio.stop(1) and not R.audio.stop_all(),
+          "stop and can_play are false without the bindings")
+    local queued, stops, next_id = {}, {}, 0
+    I.audio_play = function(path, vol, params)
+        next_id = next_id + 1
+        queued[#queued + 1] = { path = path, vol = vol, params = params }
+        return next_id
+    end
+    I.audio_stop = function(i, imm) stops[#stops + 1] = { i, imm } end
+    I.audio_status = function() return { can_play = true } end
+    check(R.audio.can_play(), "can_play once playback is hooked")
+    check(R.audio.play() == nil, "play needs a path")
+    check(R.audio.play("event:/GUI/MainBook/GUI_Generic_Validate") == 1 and queued[1].vol == 1.0 and queued[1].params == nil,
+          "a bare play queues at volume 1")
+    check(R.audio.play("event:/A", 0.25) == 2 and queued[2].vol == 0.25, "a number is the volume")
+    check(R.audio.play("event:/B", { volume = 0.5, params = { Distance = 3 } }) == 3
+          and queued[3].vol == 0.5 and queued[3].params.Distance == 3, "opts carry volume and params")
+    check(R.audio.stop(2, true) and stops[1][1] == 2 and stops[1][2] == true, "stop passes id + mode")
+    check(not R.audio.stop(0) and not R.audio.stop("x"), "stop refuses a non-handle")
+    check(R.audio.stop_all() and stops[2][1] == 0 and stops[2][2] == false, "stop_all is id 0")
+    I.audio_play = function() return 0 end
+    check(R.audio.play("event:/GUI/MainBook/GUI_Generic_Validate") == nil, "a full queue (0) is reported as a failure")
+    I.audio_play, I.audio_stop, I.audio_status = nil, nil, nil
 end
 
 -- 17. R.api crosses the (mocked) state boundary -----------------------------
@@ -2530,6 +2669,23 @@ do
     check(#log == before + 2 and log[#log][1] == "run:end",
           "run:end fires once per run")
     check(R.run.active() == false, "R.run.active() false after the run")
+
+    -- Quit to the main menu: no run_end arrives. The next run_start must
+    -- still publish run:start, after closing the abandoned run.
+    before = #log
+    fire("run_start")
+    in_main_menu = true;  fire("tick")
+    check(R.run.active() == false, "R.run.active() false back in the main menu")
+    in_main_menu = false; fire("tick")
+    fire("run_start")
+    check(log[#log][1] == "run:start", "run:start fires after a quit to menu")
+    local ended = false
+    for i = before + 1, #log do
+        if log[i][1] == "run:end" and log[i][2].reason == "menu" then ended = true end
+    end
+    check(ended, "the abandoned run is closed with run:end{reason='menu'}")
+    check(R.run.active() == true, "and the new run is active")
+    fire("run_end")
 
     for _, id in ipairs(subs) do R.off(id) end
 end
@@ -2967,16 +3123,25 @@ do
     for k, v in pairs(shared) do saved_shared[k] = v end
 
     local OFF = 0x520                       -- deliberately NOT the old 0x4d8
+    -- The captured hero is the CONTROLLER; the dispatcher lives in its owning
+    -- oCEntity ([controller + 8]), a SEPARATE allocation. Modelling the two as
+    -- one object is what let `disp - controller` pass here and fail in co-op.
+    local ENT_OF, IS_ENT = {}, {}
+    local real_rtti = Rd.rtti.name
+    Rd.rtti.name = function(p) if IS_ENT[p] then return "oCEntity" end return real_rtti(p) end
     local function hero_at(addr)
         I.write_f32(addr + 0x15e8, 50.0)    -- hp
         I.write_f32(addr + 0x15ec, 100.0)   -- max hp
         I.write_u64(addr + 0x1dc0, 0x12340000)
-        I.write_u64(addr + 8, 0x13000000)   -- component store
+        local ent = addr + 0x300000         -- below/above: not a fixed delta
+        I.write_u64(addr + 8, ent)          -- controller -> owning entity
+        I.write_u64(ent + 8, 0x13000000)    -- entity's component store
         I.write_u64(0x13000000, 0x13000100)
+        ENT_OF[addr], IS_ENT[ent] = ent, true
         return addr
     end
     local function dispatcher_for(hero)
-        local d = hero + OFF
+        local d = ENT_OF[hero] + OFF
         I.write_u64(d, 0x140f00000)         -- vtable inside the image
         return d
     end
@@ -3000,8 +3165,9 @@ do
     fire("gameplay:COMBO_LINK", { source = "gameplay",
         dispatcher = string.format("0x%x", dispatcher_for(h2)) })
     check(#asked > 0, "a second, independent hero corroborates the offset")
-    check(asked[#asked] == h2,
-          "the derived entity is disp-off, i.e. the hero — not hero+0x4d8")
+    check(asked[#asked] == ENT_OF[h2],
+          "the derived entity is disp-off, i.e. the hero's ENTITY — not its controller")
+    Rd.rtti.name = real_rtti
 
     for k in pairs(shared) do shared[k] = nil end
     for k, v in pairs(saved_shared) do shared[k] = v end
@@ -6568,13 +6734,21 @@ do
 
     local OFF = 0x520
     local MINE, ALLY = 0x1a000000, 0x1a800000
+    -- Controller at `addr`, its oCEntity elsewhere ([addr + 8]); the
+    -- dispatcher is a sub-object of the ENTITY.
+    local IS_ENT = {}
+    local real_rtti = Rc.rtti.name
+    Rc.rtti.name = function(p) if IS_ENT[p] then return "oCEntity" end return real_rtti(p) end
     local function hero_at(addr)
         I.write_f32(addr + 0x15e8, 50.0)
         I.write_f32(addr + 0x15ec, 100.0)
         I.write_u64(addr + 0x1dc0, 0x12340000)
-        I.write_u64(addr + 8, 0x13000000)
+        local ent = addr + 0x300000
+        I.write_u64(addr + 8, ent)
+        I.write_u64(ent + 8, 0x13000000)
         I.write_u64(0x13000000, 0x13000100)
-        local d = addr + OFF
+        IS_ENT[ent] = true
+        local d = ent + OFF
         I.write_u64(d, 0x140f00000)          -- dispatcher vtable, inside the image
         return d
     end
@@ -6630,6 +6804,7 @@ do
         if line:find("hero CAPTURED", 1, true) then after = after + 1 end
     end
     check(after == captures, "re-polling a live capture logs nothing further")
+    Rc.rtti.name = real_rtti
 
     -- Second guard, for the window BEFORE the dispatcher offset is known (a
     -- fresh run: nothing can be told apart yet, so ally events are accepted).
@@ -9159,14 +9334,21 @@ do
     -- the parent needs before it will commit to an offset.
     local OFF = 0x520
     local H1, H2 = 0x5c000000, 0x5c800000
+    local E1 = H1 + 0x300000                     -- H1's oCEntity ([H1 + 8])
+    local IS_ENT = {}
+    local real_rtti = Rdo.rtti.name
+    Rdo.rtti.name = function(p) if IS_ENT[p] then return "oCEntity" end return real_rtti(p) end
     local function hero_at(addr)
         I.write_f32(addr + 0x15e8, 50.0)
         I.write_f32(addr + 0x15ec, 100.0)
         I.write_u64(addr + 0x1dc0, 0x12340000)   -- HUD mirror: the plausibility gate
-        I.write_u64(addr + 8, 0x13000000)
+        local ent = addr + 0x300000
+        I.write_u64(addr + 8, ent)               -- controller -> owning entity
+        I.write_u64(ent + 8, 0x13000000)
         I.write_u64(0x13000000, 0x13000100)
         I.write_u8(addr + 0x1dc8, 1)             -- the engine's is-local flag
-        local d = addr + OFF
+        IS_ENT[ent] = true
+        local d = ent + OFF
         I.write_u64(d, 0x140f00000)              -- dispatcher vtable, in the image
         return d
     end
@@ -9174,7 +9356,7 @@ do
 
     -- Only THIS test's hero answers the discriminator, so a probe line reading
     -- `hero?=true` can only have come from an instance that derived H1 exactly.
-    I.is_grant_target = function(e) return e == H1 end
+    I.is_grant_target = function(e) return e == E1 end
     I.mem_find = function() return {} end
 
     shared[0] = H1
@@ -9207,6 +9389,7 @@ do
           .. "GETTER; a value copied at require time is nil forever")
 
     I.is_grant_target, I.mem_find = saved_grant, saved_find
+    Rdo.rtti.name = real_rtti
     rsmm.log = saved_log
 end
 
@@ -10805,8 +10988,12 @@ do
           "the main menu does no capture at all, even of a live-HP preview hero")
     I.write_f32(CAND + 0x15e8, 0.0); I.write_f32(CAND + 0x15ec, 0.0)
     I.write_f32(MIRR, 0.0)
+    check(attempt(nil, nil) == CAND,
+          "an unreadable scene falls back to the HP gate, which 0/0 passes (0 shards is valid)")
+    -- Denormal bits fail the HP gate, so the identity-only negatives below stay meaningful.
+    I.write_u32(CAND + 0x15ec, 114)
     check(attempt(nil, nil) == nil,
-          "an unreadable scene falls back to the HP gate, which 0/0 fails")
+          "an unreadable scene falls back to the HP gate, which a denormal fails")
     local grant = I.is_grant_target
     I.is_grant_target = function() return false end
     ctrl_of = 0x68300000
@@ -12597,6 +12784,77 @@ do
     I.ui_menus_back, I.ui_menus_current, I.ui_menus_veto_back = nil, nil, nil
 end
 
+-- R.ui.hud: Lua side of the HUD gauges. Checks what reaches the natives (rect, color
+-- as 0..1 floats, fill, label text) and that a removed handle reaches none.
+do
+    check(type(R.ui) == "table" and type(R.ui.hud) == "table", "R.ui.hud is loaded")
+    local H = R.ui.hud
+    local NO = "loader has no R.ui.hud natives"
+    local av, avwhy = H.available()
+    check(av == false and avwhy == NO, "hud: no natives: available() is false + why")
+    local ng, nwhy = H.gauge{}
+    check(ng == nil and nwhy == NO, "hud: no natives: gauge{} is nil + why")
+
+    local created, sets, vis, removed = {}, {}, {}, {}
+    I.ui_hud_available = function() return true end
+    I.ui_hud_gauge_new = function(x, y, w, h, r, g, b, a, tex)
+        created[#created + 1] = { x = x, y = y, w = w, h = h, r = r, g = g, b = b, a = a, tex = tex }
+        return #created
+    end
+    I.ui_hud_gauge_set = function(id, fill, text) sets[#sets + 1] = { id = id, fill = fill, text = text } end
+    I.ui_hud_gauge_visible = function(id, on) vis[#vis + 1] = { id = id, on = on } end
+    I.ui_hud_gauge_remove = function(id) removed[#removed + 1] = id end
+
+    check(H.available() == true, "hud: available() follows the native")
+    local g = H.gauge{}
+    local c = created[1]
+    check(g ~= nil and c and c.x == 60 and c.y == 280 and c.w == 300 and c.h == 20,
+          "hud: defaults pass the default rect")
+    check(c and math.abs(c.r - 0x33 / 255) < 1e-9 and math.abs(c.g - 0x99 / 255) < 1e-9
+          and c.b == 1 and c.a == 1 and c.tex == nil, "hud: default color is 0..1 floats")
+
+    local bad, why = H.gauge{ color = "blue" }
+    check(bad == nil and type(why) == "string" and why:find("color"), "hud: bad color refused, names color")
+    bad, why = H.gauge{ w = 0 }
+    check(bad == nil and type(why) == "string" and why:find("w"), "hud: w = 0 refused, names w")
+    check(#created == 1, "hud: refused specs reach no native")
+
+    local gv = H.gauge{ show_value = true, color = "#ff000080" }
+    check(created[2] and created[2].r == 1 and math.abs(created[2].a - 128 / 255) < 1e-9,
+          "hud: #rrggbbaa sets alpha")
+    gv:set(15, 30)
+    check(sets[1].id == 2 and sets[1].fill == 0.5 and sets[1].text == "15 / 30",
+          "hud: set(15, 30) sends fill 0.5 and text with show_value")
+    gv:set(1.25, 3)
+    check(sets[2].text == "1.2 / 3" or sets[2].text == "1.3 / 3", "hud: non-whole values print one decimal")
+    g:set(15, 30)
+    check(sets[3].fill == 0.5 and sets[3].text == nil, "hud: no text without show_value")
+    gv:set(1, 0)
+    check(sets[4].fill == 0, "hud: set(1, 0) sends fill 0")
+
+    local gw = H.gauge{ widget = "BLOOD_GAUGE", w = 0 }
+    local cw = created[3]
+    check(gw ~= nil and cw and cw.tex == "BLOOD_GAUGE" and cw.a < 0,
+          "hud: widget mode passes the name, ignores w, and keeps the game's tints (a < 0)")
+    H.gauge{ widget = "BLOOD_GAUGE", color = "#00ff00" }
+    check(created[4] and created[4].g == 1 and created[4].a == 1, "hud: widget mode with color sends it")
+    bad, why = H.gauge{ widget = "" }
+    check(bad == nil and type(why) == "string" and why:find("widget"), "hud: empty widget refused, names widget")
+    check(#created == 4, "hud: a refused widget reaches no native")
+
+    g:hide()
+    g:show()
+    check(vis[1].id == 1 and vis[1].on == false and vis[2].on == true, "hud: hide/show reach the native")
+    g:remove()
+    check(removed[1] == 1, "hud: remove reaches the native")
+    local ns, nv, nr = #sets, #vis, #removed
+    g:set(1, 2); g:show(); g:hide(); g:remove()
+    check(#sets == ns and #vis == nv and #removed == nr, "hud: calls after remove() reach no native")
+
+    I.ui_hud_available, I.ui_hud_gauge_new, I.ui_hud_gauge_set = nil, nil, nil
+    I.ui_hud_gauge_visible, I.ui_hud_gauge_remove = nil, nil
+end
+
 -- R.engine.names() lists callables only: never the VA table or its build stamp.
 do
     local internal = {}
@@ -12736,6 +12994,83 @@ do
     local old = R._mem_find_slice("t", "abc", 4, 48, 0)
     check(type(old) == "table" and old[1] == 0x7000, "an older loader falls back to the inline search")
     I.mem_find_start, I.mem_find_poll, I.mem_find = saved[1], saved[2], saved[3]
+end
+
+-- Audit L1: default sandboxed SDK facade hides raw native primitives while
+-- keeping high-level R.* APIs functional through the private chunk argument.
+do
+    local saved_rsmm = rawget(_G, "rsmm")
+    local saved_loaded_rsmm = package.loaded["rsmm"]
+    local safe_internal = {}
+    for _, k in ipairs({
+        "va_trusted", "exe_sha256", "self_id", "now",
+        "game_dir", "is_in_main_menu", "list_mods", "encoded_path", "decoded_path",
+        "hook_report", "register_item", "item_guid", "is_grant_target",
+        "state_read", "state_write", "config_get", "config_set", "config_reload", "config_all",
+        "health_count", "health_last_error", "health_disable", "health_checkpoint",
+        "traceback", "i18n_table", "i18n_locale",
+        "api_expose", "api_info", "api_list", "api_call",
+        "audio_mute", "audio_play", "audio_stop", "audio_status", "audio_targets",
+        "ui_state_arm", "ui_state_count", "ui_state_open", "ui_state_book", "ui_state_page",
+        "ui_menus_available", "ui_menus_set_page", "ui_menus_remove_page",
+        "ui_menus_set_entry", "ui_menus_remove_entry", "ui_menus_open",
+        "ui_menus_back", "ui_menus_current", "ui_menus_veto_back",
+        "ui_hud_available", "ui_hud_gauge_new", "ui_hud_gauge_set",
+        "ui_hud_gauge_visible", "ui_hud_gauge_remove",
+        "mods_menu_owner", "mods_model", "mods_menu_set", "mods_menu_refresh",
+    }) do
+        safe_internal[k] = saved_rsmm._internal[k]
+    end
+    local priv = {}
+    for k, v in pairs(saved_rsmm._internal) do
+        if safe_internal[k] == nil then priv[k] = v end
+    end
+    priv.hook = saved_rsmm.hook
+    priv.unhook = saved_rsmm.unhook
+    -- Verify SDK never calls I.poke anymore: poison priv.poke.
+    priv.poke = function() error("SDK must not call poke()") end
+
+    local sandboxed_native = {
+        log = saved_rsmm.log,
+        mod_dir = saved_rsmm.mod_dir,
+        tags = saved_rsmm.tags,
+        register_asset_override = saved_rsmm.register_asset_override,
+        on_event = saved_rsmm.on_event,
+        emit = saved_rsmm.emit,
+        commit = saved_rsmm.commit,
+        hook_count = saved_rsmm.hook_count,
+        _internal = safe_internal,
+    }
+    rawset(_G, "rsmm", sandboxed_native)
+    local chunk, lerr = loadfile(LIB .. "/rsmm.lua")
+    check(chunk ~= nil, "loadfile rsmm.lua for sandbox test: " .. tostring(lerr))
+    local ok_run, PUB = pcall(chunk, "rsmm", priv)
+    rawset(_G, "rsmm", saved_rsmm)
+    package.loaded["rsmm"] = saved_loaded_rsmm
+
+    check(ok_run and type(PUB) == "table", "sandboxed rsmm.lua returns public facade: " .. tostring(PUB))
+    check(PUB._internal == nil, "L1: PUB._internal is omitted when raw native is disabled")
+    local ok_h, err_h = pcall(PUB.hook, 0x1000, "v", function() end)
+    check(not ok_h and tostring(err_h):find("RSMM_ALLOW_RAW_NATIVE", 1, true) ~= nil,
+          "L1: PUB.hook raises opt-in error")
+    local ok_u, err_u = pcall(PUB.unhook, 1)
+    check(not ok_u and tostring(err_u):find("RSMM_ALLOW_RAW_NATIVE", 1, true) ~= nil,
+          "L1: PUB.unhook raises opt-in error")
+    local ok_c, err_c = pcall(PUB.engine.call, "EntityValue_Get")
+    check(not ok_c and tostring(err_c):find("RSMM_ALLOW_RAW_NATIVE", 1, true) ~= nil,
+          "L1: PUB.engine.call raises opt-in error")
+    local ok_cr = pcall(PUB.engine.call_raw, 0x1000, "v")
+    check(not ok_cr, "L1: PUB.engine.call_raw raises opt-in error")
+    local ok_res = pcall(PUB.engine.resolve, "EntityValue_Get")
+    check(not ok_res, "L1: PUB.engine.resolve raises opt-in error")
+    local ok_dbg = pcall(PUB.debug.dump, 0x1000, 16)
+    check(not ok_dbg, "L1: PUB.debug.dump raises opt-in error")
+    local ok_w = pcall(PUB.watch.on, 0x1000, 4)
+    check(not ok_w, "L1: PUB.watch.on raises opt-in error")
+    check(type(PUB.engine.names) == "function" and type(PUB.engine.names()) == "table",
+          "L1: safe metadata PUB.engine.names still works")
+    check(type(PUB.log) == "function" and type(PUB.on) == "function",
+          "L1: high-level PUB.log and PUB.on remain available")
 end
 
 io.write(string.format("rsmm_spec: %d passed, %d failed\n", passed, failed))
