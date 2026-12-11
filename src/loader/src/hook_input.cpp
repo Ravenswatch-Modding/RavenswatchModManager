@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <initializer_list>
+#include <mutex>
 
 #include "hook_input.h"
 #include "hook_keybinds.h"   // keybinds_on_poll
@@ -468,6 +469,119 @@ void move_on_poll(bool locked) {
     g_mm_len -= sent;
 }
 
+// --- pressing a key (R.input.press) -----------------------------------------
+//
+// The poll rewrites every key record each frame from the real devices: it
+// clears "pressed" (0x8) and "released" (0x10), adds the frame time to a held
+// key's held time, sets held + pressed (0x4 | 0x8) on the frame a key goes down
+// (held time 0, +8 = the frame's clock) and released (0x10, held off) on the
+// frame it comes up. A press is written after the poll in the same shape, so a
+// reader cannot tell it from a person's: down, held for its time, then up.
+// While a press holds a key the real device reads "up", so each poll marks it
+// released again; the write after the poll puts held back. The poll's skip
+// branch leaves records as they were, so the release is written by us too.
+
+constexpr std::uint8_t kPressed  = 0x08;
+constexpr std::uint8_t kReleased = 0x10;
+// Record ids 0..262: the last pad block ends at record 263 (0x107, "no key").
+constexpr std::uint32_t kKeyCount = 0x107;
+constexpr int kPressSlots = 8;
+// A press holds at most this long: an agent's script asks for seconds, and a
+// typo must not leave a key held for the rest of the run.
+constexpr float kPressMaxSeconds = 30.f;
+
+struct Press {
+    std::uint32_t key;
+    float left;      // seconds of game time still to hold
+    bool started;    // the down frame has been written
+};
+
+std::atomic<bool> g_press_armed{false};
+std::uintptr_t g_key_table = 0;
+std::mutex g_press_mx;                  // guards g_press_req / g_press_nreq
+Press g_press_req[kPressSlots];
+int g_press_nreq = 0;
+Press g_press[kPressSlots];             // game thread only
+int g_npress = 0;
+std::uint32_t g_release[kPressSlots];   // game thread only: keys to let go next poll
+int g_nrelease = 0;
+
+std::uint8_t* key_record(std::uint32_t key) {
+    return reinterpret_cast<std::uint8_t*>(g_key_table + key * kRecStride);
+}
+
+void press_on_poll(const void* frame_time) {
+    float ft[2] = {0.f, 0.f};
+    if (!frame_time || !mem_load(reinterpret_cast<std::uintptr_t>(frame_time), &ft)
+        || !std::isfinite(ft[0]) || ft[0] < 0.f) {
+        ft[0] = 0.f;
+    }
+    // Take new requests; a busy lock waits for the next frame.
+    if (g_press_mx.try_lock()) {
+        for (int i = 0; i < g_press_nreq; ++i) {
+            const Press& r = g_press_req[i];
+            int at = -1;
+            for (int j = 0; j < g_npress; ++j)
+                if (g_press[j].key == r.key) at = j;
+            if (at < 0 && g_npress < kPressSlots) at = g_npress++;
+            if (at >= 0) g_press[at] = r;
+            for (int j = 0; j < g_nrelease;) {     // pressed again before its release
+                if (g_release[j] == r.key) {
+                    --g_nrelease;
+                    g_release[j] = g_release[g_nrelease];
+                } else {
+                    ++j;
+                }
+            }
+        }
+        g_press_nreq = 0;
+        g_press_mx.unlock();
+    }
+    for (int i = 0; i < g_nrelease; ++i) {
+        std::uint8_t* rec = key_record(g_release[i]);
+        if (*rec & kHeld) *rec = static_cast<std::uint8_t>((*rec & ~(kHeld | kPressed)) | kReleased);
+    }
+    g_nrelease = 0;
+    for (int i = 0; i < g_npress;) {
+        Press& p = g_press[i];
+        std::uint8_t* rec = key_record(p.key);
+        if (!p.started) {
+            *rec = static_cast<std::uint8_t>((*rec | kHeld | kPressed) & ~kReleased);
+            *reinterpret_cast<float*>(rec + 4) = 0.f;
+            *reinterpret_cast<float*>(rec + 8) = ft[1];
+            p.started = true;
+        } else {
+            *rec = static_cast<std::uint8_t>((*rec | kHeld) & ~(kPressed | kReleased));
+            p.left -= ft[0];
+        }
+        if (p.left <= 0.f) {
+            if (g_nrelease < kPressSlots) g_release[g_nrelease++] = p.key;
+            --g_npress;
+            g_press[i] = g_press[g_npress];
+        } else {
+            ++i;
+        }
+    }
+}
+
+// The poll updates the input actions (menus: Menu::Validate, Cancel, ...)
+// itself, right after it rewrites the records from the devices, so a record
+// written after the poll never reaches them: the next poll overwrites it first.
+// The press is written at the first action update of each poll instead, and
+// after the poll when no action ran (or that hook is not live).
+using ActionUpdate_fn = void (*)(void* action, const void* frame_time);
+ActionUpdate_fn g_real_action = nullptr;
+std::uintptr_t g_action_va = 0;
+bool g_press_due = false;                 // game thread: this poll's press not yet written
+
+void detour_action(void* action, const void* frame_time) {
+    if (g_press_due) {
+        g_press_due = false;
+        press_on_poll(frame_time);
+    }
+    g_real_action(action, frame_time);
+}
+
 void detour_poll(void* mgr, const void* frame_time) {
     // Guarded even though `mgr` is the poll's own `this`: the offset is RE-derived
     // and goes stale on a patch. One VirtualQuery per frame.
@@ -475,7 +589,12 @@ void detour_poll(void* mgr, const void* frame_time) {
     std::int32_t pre = 0;
     if (mgr == nullptr || !mem_load(field, &pre)) pre = 0;
 
+    g_press_due = g_press_armed.load(std::memory_order_relaxed);
     g_real(mgr, frame_time);
+    if (g_press_due) {
+        g_press_due = false;
+        press_on_poll(frame_time);
+    }
     // Mod keybinds: registration on the first polls, then presses (hook_keybinds.cpp).
     keybinds_on_poll();
     hud_on_main_poll();
@@ -535,6 +654,28 @@ void detour_poll(void* mgr, const void* frame_time) {
 } // namespace
 
 bool input_armed() { return g_armed.load(std::memory_order_acquire); }
+
+bool game_close() {
+    // A fresh lookup, not game_window(): that cache belongs to the game thread.
+    FindCtx c{GetCurrentProcessId(), nullptr, 0};
+    EnumWindows(find_window_cb, reinterpret_cast<LPARAM>(&c));
+    if (!c.best) return false;
+    Loader::get().log("[input] closing the game window (WM_CLOSE, as Alt+F4)");
+    return PostMessageW(c.best, WM_CLOSE, 0, 0) != 0;
+}
+
+bool input_press(std::uint32_t key, float seconds) {
+    if (!g_press_armed.load(std::memory_order_acquire)) return false;
+    if (key == 0 || key >= kKeyCount || !std::isfinite(seconds)) return false;
+    const float left = seconds < 0.f ? 0.f : (seconds > kPressMaxSeconds ? kPressMaxSeconds : seconds);
+    std::lock_guard<std::mutex> lk(g_press_mx);
+    for (int i = 0; i < g_press_nreq; ++i) {
+        if (g_press_req[i].key == key) { g_press_req[i].left = left; return true; }
+    }
+    if (g_press_nreq >= kPressSlots) return false;
+    g_press_req[g_press_nreq++] = Press{key, left, false};
+    return true;
+}
 
 void input_wheel_totals(std::uint64_t* up, std::uint64_t* down) {
     if (up) *up = g_up.load(std::memory_order_relaxed);
@@ -637,6 +778,21 @@ bool install_input_hooks() {
     } else {
         Loader::get().log("[input] middle drag not armed: the middle-button or cursor "
                           "record is not readable");
+    }
+
+    // Presses write the key table after the poll: the whole table must be writable.
+    g_key_table = rebase(Sym::g_InputKeyRecords);
+    if (mem_writable(reinterpret_cast<const void*>(g_key_table), kKeyCount * kRecStride)) {
+        g_press_armed.store(true, std::memory_order_release);
+        if (!hook_install("input", "input action update", Sym::InputAction_Update_Pattern,
+                          reinterpret_cast<void*>(&detour_action),
+                          reinterpret_cast<void**>(&g_real_action), &g_action_va)) {
+            Loader::get().log("[input] input action hook not live: presses reach the "
+                              "game after the poll only, so menus do not see them "
+                              "(an older pattern DB? `rsmm update-data`)");
+        }
+    } else {
+        Loader::get().log("[input] presses not armed: the key table is not writable");
     }
 
     // Mouse-look and the move event: the lock byte and centre must be writable
