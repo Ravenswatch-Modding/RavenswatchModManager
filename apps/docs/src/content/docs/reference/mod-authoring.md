@@ -1436,8 +1436,11 @@ effect       = { stat = "Crit chance", amount = 0.3, seconds = 5, on = "damage_t
 - **`on`**: when it triggers. rsmm writes the listener itself, with the event
   and filter the shipped items that react to it use: `damage_taken`, `dash`,
   `special`, `defense`, `ultimate`,
-  `power`, `day_start`, `night_start`, `talent_picked`, `item_picked_up`,
-  `dream_shards_gained`, `sandman_purchase`, `reroll`. Proven in game:
+  `power`, `day_start`, `night_start`, `dusk_start`, `dusk_end`, `dawn_start`,
+  `dawn_end`, `death_door`, `talent_picked`, `item_picked_up`,
+  `dream_shards_gained`, `sandman_purchase`, `reroll`. `dusk_start`, `dusk_end`,
+  `dawn_start`, `dawn_end` and `death_door` are written from the shipped
+  listeners and not yet played. Proven in game:
   `damage_taken`, `dash`, `special`, `defense`, `power`, `talent_picked`,
   `item_picked_up`, `dream_shards_gained` and `night_start`. There is no "on
   kill" or "on crit": no item listens for those. The item's icon counts the

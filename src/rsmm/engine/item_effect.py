@@ -102,7 +102,8 @@ class Trigger:
 #: PROVEN in game 2026-10-20 (effect-triggers-test): damage_taken, dash,
 #: special, defense, power, talent_picked, item_picked_up,
 #: dream_shards_gained, night_start. Not yet exercised: ultimate, day_start,
-#: sandman_purchase, reroll.
+#: sandman_purchase, reroll. Written from the shipped listeners and not yet
+#: played: dusk_start, dusk_end, dawn_start, dawn_end, death_door.
 #: No "hit": Passive_Heal's CHARACTER_HAS_BEEN_HIT is sent by Character_Common
 #: with no targets and the world flag off (mode 0), so it reaches no one
 #: (sender FUN_140780390); it never fired in 18 hits. Use damage_taken.
@@ -129,6 +130,21 @@ TRIGGERS = {
                      ("Trait",), flags=0x101, group="Trait"),
     "day_start": Trigger("Day Event Listener", "When day begins", 0x17d8d8fa, flags=0x1),
     "night_start": Trigger("Night Event Listener", "When night begins", 0x17d8d8fc, flags=0x1),
+    # The rest of the day cycle, as Character_Common's "Daily Cycle" listeners
+    # hear it: dusk and dawn each send a start and an end, one id after the
+    # day and night starts (data/symbols.json, DayNightCycle triggers).
+    "dusk_start": Trigger("Dusk Start Event Listener", "When dusk begins", 0x17d8d8fb,
+                          flags=0x1, group="Daily Cycle"),
+    "dusk_end": Trigger("Dusk End Event Listener", "When dusk ends", 0x17d8d8fe,
+                        flags=0x1, group="Daily Cycle"),
+    "dawn_start": Trigger("Dawn Start Event Listener", "When dawn begins", 0x17d8d8fd,
+                          flags=0x1, group="Daily Cycle"),
+    "dawn_end": Trigger("Dawn End Event Listener", "When dawn ends", 0x17d8d8ff,
+                        flags=0x1, group="Daily Cycle"),
+    # Hero_Common's "Self Death Door Event Listener" (group MO Dmg Per Health
+    # Globe) fires its second slot when the hero enters death's door.
+    "death_door": Trigger("Self Death Door Event Listener", "When you enter death's door",
+                          0x193c75ab, flags=0x1000101, group="MO Dmg Per Health Globe"),
     "talent_picked": Trigger("Skill Selected Game Event Listener", "After picking a talent",
                              0x17fc7683, slots=("ref_5",)),
     "item_picked_up": Trigger("On Magical Object Pick Up Event Listener",
