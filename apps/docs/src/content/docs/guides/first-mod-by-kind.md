@@ -1768,6 +1768,27 @@ travel_until = 0.35     # seconds; default 55% of the clip
   The gauge shows on the hero's life bar, drawn like Carmilla's blood gauge,
   and starts empty each run. A critical hit gives no extra. Built from the
   game's data; not yet tried in game.
+- Every hit has an event of its own that runs each time it lands on an enemy,
+  `Event <Button> Ability Hit <N> Character Impact` (`Event Power Ability Hit
+  1 Character Impact` for the power's first hit). `outputs` adds events for
+  other moments: `kill` (it killed a character), `kill_or_destroy` (props
+  too), `damage_dealt` (it dealt more than 0), `first_hit` (once each time
+  the button is used, on the first enemy the hit lands on, however many it
+  hits), `blocked`, `no_effect` (the target was invincible or intangible)
+  and `non_character` (it hit a prop). Each is named `Event
+  <Button> Ability Hit <N> <Output>`, in words: `Kill`, `Kill Or Destroy`,
+  `Damage Dealt`, `First Hit`, `Blocked`, `No Effect`, `Non Character Impact`.
+  `frame.hooks` starts steps on any of them. `kill` and `first_hit` were
+  played 2026-12-12; the others are built from the game's data, not yet tried:
+
+  ```toml
+  [content.frame.abilities.attack]
+  hits = [ { at = 0.2, radius = 3, damage = 100, outputs = ["kill"] } ]
+
+  [[content.frame.hooks]]
+  when  = "Event Attack Ability Hit 1 Kill"        # a blast where it killed
+  steps = [ { hit = { radius = 4, damage = 100 } } ]
+  ```
 - `cost` makes a single-state button spend that gauge: `cost = { <Resource> =
   <amount> }`, above 0 and at most the gauge's `max`. The button starts only
   while the gauge holds at least the amount, and taking it away is part of the
