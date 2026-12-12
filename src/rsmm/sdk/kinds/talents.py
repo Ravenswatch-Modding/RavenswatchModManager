@@ -89,7 +89,8 @@ Fields:
                                sandman_purchase, reroll); cooldown and next
                                work with it too. ``while_status = "Strength"``
                                applies it only while the hero carries that
-                               status (one of ``talent_add_stat.STATUS_STATES``).
+                               status (one of ``talent_add_stat.STATUS_STATES``
+                               or ``LISTENED_STATUSES``).
                                No ``file`` needed; see
                                ``rsmm.engine.talent_add_stat``.
     ``scale``                  list of ``{talent, node, values, file?,

@@ -221,7 +221,8 @@ def _common_state(name: str, base: str = "Character_Common") -> P.Link:
 #: character carries that status). Each is held by the shared entity's own
 #: Modifier Listener on the status's stat key ("Bleed Modifier Listener" holds
 #: "State Bleeding"), read off Character_Common and Hero_Common 2026-12-12.
-#: Haste, Poison and Concealed have no such listener, so no state to read.
+#: Haste, Poison and Concealed have no such listener: the talent gets its own
+#: (:data:`LISTENED_STATUSES`).
 STATUS_STATES = {
     "Bleed": ("Character_Common", "State Bleeding"),
     "Chilled": ("Character_Common", "State Have Chilled Modifier"),
@@ -239,14 +240,48 @@ STATUS_STATES = {
 }
 
 
-def status_state(status: str) -> tuple[str, str]:
-    """``(name, (base, state))`` for ``while_status`` (any case), or
-    :class:`AddStatError` listing the statuses it can read."""
-    hit = next((k for k in STATUS_STATES if k.lower() == str(status).strip().lower()), None)
+#: Statuses no shared entity tracks with a state: ``while_status`` gives the
+#: talent a Modifier Listener of its own on the status's stat key, a copy of
+#: Character_Common's "Chilled Modifier Listener", holding a new state (Piper's
+#: rat pet listens for its own modifier this way).
+LISTENED_STATUSES = ("Haste", "Poison", "Concealed")
+_LISTENER_DONOR = "Chilled Modifier Listener"
+
+
+def status_state(status: str) -> tuple[str, tuple[str, str] | None]:
+    """``(name, (base, state))`` for ``while_status`` (any case); ``(name,
+    None)`` for one the talent listens for itself (:data:`LISTENED_STATUSES`);
+    else :class:`AddStatError` listing the statuses it can read."""
+    want = str(status).strip().lower()
+    hit = next((k for k in (*STATUS_STATES, *LISTENED_STATUSES) if k.lower() == want), None)
     if hit is None:
-        raise AddStatError(f"while_status = {status!r}: one of {', '.join(STATUS_STATES)} "
-                           "(Haste, Poison and Concealed are not tracked by a state)")
-    return hit, STATUS_STATES[hit]
+        raise AddStatError(f"while_status = {status!r}: one of "
+                           f"{', '.join((*STATUS_STATES, *LISTENED_STATUSES))}")
+    return hit, STATUS_STATES.get(hit)
+
+
+def _status_listener(ef: GE.EntityFile, w: TW.TalentWriter, *, owned: str, status: str,
+                     tag: str) -> P.Link:
+    """A state held on while the hero carries ``status``, while the talent is
+    owned: a copy of Character_Common's Chilled Modifier Listener on the
+    status's stat key, run by the owned state."""
+    from . import corpus
+    from .item_modifier import resolve_stat
+    raw = next((corpus.read(r) for r in corpus.rels("EntitySettings/", _CHARACTER_COMMON)
+                if r.endswith("/" + _CHARACTER_COMMON)), None)
+    if raw is None:
+        raise AddStatError("Character_Common is not readable: the status listener is "
+                           "copied from it")
+    cc = GE.EntityFile(raw, "Character_Common")
+    donor = cc.component(_LISTENER_DONOR)
+    name, held = f"{tag} Listener", f"State {tag}"
+    held_link = w.state(held, flags=TW.PERSISTENT)
+    ef.clone([f"{donor.group}\\{donor.name}"], rename={donor.name: name},
+             group={donor.group: w.group}, seed=f"{w.seed}:listener", source=cc)
+    ef.set_value(name, "bytes_3", struct.pack("<I", resolve_stat(status)).hex(" "))
+    ef.set_ref(name, "ref_6", held)
+    ef.add_ref(owned, "while_active", name)
+    return held_link
 
 
 _CHARACTER_COMMON = "Character_Common.entity.ot.EntitySettingsResource.gen"
@@ -751,9 +786,13 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     if during:
         cond_state = ability_state(graph, during)
         tag += f" During {during.upper()}"
+    listened = None
     if while_status:
-        status, (base, held_name) = status_state(while_status)
-        status_link = _common_state(held_name, base)
+        status, shared = status_state(while_status)
+        if shared is None:
+            listened = status
+        else:
+            status_link = _common_state(shared[1], shared[0])
         tag += f" While {status}"
     starter = "after" if after else "on" if on else None
     if starter and (not isinstance(seconds, int | float) or isinstance(seconds, bool)
@@ -842,6 +881,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
             cond_state = TW.link_to(ef, cond_state.name)
         elif status_link is not None:
             cond_state = status_link
+        elif listened is not None:
+            cond_state = _status_listener(ef, w, owned=state.name, status=listened,
+                                          tag=f"Skill {talent} Added {tag}")
         if requires is not None and (more_bleed or bleed_dur or crit_to_damage):
             cond_state = TW.link_to(ef, requires)
         if cond_state is not None and not invulnerable and not more_bleed and not bleed_dur:
