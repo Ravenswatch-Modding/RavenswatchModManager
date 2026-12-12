@@ -223,7 +223,7 @@ _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "round", "
         "scale_with_level",
         "level_linear", "add_status", "read", "label_format",
         # building blocks (expanded by _expand before the loop)
-        "targets", "notify_owner", "no_damage")
+        "targets", "notify_owner", "notify", "no_damage")
 #: Every key a step may carry; anything else is a typo that would otherwise be
 #: ignored silently (a `rename` the old clone did not read left its copies
 #: under the default suffix, and the next step found nothing).
@@ -245,6 +245,13 @@ _TARGETS_PARTS = ("Target Computer", "Traverser", "Radius", "Max Targets")
 #: Geppetto's dummy's sender: an event sent to the entity's owner (the hero).
 _NOTIFY_FROM = "Heroes/Hero_Geppetto/Hero_Geppetto_Dummy"
 _NOTIFY_DONOR = "Owner DUMMY_DESTROYED Event Sender"
+#: Aladdin's quest sender broadcasts (mode 0, no targets). A sender with no
+#: target reached no one in modes 0-2; this one reached the hero's own
+#: listener on every send (41 of 41, in game 2026-12-12). Broadcast only works
+#: from a donor that already has it: the flag decides whether `targets` is
+#: stored, so it cannot be flipped on a copy.
+_BROADCAST_FROM = "Hero_Aladdin"
+_BROADCAST_DONOR = "AERIAL_CATCH_QUEST_COMPLETE Event Sender"
 #: A damage part made harmless: base damage, its multiplier, crit (off, 0, 0),
 #: stagger, push (-1: none) and the three hit-reaction switches. Measured on
 #: Blood Wolf's orb contact detector and spread seed (Pam, in game 2026-11).
@@ -285,15 +292,19 @@ def _expand(step: dict, n: int) -> list[dict]:
             out += [{"add_link": f"{step['to']}.activates", "to": f"{name} {p}"}
                     for p in ("Radius", "Max Targets", "Traverser", "Target Computer")]
         return [{**on, **s} for s in out]
-    if "notify_owner" in step:
-        event = step["notify_owner"]
-        if set(step) - {"notify_owner", "to", "entity"} or not isinstance(event, str) \
+    for key, frm, donor, label in (
+            ("notify_owner", _NOTIFY_FROM, _NOTIFY_DONOR, "Owner {} Sender"),
+            ("notify", _BROADCAST_FROM, _BROADCAST_DONOR, "Broadcast {} Sender")):
+        if key not in step:
+            continue
+        event = step[key]
+        if set(step) - {key, "to", "entity"} or not isinstance(event, str) \
                 or not event.strip() or not step.get("to"):
-            raise AbilityEditError(f"ability step {n}: notify_owner = '<EVENT>', "
+            raise AbilityEditError(f"ability step {n}: {key} = '<EVENT>', "
                                    "to = <state that sends it>")
-        part = f"Owner {event} Sender"
+        part = label.format(event)
         return [{**on, **s} for s in (
-            {"clone": [_NOTIFY_DONOR], "from": _NOTIFY_FROM, "rename": {_NOTIFY_DONOR: part}},
+            {"clone": [donor], "from": frm, "rename": {donor: part}},
             {"set": f"{part}.event", "value": event},
             {"add_link": f"{step['to']}.activates", "to": part})]
     if "no_damage" in step:

@@ -1534,7 +1534,13 @@ give one value per index. A range can expand to at most 10,000 edits.
       needed another hero's shape patched in.
     - `notify_owner = "MY_EVENT"` + `to = "<state>"`: the owning hero receives
       named event MY_EVENT each time the state runs (a bomb telling its hero it
-      killed something, for a talent's listener).
+      killed something, for a talent's listener). It reaches the owner only:
+      on the hero itself it reaches no one.
+    - `notify = "MY_EVENT"` + `to = "<state>"`: broadcasts named event MY_EVENT
+      each time the state runs, so the hero's own `event = "MY_EVENT"` hook can
+      follow any of its states (played 2026-12-12: 41 sends, 41 heard). Every
+      entity listening for MY_EVENT hears it, so give it a name only your hero
+      uses. Untested: in co-op, a second player on the same hero hears it too.
     - `no_damage = "<damage part>"`: the part deals no damage, crit, stagger or
       push; its debuff list stays, so a zero-damage contact can still plant a
       debuff.
