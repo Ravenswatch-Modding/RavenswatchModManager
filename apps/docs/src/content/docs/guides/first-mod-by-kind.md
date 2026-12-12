@@ -1942,7 +1942,9 @@ area damage of that radius wherever it hits (the projectile base's own splash,
 as Piper's Big Shots). `gain = { <resource> = <amount> }` fills one of the
 hero's `frame.resources` each time the projectile lands on an enemy: the
 projectile sends its hero a named event, `RSMM_<HERO>_<ID>_HIT`, and the hero
-pays the gain when it hears it (played 2026-12-12: one gain per enemy hit). Speed, damage, size,
+pays the gain when it hears it (played 2026-12-12: one gain per enemy hit).
+Add `gain_on = "first_hit"` to pay once per shot instead, however many
+enemies a piercing shot passes through. Speed, damage, size,
 explode, knockback and statuses are set per shot in the `fire` step:
 
 ```toml
