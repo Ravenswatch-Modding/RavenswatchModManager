@@ -2350,6 +2350,7 @@ int lua_ui_hud_available(lua_State* L) {
 
 // ui_hud_gauge_new(x, y, w, h, r, g, b, a, widget_or_nil) -> id | nil, why
 // With a widget name the loader drives that game gauge; a < 0 keeps its tints.
+// w = h = 0: no bar, only the label (set's text) at x, y.
 int lua_ui_hud_gauge_new(lua_State* L) {
     const int x = int(luaL_checkinteger(L, 1));
     const int y = int(luaL_checkinteger(L, 2));
@@ -2363,7 +2364,8 @@ int lua_ui_hud_gauge_new(lua_State* L) {
     const bool has_widget = !lua_isnoneornil(L, 9);
     if (has_widget) widget = luaL_checkstring(L, 9);
     std::string why;
-    if (!has_widget && (w <= 0 || h <= 0 || w > 100000 || h > 100000)) {
+    // w == h == 0: a label on its own (R.ui.hud.gauge{ bar = false })
+    if (!has_widget && !(w == 0 && h == 0) && (w <= 0 || h <= 0 || w > 100000 || h > 100000)) {
         lua_pushnil(L);
         lua_pushstring(L, "w and h must be between 1 and 100000");
         return 2;

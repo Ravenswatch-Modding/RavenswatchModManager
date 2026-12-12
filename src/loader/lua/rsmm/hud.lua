@@ -16,6 +16,15 @@
 -- x, y, w, h are ignored, color is optional (without it the game's colors stay),
 -- and the game decides when it is visible until the mod calls hide().
 --
+--     local t = R.ui.hud.gauge{ bar = false, color = "#ffcc33" }
+--     t:set("Fury 3")      -- any text
+--     t:set(15, 30)        -- "15 / 30"
+--
+-- bar = false writes the text on its own, in the font of a label the HUD shows.
+-- x, y default 60, 240, color to the font's own; w, h, widget and show_value
+-- describe a bar and are refused. A loader older than bar ignores it and draws
+-- an empty bar.
+--
 -- Outside a run the loader hides every gauge by itself and shows the visible ones
 -- again when the HUD updates; Lua does nothing for this. Handle methods use colon
 -- syntax. After remove() every method does nothing.
@@ -30,6 +39,8 @@ local R, I
 local NO_NATIVES = "loader has no R.ui.hud natives"
 
 local DEFAULTS = { x = 60, y = 280, w = 300, h = 20 }
+-- above the default bar, so the two do not overlap
+local TEXT_DEFAULTS = { x = 60, y = 240, w = 0, h = 0 }
 local DEFAULT_COLOR = "#3399ff"
 
 local function usable()
@@ -59,11 +70,22 @@ local function fmt_num(n)
     return string.format("%.1f", n)
 end
 
-local function make_handle(id, show_value)
+local function make_handle(id, show_value, bar)
     local removed = false
     local h = {}
     function h:set(cur, max)
         if removed then return end
+        if not bar then
+            if type(cur) == "number" then
+                if type(max) == "number" then
+                    cur = fmt_num(cur) .. " / " .. fmt_num(max)
+                else
+                    cur = fmt_num(cur)
+                end
+            end
+            if type(cur) == "string" then I.ui_hud_gauge_set(id, 0, cur) end
+            return
+        end
         if type(cur) ~= "number" or type(max) ~= "number" then return end
         local fill = 0
         if max > 0 then fill = cur / max end
@@ -91,10 +113,21 @@ end
 function M.gauge(spec)
     if spec == nil then spec = {} end
     if type(spec) ~= "table" then return nil, "spec must be a table" end
+    local bar = spec.bar
+    if bar == nil then bar = true end
+    if type(bar) ~= "boolean" then return nil, "bar must be a boolean" end
+    local defaults = DEFAULTS
+    if not bar then
+        for _, k in ipairs({ "w", "h", "widget", "show_value" }) do
+            if spec[k] ~= nil then return nil, k .. " needs a bar" end
+        end
+        -- w = h = 0 tells the loader to write the text alone
+        defaults = TEXT_DEFAULTS
+    end
     local v = {}
     for _, k in ipairs({ "x", "y", "w", "h" }) do
         local val = spec[k]
-        if val == nil then val = DEFAULTS[k] end
+        if val == nil then val = defaults[k] end
         if type(val) ~= "number" or val ~= val then
             return nil, k .. " must be a number"
         end
@@ -104,12 +137,12 @@ function M.gauge(spec)
     if widget ~= nil and (type(widget) ~= "string" or widget == "") then
         return nil, "widget must be a non-empty string"
     end
-    if widget == nil then
+    if bar and widget == nil then
         if v.w <= 0 then return nil, "w must be greater than 0" end
         if v.h <= 0 then return nil, "h must be greater than 0" end
     end
     local color = spec.color
-    if color == nil and widget == nil then color = DEFAULT_COLOR end
+    if color == nil and widget == nil and bar then color = DEFAULT_COLOR end
     local r, g, b, a = 0, 0, 0, -1
     if color ~= nil then
         if type(color) ~= "string" then return nil, "color must be a string" end
@@ -125,7 +158,7 @@ function M.gauge(spec)
                                         math.floor(v.w), math.floor(v.h),
                                         r, g, b, a, widget)
     if not id then return nil, nwhy end
-    return make_handle(id, spec.show_value == true)
+    return make_handle(id, spec.show_value == true, bar)
 end
 
 return function(env)

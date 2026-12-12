@@ -13019,6 +13019,31 @@ do
     g:set(1, 2); g:show(); g:hide(); g:remove()
     check(#sets == ns and #vis == nv and #removed == nr, "hud: calls after remove() reach no native")
 
+    local t = H.gauge{ bar = false, x = 10, y = 20, color = "#ff0000" }
+    local ct = created[#created]
+    check(t ~= nil and ct.x == 10 and ct.y == 20 and ct.w == 0 and ct.h == 0 and ct.r == 1
+          and ct.a == 1, "hud: bar = false is a 0 x 0 record at x, y in its colour")
+    t:set("Fury 3")
+    check(sets[#sets].text == "Fury 3" and sets[#sets].fill == 0, "hud: text set sends its text")
+    t:set(2.5)
+    check(sets[#sets].text == "2.5", "hud: text set writes a number as text")
+    local nl = #sets
+    t:set({})
+    check(#sets == nl, "hud: text set ignores what is not text")
+    t:set(15, 30)
+    check(sets[#sets].text == "15 / 30", "hud: text set writes cur / max")
+    H.gauge{ bar = false }
+    check(created[#created].x == 60 and created[#created].y == 240 and created[#created].a < 0,
+          "hud: text defaults to 60, 240 and the font's colour")
+    bad, why = H.gauge{ bar = false, color = "red" }
+    check(bad == nil and why:find("color"), "hud: text refuses a bad color")
+    for _, k in ipairs({ "w", "h", "widget", "show_value" }) do
+        bad, why = H.gauge{ bar = false, [k] = 1 }
+        check(bad == nil and why:find("needs a bar"), "hud: text refuses " .. k)
+    end
+    bad, why = H.gauge{ bar = 0 }
+    check(bad == nil and why:find("boolean"), "hud: bar must be a boolean")
+
     I.ui_hud_available, I.ui_hud_gauge_new, I.ui_hud_gauge_set = nil, nil, nil
     I.ui_hud_gauge_visible, I.ui_hud_gauge_remove = nil, nil
 end
