@@ -87,7 +87,9 @@ Fields:
                                ultimate, day_start, night_start, talent_picked,
                                item_picked_up, dream_shards_gained,
                                sandman_purchase, reroll); cooldown and next
-                               work with it too.
+                               work with it too. ``while_status = "Strength"``
+                               applies it only while the hero carries that
+                               status (one of ``talent_add_stat.STATUS_STATES``).
                                No ``file`` needed; see
                                ``rsmm.engine.talent_add_stat``.
     ``scale``                  list of ``{talent, node, values, file?,
@@ -404,13 +406,18 @@ def _coerce_add_stats(raw) -> list[dict]:
         on = e.get("on")
         if on is not None and not isinstance(on, str):
             raise ContentError(f"add_stats: on must be a game event name, got {on!r}")
+        while_status = e.get("while_status")
+        if while_status is not None and not isinstance(while_status, str):
+            raise ContentError(f"add_stats: while_status must be a status name, "
+                               f"got {while_status!r}")
         # A charge or integer stat is a count: "+1", never "+100%".
         from ...engine import item_modifier as IM
         out.append({"talent": str(e["talent"]), "stat": e["stat"], "values": e.get("values"),
                     "percent": bool(e.get("percent", not IM.is_integer_stat(e["stat"]))),
                     "during": during,
                     "after": after, "seconds": e.get("seconds"),
-                    "cooldown": e.get("cooldown"), "next": nxt, "on": on})
+                    "cooldown": e.get("cooldown"), "next": nxt, "on": on,
+                    "while_status": while_status})
     return out
 
 
@@ -956,7 +963,8 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                     talent=entry["talent"], stat=entry["stat"], values=entry["values"],
                     percent=entry["percent"], seed=f"{mod_id}:{defn.id}",
                     during=entry["during"], after=entry["after"], seconds=entry["seconds"],
-                    cooldown=entry["cooldown"], next_ability=entry["next"], on=entry["on"])
+                    cooldown=entry["cooldown"], next_ability=entry["next"], on=entry["on"],
+                    while_status=entry["while_status"])
             except TA.AddStatError as e:
                 raise ContentError(f"talent {mod_id}/{defn.id}: {e}") from e
             _log.info("talent %s/%s: %s gets %s; card slot {%s}", mod_id, defn.id,

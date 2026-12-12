@@ -204,15 +204,49 @@ def held_state(stat) -> str | None:
     return next((k for k in HELD_STATES if k.lower() == stat.strip().lower()), None)
 
 
-def _common_state(name: str) -> P.Link:
-    """A reference to Character_Common's state ``name``."""
+def _common_state(name: str, base: str = "Character_Common") -> P.Link:
+    """A reference to the shared state ``name`` of ``base`` (Character_Common or
+    Hero_Common), which every hero inherits."""
     from . import corpus
-    raw = next((corpus.read(r) for r in corpus.rels("EntitySettings/", _CHARACTER_COMMON)
-                if r.endswith("/" + _CHARACTER_COMMON)), None)
+    gen = _CHARACTER_COMMON if base == "Character_Common" else _HERO_COMMON
+    raw = next((corpus.read(r) for r in corpus.rels("EntitySettings/", gen)
+                if r.endswith("/" + gen)), None)
     c = next((c for c in EG.parse(raw).components if c.name == name), None) if raw else None
     if c is None:
-        raise AddStatError(f"Character_Common's {name} is not readable")
-    return P.Link(c.guid, f"[State] Character_Common\\{c.group}\\{c.name}")
+        raise AddStatError(f"{base}'s {name} is not readable")
+    return P.Link(c.guid, f"[State] {base}\\{c.group}\\{c.name}")
+
+
+#: ``while_status``: status -> (shared entity, the state it holds on while the
+#: character carries that status). Each is held by the shared entity's own
+#: Modifier Listener on the status's stat key ("Bleed Modifier Listener" holds
+#: "State Bleeding"), read off Character_Common and Hero_Common 2026-12-12.
+#: Haste, Poison and Concealed have no such listener, so no state to read.
+STATUS_STATES = {
+    "Bleed": ("Character_Common", "State Bleeding"),
+    "Chilled": ("Character_Common", "State Have Chilled Modifier"),
+    "Ignite": ("Character_Common", "State Have Ignite Modifier"),
+    "Marked": ("Character_Common", "State Marked"),
+    "Regeneration": ("Character_Common", "State Has Regeneration Modifier"),
+    "Resistant": ("Character_Common", "State Resistant"),
+    "Rooted": ("Character_Common", "State Rooted"),
+    "Shield": ("Character_Common", "State Shielded"),
+    "Strength": ("Character_Common", "State Has Strength Modifier"),
+    "Vulnerable": ("Character_Common", "State Vulnerable"),
+    "Weak": ("Character_Common", "State Weak"),
+    "Cursed": ("Hero_Common", "State Status Cursed"),
+    "Disease": ("Hero_Common", "State Status Disease"),
+}
+
+
+def status_state(status: str) -> tuple[str, str]:
+    """``(name, (base, state))`` for ``while_status`` (any case), or
+    :class:`AddStatError` listing the statuses it can read."""
+    hit = next((k for k in STATUS_STATES if k.lower() == str(status).strip().lower()), None)
+    if hit is None:
+        raise AddStatError(f"while_status = {status!r}: one of {', '.join(STATUS_STATES)} "
+                           "(Haste, Poison and Concealed are not tracked by a state)")
+    return hit, STATUS_STATES[hit]
 
 
 _CHARACTER_COMMON = "Character_Common.entity.ot.EntitySettingsResource.gen"
@@ -559,7 +593,8 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
              seconds: float | None = None, cooldown: float | None = None,
              next_ability: str | None = None, on: str | None = None,
              state_name: str | None = None,
-             requires: str | None = None) -> tuple[bytes, AddedStat]:
+             requires: str | None = None,
+             while_status: str | None = None) -> tuple[bytes, AddedStat]:
     """Return ``raw`` (the hero entity holding ``talent``) with the stat bonus added.
 
     Every part is written (``talent_writer``); nothing is read from another
@@ -596,6 +631,11 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     Shield cooldown, which starts as the shield ends, all sit there (survey
     2026-10-08).
 
+    ``while_status`` (a status, e.g. ``"Strength"``: :data:`STATUS_STATES`)
+    makes the bonus apply only while the hero carries that status: the same
+    selector as ``during``, reading the state Character_Common's (or
+    Hero_Common's) own listener holds on while the status is there.
+
     ``requires`` (a state's name: a quest's complete state) is a state the
     bonus also waits for. Most stats apply through parts the owned state
     holds, which the caller moves to that state. More bleed damage, Bleed
@@ -613,9 +653,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     trait_charge = False
     points_on_card = False          # a points stat: stored /100, its card shown x100
     if invulnerable:
-        if not (during or after or on):
+        if not (during or after or on or while_status):
             raise AddStatError(f"always {held.lower()} is not offered (it would make the hero "
-                               "untouchable); give 'during', 'after' or 'on'")
+                               "untouchable); give 'during', 'after', 'on' or 'while_status'")
         key = None
         # The card's number is how long it lasts.
         amounts = {t: float(seconds) if (after or on) and isinstance(seconds, int | float)
@@ -702,13 +742,19 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
            else "Crit To Damage" if crit_to_damage else f"{key:08x}")
     cond_state = None
     hook = None
-    if sum(bool(x) for x in (during, after, on)) > 1:
-        raise AddStatError("give one of 'during', 'after' or 'on', not several")
-    if requires is not None and (during or after or on):
-        raise AddStatError("'requires' does not combine with 'during', 'after' or 'on'")
+    if sum(bool(x) for x in (during, after, on, while_status)) > 1:
+        raise AddStatError("give one of 'during', 'after', 'on' or 'while_status', not several")
+    if requires is not None and (during or after or on or while_status):
+        raise AddStatError("'requires' does not combine with 'during', 'after', 'on' or "
+                           "'while_status'")
+    status_link = None
     if during:
         cond_state = ability_state(graph, during)
         tag += f" During {during.upper()}"
+    if while_status:
+        status, (base, held_name) = status_state(while_status)
+        status_link = _common_state(held_name, base)
+        tag += f" While {status}"
     starter = "after" if after else "on" if on else None
     if starter and (not isinstance(seconds, int | float) or isinstance(seconds, bool)
                     or seconds <= 0):
@@ -794,6 +840,8 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
             cond_state = win
         elif cond_state is not None:
             cond_state = TW.link_to(ef, cond_state.name)
+        elif status_link is not None:
+            cond_state = status_link
         if requires is not None and (more_bleed or bleed_dur or crit_to_damage):
             cond_state = TW.link_to(ef, requires)
         if cond_state is not None and not invulnerable and not more_bleed and not bleed_dur:

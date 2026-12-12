@@ -1107,7 +1107,7 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                     percent=e.get("percent", True), seed=f"{seed}:{talent}",
                     during=e.get("during"), after=e.get("after"), seconds=e.get("seconds"),
                     cooldown=e.get("cooldown"), next_ability=e.get("next"), on=e.get("on"),
-                    state_name=spec.get("state"))
+                    while_status=e.get("while_status"), state_name=spec.get("state"))
             from . import entity_graph as EG
             for n, a in enumerate(spec.get("actions") or [], 1):
                 raw, state = TA.add_action_trigger(raw, talent=talent, on=str(a["on"]), n=n,

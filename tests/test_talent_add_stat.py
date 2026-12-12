@@ -1010,3 +1010,44 @@ def test_vitality_points_are_stored_as_a_fraction_and_shown_as_points(wukong):
     slot = GE.EntityFile(out)._format_slots(card)[0][added.slot]
     # the slot's display mode, the u32 before its end mark: 1 = shown x100
     assert struct.unpack_from("<I", card.body, slot.offset + slot.size - 8)[0] == 1
+
+
+def test_while_status_reads_the_shared_status_state(beowulf):
+    """`while_status`: the `during` selector, on the state Character_Common's
+    own listener holds while the status is there (#678)."""
+    out, added = TA.add_stat(beowulf, talent="Attack Flurry",
+                             stat="Attack power basic", values=[0.1, 0.15, 0.2, 0.25],
+                             while_status="strength")
+    g = EG.parse(out)
+    modifier = comp(out, added.modifier)
+    cond = next(c for c in g.components if c.guid == modifier.refs[0].guid)
+    assert cond.refs[0].path.endswith("\\State Has Strength Modifier")
+    assert cond.refs[0].path.startswith("[State] Character_Common\\")
+    assert cond.refs[1].path.endswith(added.selector)
+    assert "While Strength" in added.modifier
+    assert EC.check(out, beowulf, name="Hero_Beowulf") == []
+
+
+def test_while_status_reaches_hero_common_states(beowulf):
+    out, added = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
+                             values=0.1, while_status="Cursed")
+    g = EG.parse(out)
+    cond = next(c for c in g.components if c.guid == comp(out, added.modifier).refs[0].guid)
+    assert cond.refs[0].path.startswith("[State] Hero_Common\\")
+    assert cond.refs[0].path.endswith("\\State Status Cursed")
+
+
+def test_while_status_refuses_untracked_statuses_and_other_conditions(wukong):
+    with pytest.raises(TA.AddStatError, match="Haste, Poison and Concealed"):
+        TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
+                    while_status="Haste")
+    with pytest.raises(TA.AddStatError, match="not several"):
+        TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
+                    during="POWER", while_status="Strength")
+
+
+def test_every_status_state_exists():
+    """Each state `while_status` reads is in the shared entity it names."""
+    for status in TA.STATUS_STATES:
+        base, name = TA.STATUS_STATES[status]
+        assert TA._common_state(name, base).path.endswith("\\" + name)
