@@ -329,7 +329,7 @@ bool build_label(Rec& rec, W layer, W parent) {
     const float scale = rd<float>(src, kLabelScale, 1.0f);
     if (scale > 0.1f && scale < 10.0f) st(label, kLabelScale, scale);
     // Own gauge: beside it on the main layer. Game gauge: at 0,0 in the gauge's parent.
-    // A label on its own (w == 0, R.ui.hud.label): at x,y, in its own colour.
+    // A label on its own (w == 0, R.ui.hud.gauge{ bar = false }): at x,y, in its own colour.
     const bool alone = !rec.live.borrowed && rec.w == 0;
     if (alone && rec.own_color) {
         const float c[4] = {rec.r, rec.g, rec.b, rec.a};
@@ -543,7 +543,7 @@ int hud_gauge_new(int x, int y, int w, int h, float r, float g, float b, float a
     const bool pending = !g_installed && g_why == kNotYet;
     if (!pending && !hud_available(why)) return 0;
     if (!widget && !(w == 0 && h == 0) && (w <= 0 || h <= 0)) {
-        if (why) *why = "w and h must be greater than 0 (both 0: a label)";
+        if (why) *why = "w and h must be greater than 0 (both 0: text alone)";
         return 0;
     }
     std::lock_guard<std::mutex> lk(g_mu);

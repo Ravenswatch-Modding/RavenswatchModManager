@@ -320,22 +320,21 @@ the handle.
 | Call | Does |
 |---|---|
 | `R.ui.hud.available()` | `true`, or `false` and a reason |
-| `R.ui.hud.gauge{ x, y, w, h, color, widget, show_value }` | draw a bar, or drive one the game shows; returns a handle, or `nil` and a reason |
+| `R.ui.hud.gauge{ x, y, w, h, color, widget, show_value, bar }` | draw a bar, drive one the game shows, or write text alone; returns a handle, or `nil` and a reason |
 | `handle:set(cur, max)` | fill the bar to `cur / max` (empty when `max` is 0 or less) |
 | `handle:show()` / `handle:hide()` | show or hide the bar |
 | `handle:remove()` | delete the bar; later calls on the handle do nothing |
-| `R.ui.hud.label{ x, y, color }` | write text on the HUD; returns a handle, or `nil` and a reason |
-| `label:set(text)` | show `text` (a number is written as one) |
 
 `x`, `y`, `w` and `h` are HUD pixels and default to 60, 280, 300 and 20. `w`
 and `h` must be above 0. `color` is `"#rrggbb"` or `"#rrggbbaa"` and defaults to
 `"#3399ff"`. The bar borrows the textures of a gauge already on the HUD. With
 `show_value = true`, `set` also writes the label `"<cur> / <max>"` beside the bar.
 
-A label uses the font of a label the HUD already shows. `x` and `y` default
-to 60 and 240, and `color` to the font's own. It has `show()`, `hide()` and
-`remove()` like a gauge. A loader older than the label returns `nil` and a
-reason.
+With `bar = false` there is no bar, only text, in the font of a label the HUD
+already shows. `handle:set` takes a string, a number, or `cur, max` (written
+`"<cur> / <max>"`). `x` and `y` default to 60 and 240, and `color` to the
+font's own. `w`, `h`, `widget` and `show_value` return `nil` and a reason. A
+loader older than `bar` ignores it and draws an empty bar.
 
 `widget` names a gauge the game already shows, such as `"BLOOD_GAUGE"` in a life
 bar your mod emits. The loader then fills that gauge instead of drawing a new

@@ -2364,7 +2364,7 @@ int lua_ui_hud_gauge_new(lua_State* L) {
     const bool has_widget = !lua_isnoneornil(L, 9);
     if (has_widget) widget = luaL_checkstring(L, 9);
     std::string why;
-    // w == h == 0: a label on its own (R.ui.hud.label)
+    // w == h == 0: a label on its own (R.ui.hud.gauge{ bar = false })
     if (!has_widget && !(w == 0 && h == 0) && (w <= 0 || h <= 0 || w > 100000 || h > 100000)) {
         lua_pushnil(L);
         lua_pushstring(L, "w and h must be between 1 and 100000");

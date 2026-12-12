@@ -2059,7 +2059,6 @@ R.ui.count
 R.ui.hud
 R.ui.hud.available
 R.ui.hud.gauge
-R.ui.hud.label
 R.ui.is_open
 R.ui.menus
 R.ui.menus.available
