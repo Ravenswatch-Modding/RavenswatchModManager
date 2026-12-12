@@ -84,8 +84,9 @@ Fields:
                                ``on = "damage_taken", seconds = 4`` starts the
                                same window from a game event instead (one of
                                ``talent_add_stat.TRIGGERS``: damage_taken,
-                               ultimate, day_start, night_start, talent_picked,
-                               item_picked_up, dream_shards_gained,
+                               ultimate, day_start, night_start, dusk_start,
+                               dusk_end, dawn_start, dawn_end, death_door,
+                               talent_picked, item_picked_up, dream_shards_gained,
                                sandman_purchase, reroll); cooldown and next
                                work with it too.
                                No ``file`` needed; see

@@ -62,7 +62,8 @@ TIERS = TV.TIERS  # Common, Rare, Epic, Legendary
 #: through ``after``. Shipped talents listen for damage_taken (Romeo's Panache)
 #: and day_start / night_start (Wukong's Passive Reveal); the rest are proven
 #: only on items so far.
-TRIGGERS = ("damage_taken", "ultimate", "day_start", "night_start", "talent_picked",
+TRIGGERS = ("damage_taken", "ultimate", "day_start", "night_start", "dusk_start", "dusk_end",
+            "dawn_start", "dawn_end", "death_door", "talent_picked",
             "item_picked_up", "dream_shards_gained", "sandman_purchase", "reroll")
 
 #: Button -> the hero's controller for it. The controller is what the button runs,
