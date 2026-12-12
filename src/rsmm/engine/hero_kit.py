@@ -2196,6 +2196,23 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
         rds = owner_reads(ent) if ent else []
         common = "Heroes\\Hero_Common\\Hero_Common.entity.ot"
         heroes = {r["hero"] for r in rds if r["own"] and r["hero"] != common}
+        if ent and not heroes and owned_by_hero(read(ent)):
+            # Its damage takes its owner's base damage from an owner of one
+            # hero type only (Kintaro's delayed AOE: Hero_Kintaro). Spawned by
+            # another hero it found no owner and hit for nothing (play test
+            # 2026-12-12): a copy of the hero's own, its collector on this
+            # hero (build_copy).
+            ref = next((k.ref for k in copies if k.source == ent and not k.reads), None)
+            if ref is None:
+                ref = f"Heroes\\{folder}\\Hero_{hid}_Lent{len(copies) + 1}.entity.ot"
+                copies.append(Copy(ent, ref, {}))
+            ef.set_value(c.name, "template[1]", ref)
+            groups = {c.group} | {v.group for v in ef.graph().components
+                                  if v.cls == "oCEntityCpntSpawnerValueSettings"
+                                  and ent in v.literals}
+            for grp in sorted(groups):
+                _repoint_into_copy(ef, ent, ref, read, grp)
+            continue
         if len(heroes) != 1:
             continue
         dref = heroes.pop()
@@ -2300,6 +2317,7 @@ def build_copy(copy: Copy, main: bytes, main_ref: str) -> bytes:
         ef.set_value(gv, "template[1]", main_ref)
         label = f"[Value] {main_stem}\\" + (f"{v.group}\\" if v.group else "") + v.name
         point(ef, gv, "value", v.guid, label)
+    _collect_owner(ef, main_ref)
     if copy.flags:
         from . import hero_frame as HF
         pm_raw = CK._corpus_reader(PROJ_MODEL)
@@ -2313,6 +2331,44 @@ def build_copy(copy: Copy, main: bytes, main_ref: str) -> bytes:
                 have.add(flag_name)
             HF.set_starts_active(ef, flag_name, True)
     return ef.to_bytes()
+
+
+_COLLECTOR = "oCOwnerEntityCollectorSettings"
+#: A hero's own gameplay entity, as an owner collector names it.
+_HERO_REF = re.compile(rb"Heroes\\(Hero_\w+)\\\1\.entity\.ot")
+
+
+def owned_by_hero(raw: bytes | None) -> bool:
+    """Whether an owner collector of ``raw`` (an entity) takes only an owner
+    of one hero type."""
+    if not raw:
+        return False
+    from .entity_graph_edit import EntityFile
+    ef = EntityFile(raw)
+    names = [c.name for c in ef.cf.classes]
+    if _COLLECTOR not in names:
+        return False
+    k = names.index(_COLLECTOR)
+    return any(struct.unpack_from("<I", o, 0)[0] == k and _HERO_REF.search(bytes(o))
+               for o in ef.objects)
+
+
+def _collect_owner(ef, main_ref: str) -> None:
+    """Each owner collector of ``ef`` that takes one hero type takes this
+    hero (``main_ref``) instead."""
+    from .entity_graph_edit import _lstr
+    names = [c.name for c in ef.cf.classes]
+    if _COLLECTOR not in names:
+        return
+    k = names.index(_COLLECTOR)
+    for i, o in enumerate(ef.objects):
+        if struct.unpack_from("<I", o, 0)[0] != k:
+            continue
+        m = _HERO_REF.search(bytes(o))
+        if m:
+            old = _lstr(m.group(0).decode("ascii"))
+            at = bytes(o).index(old)
+            ef.objects[i][at:at + len(old)] = _lstr(main_ref)
 
 
 def point(ef, part: str, fld: str, guid: bytes, label: str) -> None:
