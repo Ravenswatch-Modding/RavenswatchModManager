@@ -2701,6 +2701,35 @@ def test_a_hit_step_spawns_a_copy_owned_by_this_hero(tmp_path):
 
 @needs_corpus
 @needs_install
+def test_a_hit_step_counts_as_its_buttons_or_actions_ability(tmp_path):
+    """A button's `hit` steps count as that button's damage, and a talent
+    action's as its `on` ability's: the hero gets a copy of the AOE per
+    ability, its damage records' ability type set (Kintaro's counts as
+    SPECIAL, 2), and each spawner fires the copy for its ability (#678)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine.hero_ability import DAMAGE_TYPE
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9, "steps": [{"hit": {"radius": 3}}]}},
+        talents=[{"name": "Echo", "description": "x",
+                  "actions": [{"on": "attack", "steps": [{"hit": {"radius": 2}}]}]}])
+    copies = {p.name.split(".")[0]: p for p in files
+              if "_Hit_" in p.name and p.name.endswith(".gen")}
+    assert set(copies) == {"Hero_Solo_Hit_Power", "Hero_Solo_Hit_Attack"}
+    for name, slot in (("Hero_Solo_Hit_Power", "power"), ("Hero_Solo_Hit_Attack", "attack")):
+        g = EG.parse(copies[name].read_bytes())
+        dmg = [c for c in g.components if c.cls == "oCDtEntityCpntDamageSettings"]
+        assert dmg and all(next(f.text for f in EF.fields(c) if f.name == "value_35")
+                           == f"int {DAMAGE_TYPE[slot]}" for c in dmg)
+    main = _solo_main(files)
+    spawned = {c.name: c.literals for c in main.components
+               if c.cls == "oCEntityCpntEntitySpawnerSettings" and " Hit " in c.name}
+    assert any(any("Hero_Solo_Hit_Power" in x for x in lit) for lit in spawned.values())
+    assert any(any("Hero_Solo_Hit_Attack" in x for x in lit) for lit in spawned.values())
+
+
+@needs_corpus
+@needs_install
 @pytest.mark.parametrize("hooks,msg", [
     ("State X", "list of"), ([], "list of"), (["State X"], "list of"),
     ([{"steps": [{"wait": 1}]}], r"hooks\[0\]"),

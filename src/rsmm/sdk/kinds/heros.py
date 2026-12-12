@@ -2470,7 +2470,10 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                                    "steps = [...] }} (a state name and a non-empty list)")
             _refuse_anim(hid, f"frame.hooks[{n}].steps", h["steps"])
             hooks.append({"when": h["when"], "steps": h["steps"]})
+    # `counts_as`: the ability a hook's hits count as (its button, or a
+    # talent action's `on`), so they count as that ability's damage.
     hooks = [{**{k: v for k, v in h.items() if k != "slot"},
+              **({"counts_as": h["slot"]} if h.get("slot") else {}),
               "steps": own_fire(h["steps"], h.get("slot", ""))} for h in hooks]
     # Pets of its own (the kit's `pets`: Hero_Pet_Model, so they follow the
     # hero, take its attack orders and go for enemies; a plain `summon` step

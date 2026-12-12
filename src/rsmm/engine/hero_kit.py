@@ -136,6 +136,12 @@ class Copy:
     #: Projectile_Model debuff flag slots overridden as active (STARTS_ACTIVE)
     #: on this projectile copy, because Damage debuffs read STATE_ON, not value.
     flags: tuple[str, ...] = ()
+    #: The ability its damage counts as (``hero_ability.DAMAGE_TYPE``), written
+    #: into each damage record of the copy: a `hit` step's AOE counts as the
+    #: button or the talent action's ability, not as Kintaro's SPECIAL.
+    damage_type: int | None = None
+    #: The hero's spawners that spawn this copy (`lent_reads` points them at it).
+    spawners: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -211,7 +217,7 @@ def _expand(kit: dict, main: bytes, name: str, *, hid: str,
         if not isinstance(hooks, list) or not all(isinstance(h, dict) for h in hooks):
             raise KitError("kit talents is a list of { when = <state>, steps = [...] }")
         for n, h in enumerate(hooks, 1):
-            if not h.get("when") or set(h) - {"steps", "when"}:
+            if not h.get("when") or set(h) - {"steps", "when", "counts_as"}:
                 raise KitError(f"kit talents[{n}]: {{ when = <state>, steps = [...] }} "
                                "(when is required; replace is for slots only)")
             steps += _moves(f"talent {n}", h, g, alt, ctx)
@@ -629,6 +635,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 raise KitError(f"kit {slot}: this base has no spawner value to copy for a hit")
             made += 1
             sp, nd = f"{tag} Hit {made}", f"{tag} Hit {made} Aim"
+            _count_hit_as(ctx, sp, spec.get("counts_as") or (slot if slot in SLOTS else ""))
             steps += [{"clone": [spawner.name, node.name],
                        "rename": {spawner.name: sp, node.name: nd}},
                       {"set": f"{sp}.template[1]", "value": HIT_ENTITY}]
@@ -2168,6 +2175,24 @@ def _target_while_alive(model: bytes, m_stem: str, slot: str) -> bytes:
     return ef.to_bytes()
 
 
+def _count_hit_as(ctx: _Ctx, spawner: str, ability: str) -> None:
+    """Make ``spawner``'s hit count as ``ability``'s damage (a button, or a
+    talent action's ``on``): the hero's own copy of the hit's AOE for that
+    ability (:class:`Copy` ``damage_type``), which `lent_reads` points the
+    spawner at. Another ``ability`` (a game event) leaves the AOE's own."""
+    from .hero_ability import DAMAGE_TYPE
+    t = DAMAGE_TYPE.get(ability)
+    if t is None:
+        return
+    k = next((k for k in ctx.copies if k.source == HIT_ENTITY and k.damage_type == t), None)
+    if k is None:
+        word = re.sub(r"\W+", "_", ability.title())
+        k = Copy(HIT_ENTITY, f"Heroes\\{ctx.folder}\\Hero_{ctx.hid}_Hit_{word}.entity.ot", {},
+                 damage_type=t)
+        ctx.copies.append(k)
+    k.spawners.append(spawner)
+
+
 def reader(copies: list[Copy]):
     """The corpus reader, answering a copy's ref with its source (what the
     ability check and spawner values need to know of it)."""
@@ -2202,7 +2227,9 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
             # another hero it found no owner and hit for nothing (play test
             # 2026-12-12): a copy of the hero's own, its collector on this
             # hero (build_copy).
-            ref = next((k.ref for k in copies if k.source == ent and not k.reads), None)
+            ref = next((k.ref for k in copies if k.source == ent and c.name in k.spawners), None)
+            ref = ref or next((k.ref for k in copies if k.source == ent and not k.reads
+                               and k.damage_type is None), None)
             if ref is None:
                 ref = f"Heroes\\{folder}\\Hero_{hid}_Lent{len(copies) + 1}.entity.ot"
                 copies.append(Copy(ent, ref, {}))
@@ -2318,6 +2345,10 @@ def build_copy(copy: Copy, main: bytes, main_ref: str) -> bytes:
         label = f"[Value] {main_stem}\\" + (f"{v.group}\\" if v.group else "") + v.name
         point(ef, gv, "value", v.guid, label)
     _collect_owner(ef, main_ref)
+    if copy.damage_type is not None:
+        for c in ef.graph().components:
+            if c.cls == "oCDtEntityCpntDamageSettings" and c.override is None:
+                ef.set_value(c.name, "value_35", copy.damage_type)
     if copy.flags:
         from . import hero_frame as HF
         pm_raw = CK._corpus_reader(PROJ_MODEL)
