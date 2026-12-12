@@ -2367,6 +2367,10 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                     for v in gain.values())):
                 raise ContentError(f"hero {hid}: projectiles.{pid}.gain = {gain!r}: "
                                    "{ <resource> = <amount per landing, above 0> }")
+            gain_on = spec.get("gain_on", "") if isinstance(spec, dict) else ""
+            if gain_on not in ("", "first_hit") or (gain_on and not gain):
+                raise ContentError(f"hero {hid}: projectiles.{pid}.gain_on = {gain_on!r}: "
+                                   "\"first_hit\" (pay `gain` once per shot)")
             if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", str(pid)) or not isinstance(spec, dict) \
                     or set(spec) - PF.FIELDS:
                 raise ContentError(f"hero {hid}: projectiles.{pid}: a letters-and-digits id "
@@ -2394,6 +2398,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 # projectile's own); the hero's listener state pays the gain.
                 event = f"RSMM_{hid}_{pid}_HIT".upper()
                 proj_args[str(pid)]["notify"] = event
+                proj_args[str(pid)]["notify_once"] = gain_on == "first_hit"
                 proj_gains += [(f"Event On {event}", str(r), float(a))
                                for r, a in sorted(gain.items())]
             try:

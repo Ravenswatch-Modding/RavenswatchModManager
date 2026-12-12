@@ -3319,6 +3319,28 @@ def test_a_projectiles_gain_tells_its_hero_and_the_hero_pays_it(tmp_path):
             "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
             "projectiles": {"Bean": {"model": "art/bean.glb", "gain": {"Energy": 0}}}}}),
             mod / "assets")
+    # gain_on = "first_hit": every landing switches on a lasting state that
+    # runs the sender, so only a shot's first landing sends
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "resources": {"Energy": {"max": 30}},
+        "projectiles": {"Bean": {"model": "art/bean.glb", "gain": {"Energy": 3},
+                                 "gain_on": "first_hit"}},
+        "abilities": {"special": {
+            "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+            "duration": 0.9, "steps": [{"fire": "own:Bean"}]}}}}), mod / "assets")
+    bean = comps("Hero_Solo_Bean")
+    hook = EF.named(bean["Child Event On Impact Character"], "activates").text
+    assert "Owner Notify Once" in hook and f"Owner {event} Sender" not in hook
+    assert not bean["Owner Notify Once"].is_event
+    assert f"Owner {event} Sender" in EF.named(bean["Owner Notify Once"], "activates").text
+    for bad in ({"gain_on": "kill", "gain": {"Energy": 3}}, {"gain_on": "first_hit"}):
+        with pytest.raises(ContentError, match="gain_on"):
+            heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+                "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+                "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+                "projectiles": {"Bean": {"model": "art/bean.glb", **bad}}}}), mod / "assets")
 
 
 @needs_corpus
