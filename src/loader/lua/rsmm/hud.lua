@@ -16,6 +16,13 @@
 -- x, y, w, h are ignored, color is optional (without it the game's colors stay),
 -- and the game decides when it is visible until the mod calls hide().
 --
+--     local t = R.ui.hud.label{ x = 60, y = 240, color = "#ffcc33" }
+--     t:set("Fury 3")      -- any text (a number is written as one)
+--
+-- A label is text on the HUD on its own (the font of a label the HUD shows);
+-- x, y default 60, 240, color to the font's own. On an older loader it returns
+-- nil + why.
+--
 -- Outside a run the loader hides every gauge by itself and shows the visible ones
 -- again when the HUD updates; Lua does nothing for this. Handle methods use colon
 -- syntax. After remove() every method does nothing.
@@ -59,11 +66,16 @@ local function fmt_num(n)
     return string.format("%.1f", n)
 end
 
-local function make_handle(id, show_value)
+local function make_handle(id, show_value, label)
     local removed = false
     local h = {}
     function h:set(cur, max)
         if removed then return end
+        if label then
+            if type(cur) == "number" then cur = fmt_num(cur) end
+            if type(cur) == "string" then I.ui_hud_gauge_set(id, 0, cur) end
+            return
+        end
         if type(cur) ~= "number" or type(max) ~= "number" then return end
         local fill = 0
         if max > 0 then fill = cur / max end
@@ -126,6 +138,27 @@ function M.gauge(spec)
                                         r, g, b, a, widget)
     if not id then return nil, nwhy end
     return make_handle(id, spec.show_value == true)
+end
+
+--- Write text on the HUD. Returns a handle (:set(text), :show, :hide, :remove),
+--- or nil + why.
+function M.label(spec)
+    if spec == nil then spec = {} end
+    if type(spec) ~= "table" then return nil, "spec must be a table" end
+    local x, y = spec.x or 60, spec.y or 240
+    if type(x) ~= "number" or x ~= x then return nil, "x must be a number" end
+    if type(y) ~= "number" or y ~= y then return nil, "y must be a number" end
+    local r, g, b, a = 0, 0, 0, -1
+    if spec.color ~= nil then
+        if type(spec.color) ~= "string" then return nil, "color must be a string" end
+        r, g, b, a = parse_color(spec.color)
+        if not r then return nil, "color must be #rrggbb or #rrggbbaa" end
+    end
+    local ok, why = usable()
+    if not ok then return nil, why end
+    local id, nwhy = I.ui_hud_gauge_new(math.floor(x), math.floor(y), 0, 0, r, g, b, a)
+    if not id then return nil, nwhy end
+    return make_handle(id, false, true)
 end
 
 return function(env)

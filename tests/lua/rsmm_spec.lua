@@ -13019,6 +13019,23 @@ do
     g:set(1, 2); g:show(); g:hide(); g:remove()
     check(#sets == ns and #vis == nv and #removed == nr, "hud: calls after remove() reach no native")
 
+    local t = H.label{ x = 10, y = 20, color = "#ff0000" }
+    local ct = created[#created]
+    check(t ~= nil and ct.x == 10 and ct.y == 20 and ct.w == 0 and ct.h == 0 and ct.r == 1
+          and ct.a == 1, "hud: label is a 0 x 0 record at x, y in its colour")
+    t:set("Fury 3")
+    check(sets[#sets].text == "Fury 3" and sets[#sets].fill == 0, "hud: label set sends its text")
+    t:set(2.5)
+    check(sets[#sets].text == "2.5", "hud: label set writes a number as text")
+    local nl = #sets
+    t:set({})
+    check(#sets == nl, "hud: label set ignores what is not text")
+    H.label{}
+    check(created[#created].x == 60 and created[#created].y == 240 and created[#created].a < 0,
+          "hud: label defaults to 60, 240 and the font's colour")
+    bad, why = H.label{ color = "red" }
+    check(bad == nil and why:find("color"), "hud: label refuses a bad color")
+
     I.ui_hud_available, I.ui_hud_gauge_new, I.ui_hud_gauge_set = nil, nil, nil
     I.ui_hud_gauge_visible, I.ui_hud_gauge_remove = nil, nil
 end
