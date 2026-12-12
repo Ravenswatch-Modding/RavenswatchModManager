@@ -2680,6 +2680,43 @@ def test_frame_hooks_build_a_timeline_on_their_state(tmp_path):
 
 @needs_corpus
 @needs_install
+def test_a_frame_hook_can_hang_on_a_named_event(tmp_path):
+    """`event = "ENEMY_DEAD_AROUND"`: a listener of the hero's own switches a new
+    state on, and the hook's timeline hangs on that state. The listener is
+    Hero_Common's own for the same event, field for field."""
+    from rsmm.engine import corpus
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    files = _solo(tmp_path / "a", abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9}},
+                  hooks=[{"event": "ENEMY_DEAD_AROUND", "steps": [{"fire": _SPIKE}]}])
+    g = _solo_main(files)
+    assert [c.name for c in g.components if " Shot " in c.name and c.name.startswith("Kit ")]
+    own = next(c for c in g.components if c.cls == "oCEntityCpntNamedEventListenerSettings"
+               and c.name == "ENEMY_DEAD_AROUND Event Listener")
+    shipped = EG.parse(corpus.read("EntitySettings/Heroes/Hero_Common/Hero_Common.entity.ot"
+                                   ".EntitySettingsResource.gen"), "Hero_Common")
+    base = next(c for c in shipped.components if c.name == "ENEMY_DEAD_AROUND Event Listener")
+
+    def shape(c):
+        return {f.name: f.text.split("<-")[0].strip() for f in EF.fields(c)
+                if f.name != "on_event"}
+    assert shape(own) == shape(base)
+    on = next(f.text for f in EF.fields(own) if f.name == "on_event")
+    assert on.endswith("Event On ENEMY_DEAD_AROUND")
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("hook", [
+    {"event": "A", "when": "State X", "steps": [{"wait": 1}]},
+    {"event": "", "steps": [{"wait": 1}]}, {"event": "A", "steps": []}])
+def test_a_frame_hook_names_a_state_or_an_event_not_both(tmp_path, hook):
+    with pytest.raises(ContentError, match=r"hooks\[0\]"):
+        _solo(tmp_path, hooks=[hook])
+
+
+@needs_corpus
+@needs_install
 @pytest.mark.parametrize("hooks,msg", [
     ("State X", "list of"), ([], "list of"), (["State X"], "list of"),
     ([{"steps": [{"wait": 1}]}], r"hooks\[0\]"),
