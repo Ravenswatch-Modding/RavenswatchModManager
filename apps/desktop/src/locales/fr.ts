@@ -811,6 +811,8 @@ export const fr: Record<string, string> = {
   'Uninstall {name}': 'Désinstaller {name}',
   'Unsaved config changes. Discard them?':
     'Modifications de configuration non enregistrées. Les abandonner ?',
+  'Breaking changes for mods in this update:': 'Changements incompatibles pour les mods dans cette mise à jour :',
+  'Install this loader update?': 'Installer cette mise à jour du chargeur ?',
   'Up to date with the loader channel.': 'À jour avec le canal du loader.',
   Update: 'Mettre à jour',
   'Update all': 'Tout mettre à jour',

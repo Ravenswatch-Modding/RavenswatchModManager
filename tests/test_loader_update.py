@@ -199,6 +199,12 @@ def _publish(tmp_path: Path, *, version: int = 2, abi: int = 1,
     return remote
 
 
+@pytest.fixture(autouse=True)
+def _offline_feed(tmp_path, monkeypatch):
+    # check() reads the changelog feed for breaking notices; keep it off the network.
+    monkeypatch.setenv("RSMM_CHANGELOG_BASE", (tmp_path / "no-feed").as_uri())
+
+
 @pytest.fixture
 def channel(tmp_path, monkeypatch):
     monkeypatch.setenv("RSMM_LOADER_UPDATE_PUBKEY", _pubkey_text())
@@ -210,6 +216,54 @@ def channel(tmp_path, monkeypatch):
     def use(remote: Path):
         monkeypatch.setenv("RSMM_LOADER_UPDATE_BASE", remote.as_uri())
     return game, use
+
+
+def _entry(loader_version, *targets):
+    return {
+        "version": "", "date": "", "highlights": ["x"], "loader_version": loader_version,
+        "breaking": [{"target": t, "kind": "r", "effect": "load_error",
+                      "replacement": "removed"} for t in targets],
+    }
+
+
+def _feed(monkeypatch, entries=None, error=None):
+    from rsmm.engine import changelog_feed
+
+    def fake(force=False):
+        if error:
+            raise error
+        return {"status": "fetched", "generated": "", "entries": entries, "error": None}
+    monkeypatch.setattr(changelog_feed, "check", fake)
+
+
+def test_breaking_between_keeps_only_versions_in_range_newest_first(monkeypatch):
+    _feed(monkeypatch, [_entry(2, "R.a"), _entry(3, "R.b"), _entry(5, "R.c", "R.d"),
+                        _entry(6, "R.e"), {"version": "5.0", "highlights": ["x"]}])
+    got = lu.breaking_between(2, 5)
+    assert [(b["target"], b["loader_version"]) for b in got] == [
+        ("R.c", 5), ("R.d", 5), ("R.b", 3)]
+    assert got[0] == {"target": "R.c", "kind": "r", "effect": "load_error",
+                      "replacement": "removed", "loader_version": 5}
+
+
+def test_breaking_between_swallows_a_feed_failure(monkeypatch):
+    _feed(monkeypatch, error=RuntimeError("boom"))
+    assert lu.breaking_between(1, 5) == []
+
+
+def test_check_carries_breaking_items_for_an_available_update(tmp_path, channel, monkeypatch):
+    game, use = channel
+    use(_publish(tmp_path))
+    _feed(monkeypatch, [_entry(2, "R.old")])
+    assert lu.check(game)["breaking"][0]["target"] == "R.old"
+    assert "breaking" in lu.apply_update(game)
+
+
+def test_check_omits_breaking_when_there_are_none(tmp_path, channel, monkeypatch):
+    game, use = channel
+    use(_publish(tmp_path))
+    _feed(monkeypatch, [_entry(2)])
+    assert "breaking" not in lu.check(game)
 
 
 def test_update_plants_dll_and_sdk(tmp_path, channel):
@@ -985,3 +1039,64 @@ def test_cache_update_reuses_a_verified_cache(tmp_path, channel, monkeypatch):
     victim.write_bytes(b"tampered")
     lu.cache_update(game, lu.check(game))
     assert any(u.endswith(lu.BUNDLE_NAME) for u in fetched)
+
+
+# --- pre channel ---------------------------------------------------------
+
+def test_remote_base_selects_the_release_per_channel(monkeypatch):
+    monkeypatch.delenv("RSMM_LOADER_UPDATE_BASE", raising=False)
+    assert lu.remote_base() == lu.remote_base("stable")
+    assert lu.remote_base("stable").endswith("/releases/download/loader")
+    assert lu.remote_base("pre").endswith("/releases/download/loader-pre")
+    with pytest.raises(lu.LoaderUpdateError):
+        lu.remote_base("nightly")
+
+
+def test_base_override_applies_to_either_channel(monkeypatch):
+    monkeypatch.setenv("RSMM_LOADER_UPDATE_BASE", "file:///x")
+    assert lu.remote_base("stable") == lu.remote_base("pre") == "file:///x"
+
+
+def test_check_reports_its_channel(tmp_path, channel):
+    game, use = channel
+    use(_publish(tmp_path))
+    assert lu.check(game)["channel"] == "stable"
+    assert lu.check(game, "pre")["channel"] == "pre"
+
+
+def test_pre_channel_still_refuses_a_bad_signature(tmp_path, channel, monkeypatch):
+    game, use = channel
+    remote = _publish(tmp_path)
+    use(remote)
+    (remote / lu.SIGNATURE_NAME).write_text(_sign(b"something else"), encoding="utf-8")
+    with pytest.raises(lu.LoaderUpdateError, match="signature"):
+        lu.check(game, "pre")
+
+
+def _publish_pending(tmp_path, items):
+    remote = _publish(tmp_path)
+    manifest = json.loads((remote / lu.MANIFEST_NAME).read_bytes())
+    manifest["pending_breaking"] = items
+    raw = json.dumps(manifest, indent=1).encode()
+    (remote / lu.MANIFEST_NAME).write_bytes(raw)
+    (remote / lu.SIGNATURE_NAME).write_text(_sign(raw), encoding="utf-8")
+    return remote
+
+
+_PENDING = {"target": "R.gone", "kind": "r", "effect": "load_error", "replacement": "R.new"}
+
+
+def test_pre_channel_lists_the_bundle_pending_breaking_items(tmp_path, channel, monkeypatch):
+    game, use = channel
+    use(_publish_pending(tmp_path, [_PENDING, {"target": "", "kind": "r"}]))
+    _feed(monkeypatch, [_entry(2, "R.fed")])
+    got = lu.check(game, "pre")["breaking"]
+    assert [(b["target"], b["loader_version"]) for b in got] == [("R.gone", 2), ("R.fed", 2)]
+    assert lu.check(game)["breaking"][0]["target"] == "R.fed"  # stable ignores the key
+
+
+def test_pre_channel_pending_survives_a_feed_failure(tmp_path, channel, monkeypatch):
+    game, use = channel
+    use(_publish_pending(tmp_path, [_PENDING]))
+    _feed(monkeypatch, error=RuntimeError("boom"))
+    assert [b["target"] for b in lu.check(game, "pre")["breaking"]] == ["R.gone"]

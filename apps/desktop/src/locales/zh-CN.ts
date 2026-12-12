@@ -781,6 +781,8 @@ export const zhCN: Record<string, string> = {
   'Uninstall this mod': '卸载此模组',
   'Uninstall {name}': '卸载 {name}',
   'Unsaved config changes. Discard them?': '有未保存的配置更改，要放弃吗？',
+  'Breaking changes for mods in this update:': '此更新中会影响模组的破坏性变更：',
+  'Install this loader update?': '安装此加载器更新？',
   'Up to date with the loader channel.': '已与加载器通道保持同步。',
   Update: '更新',
   'Update all': '全部更新',

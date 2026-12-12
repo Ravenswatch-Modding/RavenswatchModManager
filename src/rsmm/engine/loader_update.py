@@ -70,9 +70,15 @@ VERSION_FILE = "loader_version.json"
 # above this is refused (see module docstring).
 SUPPORTED_ABI = 1
 
-DEFAULT_REMOTE_BASE = (
-    "https://github.com/Ravenswatch-Modding/RavenswatchModManager/releases/download/loader"
-)
+_RELEASES = "https://github.com/Ravenswatch-Modding/RavenswatchModManager/releases/download"
+DEFAULT_REMOTE_BASE = f"{_RELEASES}/loader"
+
+# Breaking SDK changes sit on `prerelease/breaking` for a week before they reach
+# main. That branch publishes to its own rolling release so mod owners can test
+# against it without touching what normal users are served. Same key, same
+# verification: a second channel is not a second trust root.
+CHANNELS = ("stable", "pre")
+_CHANNEL_BASES = {"stable": DEFAULT_REMOTE_BASE, "pre": f"{_RELEASES}/loader-pre"}
 
 # Same minisign key that signs the desktop bundles — the pubkey in
 # apps/desktop/src-tauri/tauri.{windows,linux}.conf.json. Embedded rather
@@ -121,8 +127,12 @@ class AbiTooNewError(LoaderUpdateError):
 
 # --- locations ------------------------------------------------------------
 
-def remote_base() -> str:
-    return os.environ.get("RSMM_LOADER_UPDATE_BASE", "").strip() or DEFAULT_REMOTE_BASE
+def remote_base(channel: str = "stable") -> str:
+    """The release the channel is served from. `RSMM_LOADER_UPDATE_BASE`
+    replaces it outright for either channel (tests and local dry-runs)."""
+    if channel not in _CHANNEL_BASES:
+        raise LoaderUpdateError(f"unknown loader channel {channel!r} (use one of {CHANNELS})")
+    return os.environ.get("RSMM_LOADER_UPDATE_BASE", "").strip() or _CHANNEL_BASES[channel]
 
 
 def public_key() -> str:
@@ -432,16 +442,17 @@ def _plant_stale(game_dir: Path) -> bool:
     return loader_install(game_dir)["state"] == "dev"
 
 
-def check(game_dir: Path) -> dict:
+def check(game_dir: Path, channel: str = "stable") -> dict:
     """Compare the remote manifest against what is installed. Manifest fetch
     only — the bundle itself is not downloaded here."""
-    base = remote_base()
+    base = remote_base(channel)
     have = planted_version(game_dir)
     try:
         manifest = fetch_manifest(base)
     except ChannelNotPublishedError:
         return {
             "status": "not_published",
+            "channel": channel,
             "remote_base": base,
             "installed_version": have,
             "planted_version": planted_manifest_version(game_dir),
@@ -454,6 +465,7 @@ def check(game_dir: Path) -> dict:
         # the UI can say "update the app" rather than showing an error.
         return {
             "status": "needs_app_update",
+            "channel": channel,
             "remote_base": base,
             "installed_version": have,
             "planted_version": planted_manifest_version(game_dir),
@@ -484,8 +496,9 @@ def check(game_dir: Path) -> dict:
     else:
         status = "ahead"  # local build is newer than the channel
 
-    return {
+    state = {
         "status": status,
+        "channel": channel,
         "remote_base": base,
         "installed_version": have,
         "planted_version": planted_now,
@@ -499,6 +512,47 @@ def check(game_dir: Path) -> dict:
         "file_count": len(manifest["files"]),
         "_manifest": manifest,
     }
+    if status == "update_available":
+        # Omitted when empty, so consumers only see the key when there is something to show.
+        breaking = breaking_between(
+            have, remote_version,
+            pending=manifest.get("pending_breaking") if channel == "pre" else None)
+        if breaking:
+            state["breaking"] = breaking
+    return state
+
+
+def breaking_between(installed: int, remote: int,
+                     pending: list | None = None) -> list[dict]:
+    """Breaking-change items from feed entries for loaders in (installed, remote].
+
+    Newest first. Advisory: any feed failure yields an empty list rather than
+    blocking an update.
+
+    `pending` is the pre channel's signed `pending_breaking` list: changes not
+    yet in the feed (it is stamped at the stable publish), which belong to the
+    remote build itself and so come first. Each item is re-validated, since
+    the manifest is signed but the parser is the one place that knows the shape.
+    """
+    from rsmm.engine import changelog_feed
+
+    head = []
+    for raw in pending if isinstance(pending, list) else []:
+        item = changelog_feed._breaking_item(raw)
+        if item:
+            head.append({**item, "loader_version": remote})
+    try:
+        entries = changelog_feed.check().get("entries", [])
+    except Exception:  # noqa: BLE001 - a notice must never fail the update
+        return head
+    found = []
+    for e in entries:
+        lv = e.get("loader_version")
+        if lv is None or not installed < lv <= remote:
+            continue
+        found.append((lv, [{**b, "loader_version": lv} for b in e.get("breaking", [])]))
+    found.sort(key=lambda p: p[0], reverse=True)
+    return head + [b for _, items in found for b in items]
 
 
 # --- extract + plant ------------------------------------------------------
