@@ -9783,6 +9783,11 @@ do
     check(last and last.killed == true, "a subscriber sees the killing hit as killed")
     deal(7.0, true, false)
     check(last and last.killed == false, "and any other hit as not killed")
+    local dealt = Rq.damage.board()[1].dealt
+    deal(9.0, false, false)
+    check(last and last.kind == "discarded" and last.amount == 9.0
+          and Rq.damage.board()[1].dealt == dealt,
+          "a subscriber sees a discarded hit as kind 'discarded'; the board does not count it")
 
     Rq.damage.disable(); Rq.damage.reset()
     rsmm.log = saved_log

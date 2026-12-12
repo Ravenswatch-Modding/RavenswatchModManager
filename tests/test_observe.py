@@ -240,3 +240,21 @@ def test_a_press_cut_short_before_the_hit_is_not_a_miss():
     rows = OR.report([b], rec)
     assert _verdicts(rows)[("C", "hit 1 (Event X Hit) fired")] is True
     assert "1 cut short" in OR.render(rows)
+
+
+def test_the_report_picks_the_mod_whose_hero_was_played(tmp_path, monkeypatch):
+    """Two mods with a built hero: the one whose parts the session saw wins,
+    not the first in the header (a stale mod took the report, 2026-12-12)."""
+    from types import SimpleNamespace
+
+    from rsmm.engine import entity_graph as EG
+    for mod, parts in (("stale", "Old Part"), ("played", "Kit Hit|Fury Current")):
+        d = tmp_path / mod / "assets" / "EntitySettings" / "Heroes" / mod
+        d.mkdir(parents=True)
+        (d / f"Hero_{mod}.entity.ot.EntitySettingsResource.gen").write_text(parts)
+    monkeypatch.setenv("RSMM_MODS_DIR", str(tmp_path))
+    monkeypatch.setattr(EG, "parse", lambda raw, *a: SimpleNamespace(components=[
+        SimpleNamespace(name=n) for n in raw.decode().split("|")]))
+    rec = [{"type": "header", "mods": [{"id": "stale"}, {"id": "played"}]},
+           _part(1.0, "Kit Hit", True), _part(1.1, "Fury Current", True)]
+    assert CO._mod_dir(rec, None).name == "played"

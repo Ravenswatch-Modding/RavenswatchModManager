@@ -98,21 +98,29 @@ def _header(path: Path) -> dict:
 
 
 def _mod_dir(records: list[dict], mod: str | None) -> Path:
-    """The mod whose hero was played: --mod, else the session's enabled mod
-    that has a built hero entity."""
+    """The mod whose hero was played: --mod, else, of the session's mods with
+    a built hero, the one whose hero file has the most of the parts the
+    session saw switch. The first such mod was taken before, and a stale mod
+    loaded beside the played one got the report (2026-12-12)."""
+    from rsmm.engine import entity_graph as EG
     from rsmm.engine import paths as P
     root = P.mods_dir()
     if mod:
         return root / mod if (root / mod).is_dir() else Path(mod)
     head = next((r for r in records if r.get("type") == "header"), {})
+    seen = {r.get("name") for r in records if r.get("type") == "part"}
+    best, score = None, -1
     for m in head.get("mods", []):
         d = root / str(m.get("id"))
         try:
-            OR.hero_file(d)
-            return d
-        except (FileNotFoundError, OSError):
+            names = {c.name for c in EG.parse(OR.hero_file(d).read_bytes()).components}
+        except (FileNotFoundError, OSError, ValueError):
             continue
-    raise FileNotFoundError("no mod of this session has a built hero; pass --mod ID")
+        if len(names & seen) > score:
+            best, score = d, len(names & seen)
+    if best is None:
+        raise FileNotFoundError("no mod of this session has a built hero; pass --mod ID")
+    return best
 
 
 def log_slice(game: Path, records: list[dict]) -> list[str]:
