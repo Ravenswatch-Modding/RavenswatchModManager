@@ -41,6 +41,7 @@ _TESTER = "oCEntityCpntTesterSettings"
 _GET = "oCEntityCpntGetValueSettings"
 _OPS = "oCEntityCpntValueOperationsSettings"
 _COLLECTORS = "oCEntityCollectorSelectorSettings"
+RANDOM = "oCEntityCpntBasicRandomSettings"
 
 #: Accessors a value picker reads another part through.
 STATE_ON, STATE_OFF = 0x0FD2832A, 0x0FD2833C
@@ -196,6 +197,16 @@ class TalentWriter(P.PartWriter):
             "on_end": _NONE,
             "state": ends, "paused?": self._bool(False), "duration": P.Num.f32(seconds),
             "flag": 0, **tail}, flags=0x1)
+
+    def random(self, name: str, chance: float, *, then: P.Link,
+               otherwise: P.Link = _NONE) -> P.Link:
+        """A roll: switches ``then`` on with probability ``chance`` (0..1), else
+        ``otherwise``. One-frame, as 51 of the 56 shipped Basic Randoms
+        (Aladdin's "Skill Attack Spawns DS Random" among them); a state
+        switching it on runs it."""
+        return self._add(RANDOM, name, {
+            "on_true": then, "on_false": otherwise, "chance": P.Num.f32(chance)},
+            flags=0x10001)
 
     def gate(self, name: str, *, on: P.Link, off: P.Link, then: P.Link) -> P.Link:
         """Switch ``then`` on, only while ``on`` is active and ``off`` is not."""
