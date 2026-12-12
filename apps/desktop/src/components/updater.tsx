@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import pkg from '../../package.json';
 import {
+  breakingNotice,
   describeCliSource,
   describeLoaderInstall,
   getChannelPhases,
@@ -908,7 +909,15 @@ export function UpdaterSettings() {
     setLoaderError(null);
     setLoaderProgress(null);
     try {
-      const r = await trackLoaderUpdate({ onProgress: setLoaderProgress });
+      const r = await trackLoaderUpdate({
+        onProgress: setLoaderProgress,
+        confirmBreaking: (items) =>
+          dialog.confirm({
+            title: t('Install this loader update?'),
+            body: breakingNotice(items),
+            confirmLabel: t('Install'),
+          }),
+      });
       noteLoaderResult(r);
       setLoader(r);
       void appendLauncherLog('info', '[Updater] loader channel check', {
@@ -945,7 +954,7 @@ export function UpdaterSettings() {
       setLoaderBusy(false);
       setLoaderProgress(null);
     }
-  }, [t, toast]);
+  }, [dialog, t, toast]);
 
   /** Close the game (if it is up) and launch it again, so a freshly planted
    *  loader is actually the one in the process. */
@@ -1168,7 +1177,14 @@ export function UpdaterSettings() {
           {loaderError}
         </p>
       ) : loader ? (
-        <p className="font-data text-xs text-ash">{loaderSummary(loader)}</p>
+        <>
+          <p className="font-data text-xs text-ash">{loaderSummary(loader)}</p>
+          {loader.status === 'update_available' && loader.breaking?.length ? (
+            <p className="font-data text-xs text-crimson whitespace-pre-line">
+              {breakingNotice(loader.breaking)}
+            </p>
+          ) : null}
+        </>
       ) : null}
 
       {status.state === 'ready' && status.update?.body ? (

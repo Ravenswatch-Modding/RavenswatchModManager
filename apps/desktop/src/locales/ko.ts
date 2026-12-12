@@ -794,6 +794,8 @@ export const ko: Record<string, string> = {
   'Uninstall this mod': '이 모드 제거',
   'Uninstall {name}': '{name} 제거',
   'Unsaved config changes. Discard them?': '저장하지 않은 구성 변경이 있어요. 버릴까요?',
+  'Breaking changes for mods in this update:': '이 업데이트에서 모드에 영향을 주는 호환성 변경:',
+  'Install this loader update?': '이 로더 업데이트를 설치할까요?',
   'Up to date with the loader channel.': '로더 채널과 같은 최신 상태예요.',
   Update: '업데이트',
   'Update all': '모두 업데이트',

@@ -809,6 +809,8 @@ export const es: Record<string, string> = {
   'Uninstall this mod': 'Desinstalar este mod',
   'Uninstall {name}': 'Desinstalar {name}',
   'Unsaved config changes. Discard them?': 'Cambios de configuración sin guardar. ¿Descartarlos?',
+  'Breaking changes for mods in this update:': 'Cambios incompatibles para los mods en esta actualización:',
+  'Install this loader update?': '¿Instalar esta actualización del cargador?',
   'Up to date with the loader channel.': 'Al día con el canal del loader.',
   Update: 'Actualizar',
   'Update all': 'Actualizar todo',
