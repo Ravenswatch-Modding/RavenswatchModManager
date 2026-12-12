@@ -1231,6 +1231,9 @@ function F._dmg_observe_stats(hero, target, pd)
     if applied == false then
         row.discarded = (row.discarded or 0) + 1
         row.discarded_amount = (row.discarded_amount or 0) + amount
+        -- Subscribers see it (kind "discarded"), so a recording can tell a hit
+        -- the engine threw away from one that never came.
+        F._dmg_publish(row, amount, target, "hero-stats", "discarded")
         return
     end
     local killed = F._dmg_killed(valobj)

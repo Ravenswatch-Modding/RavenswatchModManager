@@ -9783,6 +9783,11 @@ do
     check(last and last.killed == true, "a subscriber sees the killing hit as killed")
     deal(7.0, true, false)
     check(last and last.killed == false, "and any other hit as not killed")
+    local dealt = Rq.damage.board()[1].dealt
+    deal(9.0, false, false)
+    check(last and last.kind == "discarded" and last.amount == 9.0
+          and Rq.damage.board()[1].dealt == dealt,
+          "a subscriber sees a discarded hit as kind 'discarded'; the board does not count it")
 
     Rq.damage.disable(); Rq.damage.reset()
     rsmm.log = saved_log
@@ -12534,6 +12539,62 @@ do
     R.trace.stop()
     check(R.trace.watching() == 0 and #R.trace.events() == 2, "stop keeps what was recorded")
     I.trace_watch, I.trace_take, I.trace_clear, R.entity._hero_parts = saved[1], saved[2], saved[3], saved[4]
+end
+
+-- R.observe: one session records the hero's parts, the enemy it hits (and that
+-- enemy's hit-reaction parts), the hit, and a decoded ADD_MODIFIER, then writes
+-- them all through I.observe_append.
+do
+    check(type(R.observe) == "table", "R.observe is loaded")
+    local HERO_E, FOE = 0x5000, 0x9000
+    local saved = { I.trace_watch, I.trace_take, I.trace_clear, I.trace_unwatch, I.observe_append,
+                    R.entity._hero_entity, R.entity._parts, R.rtti.name, R.damage }
+    local watched, queue, written = {}, {}, {}
+    I.trace_watch = function(p) watched[p] = true; return true end
+    I.trace_unwatch = function(p) watched[p] = nil end
+    I.trace_take = function() local q = queue; queue = {}; return q, 0 end
+    I.trace_clear = function() watched = {} end
+    I.observe_append = function(name, batch)
+        for _, r in ipairs(batch) do written[#written + 1] = r end
+        return name:find("^[%w._-]+$") ~= nil
+    end
+    R.entity._hero_entity = function() return HERO_E end
+    R.entity._parts = function(ent)
+        if ent == HERO_E then return { { ptr = 0x10, name = "State Power Ability" } } end
+        if ent == FOE then return { { ptr = 0x90, name = "Stun State" }, { ptr = 0x91, name = "Mesh" } } end
+    end
+    R.rtti.name = function(p) return (p == HERO_E or p == FOE) and "oCEntity" or "other" end
+    local hit_cb
+    R.damage = { on = function(cb) hit_cb = cb end, enable = function() end }
+
+    local name = R.observe.start({ name = "spec_session" })
+    check(name == "spec_session" and R.observe.start() == "spec_session", "start names the session; a second start keeps it")
+    check(watched[0x10], "the hero's parts are traced")
+    hit_cb({ kind = "dealt", amount = 50, target = FOE, damage_kind = "power", is_local = true })
+    check(watched[0x90] and not watched[0x91], "the enemy hit gets its hit-reaction parts traced, not every part")
+    fire("gameplay:ADD_MODIFIER", { dispatcher = string.format("0x%x", FOE + 0x40), u54 = 390057388,
+                                    u58 = 7, u80 = 0x40a00000, u84 = 0x3f800000, u90 = HERO_E })
+    queue = { { ptr = 0x90, on = true, ms = 123456 } }
+    R.trace._poll()
+    local recs = R.observe.take()
+    local by = {}
+    for _, r in ipairs(recs) do by[r.type] = by[r.type] or r end
+    check(by.header and by.header.hero_entity == "0x5000", "the header names the hero entity")
+    check(by.enemy and by.enemy.label == "enemy 1" and by.enemy.parts == 1, "the first hit target is enemy 1")
+    check(by.hit and by.hit.target == "enemy 1" and by.hit.damage == "power" and by.hit.amount == 50, "a hit names its target and type")
+    local ev = by.event
+    check(ev and ev.name == "ADD_MODIFIER" and ev.entity == "enemy 1" and ev.key == "0x173fcdac",
+          "ADD_MODIFIER is tied to the enemy through its dispatcher, with its key")
+    check(ev and about(ev.duration, 5) and about(ev.stack, 1) and ev.from == "hero", "duration, stack and source are decoded")
+    check(by.epart and by.epart.name == "Stun State" and by.epart.entity == "enemy 1" and by.epart.ms == 123456,
+          "an enemy part change is named and owned, with its raw stamp")
+    check(by.epart and by.epart.t <= R.observe.take()[#R.observe.take()].t + 1e-6,
+          "its time is moved onto the recorder's clock")
+    check(R.observe.stop() == "spec_session" and R.observe.status() == nil, "stop ends the session")
+    check(written[1].type == "header" and written[#written].text == "session ended", "everything reached the file, in order")
+    check(#R.observe.take() == 0, "nothing is kept after stop")
+    I.trace_watch, I.trace_take, I.trace_clear, I.trace_unwatch, I.observe_append = saved[1], saved[2], saved[3], saved[4], saved[5]
+    R.entity._hero_entity, R.entity._parts, R.rtti.name, R.damage = saved[6], saved[7], saved[8], saved[9]
 end
 
 -- R.agent: the request loop behind `rsmm agent`. Only allowlisted R.* calls

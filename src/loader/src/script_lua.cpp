@@ -1070,6 +1070,51 @@ int lua_agent_put(lua_State* L) {
     return 1;
 }
 
+// -- Observer log (R.observe, `rsmm observe`) --------------------------------
+// rsmm._internal.observe_append(name, { line, ... }) -> bool
+//   Appends each table as one JSON line to <game>/rsmm/observe/<name>.jsonl
+//   and flushes, so a session survives a crash of the game up to its last
+//   batch. `name` is limited to [A-Za-z0-9._-] so it cannot leave the folder.
+std::mutex g_observe_mu;
+
+int lua_observe_append(lua_State* L) {
+    const char* name = luaL_checkstring(L, 1);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    std::string safe(name);
+    if (safe.empty() || safe.size() > 96 || safe.find("..") != std::string::npos
+        || safe.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+                                  "0123456789._-") != std::string::npos) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    std::string out;
+    const lua_Integer n = luaL_len(L, 2);
+    for (lua_Integer i = 1; i <= n; ++i) {
+        lua_rawgeti(L, 2, i);
+        nlohmann::json j;
+        if (lua_istable(L, -1) && lua_to_json(L, -1, j))
+            out += j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
+        lua_pop(L, 1);
+    }
+    std::lock_guard<std::mutex> lk(g_observe_mu);
+    const auto dir = Loader::get().game_dir() / "rsmm" / "observe";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    std::ofstream f(dir / (safe + ".jsonl"), std::ios::binary | std::ios::app);
+    if (f) {
+        f << out;
+        f.flush();
+    }
+    lua_pushboolean(L, f ? 1 : 0);
+    return 1;
+}
+
+// rsmm._internal.flag(name) -> bool   whether a loader flag is on (read-only)
+int lua_flag(lua_State* L) {
+    lua_pushboolean(L, flag_enabled(luaL_checkstring(L, 1)) ? 1 : 0);
+    return 1;
+}
+
 // rsmm._internal.api_expose(name, version, table) -> bool
 //   Stashes `table` in this state's registry under `__rsmm_api[name]` and
 //   records name -> (mod, version) in the process-wide map.
@@ -2143,6 +2188,22 @@ int lua_trace_watch(lua_State* L) {
     return 2;
 }
 
+// rsmm._internal.trace_pulses() -> true: this loader queues a part the
+//   ACTIVATE runner ran but which ended inside the same call (an event, an
+//   Fx, a sound) as on + off. Older loaders lost those; R.observe records
+//   which kind of loader made a session so a report knows what absence means.
+int lua_trace_pulses(lua_State* L) {
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+// rsmm._internal.trace_unwatch(ptr)  stop watching one part: its entity died,
+//   and a part allocated at the same address must not report under its name
+int lua_trace_unwatch(lua_State* L) {
+    ui_trace_unwatch(static_cast<std::uintptr_t>(luaL_checkinteger(L, 1)));
+    return 0;
+}
+
 // rsmm._internal.trace_clear()  stop tracing; forget watches and queued changes
 int lua_trace_clear(lua_State*) {
     ui_trace_clear();
@@ -2908,9 +2969,13 @@ void register_api(lua_State* L, bool raw_allowed) {
         { "ui_state_arm",            lua_ui_state_arm },
         { "trace_watch",             lua_trace_watch },
         { "trace_clear",             lua_trace_clear },
+        { "trace_unwatch",           lua_trace_unwatch },
+        { "trace_pulses",            lua_trace_pulses },
         { "trace_take",              lua_trace_take },
         { "agent_take",              lua_agent_take },
         { "agent_put",               lua_agent_put },
+        { "observe_append",          lua_observe_append },
+        { "flag",                    lua_flag },
         { "ui_state_count",          lua_ui_state_count },
         { "ui_state_open",           lua_ui_state_open },
         { "ui_state_book",           lua_ui_state_book },

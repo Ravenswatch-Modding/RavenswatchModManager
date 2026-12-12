@@ -2588,7 +2588,7 @@ def clear_runtime_mods(game_dir: Path, dry_run: bool = False) -> int:
 
 
 # `<game>/rsmm/` children that survive `restore --all` (see clear_loader_artifacts).
-_KEEP_ON_RESTORE = ("logs", "cache")
+_KEEP_ON_RESTORE = ("logs", "cache", "observe")   # observe: R.observe sessions (rsmm observe)
 
 
 def clear_loader_artifacts(game_dir: Path, dry_run: bool = False) -> int:

@@ -125,6 +125,7 @@ Launch Ravenswatch from the CLI.
 ```sh
 ./rsmm run
 ./rsmm run --game-dir /custom/path
+./rsmm run --observe               # also record the run (sets RSMM_OBSERVE; see `rsmm observe`)
 ```
 
 ### `rsmm watch`
@@ -178,6 +179,28 @@ a person playing it. See [Driving a run from the command line](/reference/mod-au
 ./rsmm agent call calls                # the calls it accepts
 ./rsmm agent off
 ```
+
+### `rsmm observe`
+
+Record a hero while a person plays it, then check each button against what its
+mod built. See [Recording a session while you play](/reference/mod-authoring/#recording-a-session-while-you-play).
+
+```sh
+./rsmm observe on                      # the RSMM_OBSERVE loader flag: record every run
+./rsmm observe list                    # sessions in <game>/rsmm/observe/, newest first
+./rsmm observe report [session] [--mod <id>] [--json]
+./rsmm observe compare <before> <after>
+./rsmm observe start | stop            # one session now, through `rsmm agent`
+./rsmm observe off
+```
+
+`rsmm run --observe` and `rsmm playtest --observe` switch recording on as they
+start the game. The report checks each button's hits, damage, stuns and
+statuses, and also its looks: every effect, sound, indicator and spawner the
+button reaches must start when it is pressed. A look that started but did not
+show in game points at its asset, not its wiring. Shots are matched to the
+button that fired them, even when their damage carries another button's type.
+A session that recorded no play is marked `(empty)` and skipped by default.
 
 ### `rsmm overlay`
 

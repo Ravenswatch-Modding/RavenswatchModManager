@@ -394,6 +394,56 @@ send it. A call that refuses with `nil, reason` answers
 `rsmm agent on` again after them. Each trace change is also written to the
 loader log as `[rsmm-trace] <seconds> on|off <part>`.
 
+#### Recording a session while you play
+
+`rsmm observe` checks a hero by watching a person play it. It presses nothing.
+Turn it on once with `rsmm observe on`, or start the game with
+`rsmm run --observe` (`rsmm playtest --observe` does the same). From the next game start, every run is
+recorded to `<game>/rsmm/observe/<session>.jsonl`. The agent channel isn't
+needed. A recording holds:
+
+- the hero's parts switching on and off;
+- the states and hit reactions of every enemy the hero hits;
+- each damage hit, with its type and target;
+- each `ADD_MODIFIER`, with its key, duration and source;
+- stat and value part changes.
+
+All of it is on one clock. The file is written twice a second, so a crash loses
+at most the last half second, and `rsmm restore` keeps the folder.
+
+```sh
+rsmm observe on                    # record every run from the next game start
+rsmm observe list                  # sessions, newest first
+rsmm observe report                # check the newest session's buttons
+rsmm observe compare <before> <after>
+rsmm observe off
+```
+
+`report` compares each press with what the hero's mod built. It says PASS or
+FAIL for each step, with the evidence: the button's state switched on, each hit
+fired, each hit landed on a character, and damage of that type was dealt. Built
+stuns and staggers must switch on an enemy's Stun or Stagger part. Built
+statuses must reach an enemy as an `ADD_MODIFIER`, with damage after the press
+for a damage over time. A buff's state must stay on as long as its timer says,
+its modifier must reach the hero, and the report lists the stats that moved.
+Each effect, sound, indicator and spawner the button reaches must start when it
+is pressed. A look that started but didn't show or play in game is a problem
+with its asset, not its wiring. A shot is credited to the button that fired it,
+even when its damage carries the basic attack's type. Sessions from a loader
+older than this check show its looks as `-`: that loader didn't record parts
+that switch on and off within one frame.
+The first FAIL in a button's list is the step that broke. The report also lists
+the loader log's warnings and errors from the session.
+
+`report` saves `<session>.report.json` beside the session. That file records
+what was checked, and the hash of the hero file it was checked against, so a
+later report reads the same build. Pass `--repin` to read the mod again. To
+check a fix, play the same presses before and after it, then run `compare`:
+`++` marks a check that now passes, and `--` one that stopped passing.
+
+An agent can record without the flag. Run `rsmm agent on`, then
+`rsmm observe start` and `rsmm observe stop`.
+
 #### A scripted playtest
 
 `rsmm playtest <mod> --script checks.toml` turns these calls into a verdict.
