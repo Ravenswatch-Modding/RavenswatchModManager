@@ -560,7 +560,8 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
              next_ability: str | None = None, on: str | None = None,
              state_name: str | None = None,
              requires: str | None = None,
-             near: dict | None = None) -> tuple[bytes, AddedStat]:
+             near: dict | None = None,
+             health: dict | None = None) -> tuple[bytes, AddedStat]:
     """Return ``raw`` (the hero entity holding ``talent``) with the stat bonus added.
 
     Every part is written (``talent_writer``); nothing is read from another
@@ -604,6 +605,12 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     by a tester the owned state runs; the tester holds a new state on while the
     count passes, and the bonus reads it as ``during`` reads an ability's.
 
+    ``health`` (``{below = R}`` or ``{above = R}``, R a fraction of max
+    health) makes the bonus apply only while the hero's health is at or below
+    R (and above 0), or above R: Character_Common's "Below Half Life First
+    Time Tester" tests, read off Hit Points' ratio, in a tester the owned
+    state runs that holds a new state on, as ``near`` does.
+
     ``requires`` (a state's name: a quest's complete state) is a state the
     bonus also waits for. Most stats apply through parts the owned state
     holds, which the caller moves to that state. More bleed damage, Bleed
@@ -621,9 +628,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     trait_charge = False
     points_on_card = False          # a points stat: stored /100, its card shown x100
     if invulnerable:
-        if not (during or after or on or near):
+        if not (during or after or on or near or health):
             raise AddStatError(f"always {held.lower()} is not offered (it would make the hero "
-                               "untouchable); give 'during', 'after', 'on' or 'near'")
+                               "untouchable); give 'during', 'after', 'on', 'near' or 'health'")
         key = None
         # The card's number is how long it lasts.
         amounts = {t: float(seconds) if (after or on) and isinstance(seconds, int | float)
@@ -710,16 +717,20 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
            else "Crit To Damage" if crit_to_damage else f"{key:08x}")
     cond_state = None
     hook = None
-    if sum(bool(x) for x in (during, after, on, near)) > 1:
-        raise AddStatError("give one of 'during', 'after', 'on' or 'near', not several")
-    if requires is not None and (during or after or on or near):
-        raise AddStatError("'requires' does not combine with 'during', 'after', 'on' or 'near'")
+    if sum(bool(x) for x in (during, after, on, near, health)) > 1:
+        raise AddStatError("give one of 'during', 'after', 'on', 'near' or 'health', not several")
+    if requires is not None and (during or after or on or near or health):
+        raise AddStatError("'requires' does not combine with 'during', 'after', 'on', 'near' "
+                           "or 'health'")
     if during:
         cond_state = ability_state(graph, during)
         tag += f" During {during.upper()}"
     if near is not None:
         enemies, radius = parse_near(near)
         tag += f" Near {enemies} In {radius:g}m"
+    if health is not None:
+        side, ratio = parse_health(health)
+        tag += f" Health {side.title()} {ratio:g}"
     starter = "after" if after else "on" if on else None
     if starter and (not isinstance(seconds, int | float) or isinstance(seconds, bool)
                     or seconds <= 0):
@@ -808,6 +819,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
         elif near is not None:
             cond_state = _near_state(w, owned=state.name, enemies=enemies, radius=radius,
                                      tag=f"Skill {talent} Added {tag}")
+        elif health is not None:
+            cond_state = _health_state(w, owned=state.name, side=side, ratio=ratio,
+                                       tag=f"Skill {talent} Added {tag}")
         if requires is not None and (more_bleed or bleed_dur or crit_to_damage):
             cond_state = TW.link_to(ef, requires)
         if cond_state is not None and not invulnerable and not more_bleed and not bleed_dur:
@@ -986,6 +1000,63 @@ def _near_state(w: TW.TalentWriter, *, owned: str, enemies: int, radius: float,
         "on_true": TW._NONE, "ref_2": TW._NONE, "on_false": TW._NONE, "ref_4": TW._NONE,
         "test": combiner, "ref_6": held_link, "ref_7": TW._NONE}, flags=0x1)
     w.ef.add_ref(owned, "while_active", det_name)
+    w.ef.add_ref(owned, "while_active", tester)
+    return held_link
+
+
+HEALTH_KEYS = frozenset({"below", "above"})
+
+
+def parse_health(health) -> tuple[str, float]:
+    """``health = {below = R}`` or ``{above = R}`` checked: ``(side, R)``."""
+    if not isinstance(health, dict) or len(health) != 1 or set(health) - HEALTH_KEYS:
+        raise AddStatError("health is { below = <fraction> } or { above = <fraction> }")
+    (side, r), = health.items()
+    if not isinstance(r, int | float) or isinstance(r, bool) or not 0 < r < 1:
+        raise AddStatError(f"health.{side} is a fraction of max health between 0 and 1, "
+                           f"got {r!r}")
+    return side, float(r)
+
+
+#: Hit Points' health ratio (0..1), as Character_Common's "Below Half Life
+#: First Time Tester" reads it.
+_HP_RATIO = 0x0FDFE0E1
+#: A float test's operators, as that tester uses them: ``>`` and ``<=``.
+_F_GREATER, _F_AT_MOST = 2, 5
+
+
+def _common_part(name: str, kind: str) -> P.Link:
+    """A reference to Character_Common's part ``name``, labelled ``[kind]``."""
+    state = _common_state(name)
+    return P.Link(state.guid, state.path.replace("[State]", f"[{kind}]", 1))
+
+
+def _health_state(w: TW.TalentWriter, *, owned: str, side: str, ratio: float,
+                  tag: str) -> P.Link:
+    """A state held on while the hero's health ratio is at most ``ratio`` (and
+    above 0) for ``side`` "below", above it for "above", while the talent is
+    owned: Character_Common's "Below Half Life First Time Tester" tests in a
+    tester the owned state runs."""
+    held, tester = f"State {tag}", f"{tag} Tester"
+    hp = _common_part("Hit Points", "Hit Point")
+
+    def test(op: int, value: float) -> int:
+        a = w.obj(P.VALUE_PICKER, b"\x01\x00" + P.link_bytes(hp, w.ci)
+                  + struct.pack("<I", _HP_RATIO)
+                  + w.obj(P.UNION, struct.pack("<II", P.F32, 0) + bytes(4)))
+        b = w.obj(P.VALUE_PICKER, b"\x00" + w.obj(
+            P.UNION, struct.pack("<II", P.F32, 0) + struct.pack("<f", value)))
+        return w.sub("oCEntityCpntFloatTestSettings", a + b + struct.pack("<I", op))
+
+    tests = ([test(_F_GREATER, 0.0), test(_F_AT_MOST, ratio)] if side == "below"
+             else [test(_F_GREATER, ratio)])
+    held_link = w.state(held, flags=TW.PERSISTENT)
+    combiner = w.obj("oCCombinerCpntTestSettings",
+                     b"\x00\x01" + struct.pack("<I", len(tests))
+                     + b"".join(struct.pack("<I", t) for t in tests))
+    w._add(TW._TESTER, tester, {
+        "on_true": TW._NONE, "ref_2": TW._NONE, "on_false": TW._NONE, "ref_4": TW._NONE,
+        "test": combiner, "ref_6": held_link, "ref_7": TW._NONE}, flags=0x1)
     w.ef.add_ref(owned, "while_active", tester)
     return held_link
 
