@@ -1433,6 +1433,9 @@ def test_a_scratch_heros_quest_and_proc_talents(tmp_path):
                      "add_stats": [{"stat": "Max health", "values": 0.1}]}}},
                 {"name": "Power Echo",
                  "proc": {"on": "hit", "by": "power", "cooldown": 3, "chance": 0.4,
+                          "hits": [{"at": 0.1, "radius": 2}]}},
+                {"name": "Third Blow",
+                 "proc": {"on": "hit", "by": "power", "every": 3,
                           "hits": [{"at": 0.1, "radius": 2}]}}]}}),
         tmp_path / "assets")
     main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
@@ -1471,6 +1474,14 @@ def test_a_scratch_heros_quest_and_proc_talents(tmp_path):
     # the proc's own hits count as no ability's, so they don't fire it again
     own_hit = field("Power Echo Proc Hit 1 Damage", "ref_32").rsplit("\\", 1)[-1]
     assert "Event On Power Echo Proc Hit" not in field(own_hit, "activates")
+    # every = 3: the power's hits count on a wrapping counter the talent holds,
+    # which fires the proc each third time
+    assert "Skill Third Blow Proc Every Tester" in field("Event On Third Blow Proc Hit",
+                                                         "activates")
+    every = "Skill Third Blow Proc Every Counter"
+    assert field(every, "value_5").startswith("int 3") and field(every, "mode") == "0"
+    assert every in field("Skill Third Blow", "while_active")
+    assert "Skill Third Blow Proc" in field("Event Skill Third Blow Proc Every", "activates")
 
 
 @needs_corpus

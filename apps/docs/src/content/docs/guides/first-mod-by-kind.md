@@ -1961,7 +1961,12 @@ quest = { count = "kill", by = ["power", "bleed"], times = 12, reward = { add_st
 A talent's `proc` lands hits each time the hero's hits land or kill, while
 the talent is owned. `cooldown` makes it fire at most once every that many
 seconds. `chance` (above 0, up to 1: `0.25` is 25%) makes each hit or kill
-roll first; a failed roll fires nothing and does not start the cooldown. Its
+roll first; a failed roll fires nothing and does not start the cooldown.
+`every` (a count from 1 to 99) makes it fire only on every that-many-th hit or
+kill: `every = 3` fires on the 3rd, 6th, 9th... It counts on a copy of Piper's
+Ghost Notes counter and its test for a full count, so the count starts again
+after each one that fires. With
+`chance` too, the count comes first and the roll after it. Its
 own hits count as no ability's damage, so they never fire a proc or count
 toward a quest.
 
@@ -1985,6 +1990,7 @@ proc = { on = "hit", by = "attack", cooldown = 3, chance = 0.25, hits = [ { at =
 Played 2026-12-12 (#678): a quest of 5 kills completed and paid its reward,
 and a proc with `cooldown = 3` fired 11 times on 56 hits, never under 3 s
 apart, and not before the talent was picked. `chance` is unproven in game.
+`every = 3` fired on exactly every 3rd of 39 hits (13 blasts).
 
 Its pictures are its own when you give a PNG from the mod; anything left out
 shows the rig's. A value with `\` still names a picture the game ships.
