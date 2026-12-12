@@ -2526,9 +2526,11 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                               own=own_projectiles, folder=_SCRATCH_FOLDER)
             res = AE.apply({scope: main}, steps, main=scope, seed=f"{mod_id}:{hid}:kit",
                            read=shipped, aliases=kit_aliases)
+            # the kit's own spawners too (a `hit` step's Kintaro AOE)
+            main = HK.lent_reads(res.files[scope], scope, hid=hid, folder=_SCRATCH_FOLDER,
+                                 copies=kit_copies, read=read, seed=f"{mod_id}:{hid}")
         except (HK.KitError, AE.AbilityEditError) as e:
             raise ContentError(f"hero {hid}: {e}") from e
-        main = res.files[scope]
         kit_resources = set(res.resources)
         for w in res.warnings:
             print(f"warning: hero {hid}: {w}", file=sys.stderr)
