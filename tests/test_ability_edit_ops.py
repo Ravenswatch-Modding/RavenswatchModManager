@@ -391,6 +391,30 @@ def test_sound_volume_sets_the_decoded_volume_field():
 
 
 @needs_corpus
+def test_curve_rewrites_a_value_anims_keys_and_length():
+    """A copied value anim takes new keys (straight lines: handles a third of
+    the way to each neighbour) and length; the parts after its curve still
+    read, and a part that animates no number is refused."""
+    from rsmm.engine import entity_fields as EF
+    out = _apply([{"clone": {"Level Up Render Setting Intensity Value Anim": "Pulse"},
+                   "from": "Heroes/Hero_Common/Hero_Common"},
+                  {"curve": "Pulse", "keys": [[0, 1], [0.5, 2], [1, 1]], "seconds": 0.8}])
+    c = next(c for c in EG.parse(out, "Hero_Red").components if c.name == "Pulse")
+    f = {x.name: x.text for x in EF.fields(c)}
+    raw = bytes.fromhex(f["bytes_1"].replace(" ", ""))
+    assert struct.unpack_from("<II", raw, 8) == (2, 3) and len(raw) == 16 + 3 * 29 + 14
+    assert struct.unpack_from("<6f", raw, 16 + 29) == pytest.approx(
+        (0.5, 2, 0.5 - 0.5 / 3, 2 - 1 / 3, 0.5 + 0.5 / 3, 2 - 1 / 3))
+    assert f["value_4"] == "f32 0.8" and f["value_7"] == "f32 1"
+    with pytest.raises(AE.AbilityEditError, match="not a value anim"):
+        _apply([{"curve": "Dash Ability Anim", "keys": [[0, 0], [1, 1]]}])
+    with pytest.raises(AE.AbilityEditError, match="rise"):
+        _apply([{"clone": {"Level Up Render Setting Intensity Value Anim": "Pulse"},
+                 "from": "Heroes/Hero_Common/Hero_Common"},
+                {"curve": "Pulse", "keys": [[0.5, 0], [0.2, 1]]}])
+
+
+@needs_corpus
 def test_animatic_clip_swaps_the_clip_path():
     clip = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
     out = _apply([{"animatic_clip": "Dash Ability Anim", "value": clip}])
