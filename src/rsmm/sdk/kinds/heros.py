@@ -230,6 +230,44 @@ _TEXTURE_FIELDS = {"albedo": "ALB", "mra": "MRA", "normal": "NRM"}
 _NEUTRAL_MAPS = {"_MRA.TGA": ("samples", "Dielectric_Rough.tga"),
                  "_NRM.TGA": ("samples", "Textures\\NoNormal.png"),
                  "_EMI.TGA": ("FX", "Textures\\Shapes\\Square_Black.png")}
+def _append_bank(out_dir: Path, game: Path, bank: str, pairs: dict[str, str],
+                 put) -> dict[str, int]:
+    """Append ``pairs`` to text bank ``bank`` and write it; the rows they take.
+
+    The bank is the game's own plus every key this mod's build appended to it
+    so far, in the same order, so the earlier keys keep their rows. Started
+    from the game's own every time, a mod's second hero wrote the bank over
+    the first's, and the first hero's name and texts were gone (2026-12-12)."""
+    from ...engine import text_patches as TP
+    install = _install_bank(game, bank)
+    dec = f"Text/{bank}.LocalText.gen"
+    done = out_dir / Path(*dec.split("/"))
+    so_far: dict[str, str] = {}
+    if done.is_file():
+        n = len(TP.parse_text_file(TP._pristine(install)).entries)
+        keys = TP.parse_text_file(done).entries[n:]
+        en = out_dir / Path(*(dec + ".LangEN").split("/"))
+        vals = TP.parse_text_file(en).entries[n:] if en.is_file() else [""] * len(keys)
+        so_far = dict(zip(keys, vals, strict=True))
+    pairs = {**so_far, **pairs}
+    for tok, blob in TP.append_bank_keys(install, pairs).items():
+        put(dec if tok == "__base__" else dec + tok, blob)
+    return TP.appended_rows(install, pairs)
+
+
+def _app_so_far(out_dir: Path, pristine: str) -> str:
+    """The ApplicationSettings.ot this mod's build has written so far, else the
+    game's own. Each hero adds its alias to it: started from the game's own
+    every time, a mod's second hero wrote the file over the first's, and the
+    first lost its alias (its select-screen model, which inherits the hero
+    through it, came up empty)."""
+    from ...engine import hero_cook as H
+    done = out_dir / Path(*H.APP_SETTINGS_DECODED.split("/"))
+    if done.is_file():
+        return done.read_bytes().decode("utf-8", errors="surrogateescape")
+    return pristine
+
+
 #: Shipped alias names (ApplicationSettings.ot) that are not heroes: a hero of
 #: that name would still collide with the alias. (Kintaro was one until he
 #: shipped in Update 6; the shipped-hero check covers him now.)
@@ -884,7 +922,8 @@ def _emit_custom(mod_id: str, defn: ContentDef, out_dir: Path, base: str,
             blob = HK.build_copy(c, family[H.entity_rel(mref)], mref)
             put(H.entity_rel(c.ref), PC.restamp_entity_guids(blob, H.entity_rel(c.ref)))
         put(H.APP_SETTINGS_DECODED, H.add_alias(
-            app, H.Alias(guid, f"Hero_{hid}", R.entity_ref(b.alias.stream))).encode(
+            _app_so_far(out_dir, app),
+            H.Alias(guid, f"Hero_{hid}", R.entity_ref(b.alias.stream))).encode(
                 "utf-8", errors="surrogateescape"))
 
     # Outfits: more skins of this hero, each the Default skin wearing its own
@@ -925,11 +964,7 @@ def _emit_custom(mod_id: str, defn: ContentDef, out_dir: Path, base: str,
     # re-pointed at its row once everything is written (repoint_text_rows).
     text_rows: dict[str, dict[str, int]] = {}
     if pairs:
-        text_rows[b.text_bank] = TP.appended_rows(_install_bank(game, b.text_bank), pairs)
-        banks = TP.append_bank_keys(_install_bank(game, b.text_bank), pairs)
-        dec = f"Text/{b.text_bank}.LocalText.gen"
-        for tok, blob in banks.items():
-            put(dec if tok == "__base__" else dec + tok, blob)
+        text_rows[b.text_bank] = _append_bank(out_dir, game, b.text_bank, pairs, put)
 
     # The book's story pages (memoirs): each page's title and text keys in the
     # base's memoirs bank, re-pointed at keys of the hero's own. A page the
@@ -967,11 +1002,7 @@ def _emit_custom(mod_id: str, defn: ContentDef, out_dir: Path, base: str,
         for t in (t for _s, _o, t in ES.list_strings(herodef)):
             if re.fullmatch(r"[^\\/]+/[^\\/]+_Memoir\{\}_Desc", t):
                 hswap[t] = f"{hid}/{hid}_Memoir{{}}_Desc"
-        text_rows[mem_bank] = TP.appended_rows(_install_bank(game, mem_bank), mem_pairs)
-        banks = TP.append_bank_keys(_install_bank(game, mem_bank), mem_pairs)
-        dec = f"Text/{mem_bank}.LocalText.gen"
-        for tok, blob in banks.items():
-            put(dec if tok == "__base__" else dec + tok, blob)
+        text_rows[mem_bank] = _append_bank(out_dir, game, mem_bank, mem_pairs, put)
     portrait_lines: list[str] = []
     if f.get("portrait"):
         png = _mod_source(out_dir, f["portrait"], hid, "portrait").read_bytes()
@@ -1043,12 +1074,8 @@ def _emit_custom(mod_id: str, defn: ContentDef, out_dir: Path, base: str,
                         f"PLACEHOLDER: {f.get('name') or hid}'s skin {n} is still "
                         f"to be designed.")
         if skins_bank_pairs:
-            text_rows[skins_bank] = TP.appended_rows(_install_bank(game, skins_bank),
-                                                     skins_bank_pairs)
-            banks = TP.append_bank_keys(_install_bank(game, skins_bank), skins_bank_pairs)
-            dec = f"Text/{skins_bank}.LocalText.gen"
-            for tok, blob in banks.items():
-                put(dec if tok == "__base__" else dec + tok, blob)
+            text_rows[skins_bank] = _append_bank(out_dir, game, skins_bank,
+                                                 skins_bank_pairs, put)
 
     def herodef_string(s: str) -> str:
         if s in hswap:
@@ -2884,11 +2911,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     herodef = HDF.build(record, rig_herodef)
 
     # Its text: appended to the bank; every reference re-pointed at its row.
-    bank_path = _install_bank(game, bank)
-    rows_of = TP.appended_rows(bank_path, pairs)
-    dec = f"Text/{bank}.LocalText.gen"
-    for tok, blob in TP.append_bank_keys(bank_path, pairs).items():
-        put(dec if tok == "__base__" else dec + tok, blob)
+    rows_of = _append_bank(out_dir, game, bank, pairs, put)
     for ref, blob in entities.items():
         # one contiguous run per component class, as every shipped entity
         # (entity_append.group_class_runs): built over many writes, the
@@ -2898,8 +2921,9 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     put(_rel(hid), TP.repoint_text_rows(herodef, bank, rows_of))
 
     # Its alias: what its skins inherit it through.
-    put(H.APP_SETTINGS_DECODED, H.add_alias(app, H.Alias(alias, scope, main_ref)).encode(
-        "utf-8", errors="surrogateescape"))
+    put(H.APP_SETTINGS_DECODED, H.add_alias(
+        _app_so_far(out_dir, app), H.Alias(alias, scope, main_ref)).encode(
+            "utf-8", errors="surrogateescape"))
 
     # Its preload lists: its own files, and the closure of every shipped asset
     # its files name (the rig's mesh and clips, the shared hero base, UI art),

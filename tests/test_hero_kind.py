@@ -8,6 +8,7 @@ contract — the same self-registration the enemy clone proved in game.
 from __future__ import annotations
 
 import re
+import struct
 from pathlib import Path
 
 import pytest
@@ -3318,3 +3319,35 @@ def test_a_projectiles_gain_tells_its_hero_and_the_hero_pays_it(tmp_path):
             "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
             "projectiles": {"Bean": {"model": "art/bean.glb", "gain": {"Energy": 0}}}}}),
             mod / "assets")
+
+
+@needs_corpus
+@needs_install
+def test_every_frame_hero_of_a_mod_keeps_its_alias(tmp_path):
+    """Two frame heroes in one mod: the second hero's ApplicationSettings.ot
+    still carries the first one's alias. Each wrote the game's own file plus
+    its own alias, so the first lost its alias and its select-screen model,
+    which inherits the hero through it, came up empty (2026-12-12)."""
+    from rsmm.engine import hero_cook as H
+    out = tmp_path / "assets"
+    from rsmm.engine import text_patches as TP
+    for hid in ("One", "Two"):
+        heros.emit("m", ContentDef(kind="hero", id=hid, fields={
+            "name": f"Hero {hid}", "description": f"About {hid}", "frame": {
+                "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+                "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot"}}), out)
+    text = (out / H.APP_SETTINGS_DECODED).read_bytes().decode("utf-8", "surrogateescape")
+    names = {a.name for a in H.aliases(text)}
+    assert {"Hero_One", "Hero_Two"} <= names
+    # ... and both heroes' text is in the one bank, each herodef pointing at
+    # its own rows (the second hero's bank had dropped the first's keys)
+    bank = next(out.rglob("*.LocalText.gen"))
+    keys = TP.parse_text_file(bank).entries
+    values = TP.parse_text_file(bank.with_name(bank.name + ".LangEN")).entries
+    for hid in ("One", "Two"):
+        assert f"Hero {hid}" in values and f"About {hid}" in values
+        row = values.index(f"Hero {hid}")
+        herodef = next(out.rglob(f"{hid}.herodef.ot.DtHeroDefinition.gen")).read_bytes()
+        key = keys[row].encode()
+        at = herodef.find(struct.pack("<I", len(key)) + key)
+        assert at > 0 and struct.unpack_from("<I", herodef, at - 4)[0] == row
