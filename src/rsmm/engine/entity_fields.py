@@ -219,7 +219,7 @@ ALIASES: dict[str, dict[str, str]] = {
         "stopped_by_intangible": "value_38",
         "can_be_blocked": "value_39",
         "interrupts_interaction": "value_40",
-        "on_first_hit": "ref_41",       # the first landing per character only
+        "on_first_hit": "ref_41",       # once per use: the first one it lands on
         "pet_damage": "value_42",       # a kill counts as KilledByPet
         "on_blocked": "ref_43",
         "ignore_invincible": "value_44",

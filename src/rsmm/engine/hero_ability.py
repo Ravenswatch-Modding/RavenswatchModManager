@@ -175,6 +175,7 @@ class Hit:
     arc: float = 0.0          # degrees of a cone ahead of the hero; 0 = all round
     impact: str = ""          # .vfx.ot played ON each enemy hit (default IMPACT_FX)
     gain: dict = field(default_factory=dict)  # resource -> amount per enemy hit (#542)
+    outputs: tuple = ()       # HIT_OUTPUTS keys: each an "Event <pre> <Label>" to hook
 
 
 #: A range indicator: Kintaro's ultimate target ring (a ground decal, the
@@ -611,6 +612,8 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
         if hit.arc:
             _cone(ef, pre, group, seed=f"{seed}:hit{i}:cone", degrees=hit.arc)
         _impact(ef, pre, group, seed=f"{seed}:hit{i}:impact", vfx=hit.impact or IMPACT_FX)
+        for out in hit.outputs:
+            _output(ef, pre, out, seed=f"{seed}:hit{i}:{out}")
         if hit.gain:
             from . import hero_resource as HR
             for res, amount in sorted(hit.gain.items()):
@@ -637,7 +640,18 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
 
 _HIT_KEYS = {"at", "radius", "damage", "status", "status_duration", "status_amount",
              "status_damage", "bleed", "fx",
-             "shake", "sound", "arc", "impact", "gain", *HIT_FIELDS, *HIT_PUSH}
+             "shake", "sound", "arc", "impact", "gain", "outputs", *HIT_FIELDS, *HIT_PUSH}
+#: What a hit sends on (#679): each a damage record field the engine runs as
+#: the hit lands, linked to a one-frame event of the hit's own,
+#: "Event <pre> <Label>", which `frame.hooks` (`when`) hangs steps on. The
+#: impact itself ("Event <pre> Character Impact", ref_32) is always built.
+HIT_OUTPUTS = {"kill": ("ref_33", "Kill"),               # a character it killed
+               "kill_or_destroy": ("ref_14", "Kill Or Destroy"),  # props too
+               "damage_dealt": ("ref_13", "Damage Dealt"),        # dealt more than 0
+               "first_hit": ("ref_41", "First Hit"),     # once per use, however many it hits
+               "blocked": ("ref_43", "Blocked"),
+               "no_effect": ("ref_29", "No Effect"),     # invincible / intangible target
+               "non_character": ("ref_34", "Non Character Impact")}
 #: What every hit plays on each enemy it hits: 53 of 62 shipped ability damage
 #: records link ``ref_32`` to an "Event On ... Character Impact" (an Fx on the
 #: enemy + a light camera shake + a sound); a hit copied from the explosion
@@ -647,6 +661,7 @@ _HIT_KEYS = {"at", "radius", "damage", "status", "status_duration", "status_amou
 IMPACT_DONOR = ("Event On Basic Ability Character Impact", "Basic Ability Fx Character Impact",
                 "Basic Ability Damage", "Basic Ability FMod Event Character Impact")
 IMPACT_FX = "Settings\\FX\\Common_FX\\Basic_Impact_01.vfx.ot"
+_IMPACT_SHAKE = "Camera Shake Vertical Short Light"   # on the donor impact event
 _DONOR_IMPACT_FX = "Settings\\Heroes\\Hero_Geppetto_FX\\Geppetto_Impact_01.vfx.ot"
 #: A hit with an ``arc`` reaches only a cone ahead of the hero: the shape of
 #: Geppetto's basic attack (his traverser's InCone sub-object, which owns
@@ -863,6 +878,12 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
             raise AbilityError(f"{what}: hits[{n}].gain = {gain!r}: {{ <resource> = <amount "
                                "per enemy hit, above 0> }")
         extra["gain"] = {str(k): float(v) for k, v in gain.items()}
+        outs = h.get("outputs") or []
+        if not isinstance(outs, list) or not all(o in HIT_OUTPUTS for o in outs) \
+                or len(set(outs)) != len(outs):
+            raise AbilityError(f"{what}: hits[{n}].outputs = {outs!r}: a list of "
+                               f"{', '.join(HIT_OUTPUTS)}")
+        extra["outputs"] = tuple(outs)
         out.append(Hit(float(h["at"]), float(h.get("radius", 3.0)),
                        float(h.get("damage", 100.0)), status=status,
                        status_duration=None if dur is None else float(dur),
@@ -1030,6 +1051,22 @@ def _impact(ef: EntityFile, pre: str, group: str, *, seed: str, vfx: str) -> Non
                          refs={donor.component(damage).guid: f"{pre} Damage"})
     set_fx(ef, f"{pre} Fx Character Impact", vfx, old=_DONOR_IMPACT_FX)
     ef.set_ref(f"{pre} Damage", "ref_32", f"Event {pre} Character Impact")
+
+
+def _output(ef: EntityFile, pre: str, out: str, *, seed: str) -> None:
+    """Hit ``pre`` runs "Event <pre> <Label>" when its HIT_OUTPUTS ``out``
+    happens: an empty copy of the impact event, on the damage record's field."""
+    fld, label = HIT_OUTPUTS[out]
+    event, fx, _damage, sound = IMPACT_DONOR
+    donor = _cone_donor()
+    e = donor.component(event)
+    name = f"Event {pre} {label}"
+    ef.clone([e.path], rename={event: name}, group={e.group: ef.component(f"{pre} Damage").group},
+             seed=seed, source=donor)
+    # bare: the donor's spark, sound and light shake are the impact's look
+    for target in (fx, sound, _IMPACT_SHAKE):
+        _drop_ref(ef, name, "activates", target)
+    ef.set_ref(f"{pre} Damage", fld, name)
 
 
 def _drop_ref(ef: EntityFile, comp: str, field: str, target: str) -> None:

@@ -1468,6 +1468,29 @@ def test_rig_slots_include_intermediate_common_idle_and_move(rig):
 
 @needs_corpus
 @needs_install
+def test_hit_outputs_are_events_on_the_damage_record():
+    """``outputs`` links each named damage-record field to a bare one-frame
+    event of the hit's own, for ``frame.hooks`` to hang steps on (#679)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    clip = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+    ef = _hero("Hero_T")
+    ab = HA.Ability.parse("power", {"clip": clip, "hits": [
+        {"at": 0.3, "outputs": ["kill", "first_hit"]}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+    dmg = {f.name: f.text for f in EF.fields(g["Power Ability Hit 1 Damage"])}
+    assert dmg["ref_33"].endswith("\\Event Power Ability Hit 1 Kill")
+    assert dmg["ref_41"].endswith("\\Event Power Ability Hit 1 First Hit")
+    assert dmg["ref_43"] == "(none)"
+    for name in ("Event Power Ability Hit 1 Kill", "Event Power Ability Hit 1 First Hit"):
+        assert g[name].flags & 0x10000                       # a one-frame event
+        assert EF.named(g[name], "activates").items == []    # bare: no spark, sound, shake
+    with pytest.raises(HA.AbilityError, match="outputs"):
+        HA.Ability.parse("power", {"clip": clip, "hits": [{"at": 0.3, "outputs": ["crit"]}]})
+
+
 def test_resource_life_bar_color_show_value_and_combo_gain():
     """``life_bar`` sets ``Blood Gauge Ui.value_25`` when ``color`` is given,
     re-parents ``Blood Label`` onto ``Character Specific Game Ui`` when
