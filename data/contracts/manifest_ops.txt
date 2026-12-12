@@ -14,6 +14,7 @@ ability:label_format
 ability:lend
 ability:level_linear
 ability:link
+ability:listen
 ability:no_damage
 ability:notify_owner
 ability:override
