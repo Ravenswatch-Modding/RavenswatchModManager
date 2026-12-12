@@ -67,8 +67,8 @@ def test_a_flag_that_decides_a_field_is_stored_cannot_be_flipped():
     # place left it in the bytes and the game lost its hero (2026-12-12).
     steps = [{"event": "Event Boom"}, {"notify_owner": "MY_EVENT", "to": "Event Boom"}]
     with pytest.raises(Exception, match="decides whether targets"):
-        _apply(steps + [{"set": "Owner MY_EVENT Sender.broadcast", "value": True}])
-    out = _apply(steps + [{"set": "Owner MY_EVENT Sender.broadcast", "value": False},
+        _apply([*steps, {"set": "Owner MY_EVENT Sender.broadcast", "value": True}])
+    out = _apply([*steps, {"set": "Owner MY_EVENT Sender.broadcast", "value": False},
                           {"set": "Owner MY_EVENT Sender.mode", "value": 1}])
     assert _fields(out, "Owner MY_EVENT Sender")["mode"] == "1"
 
