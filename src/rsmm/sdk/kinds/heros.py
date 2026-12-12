@@ -2663,6 +2663,9 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         raise ContentError(f"hero {hid}: {e}") from e
     _check_card_slots(main, scope, pairs, hid)
     _no_effect([main, fx], put, art)
+    if _indicator_materials([main, fx], put, art, own_fx_assets):
+        # the copies draw with the ring's shipped textures and shader
+        shipped_fx.add(HA.INDICATOR_MATERIAL)
     from ...engine import vfx_writer as _VW
     own_fx_assets.add(_VW.NO_EFFECT)
     from ...engine import entity_append as _EA
@@ -3374,6 +3377,31 @@ def _texture_slots(mat_raw: bytes) -> dict[str, str]:
     ss = [t for _s, _o, t in ES.list_strings(mat_raw)]
     return {t: ss[i - 2] for i, t in enumerate(ss)
             if i >= 2 and t.lower().endswith((".png", ".tga"))}
+
+
+def _indicator_materials(blobs, put, art: list[str], own: set[str]) -> bool:
+    """Each recoloured range-ring material the built files name
+    (hero_ability.indicator_material), written and preloaded: a copy of the
+    ring's material with its colour uniforms at the ring's colour."""
+    import re
+
+    from ...engine import corpus
+    from ...engine import hero_ability as HA
+    done = set()
+    for blob in blobs:
+        for m in re.finditer(HA.INDICATOR_MATERIAL_RE, blob):
+            name = m.group(0).decode()
+            if name in done:
+                continue
+            done.add(name)
+            src = corpus.read(_fx_cooked(HA.INDICATOR_MATERIAL, ".Material.gen"))
+            if src is None:
+                raise ContentError(f"{HA.INDICATOR_MATERIAL} is not in the game files")
+            rgb = [int(m.group(2)[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+            put(_fx_cooked(name, ".Material.gen"), _recolour_uniforms(src, rgb))
+            art.append(f"FX|{name}|oCMaterial")
+            own.add(name)
+    return bool(done)
 
 
 def _recolour_uniforms(mat_raw: bytes, rgb) -> bytes:
