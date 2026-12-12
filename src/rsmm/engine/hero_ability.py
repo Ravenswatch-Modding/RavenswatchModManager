@@ -901,7 +901,26 @@ def indicator(ef: EntityFile, spec: dict, *, tag: str, group: str, seed: str) ->
     if spec.get("color"):
         r, g, b, a = [*spec["color"], 1.0][:4]
         ef.set_value(m, "value_7", (float(r), float(g), float(b), float(a)))
+        # The ring's colour is its material's u_color (Kintaro's teal), which
+        # value_7 does not override: a red ring drew green (playtest
+        # 2026-12-12). It wears a recoloured copy, which the hero kind writes
+        # (indicator_materials) under this name.
+        ef.set_value(m, "value_15", indicator_material(ef.name, (r, g, b)))
     return m
+
+
+#: The material of INDICATOR_DONOR's ring, and the folder its copies go in.
+INDICATOR_MATERIAL = "Materials\\Kintaro_Ulti_Line_Limit.mat.ot"
+
+
+def indicator_material(scope: str, rgb) -> str:
+    """The name of ``scope``'s ring material recoloured to ``rgb``."""
+    tag = "".join(f"{max(0, min(255, round(float(x) * 255))):02x}" for x in rgb[:3])
+    return f"Materials\\{scope}_Indicator_{tag}.mat.ot"
+
+
+#: indicator_material's names, as they appear in a built entity.
+INDICATOR_MATERIAL_RE = rb"Materials\\([A-Za-z0-9_]+)_Indicator_([0-9a-f]{6})\.mat\.ot"
 
 
 def statuses(ef: EntityFile, todo: list[Hit], *, tag: str, switch: str, seed: str) -> None:

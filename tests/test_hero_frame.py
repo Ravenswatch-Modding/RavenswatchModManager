@@ -761,6 +761,19 @@ def test_hits_do_not_shake_unless_asked_and_a_button_shows_its_range():
     assert "Kintaro" not in disc["obj_3"] + disc["obj_4"] and disc["value_10"] == "f32 3.5"
     size = {f.name: f.text for f in EF.fields(g["Power Ability Indicator Size"])}
     assert size["value"] == "f32 7"
+    # its colour is its own recoloured copy of the ring's material: the
+    # material's u_color, not value_7, decides it (a red ring drew teal)
+    assert disc["value_15"] == "resource 'FX' 'Materials\\\\Hero_T_Indicator_80e64c.mat.ot'"
+    from rsmm.sdk.kinds import heros as K
+    put, art = {}, []
+    assert K._indicator_materials([out], put.__setitem__, art, set())
+    (rel, mat), = put.items()
+    assert rel.endswith("Hero_T_Indicator_80e64c.mat.ot.Material.gen")
+    assert art == ["FX|Materials\\Hero_T_Indicator_80e64c.mat.ot|oCMaterial"]
+    import struct
+    at = mat.find(struct.pack("<I", 7) + b"u_color") + 4 + 7 + 4
+    r, gr, b = struct.unpack_from("<3f", mat, at)
+    assert gr > r > b                                       # green-dominant, as asked
     assert "Power Ability Indicator" in {f.name: f.text for f in
                                          EF.fields(g["State Power Ability"])}["while_active"]
     with pytest.raises(HA.AbilityError, match="shake"):
