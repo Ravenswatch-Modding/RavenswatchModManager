@@ -599,11 +599,26 @@ around a hero (the same layer and filter, Concealed enemies skipped), built like
 item condition `no_allies_nearby`: a detector counts them, and a tester the talent
 runs holds a new State on while the count is high enough. The bonus reads that State
 as `during` reads an ability's. `enemies` is 1 to 50 and `radius` is metres up to 30
-(default 5). It does not combine with `during`, `after` or `on`.
+(default 5). It does not combine with `during`, `after`, `on` or `health`.
 
 ```toml
 add_stats = [
   { talent = "Trait Fire", stat = "Attack power", values = 0.3, near = { enemies = 3, radius = 5 } },
+]
+```
+
+<Badge text="Tested in game" variant="success" /> **Only at low (or high) health:** add
+`health = { below = 0.5 }` to an entry and the bonus applies only while the hero is at
+or below half of their max health, e.g. "Below #50%@ health, damage &+{0}%~";
+`health = { above = 0.8 }` applies it only above 80%. The test is the one
+Character_Common's "Below Half Life First Time Tester" makes on Hit Points (alive, and
+at most half), in a tester the talent runs that holds a new State on, as `near` does.
+The fraction is above 0 and below 1. It does not combine with `during`, `after`, `on`
+or `near`. Tested in game with `below`; `above` is built the same way but not yet played.
+
+```toml
+add_stats = [
+  { talent = "Trait Fire", stat = "Attack power", values = 0.3, health = { below = 0.5 } },
 ]
 ```
 
