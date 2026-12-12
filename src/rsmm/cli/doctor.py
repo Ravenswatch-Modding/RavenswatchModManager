@@ -394,6 +394,7 @@ _TRACE_FLAGS = {
     "RSMM_EVENT_PROBE": "attaches a raw field window to every gameplay event",
     "RSMM_DUMP_POOL": "dumps the magic-item pool at load",
     "RSMM_DUMP_SYMBOLS": "writes resolved_symbols.json at every boot (~1 s)",
+    "RSMM_OBSERVE": "records every run to rsmm/observe/ (~1 MB a minute)",
 }
 
 

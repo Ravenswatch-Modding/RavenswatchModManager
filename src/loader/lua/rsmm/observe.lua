@@ -1,0 +1,430 @@
+-- R.observe — a flight recorder for a hero: everything that explains why a
+-- button did or did not do what its mod built, on one clock, on disk.
+--
+--     R.observe.start()            -- a session; written to <game>/rsmm/observe/
+--     R.observe.take(since_seq)    -- the newest records (the agent channel)
+--     R.observe.stop()
+--
+-- Or with no agent and no code: the loader flag RSMM_OBSERVE (`rsmm observe
+-- on`) starts a session in the loader's own state at every run start and
+-- ends it at the run's end. `rsmm observe report` reads the files.
+--
+-- WHAT IS RECORDED (one JSON object per line; `t` = seconds on I.now(), the
+-- GetTickCount64 clock R.trace stamps with, so every source lines up):
+--
+--   header   game build, enabled mods and versions, the hero
+--   part     a part of the hero switched on or off (every named part)
+--   epart    a part of an enemy the hero hit switched on or off (its states,
+--            listeners and hit reactions: stun, stagger, statuses, dying)
+--   enemy    an entity seen for the first time: label, settings name, pointer
+--   hit      a damage hit: amount, dealt/taken, damage type, target, kill
+--   event    a gameplay bus event of the hero or a known enemy, or any
+--            modifier/status/damage one (ADD_MODIFIER decoded: stat key,
+--            modifier id, duration, stack factor, source)
+--   game     any other event the SDK publishes (skill_selected, run_end, ...)
+--   stat     a hero stat changed (sampled twice a second, changes only)
+--   value    one of the hero's value parts changed (60 sampled a second, in turn)
+--   note     the recorder's own notes
+--
+-- WHY A FILE. A session must survive the game closing or crashing, must be
+-- readable without an agent, and must compare against a later build (`rsmm
+-- observe compare`). Records are flushed to disk every half second.
+--
+-- Reads only. The one engine call is R.entity.part's value evaluation, which
+-- runs on the main thread behind its own checks.
+return function(env)
+
+local I, R = env.I, env.R
+local M = {}
+
+local FLUSH_EVERY  = 0.5
+local STAT_EVERY   = 0.5
+local VALUE_EVERY  = 1.0
+local KEEP         = 20000      -- records kept in memory for take()
+local MAX_ENEMIES  = 16         -- enemies whose parts are watched at once
+local MAX_VALUES   = 400        -- hero value parts sampled
+local VALUE_SLICE  = 60         -- of them per VALUE_EVERY
+-- An enemy's parts worth watching: its states and what reacts to a hit.
+local ENEMY_PARTS = { "State", "Listener", "Stun", "Stagger", "Bleed", "Poison",
+                      "Ignite", "Chill", "Weak", "Vulnerable", "Marked", "Root",
+                      "Dying", "Hit", "Status", "Knock", "Push" }
+-- Bus events kept even when their entity is not the hero or a known enemy.
+local ALWAYS = { "MODIFIER", "STATUS", "STUN", "STAGGER", "BLEED", "POISON",
+                 "CHILL", "IGNITE", "DAMAGE", "KILL", "DEATH", "HEAL" }
+
+local S = nil                   -- the running session
+local damage_hooked = false     -- R.damage.on has no off: subscribe once
+
+local function now() return (I.now and I.now()) or os.clock() end
+
+local function f32(u)
+    if type(u) ~= "number" then return nil end
+    local ok, v = pcall(string.unpack, "<f", string.pack("<I4", math.floor(u) & 0xffffffff))
+    return ok and v or nil
+end
+
+local function add(rec)
+    if not S then return end
+    S.seq = S.seq + 1
+    rec.seq = S.seq
+    rec.t = rec.t or now()
+    S.mem[#S.mem + 1] = rec
+    S.out[#S.out + 1] = rec
+    local over = #S.mem - KEEP
+    if over > 0 then
+        table.move(S.mem, over + 1, #S.mem, 1)
+        for i = #S.mem, KEEP + 1, -1 do S.mem[i] = nil end
+    end
+end
+
+local function flush()
+    if not S or #S.out == 0 then return end
+    local batch = S.out
+    S.out = {}
+    local ok = I.observe_append and I.observe_append(S.name, batch)
+    if not ok and not S.write_failed then
+        S.write_failed = true
+        R.log("[rsmm.observe] could not write rsmm/observe/" .. S.name
+              .. ".jsonl (loader too old?); records stay in memory for take()")
+    end
+end
+
+-- Entities -------------------------------------------------------------------
+
+-- The entity's settings name (its .entity.ot path). Page-guarded reads only:
+-- the settings object (entity+0x28) points at its resource path within its
+-- first 0x100 bytes, directly or through one more pointer. nil when not found.
+local function settings_name(ent)
+    local set = I.read_u64(ent + 0x28)
+    if not set or set < 0x10000 then return nil end
+    for off = 0, 0xf8, 8 do
+        local p = I.read_u64(set + off)
+        if p and p > 0x10000 then
+            local s = I.read_cstr(p, 200)
+            if s and s:find("%.entity%.ot$") then return s end
+            local q = I.read_u64(p)
+            if q and q > 0x10000 then
+                s = I.read_cstr(q, 200)
+                if s and s:find("%.entity%.ot$") then return s end
+            end
+        end
+    end
+    return nil
+end
+
+local function enemy_parts(ent)
+    local out = {}
+    for _, p in ipairs(R.entity._parts(ent) or {}) do
+        if p.name then
+            for _, w in ipairs(ENEMY_PARTS) do
+                if p.name:find(w, 1, true) then out[#out + 1] = p; break end
+            end
+        end
+    end
+    return out
+end
+
+local function forget_enemy(e)
+    if e.ptrs then R.trace.remove(e.ptrs) end
+    e.ptrs, e.watched = nil, false
+end
+
+-- The label of entity `ent`: "hero", or "enemy N" registered on first sight
+-- (its parts then watched, the oldest watched enemy dropped past MAX_ENEMIES).
+local function label_of(ent)
+    if not S or type(ent) ~= "number" or ent == 0 then return nil end
+    if ent == S.hero_ent then return "hero" end
+    local e = S.enemies[ent]
+    if e then return e.label end
+    if R.rtti.name(ent) ~= "oCEntity" then return nil end
+    S.enemy_n = S.enemy_n + 1
+    e = { label = "enemy " .. S.enemy_n, ptr = ent }
+    S.enemies[ent] = e
+    S.order[#S.order + 1] = e
+    local parts = enemy_parts(ent)
+    add({ type = "enemy", label = e.label, ptr = string.format("0x%x", ent),
+          name = settings_name(ent), parts = #parts })
+    local watched = 0
+    for _, o in ipairs(S.order) do if o.watched then watched = watched + 1 end end
+    if watched >= MAX_ENEMIES then
+        for _, o in ipairs(S.order) do if o.watched then forget_enemy(o); break end end
+    end
+    if #parts > 0 and R.trace.add(parts, e.label .. ": ") then
+        e.ptrs = {}
+        for _, p in ipairs(parts) do e.ptrs[#e.ptrs + 1] = p.ptr end
+        e.watched = true
+    end
+    return e.label
+end
+
+-- A bus event's dispatcher is a sub-object of its entity, a little above it.
+-- Matched against the entities this session knows; nothing is dereferenced.
+local function entity_of_dispatcher(disp)
+    disp = tonumber(disp)
+    if not S or not disp then return nil end
+    local best, gap = nil, 0x4000
+    local function try(ent)
+        local d = disp - ent
+        if d > 0 and d < gap then best, gap = ent, d end
+    end
+    if S.hero_ent then try(S.hero_ent) end
+    for ent in pairs(S.enemies) do try(ent) end
+    return best
+end
+
+-- Sources ----------------------------------------------------------------------
+
+local function on_hit(h)
+    if not S then return end
+    local target = type(h.target) == "number" and h.target or nil
+    add({ type = "hit", kind = h.kind, amount = h.amount, damage = h.damage_kind,
+          by = h.label, local_hero = h.is_local, killed = h.killed or nil,
+          enemy = h.is_enemy, target = target and label_of(target) or nil })
+    local e = target and S.enemies[target]
+    if h.killed and e then
+        -- Keep watching a moment: its dying state is part of the story.
+        R.schedule.after(3, function() if S then forget_enemy(e) end end)
+    end
+end
+
+local function scalars(ev, rec, skip)
+    for k, v in pairs(ev) do
+        if not skip[k] and (type(v) == "number" or type(v) == "string" or type(v) == "boolean") then
+            rec[k] = v
+        end
+    end
+    return rec
+end
+
+-- Every frame or every mouse move: noise in a hero's story.
+local NOISE = { tick = true, ["rsmm:main_tick"] = true, ["input:mouse_move"] = true,
+                ["input:drag"] = true,
+                ["input:wheel"] = true }
+-- Records of one event name per second past which the rest are only counted
+-- (an unknown per-frame event must not drown the session).
+local PER_NAME_PER_SEC = 20
+
+local function over_rate(name)
+    local sec = math.floor(now())
+    local r = S.rate[name]
+    if not r or r.sec ~= sec then
+        r = { sec = sec, n = 0 }
+        S.rate[name] = r
+    end
+    r.n = r.n + 1
+    if r.n <= PER_NAME_PER_SEC then return false end
+    S.dropped[name] = (S.dropped[name] or 0) + 1
+    return true
+end
+
+local SKIP_BUS = { event = true, name = true, source = true, dispatcher = true }
+local SKIP_GAME = { event = true }
+
+local function on_event(ev, name)
+    if not S or type(ev) ~= "table" then return end
+    name = name or ev.event or ""
+    if NOISE[name] or over_rate(name) then return end
+    if name:sub(1, 9) ~= "gameplay:" then
+        add(scalars(ev, { type = "game", name = name }, SKIP_GAME))
+        return
+    end
+    local bare = name:sub(10)
+    local who = label_of(entity_of_dispatcher(ev.dispatcher))
+    local keep = who ~= nil
+    for _, w in ipairs(ALWAYS) do
+        if keep then break end
+        keep = bare:find(w, 1, true) ~= nil
+    end
+    if not keep then return end
+    local rec = scalars(ev, { type = "event", name = bare, entity = who }, SKIP_BUS)
+    if ev.u54 then
+        -- oCGameEventNetworkModifier (ModifierEvent_Ctor; the offsets
+        -- EntityValueStore_ApplyModifierEvent reads): +0x54 stat key, +0x58
+        -- modifier id, +0x80 duration f32, +0x84 stack factor f32, +0x90 source.
+        local key = tonumber(ev.u54)
+        rec.key = key and string.format("0x%08x", key) or nil
+        rec.modifier_id = tonumber(ev.u58)
+        rec.duration = f32(tonumber(ev.u80))
+        rec.stack = f32(tonumber(ev.u84))
+        local src = tonumber(ev.u90)
+        if src and src ~= 0 then rec.from = label_of(src) or string.format("0x%x", src) end
+    end
+    add(rec)
+end
+
+local function drain_trace()
+    if not S then return end
+    -- The trace stamps system uptime (GetTickCount64); I.now() counts from the
+    -- loader's start. A change is drained after it happened, never before, so
+    -- the smallest (now - stamp) seen is the offset between the clocks, to
+    -- within a frame once a change is drained promptly. `ms` stays raw, so the
+    -- report can realign the whole session with its final offset.
+    local t_now = now()
+    for _, e in ipairs(R.trace.events()) do
+        if e.seq > S.trace_seen and e.ms then
+            local off = t_now - e.ms / 1000
+            if not S.clock_off or off < S.clock_off then S.clock_off = off end
+        end
+    end
+    for _, e in ipairs(R.trace.events()) do
+        if e.seq > S.trace_seen then
+            S.trace_seen = e.seq
+            local who, part = e.name:match("^(enemy %d+): (.+)$")
+            add({ type = who and "epart" or "part", on = e.on, name = part or e.name,
+                  entity = who, ms = e.ms,
+                  t = e.ms and S.clock_off and (e.ms / 1000 + S.clock_off) or nil })
+        end
+    end
+end
+
+local function sample_stats()
+    if not S then return end
+    for name in pairs(R.stat and R.stat.keys or {}) do
+        local ok, v = pcall(R.stat.get, name)
+        if ok and type(v) == "number" and S.stats[name] ~= v then
+            add({ type = "stat", name = name, value = v, was = S.stats[name] })
+            S.stats[name] = v
+        end
+    end
+    local ok, hp = pcall(R.entity.hp)
+    if ok and type(hp) == "number" and S.stats["hp"] ~= hp then
+        add({ type = "stat", name = "hp", value = hp, was = S.stats["hp"] })
+        S.stats["hp"] = hp
+    end
+end
+
+local function sample_values()
+    if not S or #S.value_names == 0 then return end
+    -- A slice a second, round robin: each value is an engine evaluation on
+    -- the main thread, and 400 of them every second would cost a frame.
+    local n = #S.value_names
+    for i = 1, math.min(VALUE_SLICE, n) do
+        S.value_at = S.value_at % n + 1
+        local name = S.value_names[S.value_at]
+        local ok, v = pcall(R.entity.part, name)
+        if ok and type(v) == "number" and S.values[name] ~= v then
+            add({ type = "value", name = name, value = v, was = S.values[name] })
+            S.values[name] = v
+        end
+    end
+end
+
+-- Session ----------------------------------------------------------------------
+
+--- Start a session. opts: `name` (file name, [A-Za-z0-9._-], default a UTC
+--- timestamp), `parts` (Lua pattern on the hero's part names; default every
+--- named part). Returns the session name, or nil + why. A running session is
+--- kept and its name returned.
+function M.start(opts)
+    if S then return S.name end
+    opts = opts or {}
+    local ent, why = R.entity._hero_entity()
+    if not ent then return nil, why end
+    S = { name = opts.name or (os.date("!%Y-%m-%d_%H%M%S") .. "_"
+                               .. string.format("%03d", math.floor(now() * 1000) % 1000)),
+          seq = 0, mem = {}, out = {}, hero_ent = ent, enemies = {}, order = {},
+          enemy_n = 0, stats = {}, values = {}, value_names = {}, trace_seen = 0,
+          handles = {}, rate = {}, dropped = {}, value_at = 0 }
+    local mods = {}
+    for _, m in ipairs(R.mods.list() or {}) do
+        if m.enabled ~= false then mods[#mods + 1] = { id = m.id, version = m.version } end
+    end
+    local sha_ok, sha = false, nil
+    if I.exe_sha256 then sha_ok, sha = pcall(I.exe_sha256) end
+    local hok, hero = pcall(R.hero.name)
+    add({ type = "header", format = 1, started = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+          -- the loader log's own clock (local time), to cut its slice
+          started_local = os.date("%Y-%m-%d %H:%M:%S"),
+          exe_sha256 = sha_ok and type(sha) == "string" and sha or nil,
+          hero = hok and hero or nil, hero_entity = string.format("0x%x", ent), mods = mods,
+          -- this loader records one-frame parts (hit effects, sounds, events)
+          pulses = I.trace_pulses ~= nil or nil })
+    local n, terr = R.trace.start(opts.parts, { log = false })
+    if not n then add({ type = "note", text = "no part trace: " .. tostring(terr) }) end
+    for _, p in ipairs(R.entity._parts(ent) or {}) do
+        if #S.value_names >= MAX_VALUES then break end
+        if p.name and R.rtti.name(p.ptr) == "oCEntityCpntValue" then
+            S.value_names[#S.value_names + 1] = p.name
+        end
+    end
+    if R.damage and not damage_hooked then
+        damage_hooked = true
+        R.damage.on(on_hit)
+    end
+    if R.damage then pcall(R.damage.enable) end
+    S.events_sub = R.on_match(".", on_event)
+    S.handles[#S.handles + 1] = R.schedule.every(FLUSH_EVERY, function() drain_trace(); flush() end)
+    S.handles[#S.handles + 1] = R.schedule.every_main(STAT_EVERY, sample_stats)
+    S.handles[#S.handles + 1] = R.schedule.every_main(VALUE_EVERY, sample_values)
+    add({ type = "note", text = ("watching %s hero part(s) and %d value part(s)")
+                                :format(tostring(n or 0), #S.value_names) })
+    flush()
+    R.log("[rsmm.observe] session " .. S.name .. " started: <game>/rsmm/observe/"
+          .. S.name .. ".jsonl")
+    return S.name
+end
+
+--- Stop the session and write what is left. Returns its name.
+function M.stop()
+    if not S then return nil end
+    drain_trace()
+    for name, n in pairs(S.dropped) do
+        add({ type = "note", text = ("%d %s event(s) over %d a second were counted, not recorded")
+                                    :format(n, name, PER_NAME_PER_SEC) })
+    end
+    add({ type = "note", text = "session ended" })
+    for _, h in ipairs(S.handles) do R.schedule.cancel(h) end
+    if S.events_sub then R.off(S.events_sub) end
+    R.trace.stop()
+    flush()
+    local name = S.name
+    S = nil
+    R.log("[rsmm.observe] session " .. name .. " ended")
+    return name
+end
+
+--- Records with seq > `since` still in memory, oldest first.
+function M.take(since)
+    if not S then return {} end
+    drain_trace()
+    since = tonumber(since) or 0
+    local out = {}
+    for _, r in ipairs(S.mem) do if r.seq > since then out[#out + 1] = r end end
+    return out
+end
+
+--- { name, records, enemies } of the running session, or nil.
+function M.status()
+    if not S then return nil end
+    return { name = S.name, records = S.seq, enemies = S.enemy_n }
+end
+
+-- RSMM_OBSERVE: in the loader's own state only (one recorder, not one per mod
+-- state), a session per run.
+function M._auto()
+    if not (I.flag and I.flag("RSMM_OBSERVE")) then return end
+    if not (I.mods_menu_owner and I.mods_menu_owner()) then return end
+    R.log("[rsmm.observe] RSMM_OBSERVE is on: every run is recorded to <game>/rsmm/observe/")
+    local waiting = nil
+    local function begin()
+        if S or waiting then return end
+        -- The hero's entity can lag its capture; retry for up to 15 s.
+        local tries = 0
+        waiting = R.schedule.every(0.5, function()
+            tries = tries + 1
+            if S or M.start() or tries >= 30 then
+                R.schedule.cancel(waiting)
+                waiting = nil
+            end
+        end)
+    end
+    R.on("hero:captured", begin)
+    R.on("run:start", begin)
+    R.on("hero:changed", function() M.stop(); begin() end)
+    R.on("hero:lost", function() M.stop() end)
+    R.on("run:end", function() M.stop() end)
+    R.on("exit", function() M.stop() end)
+end
+
+return M
+end

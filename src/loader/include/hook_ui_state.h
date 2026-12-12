@@ -101,6 +101,7 @@ struct UiTraceEvent {
 // Watch `ptr` (arming the runners first). false + why when they can't be armed.
 bool ui_trace_watch(std::uintptr_t ptr, std::string* why = nullptr);
 void ui_trace_clear();   // forget every watch and queued event; trace off
+void ui_trace_unwatch(std::uintptr_t ptr);   // stop watching one part (its entity is gone)
 // Queued changes, oldest first; `dropped` = changes lost to a full buffer.
 std::vector<UiTraceEvent> ui_trace_take(std::size_t* dropped);
 // Inverse of ui_kind_name; false for an unknown name.

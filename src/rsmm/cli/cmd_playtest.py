@@ -187,7 +187,14 @@ def main(argv: list[str] | None = None) -> int:
                          "named mod, what it requires, the test arena and --with)")
     ap.add_argument("--launch-timeout", type=float, default=240.0,
                     help="with --launch: seconds for Steam to start the game (default 240)")
+    ap.add_argument("--observe", action="store_true",
+                    help="record the run to <game>/rsmm/observe/ (sets RSMM_OBSERVE before "
+                         "the game starts); then `rsmm observe report --mod ID`")
     args = ap.parse_args(argv if argv is not None else sys.argv[1:])
+
+    if args.observe:
+        from rsmm.cli import cmd_agent, cmd_observe
+        cmd_observe.set_flag(cmd_agent._game_dir(None), True)
 
     from rsmm.cli.cmd_log import log_file
     from rsmm.cli.cmd_mods import set_mod_enabled
