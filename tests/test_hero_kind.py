@@ -3267,3 +3267,54 @@ def test_an_entity_of_its_own_with_a_damage_owner_is_warned_about(tmp_path, capl
     got = emit([{"clone": ["Remote Damage Owner"],
                  "from": "Character_Common/Character_Common"}])
     assert len(got) == 1 and "entities.Bomb" in got[0] and "crashes" in got[0]
+
+
+@needs_corpus
+@needs_install
+def test_a_projectiles_gain_tells_its_hero_and_the_hero_pays_it(tmp_path):
+    """`projectiles.<Id>.gain`: each landing on a character sends the hero a
+    named event of the projectile's own; the hero's listener state pays the
+    gain (#679)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import gltf
+    mod = tmp_path / "mod"
+    b = gltf.GlbBuilder()
+    pi = b.add_positions([(0, 0, 0), (1, 0, 0), (0, 0, 1), (0, 1, 0)])
+    ni = b.add_vec3([(0, 1, 0)] * 4)
+    ui = b.add_vec2([(0, 0)] * 4)
+    ii = b.add_indices([0, 1, 2, 0, 1, 3, 0, 2, 3, 1, 2, 3])
+    m = b.add_mesh(gltf.Mesh(name="t", primitives=[gltf.Primitive(
+        attributes={"POSITION": pi, "NORMAL": ni, "TEXCOORD_0": ui}, indices=ii)]))
+    b.add_node(gltf.Node(name="t", mesh=m), is_root=True)
+    (mod / "art").mkdir(parents=True)
+    (mod / "art" / "bean.glb").write_bytes(b.build_glb())
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
+        "frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "resources": {"Energy": {"max": 30}},
+            "projectiles": {"Bean": {"model": "art/bean.glb", "gain": {"Energy": 3}}},
+            "abilities": {"special": {
+                "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+                "duration": 0.9, "steps": [{"fire": "own:Bean"}]}}}}), mod / "assets")
+
+    def comps(stem):
+        raw = next(p for p in files if p.name == f"{stem}.entity.ot.EntitySettingsResource.gen")
+        return {c.name: c for c in EG.parse(raw.read_bytes(), stem).components}
+
+    event = "RSMM_SOLO_BEAN_HIT"
+    for stem in ("Hero_Solo_Bean", "Hero_Solo_Bean_Special"):
+        bean = comps(stem)
+        assert EF.named(bean[f"Owner {event} Sender"], "event").text == event
+        assert f"Owner {event} Sender" in EF.named(
+            bean["Child Event On Impact Character"], "activates").text
+    hero = comps("Hero_Solo")
+    assert EF.named(hero[f"{event} Event Listener"], "event").text == event
+    assert "Event Energy Gain" in EF.named(hero[f"Event On {event}"], "activates").text
+    with pytest.raises(ContentError, match="gain"):
+        heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "projectiles": {"Bean": {"model": "art/bean.glb", "gain": {"Energy": 0}}}}}),
+            mod / "assets")

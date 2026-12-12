@@ -2286,6 +2286,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     own_projectiles: dict[str, bytes] = {}
     own_ref: dict[str, str] = {}
     proj_args: dict[str, dict] = {}   # how each projectile of its own was built
+    proj_gains: list[tuple[str, str, float]] = []   # (hero state, resource, amount)
     projectiles = frame.get("projectiles") or {}
     if projectiles:
         from ...engine import attack_build as AB
@@ -2333,6 +2334,12 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
 
         from ...engine import projectile_frame as PF
         for pid, spec in sorted(projectiles.items()):
+            gain = spec.get("gain") if isinstance(spec, dict) else None
+            if gain is not None and (not isinstance(gain, dict) or not gain or not all(
+                    isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= 10000
+                    for v in gain.values())):
+                raise ContentError(f"hero {hid}: projectiles.{pid}.gain = {gain!r}: "
+                                   "{ <resource> = <amount per landing, above 0> }")
             if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", str(pid)) or not isinstance(spec, dict) \
                     or set(spec) - PF.FIELDS:
                 raise ContentError(f"hero {hid}: projectiles.{pid}: a letters-and-digits id "
@@ -2355,6 +2362,13 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 "size": float(spec.get("size", PF.SIZE)),
                 "splash": float(spec.get("splash", 0.0)),
                 "pitch": math.radians(float(spec["pitch"])) if "pitch" in spec else PF.PITCH}
+            if gain:
+                # Each landing tells the hero (a named event of this
+                # projectile's own); the hero's listener state pays the gain.
+                event = f"RSMM_{hid}_{pid}_HIT".upper()
+                proj_args[str(pid)]["notify"] = event
+                proj_gains += [(f"Event On {event}", str(r), float(a))
+                               for r, a in sorted(gain.items())]
             try:
                 own_projectiles[ref] = PF.build(read, stem=stem, **proj_args[str(pid)])
             except PF.ProjectileError as e:
@@ -2458,7 +2472,9 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             out.append(st)
         return out
     free = frame.get("hooks")
-    event_steps: list[dict] = []
+    event_steps: list[dict] = [step for st, _, _ in dict.fromkeys(
+        (st, None, None) for st, _r, _a in proj_gains)
+        for step in ({"event": st}, {"listen": st.removeprefix("Event On "), "to": st})]
     if free is not None:
         if not isinstance(free, list) or not free or not all(isinstance(h, dict) for h in free):
             raise ContentError(f"hero {hid}: frame.hooks is a list of "
@@ -2513,9 +2529,11 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                               copies=kit_copies, read=read, seed=f"{mod_id}:{hid}")
     except HK.KitError as e:
         raise ContentError(f"hero {hid}: {e}") from e
-    if hooks or pets is not None:
+    if hooks or pets is not None or event_steps:
         from ...engine import ability_edit as AE
         from ...engine import hero_kit as HK
+        from ...engine import hero_resource as HR
+        from ...engine.entity_graph_edit import EntityFile
         def shipped(ref: str):
             # its own FX file too: the parent through which it inherits the
             # shared bases (an override's ancestry check walks it)
@@ -2527,22 +2545,33 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             main = AE.apply({scope: main}, [*HF.KIT_DONORS, *event_steps], main=scope,
                             seed=f"{mod_id}:{hid}:kit-donors", read=shipped,
                             aliases=kit_aliases).files[scope]
+            if proj_gains:
+                # a projectile's landing, heard by the hero, pays its gain
+                pef = EntityFile(main, scope)
+                for state, r, amount in proj_gains:
+                    HR.gain(pef, r, state, amount)
+                main = pef.to_bytes()
             # its copies (summons, fired entities) beside its own files: a
             # folder of its own name is one the game does not ship, and apply
             # skipped every file in it (Blood Wolf's wolf never spawned).
             kit = {"talents": hooks}
             if pets is not None:
                 kit["pets"] = pets
-            steps = HK.expand(kit, main, scope, hid=hid, copies=kit_copies,
-                              own=own_projectiles, folder=_SCRATCH_FOLDER)
-            res = AE.apply({scope: main}, steps, main=scope, seed=f"{mod_id}:{hid}:kit",
-                           read=shipped, aliases=kit_aliases)
+            res = None
+            if hooks or pets is not None:
+                steps = HK.expand(kit, main, scope, hid=hid, copies=kit_copies,
+                                  own=own_projectiles, folder=_SCRATCH_FOLDER)
+                res = AE.apply({scope: main}, steps, main=scope, seed=f"{mod_id}:{hid}:kit",
+                               read=shipped, aliases=kit_aliases)
         except (HK.KitError, AE.AbilityEditError) as e:
             raise ContentError(f"hero {hid}: {e}") from e
-        main = res.files[scope]
-        kit_resources = set(res.resources)
-        for w in res.warnings:
-            print(f"warning: hero {hid}: {w}", file=sys.stderr)
+        except HR.ResourceError as e:
+            raise ContentError(f"hero {hid}: projectiles: {e}") from e
+        if res is not None:
+            main = res.files[scope]
+            kit_resources = set(res.resources)
+            for w in res.warnings:
+                print(f"warning: hero {hid}: {w}", file=sys.stderr)
     # Edits of its own (`frame.edits`): the ability steps a clone hero's
     # `abilities` take (clone, override, set, link, add_subobject ...), on its
     # main entity once it is built, checked as any edit. A string value or

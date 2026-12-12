@@ -1933,8 +1933,11 @@ hit, despawn) wearing your `model` (a static glb, +Y = flight) and `albedo` /
 the first enemy hit; default `true`, passes through enemies), `size`, `pitch`,
 `trail` and `impact` effects (any shipped `.vfx.ot`), and `splash = <m>` for
 area damage of that radius wherever it hits (the projectile base's own splash,
-as Piper's Big Shots). Speed, damage, size, explode, knockback and
-statuses are set per shot in the `fire` step:
+as Piper's Big Shots). `gain = { <resource> = <amount> }` fills one of the
+hero's `frame.resources` each time the projectile lands on an enemy: the
+projectile sends its hero a named event, `RSMM_<HERO>_<ID>_HIT`, and the hero
+pays the gain when it hears it (played 2026-12-12: one gain per enemy hit). Speed, damage, size,
+explode, knockback and statuses are set per shot in the `fire` step:
 
 ```toml
 [content.frame.projectiles.Bean]
