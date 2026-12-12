@@ -1766,8 +1766,14 @@ travel_until = 0.35     # seconds; default 55% of the clip
   ```
 
   The gauge shows on the hero's life bar, drawn like Carmilla's blood gauge,
-  and starts empty each run. A critical hit gives no extra. Built from the
-  game's data; not yet tried in game.
+  and starts empty each run. A critical hit gives no extra. The gain was
+  played 2026-12-12 (one per enemy hit, stopping at `max`); the bar itself
+  still draws empty (#608).
+
+  `gain_on` pays the gain at another moment of the hit, one of the `outputs`
+  below: `gain_on = "first_hit"` pays once each time the button is used,
+  however many enemies the hit reaches; `gain_on = "kill"` pays for each kill.
+  
 - Every hit has an event of its own that runs each time it lands on an enemy,
   `Event <Button> Ability Hit <N> Character Impact` (`Event Power Ability Hit
   1 Character Impact` for the power's first hit). `outputs` adds events for
