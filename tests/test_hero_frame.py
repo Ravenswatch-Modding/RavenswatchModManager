@@ -768,6 +768,41 @@ def test_hits_do_not_shake_unless_asked_and_a_button_shows_its_range():
 
 
 @needs_corpus
+def test_screen_looks_and_slow_motion_play_on_press_and_on_impact():
+    """`screen` links the button's state (or a hit's event) to Hero_Common's own
+    cinematic of that look, switched off first so it restarts; `slow_motion`
+    is a copy of the death's TimeScale event with its three floats set."""
+    import struct
+
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    ef = _hero("Hero_T")
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "screen": "level_up",
+        "hits": [{"at": 0.2, "slow_motion": {"scale": 0.2, "ramp": 0.3}, "screen": "hit"}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+
+    def f(n):
+        return {x.name: x.text for x in EF.fields(g[n])}
+    state, hit = f("State Power Ability"), f("Event Power Ability Hit 1")
+    for part, look in ((state, "Level Up"), (hit, "Hit Vignetting")):
+        cine = f"Hero_Common\\Render Settings\\{look} Render Settings Cinematic"
+        assert cine in part["activates"] and cine in part["on_enter_deactivate"]
+    assert "Power Ability Hit 1 Slow Motion" in hit["activates"]
+    slow = f("Power Ability Hit 1 Slow Motion")["bytes_1"]
+    assert struct.unpack("<3f", bytes.fromhex(slow.replace(" ", ""))) == \
+        pytest.approx((0.2, 0.1, 0.3))
+    assert "Slow Motion" not in state["activates"]
+    with pytest.raises(HA.AbilityError, match="screen"):
+        HA.parse_hits([{"at": 0.1, "screen": "rainbow"}], "x")
+    with pytest.raises(HA.AbilityError, match="slow_motion"):
+        HA.parse_hits([{"at": 0.1, "slow_motion": {"scale": 0}}], "x")
+
+
+@needs_corpus
 def test_ultimate_cards_and_hand_weapon_are_the_heros_own():
     """The six ultimate cards are overrides of Hero_Common's (as Kintaro's are),
     with the hero's text (power cards: through their name format too) and an

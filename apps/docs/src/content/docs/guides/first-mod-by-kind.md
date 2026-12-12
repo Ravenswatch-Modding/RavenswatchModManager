@@ -2091,6 +2091,23 @@ icon          = "Heroes\\Red\\Ability_Wolf_Special.png"
 icon_disabled = "Heroes\\Red\\Ability_WOLF_Special_Disabled.png"   # when its name is not "<icon>_Disabled"
 ```
 
+A button, or one of its hits, can also change the whole screen and slow the
+game down. On the button they start when it is pressed; on a hit, when the hit
+lands:
+
+```toml
+[content.frame.abilities.power]
+clip   = "anim:Slam"
+screen = "level_up"           # the level-up screen look, on press
+hits   = [ { at = 0.5, radius = 4, slow_motion = { scale = 0.2, hold = 0.3, ramp = 0.6 } } ]
+```
+
+`screen` is one of the screen looks the game ships: `level_up`, `hit`, `good`,
+`bad`, `revive`, `divine_revive`, `heal` or `skill`. `slow_motion` runs the
+game at `scale` (0.02 to 1) for `hold` seconds, then speeds back up to normal
+over `ramp` seconds (defaults 0.1 and 0.5). It slows the whole game, like a
+hero's death does, not only the hero.
+
 Each combo step's cadence is timed in seconds from the start of its clip:
 `hit_at` is when the hit lands, `link_at` is when the next press chains into
 the next step, `exit_at` is when movement (or, on the last step, restarting the
