@@ -2127,6 +2127,17 @@ when  = "Event Dismounted Basic Attack Active Finisher"
 steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
 ```
 
+A hook takes `event` in place of `when` to hang on a named event the hero
+hears, such as `ENEMY_DEAD_AROUND`. rsmm writes a listener and a state of the
+hero's own for it. The hero hears the event only when something sends it with
+a target or a broadcast; unplayed:
+
+```toml
+[[content.frame.hooks]]
+event = "ENEMY_DEAD_AROUND"
+steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
+```
+
 An `anim` step is an error on a hero written from scratch. Set the button's
 animation with `clip` (`clip = "anim:<name>"` for one of your own).
 
