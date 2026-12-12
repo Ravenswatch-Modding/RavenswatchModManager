@@ -175,6 +175,8 @@ class Hit:
     arc: float = 0.0          # degrees of a cone ahead of the hero; 0 = all round
     impact: str = ""          # .vfx.ot played ON each enemy hit (default IMPACT_FX)
     gain: dict = field(default_factory=dict)  # resource -> amount per enemy hit (#542)
+    screen: str = ""          # SCREENS key: a shipped full-screen look on impact
+    slow_motion: tuple | None = None   # (scale, hold s, ramp s): the game slows on impact
 
 
 #: A range indicator: Kintaro's ultimate target ring (a ground decal, the
@@ -265,6 +267,10 @@ class Ability:
     #: Gauge the button costs (#622): resource -> amount. It starts only while
     #: the gauge holds that much, and takes it as it starts.
     cost: dict = field(default_factory=dict)
+    #: Played as the button starts: a shipped full-screen look (SCREENS) and
+    #: the game slowed (scale, hold s, ramp s; see SLOW_MOTION_DONOR).
+    screen: str = ""
+    slow_motion: tuple | None = None
 
     @classmethod
     def parse(cls, slot: str, raw: dict) -> Ability:
@@ -398,7 +404,9 @@ class Ability:
                     else float(intang)),
                    dict(strike) if strike else None,
                    passive=passive, loop=bool(raw.get("loop")), charges=charges,
-                   buffs=[dict(b) for b in buffs], hold=bool(raw.get("hold")), cost=cost)
+                   buffs=[dict(b) for b in buffs], hold=bool(raw.get("hold")), cost=cost,
+                   screen=parse_screen(raw.get("screen"), f"ability {slot}"),
+                   slow_motion=parse_slow_motion(raw.get("slow_motion"), f"ability {slot}"))
 
 
 BUFF_KEYS = {"stat", "value", "seconds"}
@@ -408,7 +416,7 @@ ABILITY_KEYS = frozenset({"clip", "cooldown", "duration", "hits", "bank", "name_
                           "desc_key", "indicator", "sound", "variant", "combo",
                           "icon", "icon_disabled", "root_motion", "moving",
                           "intangible", "strike", "passive", "loop", "charges",
-                          "buffs", "hold", "cost"})
+                          "buffs", "hold", "cost", "screen", "slow_motion"})
 
 #: The Hero Controller's per-button input signal, read through these
 #: accessors (its accessor table, FUN_14039f0f0: one bool each, 0x20 apart at
@@ -603,6 +611,9 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
         # the donor's own explosion sound, played by every hit of every
         # button (audit 2026-11-16): unhooked; a hit sounds only when asked
         _drop_ref(ef, f"Event {pre}", "activates", "Critical Health Explosion FMod Event")
+        play_juice(ef, hero_common, f"Event {pre}", screen=hit.screen,
+                   slow_motion=hit.slow_motion, name=f"{pre} Slow Motion", group=group,
+                   seed=f"{seed}:hit{i}:slow")
         if hit.sound:
             ef.add_ref(f"Event {pre}", "activates",
                        own_sound(ef, hit.sound, name=f"{pre} Sound", group=group,
@@ -637,7 +648,8 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
 
 _HIT_KEYS = {"at", "radius", "damage", "status", "status_duration", "status_amount",
              "status_damage", "bleed", "fx",
-             "shake", "sound", "arc", "impact", "gain", *HIT_FIELDS, *HIT_PUSH}
+             "shake", "sound", "arc", "impact", "gain", "screen", "slow_motion",
+             *HIT_FIELDS, *HIT_PUSH}
 #: What every hit plays on each enemy it hits: 53 of 62 shipped ability damage
 #: records link ``ref_32`` to an "Event On ... Character Impact" (an Fx on the
 #: enemy + a light camera shake + a sound); a hit copied from the explosion
@@ -671,6 +683,63 @@ SHAKES = {"none": NO_FX,
           "light": "Settings\\FX\\Common_FX\\Camera_Shake_Explosion_Light.vfx.ot",
           "medium": DONOR_SHAKE,
           "heavy": "Settings\\FX\\Common_FX\\Camera_Shake_Explosion_Heavy.vfx.ot"}
+
+#: `screen`: a full-screen look the game ships, played by Hero_Common's own
+#: cinematic of it. Each of those runs only its intensity curve and its render
+#: settings (level up: Event On XP Level Up; hit: Event Hit Vignetting Render
+#: Settings, which deactivates it on enter so a new hit restarts it). Every
+#: hero inherits Hero_Common, so a link plays the hero's own.
+SCREENS = {"level_up": "Level Up", "hit": "Hit Vignetting",
+           "good": "Positive Outcome Vignetting", "bad": "Negative Outcome Vignetting",
+           "revive": "Revive", "divine_revive": "Divine Revive",
+           "heal": "Max Health Up", "skill": "Skill Selected"}
+#: `slow_motion`: a copy of the death's slow motion (a TimeScale part, a
+#: one-frame event). Its bytes_1 is three floats, read by its update
+#: (FUN_14073fe60 on b9c3): the scale, how long it holds, then how long it
+#: takes back to 1. The death's is 0.1 for 0.1 s then 1 s back; Baba Yaga's
+#: end cinematic 0.05, 0.1 s, 0.5 s. One clock for the whole game.
+SLOW_MOTION_DONOR = "Divine Spells\\Death Time Scale"
+SLOW_MOTION = {"scale": (0.02, 1.0, None), "hold": (0.0, 5.0, 0.1), "ramp": (0.0, 5.0, 0.5)}
+
+
+def parse_screen(v, what: str) -> str:
+    if v is None or v == "":
+        return ""
+    if v not in SCREENS:
+        raise AbilityError(f"{what}: screen = {v!r}: one of {', '.join(SCREENS)}")
+    return str(v)
+
+
+def parse_slow_motion(v, what: str) -> tuple | None:
+    if v is None:
+        return None
+    if not isinstance(v, dict) or "scale" not in v or set(v) - set(SLOW_MOTION):
+        raise AbilityError(f"{what}: slow_motion is {{ scale, hold, ramp }} "
+                           "(scale 0.02..1, hold and ramp in seconds)")
+    out = []
+    for k, (lo, hi, default) in SLOW_MOTION.items():
+        x = v.get(k, default)
+        if not _is_finite_num(x) or not lo <= float(x) <= hi:
+            raise AbilityError(f"{what}: slow_motion.{k} = {x!r}: {lo:g}..{hi:g}")
+        out.append(float(x))
+    return tuple(out)
+
+
+def play_juice(ef: EntityFile, hero_common: EntityFile, trigger: str, *, screen: str,
+               slow_motion: tuple | None, name: str, group: str, seed: str) -> None:
+    """``trigger`` (a state or event) also plays ``screen`` and ``slow_motion``."""
+    if screen:
+        c = hero_common.component(f"{SCREENS[screen]} Render Settings Cinematic")
+        label = f"[{HF.kind_label(c.cls)}] {hero_common.name}\\{c.path}"
+        for fld in ("on_enter_deactivate", "activates"):
+            ef.add_external_ref(trigger, fld, c.guid, label)
+    if slow_motion:
+        donor = hero_common.component(SLOW_MOTION_DONOR)
+        ef.clone([SLOW_MOTION_DONOR], rename={donor.name: name}, group={donor.group: group},
+                 seed=seed, source=hero_common)
+        ef.set_value(name, "bytes_1", struct.pack("<3f", *slow_motion).hex())
+        ef.add_ref(trigger, "activates", name)
+
 
 #: The donor explosion's own look (Hero_Common's critical-health explosion
 #: borrows Red's bomb): what `fx` replaces, in the hit's own copy only.
@@ -863,6 +932,8 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
             raise AbilityError(f"{what}: hits[{n}].gain = {gain!r}: {{ <resource> = <amount "
                                "per enemy hit, above 0> }")
         extra["gain"] = {str(k): float(v) for k, v in gain.items()}
+        extra["screen"] = parse_screen(h.get("screen"), f"{what}: hits[{n}]")
+        extra["slow_motion"] = parse_slow_motion(h.get("slow_motion"), f"{what}: hits[{n}]")
         out.append(Hit(float(h["at"]), float(h.get("radius", 3.0)),
                        float(h.get("damage", 100.0)), status=status,
                        status_duration=None if dur is None else float(dur),
@@ -1740,6 +1811,8 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
                              activates=[] if track else [aim], flags=TW.PERSISTENT)
         if ab.has("look_enter"):
             ef.add_ref(state, "on_exit_deactivate", f"{tag} Look At")
+        play_juice(ef, hero_common, state, screen=ab.screen, slow_motion=ab.slow_motion,
+                   name=f"{tag} Slow Motion", group=group, seed=f"{seed}:{ab.slot}:slow")
         if ab.buffs:
             add_buffs(ef, w, ab, tag=tag, state=state)
         if ab.cost:
