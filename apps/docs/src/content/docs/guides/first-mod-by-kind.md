@@ -1960,13 +1960,15 @@ quest = { count = "kill", by = ["power", "bleed"], times = 12, reward = { add_st
 
 A talent's `proc` lands hits each time the hero's hits land or kill, while
 the talent is owned. `cooldown` makes it fire at most once every that many
-seconds. Its own hits count as no ability's damage, so they never fire a
-proc or count toward a quest.
+seconds. `chance` (above 0, up to 1: `0.25` is 25%) makes each hit or kill
+roll first; a failed roll fires nothing and does not start the cooldown. Its
+own hits count as no ability's damage, so they never fire a proc or count
+toward a quest.
 
 ```toml
 [[content.frame.talents]]
 name = "Attack Echo"
-proc = { on = "hit", by = "attack", cooldown = 3, hits = [ { at = 0.1, radius = 2, damage = 50 } ] }
+proc = { on = "hit", by = "attack", cooldown = 3, chance = 0.25, hits = [ { at = 0.1, radius = 2, damage = 50 } ] }
 ```
 
 - `count` (quest) and `on` (proc) are `"hit"` (once for each enemy a hit
@@ -1980,9 +1982,9 @@ proc = { on = "hit", by = "attack", cooldown = 3, hits = [ { at = 0.1, radius = 
   The reward is always on once the quest is done, so `during`, `after` and
   `on` are refused there. So are `Invulnerable`, `Intangible` and
   `Concealed`, which last only for a while.
-- A proc rolls no chance yet.
-
-Both are unproven in game (2026-12-09).
+Played 2026-12-12 (#678): a quest of 5 kills completed and paid its reward,
+and a proc with `cooldown = 3` fired 11 times on 56 hits, never under 3 s
+apart, and not before the talent was picked. `chance` is unproven in game.
 
 Its pictures are its own when you give a PNG from the mod; anything left out
 shows the rig's. A value with `\` still names a picture the game ships.

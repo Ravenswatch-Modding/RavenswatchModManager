@@ -1432,7 +1432,7 @@ def test_a_scratch_heros_quest_and_proc_talents(tmp_path):
                  "quest": {"count": "kill", "by": ["power", "bleed"], "times": 12, "reward": {
                      "add_stats": [{"stat": "Max health", "values": 0.1}]}}},
                 {"name": "Power Echo",
-                 "proc": {"on": "hit", "by": "power", "cooldown": 3,
+                 "proc": {"on": "hit", "by": "power", "cooldown": 3, "chance": 0.4,
                           "hits": [{"at": 0.1, "radius": 2}]}}]}}),
         tmp_path / "assets")
     main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
@@ -1458,12 +1458,16 @@ def test_a_scratch_heros_quest_and_proc_talents(tmp_path):
     for rec in ("Bleed Damage", "Power Ability Hit 1 Damage"):
         hub = field(rec, "ref_33").rsplit("\\", 1)[-1]
         assert hears in field(hub, "activates")
-    # the proc: the power's hits fire its cooldown gate, which fires its hits
+    # the proc: the power's hits roll its chance, a pass fires its cooldown
+    # gate, which fires its hits
     assert "Power Echo Proc Hit 1 Timer" in field("Skill Power Echo Proc", "activates")
     hub = field("Power Ability Hit 1 Damage", "ref_32").rsplit("\\", 1)[-1]
     assert "Event On Power Echo Proc Hit" in field(hub, "activates")
-    assert "Skill Power Echo Proc Cooldown Tester" in field("Event On Power Echo Proc Hit",
-                                                            "activates")
+    assert "Skill Power Echo Proc Chance Tester" in field("Event On Power Echo Proc Hit",
+                                                          "activates")
+    assert field("Skill Power Echo Proc Chance Random", "chance").startswith("f32 0.4")
+    assert "Skill Power Echo Proc Cooldown Tester" in field(
+        "Skill Power Echo Proc Chance Random", "on_true")
     # the proc's own hits count as no ability's, so they don't fire it again
     own_hit = field("Power Echo Proc Hit 1 Damage", "ref_32").rsplit("\\", 1)[-1]
     assert "Event On Power Echo Proc Hit" not in field(own_hit, "activates")
