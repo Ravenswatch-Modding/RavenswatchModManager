@@ -1107,6 +1107,7 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                     percent=e.get("percent", True), seed=f"{seed}:{talent}",
                     during=e.get("during"), after=e.get("after"), seconds=e.get("seconds"),
                     cooldown=e.get("cooldown"), next_ability=e.get("next"), on=e.get("on"),
+                    while_stance=e.get("while_stance"),
                     state_name=spec.get("state"))
             from . import entity_graph as EG
             for n, a in enumerate(spec.get("actions") or [], 1):
@@ -1282,7 +1283,8 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
                own_bones: list[tuple[str, int]] | None = None,
                split: str = "", off: list[str] | None = None,
                submeshes: int | None = None,
-               resources: dict[str, float] | None = None) -> tuple[bytes, bytes, list[tuple]]:
+               resources: dict[str, float] | None = None,
+               stances: list[str] | None = None) -> tuple[bytes, bytes, list[tuple]]:
     """A hero written from scratch: ``(main entity, FX entity, skin values)``.
 
     ``slots``: shared slot -> its fill (``fill_slot``'s ``clip``/``duration``/
@@ -1292,7 +1294,8 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
     ``name_key``, ``desc_key``, ``icon``). The skin values are what a skin
     overrides (``skin_frame``). ``off``: button slots (``dash``) left empty.
     ``resources``: name -> maximum, gauges the buttons' hits fill
-    (``hero_resource``); written before the buttons, whose hits name them."""
+    (``hero_resource``); written before the buttons, whose hits name them.
+    ``stances``: names of modes, one on at a time (``hero_stance``)."""
     hc, cc = common(read, "Hero_Common"), common(read, "Character_Common")
     fx = fx_frame(common_alias, guid(scope, "fx"))
     ef = EntityFile(main_frame(fx_ref, guid(scope, "main")), scope)
@@ -1340,6 +1343,9 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
             HR.use_life_bar(ef, hc, scope, seed=seed)    # its gauge (HR.life_bar)
         except HR.ResourceError as e:
             raise FrameError(str(e)) from e
+    if stances:
+        from . import hero_stance as HS
+        HS.add(ef, hc, stances, seed=seed)
     for ab in abilities or []:
         HA.build(ef, hc, ab, seed=seed, with_indicator=indicators, read=read)
     for slot in off or []:

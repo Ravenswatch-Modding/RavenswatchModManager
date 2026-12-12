@@ -382,9 +382,12 @@ STEP_KEYS = {"fire": {"fire", "angles", "offsets", "speed", "ricochet", "ricoche
                       "forward", *PROJ_VALUES, *PROJ_STATUS},
              "wait": {"wait"}, "repeat": {"repeat", "every", "steps"},
              "anim": {"anim"}, "hit": {"hit", "forward"}, "heal": {"heal"},
+             "stance": {"stance"},
              "summon": {"summon", "lifetime", "burst", "burst_on_hit", "appear", "attack",
                         "attack_area", "attack_speed", "attack_debuffs", "attack_cooldown",
                         "attack_reach", "attack_range", "attack_targets", "look"}}
+#: The steps that do something at their moment (the rest only time them).
+_ACTS = {"fire", "hit", "heal", "summon", "stance"}
 
 #: A hit area is a shipped hero AOE spawned at that moment, its numbers set per
 #: spawn by spawner values (how Kintaro's bear spawns this very entity: Damage
@@ -408,7 +411,8 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
     for n, st in enumerate(steps, 1):
         kind = next((k for k in STEP_KEYS if k in st), None)
         if kind is None or set(st) - STEP_KEYS[kind]:
-            raise KitError(f"step {n} {st!r}: one of fire, hit, heal, summon, wait, repeat, anim "
+            raise KitError(f"step {n} {st!r}: one of fire, hit, heal, summon, stance, wait, "
+                           "repeat, anim "
                            "(with its own keys only)")
         if kind == "wait":
             w = st["wait"]
@@ -451,6 +455,8 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
             if fw is not None and (isinstance(fw, bool) or not isinstance(fw, (int, float))
                                    or not -30 <= fw <= 30):
                 raise KitError(f"step {n}: forward is -30..30 metres")
+            if kind == "stance" and (not isinstance(st["stance"], str) or not st["stance"]):
+                raise KitError(f"step {n}: stance is a stance's name, or \"next\"")
             if kind == "heal":
                 v = st["heal"]
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 10000:
@@ -472,9 +478,10 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
            ctx: _Ctx) -> list[dict]:
     trigger = _trigger(slot, spec, g, alt)
     plan = timeline(spec.get("steps") or [])
-    if not any("fire" in b or "hit" in b or "heal" in b or "summon" in b for _, b in plan):
+    if not any(_ACTS & set(b) for _, b in plan):
         return _replace(trigger, g) if spec.get("replace") else []
     by = {c.guid: c for c in g.components}
+    names = {c.name for c in g.components}
 
     def pick(test, what: str) -> EG.Component:
         c = next((c for c in g.components if test(c)), None)
@@ -591,7 +598,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
     has_values = bool(spawner) and any(f.name == "spawner_values" for f in EF.fields(spawner))
     moments: dict[float, str] = {0.0: trigger}
     for t, block in plan:
-        if not ("fire" in block or "hit" in block or "heal" in block or "summon" in block):
+        if not _ACTS & set(block):
             continue
         if t not in moments:
             k = len(moments)
@@ -607,6 +614,19 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                       {"link": f"{tm}.state", "to": ""},
                       {"add_link": f"{trigger}.activates", "to": tm}]
             moments[t] = st
+        if "stance" in block:
+            # The hero's stance switch (hero_stance): an event it already has.
+            from . import hero_stance as HS
+            want = block["stance"]
+            try:
+                to = HS.switch(want if want.lower() == HS.NEXT else HS.find(names, want))
+            except HS.StanceError as e:
+                raise KitError(f"kit {slot}: {e}") from e
+            if to not in names:
+                raise KitError(f"kit {slot}: stance = {want!r}, but the hero has no stances "
+                               "(declare them in [content.frame.stances] names)")
+            steps.append({"add_link": f"{moments[t]}.activates", "to": to})
+            continue
         if "heal" in block:
             # A copy of one of the hero's own health gains (resource 2: health;
             # 3 reads as a share of max health), its amount set.

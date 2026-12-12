@@ -559,7 +559,8 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
              seconds: float | None = None, cooldown: float | None = None,
              next_ability: str | None = None, on: str | None = None,
              state_name: str | None = None,
-             requires: str | None = None) -> tuple[bytes, AddedStat]:
+             requires: str | None = None,
+             while_stance: str | None = None) -> tuple[bytes, AddedStat]:
     """Return ``raw`` (the hero entity holding ``talent``) with the stat bonus added.
 
     Every part is written (``talent_writer``); nothing is read from another
@@ -597,10 +598,13 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     2026-10-08).
 
     ``requires`` (a state's name: a quest's complete state) is a state the
-    bonus also waits for. Most stats apply through parts the owned state
-    holds, which the caller moves to that state. More bleed damage, Bleed
-    duration and Convert crit into damage instead test the owned state where
-    they are read, so they test ``requires`` there too."""
+    bonus also waits for. ``while_stance`` (a stance of the hero's,
+    ``hero_stance``) makes the bonus apply only while the hero is in that
+    stance, read as ``during`` reads an ability's state. Most stats apply
+    through parts the owned state holds, which the caller moves to that
+    state. More bleed damage, Bleed duration and Convert crit into damage
+    instead test the owned state where they are read, so they test
+    ``requires`` there too."""
     # Invulnerable, Intangible and Concealed are not stats: the window (or the
     # ability's in-use state) holds Character_Common's state, through a tester
     # the talent's owned state runs, so it never applies without the talent.
@@ -613,9 +617,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     trait_charge = False
     points_on_card = False          # a points stat: stored /100, its card shown x100
     if invulnerable:
-        if not (during or after or on):
+        if not (during or after or on or while_stance):
             raise AddStatError(f"always {held.lower()} is not offered (it would make the hero "
-                               "untouchable); give 'during', 'after' or 'on'")
+                               "untouchable); give 'during', 'after', 'on' or 'while_stance'")
         key = None
         # The card's number is how long it lasts.
         amounts = {t: float(seconds) if (after or on) and isinstance(seconds, int | float)
@@ -702,13 +706,24 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
            else "Crit To Damage" if crit_to_damage else f"{key:08x}")
     cond_state = None
     hook = None
-    if sum(bool(x) for x in (during, after, on)) > 1:
-        raise AddStatError("give one of 'during', 'after' or 'on', not several")
-    if requires is not None and (during or after or on):
-        raise AddStatError("'requires' does not combine with 'during', 'after' or 'on'")
+    if sum(bool(x) for x in (during, after, on, while_stance)) > 1:
+        raise AddStatError("give one of 'during', 'after', 'on' or 'while_stance', not several")
+    if requires is not None and (during or after or on or while_stance):
+        raise AddStatError("'requires' does not combine with 'during', 'after', 'on' or "
+                           "'while_stance'")
     if during:
         cond_state = ability_state(graph, during)
         tag += f" During {during.upper()}"
+    if while_stance is not None:
+        from . import hero_stance as HS
+        if not isinstance(while_stance, str):
+            raise AddStatError(f"while_stance is a stance's name, got {while_stance!r}")
+        try:
+            stance = HS.find({c.name for c in graph.components}, while_stance)
+        except HS.StanceError as e:
+            raise AddStatError(str(e)) from e
+        cond_state = next(c for c in graph.components if c.name == HS.state(stance))
+        tag += f" In {stance}"
     starter = "after" if after else "on" if on else None
     if starter and (not isinstance(seconds, int | float) or isinstance(seconds, bool)
                     or seconds <= 0):
