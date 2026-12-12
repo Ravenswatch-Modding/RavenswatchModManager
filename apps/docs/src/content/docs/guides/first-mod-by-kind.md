@@ -2091,6 +2091,34 @@ icon          = "Heroes\\Red\\Ability_Wolf_Special.png"
 icon_disabled = "Heroes\\Red\\Ability_WOLF_Special_Disabled.png"   # when its name is not "<icon>_Disabled"
 ```
 
+To animate a number of a part over time, copy one of the game's value anims,
+give it your own keys with a `curve` step, point the number at it and start it
+from a state. Each key is `[time, number]`, with time from 0 to 1 of the
+anim's `seconds`, joined by straight lines. This makes the hero swell during
+its power:
+
+```toml
+[[content.frame.edits]]
+clone = { "Level Up Render Setting Intensity Value Anim" = "Body Pulse" }
+from  = "Heroes/Hero_Common/Hero_Common"
+[[content.frame.edits]]
+curve   = "Body Pulse"
+keys    = [[0, 1], [0.4, 1.6], [1, 1]]
+seconds = 1.2
+[[content.frame.edits]]
+link = "Character Mesh.value_10"   # the mesh's scale
+to   = "Body Pulse"
+[[content.frame.edits]]
+add_link = "State Power Ability.activates"
+to       = "Body Pulse"
+```
+
+The same steps copy other parts the game ships. The enemies' debug floating
+text draws in the released game too: copy `DEBUG 3D text` and
+`DEBUG text string format` from `Enemies/Cultists/Cultists_Model`, cut the
+format's link to the cultist with `unlink_reads`, and show the text from a
+state's `while_active`.
+
 Each combo step's cadence is timed in seconds from the start of its clip:
 `hit_at` is when the hit lands, `link_at` is when the next press chains into
 the next step, `exit_at` is when movement (or, on the last step, restarting the

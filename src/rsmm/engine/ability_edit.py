@@ -60,6 +60,16 @@ One step per table::
     sound_volume = "Dash FMod Event"      a sound's volume (1 = as shipped)
     value = 0.5
 
+    curve = "Grow Anim"                   a number over time: a value-anim
+    keys = [[0, 0], [0.2, 1.3], [1, 1]]   part's keys, [time, number], time
+    seconds = 0.5                         0..1 of its length (``seconds``,
+                                          optional); straight lines between.
+                                          Copy one to shape (``clone``, e.g.
+                                          Hero_Common's "Level Up Render
+                                          Setting Intensity Value Anim"),
+                                          ``link`` a number to it and start it
+                                          from a state (``add_link``)
+
     swap_ref = "Wolf FX Spawner"          re-point every link in the part (and
     node = "Old Hit FX"                   its sub-objects) from ``node`` to
     to = "New Hit FX"                     ``to``, any kind; ``from`` reads
@@ -212,7 +222,7 @@ _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "round", "
         "replace_subobject", "switch_off", "override", "retarget", "retarget_targets", "event",
         "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip", "sound_volume",
         "add_selector", "unlink_reads", "add_physics", "set_physics", "remove_physics",
-        "add_effect", "set_effect", "lend",
+        "add_effect", "set_effect", "lend", "curve",
         "swap_ref", "scale_by_talent", "talent_number", "talent_text", "owner_read",
         "scale_with_level",
         "level_linear", "add_status", "read", "label_format",
@@ -226,7 +236,7 @@ _KEYS = {*_OPS, "value", "to", "entity", "as", "as_new", "suffix", "from", "rena
          "values", "tag", "flag", "factor", "base", "status", "switch", "duration", "amount",
          "status_damage",
          "accessor", "text", "inputs", "count", "radius", "hit", "parent", "preset",
-         "start", "int", "bank"}
+         "start", "int", "bank", "keys", "seconds"}
 
 #: `targets`: Kintaro's quest lightning carries the whole pick-targets set,
 #: linked among itself (computer -> traverser -> radius, computer -> max
@@ -712,6 +722,8 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                 if c.cls != "oCEntityCpntFModEventSettings":
                     raise AbilityEditError(f"{c.name!r} is a {c.cls}, not a sound (FMod event)")
                 ef.set_value(c.name, "volume", float(step["value"]))
+            elif op == "curve":
+                _curve(ef, str(step["curve"]), step.get("keys"), step.get("seconds"))
             elif op == "add_selector":
                 if not step.get("to") or not step.get("condition"):
                     raise AbilityEditError(
@@ -933,6 +945,52 @@ def _clone(ef: EntityFile, step: dict, seed: str, read) -> None:
     ef.clone(names, rename={x: str(rename.get(x, x + suffix)) for x in names},
              group=regroup, seed=seed,
              source=None if src is ef else src, clear_override=as_new)
+
+
+#: A value anim's number curve (bytes_1): a 16-byte head whose u32 at +8 is 2
+#: for a plain number (0: a colour or vector, 141 of 378 hero ones) and at +12
+#: the key count; per key time, number, in and out handles as (time, number)
+#: points and 5 bytes (01 00 00 00 00 on most); a 14-byte tail. Times run 0..1
+#: of the anim's length (value_4, seconds): Hit Vignetting's 1 -> 0 over 1 s is
+#: keys (0, 1) and (1, 0), handles 0.2 either side, flat.
+_CURVE_HEAD, _CURVE_KEY, _CURVE_TAIL = 16, 29, 14
+
+
+def _curve(ef: EntityFile, part: str, keys, seconds) -> None:
+    c = ef.component(part)
+    if c.cls != "oCEntityCpntValueAnimSettings":
+        raise AbilityEditError(f"curve: {part!r} is a {c.cls}, not a value anim")
+    if not isinstance(keys, list) or len(keys) < 2 or not all(
+            isinstance(k, list) and len(k) == 2 and all(
+                isinstance(x, (int, float)) and not isinstance(x, bool) for x in k)
+            for k in keys):
+        raise AbilityEditError("curve needs keys = [[time, number], ...] (at least two)")
+    ts = [float(k[0]) for k in keys]
+    if ts != sorted(ts) or len(set(ts)) != len(ts) or ts[0] < 0 or ts[-1] > 1:
+        raise AbilityEditError("curve: key times rise from 0 to 1 (a share of its length)")
+    c, f, at = ef._field(part, "bytes_1")
+    payload = ef.objects[c.index - 1]
+    span = slice(at + f.offset, at + f.offset + f.size)
+    old = bytes(payload[span])
+    kind, n = struct.unpack_from("<II", old, 8)
+    if kind != 2 or len(old) != _CURVE_HEAD + n * _CURVE_KEY + _CURVE_TAIL:
+        raise AbilityEditError(f"curve: {part!r} animates no plain number")
+    out = bytearray(old[:_CURVE_HEAD])
+    struct.pack_into("<I", out, 12, len(keys))
+    pts = [(float(t), float(v)) for t, v in keys]
+    for i, (t, v) in enumerate(pts):
+        # Straight lines: each handle a third of the way to its neighbour.
+        pt, pv = pts[i - 1] if i else (t - 0.1, v)
+        nt, nv = pts[i + 1] if i + 1 < len(pts) else (t + 0.1, v)
+        out += struct.pack("<6f", t, v, t + (pt - t) / 3, v + (pv - v) / 3,
+                           t + (nt - t) / 3, v + (nv - v) / 3) + b"\x01\x00\x00\x00\x00"
+    out += old[-_CURVE_TAIL:]
+    payload[span] = out                  # its length follows the key count
+    if seconds is not None:
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) \
+                or not 0 < seconds <= 600:
+            raise AbilityEditError("curve: seconds is its length, above 0")
+        ef.set_value(part, "value_4", float(seconds))
 
 
 def _animatic_clip(ef: EntityFile, part: str, clip: str, *,

@@ -9,6 +9,7 @@ ability:animatic_clip
 ability:animatic_speed
 ability:append_operand
 ability:clone
+ability:curve
 ability:event
 ability:label_format
 ability:lend
