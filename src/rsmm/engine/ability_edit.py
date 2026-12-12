@@ -179,6 +179,11 @@ reports the building block's own step number)::
                                           enemies with it (activate it yourself,
                                           when the hit should land)
 
+    listen = "ENEMY_DEAD_AROUND"          a listener that switches the state in `to`
+    to = "Event On Enemy Dead Around"     on each time the named event reaches this
+                                          entity (the state must exist; `event`
+                                          makes an empty one)
+
     notify_owner = "MY_MOD_EVENT"         the owning hero receives named event
     to = "Event On Bomb Bleed Kill"       MY_MOD_EVENT every time the state runs
                                           (a talent's ``on = ...`` listener on the
@@ -210,7 +215,8 @@ MAX_NUMBERED_EDITS = 10_000
 
 _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "round", "add_subobject",
         "replace_subobject", "switch_off", "override", "retarget", "retarget_targets", "event",
-        "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip", "sound_volume",
+        "listen", "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip",
+        "sound_volume",
         "add_selector", "unlink_reads", "add_physics", "set_physics", "remove_physics",
         "add_effect", "set_effect", "lend",
         "swap_ref", "scale_by_talent", "talent_number", "talent_text", "owner_read",
@@ -687,6 +693,18 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                 from . import talent_writer as TW
                 TW.TalentWriter(ef, f"{seed}:{n}", "Kit").state(str(step["event"]),
                                                                  flags=TW.EVENT)
+            elif op == "listen":
+                # A listener for named event `listen` that switches state `to`
+                # on, in a file that has that state.
+                from . import talent_writer as TW
+                if not step.get("to"):
+                    raise AbilityEditError("listen needs to = <state>")
+                try:
+                    fires = TW.link_to(ef, str(step["to"]))
+                except EntityEditError as e:
+                    raise AbilityEditError(f"listen: no state {step['to']!r} here") from e
+                TW.TalentWriter(ef, f"{seed}:{n}", "Kit").named_listener(
+                    f"{step['listen']} Event Listener", str(step["listen"]), fires)
             elif op == "override":
                 if links := _override(ef, step, f"{seed}:{n}", read, aliases):
                     loose.append((n, ef.name, str(step["override"]), links))

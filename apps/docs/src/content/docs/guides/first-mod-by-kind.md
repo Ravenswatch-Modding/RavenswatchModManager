@@ -1933,8 +1933,11 @@ hit, despawn) wearing your `model` (a static glb, +Y = flight) and `albedo` /
 the first enemy hit; default `true`, passes through enemies), `size`, `pitch`,
 `trail` and `impact` effects (any shipped `.vfx.ot`), and `splash = <m>` for
 area damage of that radius wherever it hits (the projectile base's own splash,
-as Piper's Big Shots). Speed, damage, size, explode, knockback and
-statuses are set per shot in the `fire` step:
+as Piper's Big Shots). `gain = { <resource> = <amount> }` fills one of the
+hero's `frame.resources` each time the projectile lands on an enemy: the
+projectile sends its hero a named event, `RSMM_<HERO>_<ID>_HIT`, and the hero
+pays the gain when it hears it (played 2026-12-12: one gain per enemy hit). Speed, damage, size,
+explode, knockback and statuses are set per shot in the `fire` step:
 
 ```toml
 [content.frame.projectiles.Bean]
@@ -2151,6 +2154,17 @@ non-empty list, the same steps a button takes:
 ```toml
 [[content.frame.hooks]]
 when  = "Event Dismounted Basic Attack Active Finisher"
+steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
+```
+
+A hook takes `event` in place of `when` to hang on a named event the hero
+hears, such as `ENEMY_DEAD_AROUND`. rsmm writes a listener and a state of the
+hero's own for it. The hero hears the event only when something sends it with
+a target or a broadcast; unplayed:
+
+```toml
+[[content.frame.hooks]]
+event = "ENEMY_DEAD_AROUND"
 steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
 ```
 

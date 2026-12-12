@@ -8,6 +8,7 @@ contract — the same self-registration the enemy clone proved in game.
 from __future__ import annotations
 
 import re
+import struct
 from pathlib import Path
 
 import pytest
@@ -2680,6 +2681,43 @@ def test_frame_hooks_build_a_timeline_on_their_state(tmp_path):
 
 @needs_corpus
 @needs_install
+def test_a_frame_hook_can_hang_on_a_named_event(tmp_path):
+    """`event = "ENEMY_DEAD_AROUND"`: a listener of the hero's own switches a new
+    state on, and the hook's timeline hangs on that state. The listener is
+    Hero_Common's own for the same event, field for field."""
+    from rsmm.engine import corpus
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    files = _solo(tmp_path / "a", abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9}},
+                  hooks=[{"event": "ENEMY_DEAD_AROUND", "steps": [{"fire": _SPIKE}]}])
+    g = _solo_main(files)
+    assert [c.name for c in g.components if " Shot " in c.name and c.name.startswith("Kit ")]
+    own = next(c for c in g.components if c.cls == "oCEntityCpntNamedEventListenerSettings"
+               and c.name == "ENEMY_DEAD_AROUND Event Listener")
+    shipped = EG.parse(corpus.read("EntitySettings/Heroes/Hero_Common/Hero_Common.entity.ot"
+                                   ".EntitySettingsResource.gen"), "Hero_Common")
+    base = next(c for c in shipped.components if c.name == "ENEMY_DEAD_AROUND Event Listener")
+
+    def shape(c):
+        return {f.name: f.text.split("<-")[0].strip() for f in EF.fields(c)
+                if f.name != "on_event"}
+    assert shape(own) == shape(base)
+    on = next(f.text for f in EF.fields(own) if f.name == "on_event")
+    assert on.endswith("Event On ENEMY_DEAD_AROUND")
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("hook", [
+    {"event": "A", "when": "State X", "steps": [{"wait": 1}]},
+    {"event": "", "steps": [{"wait": 1}]}, {"event": "A", "steps": []}])
+def test_a_frame_hook_names_a_state_or_an_event_not_both(tmp_path, hook):
+    with pytest.raises(ContentError, match=r"hooks\[0\]"):
+        _solo(tmp_path, hooks=[hook])
+
+
+@needs_corpus
+@needs_install
 @pytest.mark.parametrize("hooks,msg", [
     ("State X", "list of"), ([], "list of"), (["State X"], "list of"),
     ([{"steps": [{"wait": 1}]}], r"hooks\[0\]"),
@@ -3230,3 +3268,86 @@ def test_an_entity_of_its_own_with_a_damage_owner_is_warned_about(tmp_path, capl
     got = emit([{"clone": ["Remote Damage Owner"],
                  "from": "Character_Common/Character_Common"}])
     assert len(got) == 1 and "entities.Bomb" in got[0] and "crashes" in got[0]
+
+
+@needs_corpus
+@needs_install
+def test_a_projectiles_gain_tells_its_hero_and_the_hero_pays_it(tmp_path):
+    """`projectiles.<Id>.gain`: each landing on a character sends the hero a
+    named event of the projectile's own; the hero's listener state pays the
+    gain (#679)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import gltf
+    mod = tmp_path / "mod"
+    b = gltf.GlbBuilder()
+    pi = b.add_positions([(0, 0, 0), (1, 0, 0), (0, 0, 1), (0, 1, 0)])
+    ni = b.add_vec3([(0, 1, 0)] * 4)
+    ui = b.add_vec2([(0, 0)] * 4)
+    ii = b.add_indices([0, 1, 2, 0, 1, 3, 0, 2, 3, 1, 2, 3])
+    m = b.add_mesh(gltf.Mesh(name="t", primitives=[gltf.Primitive(
+        attributes={"POSITION": pi, "NORMAL": ni, "TEXCOORD_0": ui}, indices=ii)]))
+    b.add_node(gltf.Node(name="t", mesh=m), is_root=True)
+    (mod / "art").mkdir(parents=True)
+    (mod / "art" / "bean.glb").write_bytes(b.build_glb())
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
+        "frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "resources": {"Energy": {"max": 30}},
+            "projectiles": {"Bean": {"model": "art/bean.glb", "gain": {"Energy": 3}}},
+            "abilities": {"special": {
+                "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+                "duration": 0.9, "steps": [{"fire": "own:Bean"}]}}}}), mod / "assets")
+
+    def comps(stem):
+        raw = next(p for p in files if p.name == f"{stem}.entity.ot.EntitySettingsResource.gen")
+        return {c.name: c for c in EG.parse(raw.read_bytes(), stem).components}
+
+    event = "RSMM_SOLO_BEAN_HIT"
+    for stem in ("Hero_Solo_Bean", "Hero_Solo_Bean_Special"):
+        bean = comps(stem)
+        assert EF.named(bean[f"Owner {event} Sender"], "event").text == event
+        assert f"Owner {event} Sender" in EF.named(
+            bean["Child Event On Impact Character"], "activates").text
+    hero = comps("Hero_Solo")
+    assert EF.named(hero[f"{event} Event Listener"], "event").text == event
+    assert "Event Energy Gain" in EF.named(hero[f"Event On {event}"], "activates").text
+    with pytest.raises(ContentError, match="gain"):
+        heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "projectiles": {"Bean": {"model": "art/bean.glb", "gain": {"Energy": 0}}}}}),
+            mod / "assets")
+
+
+@needs_corpus
+@needs_install
+def test_every_frame_hero_of_a_mod_keeps_its_alias(tmp_path):
+    """Two frame heroes in one mod: the second hero's ApplicationSettings.ot
+    still carries the first one's alias. Each wrote the game's own file plus
+    its own alias, so the first lost its alias and its select-screen model,
+    which inherits the hero through it, came up empty (2026-12-12)."""
+    from rsmm.engine import hero_cook as H
+    out = tmp_path / "assets"
+    from rsmm.engine import text_patches as TP
+    for hid in ("One", "Two"):
+        heros.emit("m", ContentDef(kind="hero", id=hid, fields={
+            "name": f"Hero {hid}", "description": f"About {hid}", "frame": {
+                "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+                "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot"}}), out)
+    text = (out / H.APP_SETTINGS_DECODED).read_bytes().decode("utf-8", "surrogateescape")
+    names = {a.name for a in H.aliases(text)}
+    assert {"Hero_One", "Hero_Two"} <= names
+    # ... and both heroes' text is in the one bank, each herodef pointing at
+    # its own rows (the second hero's bank had dropped the first's keys)
+    bank = next(out.rglob("*.LocalText.gen"))
+    keys = TP.parse_text_file(bank).entries
+    values = TP.parse_text_file(bank.with_name(bank.name + ".LangEN")).entries
+    for hid in ("One", "Two"):
+        assert f"Hero {hid}" in values and f"About {hid}" in values
+        row = values.index(f"Hero {hid}")
+        herodef = next(out.rglob(f"{hid}.herodef.ot.DtHeroDefinition.gen")).read_bytes()
+        key = keys[row].encode()
+        at = herodef.find(struct.pack("<I", len(key)) + key)
+        assert at > 0 and struct.unpack_from("<I", herodef, at - 4)[0] == row
