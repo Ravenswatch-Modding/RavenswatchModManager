@@ -87,7 +87,9 @@ Fields:
                                ultimate, day_start, night_start, talent_picked,
                                item_picked_up, dream_shards_gained,
                                sandman_purchase, reroll); cooldown and next
-                               work with it too.
+                               work with it too. ``near = {enemies = 3,
+                               radius = 5}`` applies it only while at least 3
+                               enemies are within 5 m of the hero.
                                No ``file`` needed; see
                                ``rsmm.engine.talent_add_stat``.
     ``scale``                  list of ``{talent, node, values, file?,
@@ -410,7 +412,8 @@ def _coerce_add_stats(raw) -> list[dict]:
                     "percent": bool(e.get("percent", not IM.is_integer_stat(e["stat"]))),
                     "during": during,
                     "after": after, "seconds": e.get("seconds"),
-                    "cooldown": e.get("cooldown"), "next": nxt, "on": on})
+                    "cooldown": e.get("cooldown"), "next": nxt, "on": on,
+                    "near": e.get("near")})
     return out
 
 
@@ -956,7 +959,8 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                     talent=entry["talent"], stat=entry["stat"], values=entry["values"],
                     percent=entry["percent"], seed=f"{mod_id}:{defn.id}",
                     during=entry["during"], after=entry["after"], seconds=entry["seconds"],
-                    cooldown=entry["cooldown"], next_ability=entry["next"], on=entry["on"])
+                    cooldown=entry["cooldown"], next_ability=entry["next"], on=entry["on"],
+                    near=entry["near"])
             except TA.AddStatError as e:
                 raise ContentError(f"talent {mod_id}/{defn.id}: {e}") from e
             _log.info("talent %s/%s: %s gets %s; card slot {%s}", mod_id, defn.id,

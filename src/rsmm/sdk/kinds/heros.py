@@ -1273,7 +1273,7 @@ def _build_talents(specs: dict, b, hid: str, mod_id: str):
                     raw, talent=talent, stat=e["stat"], values=e["values"],
                     percent=e["percent"], seed=seed, during=e["during"], after=e["after"],
                     seconds=e["seconds"], cooldown=e["cooldown"], next_ability=e["next"],
-                    on=e["on"])
+                    on=e["on"], near=e["near"])
             actions = spec.get("actions") or []
             if not isinstance(actions, list) or not all(isinstance(a, dict) for a in actions):
                 raise ContentError(f"hero {hid}: talents.{talent}.actions is a list of "

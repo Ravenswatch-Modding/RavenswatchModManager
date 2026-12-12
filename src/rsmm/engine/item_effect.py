@@ -845,20 +845,38 @@ def _gpn_tester(w: P.PartWriter, cls: str, body: bytes, *, invert: bool = False)
 
 def _add_no_allies_detector(w: P.PartWriter, name: str, tag: str, effect: Effect) -> None:
     """Add the traverser and the detector ``name`` holding what it finds."""
+    add_gpn_detector(w, name, prefix="No Allies Nearby", tag=tag, radius=effect.radius,
+                     height=effect.height, layer=_HERO_LAYER, mask=_HERO_MASK,
+                     flags=((ALLY_FLAG, False), ("Building", True)))
+
+
+#: The enemies a hero's search finds: Hero_Common's "EnemyAround ShortRange Gpn
+#: Traverser" (its barks count the enemies around the hero) searches this GPN
+#: layer with this mask, and skips anything Concealed.
+ENEMY_LAYER = 0x0F9E2000
+ENEMY_MASK = struct.pack("<I I4I I4I I", ENEMY_LAYER, 4, 2, 2, 1, 2, 4, 2, 2, 2, 2, 0)
+
+
+def add_gpn_detector(w: P.PartWriter, name: str, *, prefix: str, tag: str, radius: float,
+                     height: tuple[float, float] | None, layer: int, mask: bytes,
+                     flags: tuple[tuple[str, bool], ...]) -> None:
+    """Add a traverser searching GPN ``layer`` within ``radius`` of the holder
+    for what passes ``mask`` and ``flags`` (``(flag, inverted)``), and the
+    detector ``name`` counting what it finds."""
     def num(n: P.Num) -> bytes:
         return P.num_bytes(n, w.ci)
-    radius = _value(w, f"No Allies Nearby Radius {tag}", effect.radius)
+    radius_link = _value(w, f"{prefix} Radius {tag}".rstrip(), radius)
     around = w.sub("oCEntityGpnAroundPositionTraverserSettings",
                    num(_ON) + b"\x00" + _locator_3d(w) + bytes(4) + num(P.Num.f32(0))
-                   + num(P.Num(P.F32, struct.pack("<f", effect.radius), source=radius,
+                   + num(P.Num(P.F32, struct.pack("<f", radius), source=radius_link,
                                key=_READ_VALUE)))
-    tests = [_gpn_tester(w, "oCEntityGpnFlagMaskTesterSettings", w.obj("oCGpnFilter", _HERO_MASK)),
-             _gpn_tester(w, "oCEntityGpnFlagTesterSettings", P._lstr(ALLY_FLAG)),
-             _gpn_tester(w, "oCEntityGpnFlagTesterSettings", P._lstr("Building"), invert=True)]
-    if effect.height is not None:
+    tests = [_gpn_tester(w, "oCEntityGpnFlagMaskTesterSettings", w.obj("oCGpnFilter", mask))]
+    tests += [_gpn_tester(w, "oCEntityGpnFlagTesterSettings", P._lstr(flag), invert=inv)
+              for flag, inv in flags]
+    if height is not None:
         # Sun Wukong's layout: above, then below. The only height check the
         # engine runs; Holy Grail's search has none, so the default is flat.
-        below, above = effect.height
+        below, above = height
         tests.append(_gpn_tester(w, "oCEntityGpnHeightTesterSettings",
                                  num(P.Num.f32(above)) + num(P.Num.f32(below))))
     # The shipped band, above then below. Inert: the engine never reads it.
@@ -871,8 +889,8 @@ def _add_no_allies_detector(w: P.PartWriter, name: str, tag: str, effect: Effect
     combiner = w.obj("oCEntityGpnTesterCombinerSettings",
                      num(_ON) + num(_OFF) + b"\x01"
                      + struct.pack(f"<I{len(tests)}I", len(tests), *tests))
-    traverser = w.add(_TRAVERSER, f"No Allies Nearby Gpn Traverser {tag}", flags=0x101,
-                      body=common + struct.pack("<III", _HERO_LAYER, 1, around) + combiner)
+    traverser = w.add(_TRAVERSER, f"{prefix} Gpn Traverser {tag}".rstrip(), flags=0x101,
+                      body=common + struct.pack("<III", layer, 1, around) + combiner)
     w.add(_DETECTOR, name, flags=0x1,
           body=P.link_bytes(_NONE, w.ci) * 2 + P.link_bytes(traverser, w.ci)
           + P.link_bytes(_NONE, w.ci) + _locator_3d(w))

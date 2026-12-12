@@ -43,7 +43,7 @@ TALENT_KEYS = ("name", "title", "description", "icon", "starter", "show_counter"
 ULTIMATE_KEYS = ("title", "description", "icon", "add_stats", "actions")
 #: A talent bonus (hero_frame.talent_effects -> talent_add_stat.add_stat).
 ADD_STAT_KEYS = ("stat", "values", "percent", "during", "after", "on", "seconds",
-                 "cooldown", "next")
+                 "cooldown", "next", "near")
 ACTION_KEYS = ("on", "hits", "steps")
 ANIMATION_KEYS = ("source", "clip", "template", "strict")
 SLOT_KEYS = ("clip", "duration", "value", "bone", "texture")
