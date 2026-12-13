@@ -1491,6 +1491,8 @@ def test_hit_outputs_are_events_on_the_damage_record():
         HA.Ability.parse("power", {"clip": clip, "hits": [{"at": 0.3, "outputs": ["crit"]}]})
 
 
+@needs_corpus
+@needs_install
 def test_gain_on_first_hit_pays_once_per_use():
     """``gain_on = "first_hit"``: the gauge fills from the hit's First Hit
     event (once per use), not from each enemy's impact (#679)."""
@@ -1514,6 +1516,8 @@ def test_gain_on_first_hit_pays_once_per_use():
         HA.Ability.parse("power", {"clip": clip, "hits": [{"at": 0.3, "gain_on": "kill"}]})
 
 
+@needs_corpus
+@needs_install
 def test_resource_life_bar_color_show_value_and_combo_gain():
     """``life_bar`` sets ``Blood Gauge Ui.value_25`` when ``color`` is given,
     re-parents ``Blood Label`` onto ``Character Specific Game Ui`` when
