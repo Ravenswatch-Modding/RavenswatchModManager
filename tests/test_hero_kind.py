@@ -2717,6 +2717,68 @@ def test_a_frame_hook_names_a_state_or_an_event_not_both(tmp_path, hook):
 
 @needs_corpus
 @needs_install
+def test_a_hit_step_spawns_a_copy_owned_by_this_hero(tmp_path):
+    """Kintaro's delayed AOE takes its damage from an owner of type
+    Hero_Kintaro only: spawned by another hero it hit for nothing (play test
+    2026-12-12). The hero fires a copy whose collector names it, its spawner
+    values on the copy's numbers."""
+    from rsmm.engine import entity_graph as EG
+    files = _solo(tmp_path, abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9}},
+                  hooks=[{"when": "State Power Ability",
+                          "steps": [{"hit": {"radius": 5, "damage": 50}}]}])
+    copy = next(p for p in files if "_Lent" in p.name and p.name.endswith(".gen"))
+    raw = copy.read_bytes()
+    assert b"Hero_Kintaro.entity.ot" not in raw and b"Hero_Solo.entity.ot" in raw
+    theirs = {c.guid for c in EG.parse(raw).components}
+    svs = [c for c in _solo_main(files).components
+           if c.cls == "oCEntityCpntSpawnerValueSettings"
+           and c.name.startswith("Kit Talent 1 Hit 1")]
+    assert len(svs) == 3 and all(any(r.guid in theirs for r in c.refs) for c in svs)
+
+
+@needs_corpus
+@needs_install
+def test_a_hit_step_counts_as_its_buttons_or_actions_ability(tmp_path):
+    """A button's `hit` steps count as that button's damage, and a talent
+    action's as its `on` ability's: the hero gets a copy of the AOE per
+    ability, its damage records' ability type set (Kintaro's counts as
+    SPECIAL, 2), and each spawner fires the copy for its ability (#678)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine.hero_ability import DAMAGE_TYPE
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9, "steps": [{"hit": {"radius": 3}}]}},
+        talents=[{"name": "Echo", "description": "x",
+                  "actions": [{"on": "attack", "steps": [{"hit": {"radius": 2}}]}]}])
+    copies = {p.name.split(".")[0]: p for p in files
+              if "_Hit_" in p.name and p.name.endswith(".gen")}
+    assert set(copies) == {"Hero_Solo_Hit_Power", "Hero_Solo_Hit_Attack"}
+    for name, slot in (("Hero_Solo_Hit_Power", "power"), ("Hero_Solo_Hit_Attack", "attack")):
+        g = EG.parse(copies[name].read_bytes())
+        dmg = [c for c in g.components if c.cls == "oCDtEntityCpntDamageSettings"]
+        assert dmg and all(next(f.text for f in EF.fields(c) if f.name == "value_35")
+                           == f"int {DAMAGE_TYPE[slot]}" for c in dmg)
+    main = _solo_main(files)
+    spawned = {c.name: c.literals for c in main.components
+               if c.cls == "oCEntityCpntEntitySpawnerSettings" and " Hit " in c.name}
+    assert any(any("Hero_Solo_Hit_Power" in x for x in lit) for lit in spawned.values())
+    assert any(any("Hero_Solo_Hit_Attack" in x for x in lit) for lit in spawned.values())
+    # Each spawner's radius, damage and delay point into the copy it fires:
+    # the values share a group, and POWER's went into the ATTACK copy, so its
+    # hit dealt nothing (play test 2026-12-12).
+    by_guid = {c.guid: c for c in main.components}
+    for v in main.components:
+        if v.cls != "oCEntityCpntSpawnerValueSettings" or not v.refs:
+            continue
+        sp = by_guid.get(v.refs[0].guid)
+        if sp is None or sp.name not in spawned:
+            continue
+        copy = next(x for x in spawned[sp.name] if "_Hit_" in x)
+        assert any(copy in x for x in v.literals), (v.name, v.literals)
+
+
+@needs_corpus
+@needs_install
 @pytest.mark.parametrize("hooks,msg", [
     ("State X", "list of"), ([], "list of"), (["State X"], "list of"),
     ([{"steps": [{"wait": 1}]}], r"hooks\[0\]"),
