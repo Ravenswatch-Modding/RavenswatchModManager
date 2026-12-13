@@ -443,6 +443,10 @@ def _emit_custom(mod_id: str, defn: ContentDef, out_dir: Path, base: str,
         try:
             main = talent_bytes.get(b.stem) or corpus.read(H.entity_rel(main_ref))
             abilities = HK.expand(kit, main, b.stem, hid=hid, copies=kit_copies) + list(abilities)
+            # A hit's copy per ability is fired only once `lent_reads` points
+            # its spawners at it, which a clone hero never runs: without this
+            # the copy was written and preloaded, and nothing spawned it.
+            kit_copies[:] = [c for c in kit_copies if c.damage_type is None]
             # `anim` blocks: the slot's clip swapped for another of the hero's
             # own, in this hero's files only (the `references` swap).
             references = {**HK.anim_swaps(kit, main, b.stem), **references}
