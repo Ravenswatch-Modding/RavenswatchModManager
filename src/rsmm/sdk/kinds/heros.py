@@ -443,6 +443,10 @@ def _emit_custom(mod_id: str, defn: ContentDef, out_dir: Path, base: str,
         try:
             main = talent_bytes.get(b.stem) or corpus.read(H.entity_rel(main_ref))
             abilities = HK.expand(kit, main, b.stem, hid=hid, copies=kit_copies) + list(abilities)
+            # A hit's copy per ability is fired only once `lent_reads` points
+            # its spawners at it, which a clone hero never runs: without this
+            # the copy was written and preloaded, and nothing spawned it.
+            kit_copies[:] = [c for c in kit_copies if c.damage_type is None]
             # `anim` blocks: the slot's clip swapped for another of the hero's
             # own, in this hero's files only (the `references` swap).
             references = {**HK.anim_swaps(kit, main, b.stem), **references}
@@ -2458,19 +2462,35 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             out.append(st)
         return out
     free = frame.get("hooks")
+    event_steps: list[dict] = []
     if free is not None:
         if not isinstance(free, list) or not free or not all(isinstance(h, dict) for h in free):
             raise ContentError(f"hero {hid}: frame.hooks is a list of "
-                               "{ when = <state>, steps = [...] }")
+                               "{ when = <state>, steps = [...] } or "
+                               "{ event = <named event>, steps = [...] }")
         for n, h in enumerate(free):
-            if (not isinstance(h.get("when"), str) or not h["when"].strip()
+            name = h.get("event") if "event" in h else h.get("when")
+            if (not isinstance(name, str) or not name.strip()
                     or not isinstance(h.get("steps"), list) or not h["steps"]
-                    or set(h) - {"when", "steps"}):
+                    or set(h) - {("event" if "event" in h else "when"), "steps"}):
                 raise ContentError(f"hero {hid}: frame.hooks[{n}] is {{ when = <state>, "
-                                   "steps = [...] }} (a state name and a non-empty list)")
+                                   "steps = [...] }} or { event = <named event>, "
+                                   "steps = [...] } (one name and a non-empty list)")
             _refuse_anim(hid, f"frame.hooks[{n}].steps", h["steps"])
-            hooks.append({"when": h["when"], "steps": h["steps"]})
+            if "event" in h:
+                # The hero hears the named event through a listener of its own
+                # that switches a new state of its own on; the steps hang on it.
+                # Hooks on the same event share one state and one listener.
+                state = f"Event On {name}"
+                if not any(s.get("listen") == name for s in event_steps):
+                    event_steps += [{"event": state}, {"listen": name, "to": state}]
+                hooks.append({"when": state, "steps": h["steps"]})
+            else:
+                hooks.append({"when": h["when"], "steps": h["steps"]})
+    # `counts_as`: the ability a hook's hits count as (its button, or a
+    # talent action's `on`), so they count as that ability's damage.
     hooks = [{**{k: v for k, v in h.items() if k != "slot"},
+              **({"counts_as": h["slot"]} if h.get("slot") else {}),
               "steps": own_fire(h["steps"], h.get("slot", ""))} for h in hooks]
     # Pets of its own (the kit's `pets`: Hero_Pet_Model, so they follow the
     # hero, take its attack orders and go for enemies; a plain `summon` step
@@ -2513,7 +2533,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             return own_projectiles.get(ref) or HK.reader(kit_copies)(ref)
         kit_aliases = {a.guid: a.stream for a in H.aliases(app)}
         try:
-            main = AE.apply({scope: main}, HF.KIT_DONORS, main=scope,
+            main = AE.apply({scope: main}, [*HF.KIT_DONORS, *event_steps], main=scope,
                             seed=f"{mod_id}:{hid}:kit-donors", read=shipped,
                             aliases=kit_aliases).files[scope]
             # its copies (summons, fired entities) beside its own files: a
@@ -2526,9 +2546,11 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                               own=own_projectiles, folder=_SCRATCH_FOLDER)
             res = AE.apply({scope: main}, steps, main=scope, seed=f"{mod_id}:{hid}:kit",
                            read=shipped, aliases=kit_aliases)
+            # the kit's own spawners too (a `hit` step's Kintaro AOE)
+            main = HK.lent_reads(res.files[scope], scope, hid=hid, folder=_SCRATCH_FOLDER,
+                                 copies=kit_copies, read=read, seed=f"{mod_id}:{hid}")
         except (HK.KitError, AE.AbilityEditError) as e:
             raise ContentError(f"hero {hid}: {e}") from e
-        main = res.files[scope]
         kit_resources = set(res.resources)
         for w in res.warnings:
             print(f"warning: hero {hid}: {w}", file=sys.stderr)

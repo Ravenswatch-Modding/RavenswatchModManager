@@ -32,6 +32,7 @@ from . import entity_parts as P
 from . import talent_values as TV
 
 _STATE = "oCEntityCpntStateSettings"
+_NAMED_LISTENER = "oCEntityCpntNamedEventListenerSettings"
 _VALUE = "oCEntityCpntValueSettings"
 _SELECTOR = "oCEntityCpntValueSelectorSettings"
 _ENTRY = "oCEntityCpntValueSelectorEntrySettings"
@@ -185,6 +186,16 @@ class TalentWriter(P.PartWriter):
             "on_spawn_activate": [], "no_spawn_activate": [], "on_exit_activate": [],
             "on_exit_deactivate": [],
             "while_active": list(while_active)}, flags=flags, mode=mode)
+
+    def named_listener(self, name: str, event: str, fires: P.Link, *,
+                       flags: int = 0x101) -> P.Link:
+        """A listener that switches ``fires`` on each time named event ``event``
+        reaches this entity (the shape of Hero_Common's ``ENEMY_DEAD_AROUND``
+        listener). Whether the event reaches a hero depends on who sends it:
+        a sender with no targets and no broadcast reaches no one."""
+        return self._add(_NAMED_LISTENER, name, {
+            "event": event, "on_event": fires, "on_event_deactivate": _NONE,
+            "flag_190": False, "mode_191": 0}, flags=flags)
 
     def timer(self, name: str, seconds: float, ends: P.Link) -> P.Link:
         """A timer of ``seconds`` that switches ``ends`` off when it runs out."""
