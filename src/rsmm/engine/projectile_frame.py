@@ -33,6 +33,7 @@ import struct
 
 from . import cooked
 from . import entity_fields as EF
+from . import entity_graph as EG
 from . import entity_parts as P
 from . import hero_frame as HF
 from .entity_graph_edit import EntityEditError, EntityFile
@@ -46,7 +47,7 @@ _SAMPLES = "samples"
 #: A shipped thrown prop's mesh pitch (Red's spike: pi/2 about X) and size.
 PITCH, SIZE = math.pi / 2, 1.5
 FIELDS = {"model", "albedo", "mra", "normal", "scale", "lifetime", "trail", "impact",
-          "pierce", "size", "pitch", "splash", "gain"}
+          "pierce", "size", "pitch", "splash", "gain", "gain_on"}
 
 
 class ProjectileError(ValueError):
@@ -215,12 +216,13 @@ def _trail_tuning(obj: bytearray, flag_at: int) -> None:
 def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
           trail: str = "", impact: str = "", pierce: bool = True,
           size: float = SIZE, pitch: float = PITCH, modifier_type: int | None = None,
-          splash: float = 0.0, notify: str = "") -> bytes:
+          splash: float = 0.0, notify: str = "", notify_once: bool = False) -> bytes:
     """The projectile entity ``stem`` (cooked bytes). ``read`` reads a shipped
     entity by reference; ``mesh``/``material`` are cooked 3D paths of the
     mod's own; ``trail``/``impact`` name ``.vfx.ot`` effects (an empty trail
     flies bare; an empty impact keeps the base's). ``notify``: a named event
-    its owner (the hero) is sent each time it lands on a character."""
+    its owner (the hero) is sent each time it lands on a character, or with
+    ``notify_once`` only on its damage record's first hit."""
     raw_base, raw_model = read(BASE), read(MODEL)
     if raw_base is None or raw_model is None:
         raise ProjectileError("the shared projectile base is not readable (no install or mirror)")
@@ -268,7 +270,7 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
                 if struct.unpack_from("<I", pp, at + 17)[0] == 2:     # bool union
                     pp[at + 25] = 0
         if notify:
-            _notify_owner(ef, base, read, notify, seed=f"{stem}:notify")
+            _notify_owner(ef, base, read, notify, once=notify_once, seed=f"{stem}:notify")
     except (HF.FrameError, EntityEditError) as e:
         raise ProjectileError(f"projectile {stem}: {e}") from e
     return ef.to_bytes()
@@ -283,19 +285,36 @@ NOTIFY_FROM = "Heroes\\Hero_Geppetto\\Hero_Geppetto_Dummy.entity.ot"
 NOTIFY_DONOR = "Owner DUMMY_DESTROYED Event Sender"
 
 
-def _notify_owner(ef: EntityFile, base: EntityFile, read, event: str, *, seed: str) -> None:
-    """Each landing on a character sends named event ``event`` to the owner."""
+#: ``once``: every landing switches on this lasting state, which runs the
+#: sender. Switching on a state already on does nothing, so only a shot's
+#: first landing sends; the state goes with the shot. The damage record's
+#: first-hit output (ref_41) is no guard here: a projectile's record fired it
+#: on every landing (8 Beans x 2 enemies = 16 gains, in game 2026-12-12).
+ONCE = "Owner Notify Once"
+
+
+def _notify_owner(ef: EntityFile, base: EntityFile, read, event: str, *, once: bool,
+                  seed: str) -> None:
+    """Each landing on a character sends named event ``event`` to the owner
+    (``once``: only the damage record's first hit)."""
     raw = read(NOTIFY_FROM)
     if raw is None:
         raise ProjectileError("Geppetto's dummy (the owner sender) is not readable")
     donor = EntityFile(raw, "Hero_Geppetto_Dummy")
-    HF.fill_slot(ef, base, IMPACT_HOOK)
+    hook = HF.fill_slot(ef, base, IMPACT_HOOK)
+    if once:
+        src = base.component("Event On Post Impact")       # an empty state
+        ef.clone([src.path], rename={src.name: ONCE}, group={src.group: "Owner Notify"},
+                 seed=f"{seed}:once", source=base)
+        ef.set_flags(ONCE, ef.component(ONCE).flags & ~EG.EVENT_FLAG)    # lasting
+        ef.add_ref(hook, "activates", ONCE)
+        hook = ONCE
     part = f"Owner {event} Sender"
     src = donor.component(NOTIFY_DONOR)
     ef.clone([src.path], rename={NOTIFY_DONOR: part}, group={src.group: "Owner Notify"},
              seed=seed, source=donor)
     ef.set_value(part, "event", event)
-    ef.add_ref(IMPACT_HOOK, "activates", part)
+    ef.add_ref(hook, "activates", part)
 
 
 __all__ = ["BASE", "BASE_IMPACT", "FIELDS", "MODEL", "PITCH", "SIZE", "ProjectileError",
