@@ -16,6 +16,7 @@ ability:level_linear
 ability:link
 ability:listen
 ability:no_damage
+ability:notify
 ability:notify_owner
 ability:override
 ability:owner_read
