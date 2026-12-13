@@ -2680,6 +2680,27 @@ def test_frame_hooks_build_a_timeline_on_their_state(tmp_path):
 
 @needs_corpus
 @needs_install
+def test_a_hit_step_spawns_a_copy_owned_by_this_hero(tmp_path):
+    """Kintaro's delayed AOE takes its damage from an owner of type
+    Hero_Kintaro only: spawned by another hero it hit for nothing (play test
+    2026-12-12). The hero fires a copy whose collector names it, its spawner
+    values on the copy's numbers."""
+    from rsmm.engine import entity_graph as EG
+    files = _solo(tmp_path, abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9}},
+                  hooks=[{"when": "State Power Ability",
+                          "steps": [{"hit": {"radius": 5, "damage": 50}}]}])
+    copy = next(p for p in files if "_Lent" in p.name and p.name.endswith(".gen"))
+    raw = copy.read_bytes()
+    assert b"Hero_Kintaro.entity.ot" not in raw and b"Hero_Solo.entity.ot" in raw
+    theirs = {c.guid for c in EG.parse(raw).components}
+    svs = [c for c in _solo_main(files).components
+           if c.cls == "oCEntityCpntSpawnerValueSettings"
+           and c.name.startswith("Kit Talent 1 Hit 1")]
+    assert len(svs) == 3 and all(any(r.guid in theirs for r in c.refs) for c in svs)
+
+
+@needs_corpus
+@needs_install
 @pytest.mark.parametrize("hooks,msg", [
     ("State X", "list of"), ([], "list of"), (["State X"], "list of"),
     ([{"steps": [{"wait": 1}]}], r"hooks\[0\]"),
