@@ -12078,6 +12078,50 @@ do
     none, why2 = R.input.middle_free()
     check(none == nil and why2 == "key options moved", "middle_free says it cannot tell when the layout moved")
 
+    -- press(action, seconds): the action's keyboard key (or its pad key) goes
+    -- to I.input_press; a name with or without its Menu:: / Explo:: prefix.
+    options(0x65000000)
+    local pressed = {}
+    local real_press = I.input_press
+    I.input_press = function(key, secs) pressed[#pressed + 1] = { key, secs }; return true end
+    local acts = R.input.actions()
+    check(acts and #acts == 31 and acts[1].action == "Menu::Action0" and acts[1].key == 30
+          and acts[22].action == "Explo::Action0" and acts[22].key == 40,
+          "actions lists the 21 Menu then the 10 Explo actions with their keys")
+    check(R.input.press("Explo::Action3", 0.5) == true and pressed[1][1] == 43 and pressed[1][2] == 0.5,
+          "press holds the action's keyboard key for the given time")
+    check(R.input.press("AlternativePageNext") == true and pressed[2][1] == 92 and pressed[2][2] == 0,
+          "the prefix is optional for a unique name and the default is a tap")
+    check(R.input.press("Menu::Action4", 1) == true and pressed[3][1] == 34, "menu actions can be pressed")
+    I.write_u32(0x65000000 + 0xb20 + 2 * 0x30 + 0x28, 0x107)   -- keyboard slot empty
+    I.write_u32(0x65000000 + 0xd00 + 2 * 0x30 + 0x28, 101)
+    check(R.input.press("Explo::Action2", 1) == true and pressed[4][1] == 101,
+          "an action with no keyboard key presses its pad key")
+    I.write_u32(0x65000000 + 0xd00 + 2 * 0x30 + 0x28, 0x107)
+    local nok, nwhy = R.input.press("Explo::Action2", 1)
+    check(nok == nil and nwhy:find("no key bound"), "an unbound action is refused")
+    nok, nwhy = R.input.press("Action1")
+    check(nok == nil and nwhy:find("give the prefix"), "a short name in both families is refused")
+    nok, nwhy = R.input.press("Nope")
+    check(nok == nil and nwhy:find("AlternativePageNext"), "an unknown action lists the real ones")
+    nok, nwhy = R.input.press("Explo::Action1", 31)
+    check(nok == nil and nwhy:find("0..30"), "a press longer than 30 s is refused")
+    I.write_u32(0x65000000 + 0x730 + 4 * 0x30 + 0x28, 104)
+    check(R.input.press("Menu::Action4", 0, "pad") == true and pressed[5][1] == 104,
+          "device pad presses the gamepad binding")
+    nok, nwhy = R.input.press("Explo::Action2", 0, "key")
+    check(nok == nil and nwhy:find("no keyboard key bound"), "device key with no keyboard key is refused")
+    nok, nwhy = R.input.press("Menu::Action4", 0, "mouse")
+    check(nok == nil and nwhy:find("device"), "an unknown device is refused")
+    check(#pressed == 5, "refused presses reach nothing")
+    I.input_press = function() return false end
+    nok, nwhy = R.input.press("Explo::Action1")
+    check(nok == nil and nwhy:find("refused"), "the loader refusing a key is reported")
+    I.input_press = nil
+    nok, nwhy = R.input.press("Explo::Action1")
+    check(nok == nil and nwhy:find("update the loader"), "an older loader says so")
+    I.input_press = real_press
+
     I.input_armed, I.input_wheel_totals = nil, nil
 end
 
@@ -12461,6 +12505,130 @@ do
     check(about(target, 0.81) and about(current, 0.9), "zoom_factor returns target then current")
     check(R.camera.zoom_reset({ duration = 0.5 }) == true and resets[1] == 0.5, "reset passes its duration")
     I.camera_zoom_armed, I.camera_zoom, I.camera_zoom_reset, I.camera_zoom_factor = nil, nil, nil, nil
+end
+
+-- R.trace: which hero parts switched on or off. The loader queues changes of
+-- the watched parts; the tick drains them into timed, named events.
+do
+    check(type(R.trace) == "table", "R.trace is loaded")
+    local saved = { I.trace_watch, I.trace_take, I.trace_clear, R.entity._hero_parts }
+    I.trace_watch, I.trace_take, I.trace_clear = nil, nil, nil
+    local n0, why0 = R.trace.start("x")
+    check(n0 == nil and why0:find("update the loader"), "old loader: start is nil + why")
+    local watched, queue, clears = {}, {}, 0
+    I.trace_watch = function(p) watched[#watched + 1] = p; return true end
+    I.trace_take = function() local q = queue; queue = {}; return q, 0 end
+    I.trace_clear = function() clears = clears + 1; watched = {} end
+    R.entity._hero_parts = function()
+        return { { ptr = 0x10, name = "Kit Fire" }, { ptr = 0x20, name = "Kit Fire Done" },
+                 { ptr = 0x30, name = "Energy Max" }, { ptr = 0x40 } }
+    end
+    check(R.trace.start("^Kit ", { log = false }) == 2 and #watched == 2, "a pattern watches the matching parts")
+    check(R.trace.start({ "Energy Max" }, { log = false }) == 1 and watched[1] == 0x30, "a name list watches exact names")
+    check(R.trace.start(nil, { log = false }) == 3, "nil watches every named part")
+    queue = { { ptr = 0x10, on = true, ms = 5000 }, { ptr = 0x10, on = false, ms = 5250 } }
+    R.trace._poll()
+    local ev = R.trace.events()
+    check(#ev == 2 and ev[1].name == "Kit Fire" and ev[1].t == 0 and ev[1].on, "first change is t=0, named")
+    check(about(ev[2].t, 0.25) and ev[2].on == false, "later changes count seconds from the first")
+    R.trace.stop()
+    check(R.trace.watching() == 0 and #R.trace.events() == 2, "stop keeps what was recorded")
+    I.trace_watch, I.trace_take, I.trace_clear, R.entity._hero_parts = saved[1], saved[2], saved[3], saved[4]
+end
+
+-- R.agent: the request loop behind `rsmm agent`. Only allowlisted R.* calls
+-- answer; a request names a call and its args, the answer carries the id.
+do
+    check(type(R.agent) == "table", "R.agent is loaded")
+    local h = R.agent.handle
+    local r = h({ id = 1, call = "shards.set", args = { 7 } })
+    check(r.id == 1 and r.ok == true, "an allowlisted call answers ok")
+    check(h({ id = 2, call = "shards.get" }).result == R.shards.get(), "the result is the call's return")
+    local bad = h({ id = 3, call = "engine.call", args = { 0 } })
+    check(bad.ok == false and bad.error:find("not an agent call"), "a call off the list is refused")
+    check(h({ id = 4, call = "_G.os" }).ok == false, "paths outside R are refused")
+    check(h({ id = 5, bad = "{nope" }).ok == false, "an unparsable line is answered, not dropped")
+    local st = h({ id = 6, call = "state" })
+    check(st.ok and type(st.result) == "table" and st.result.run ~= nil, "state answers a snapshot")
+    local real_open, real_members, real_pname = R.ui.open, R.lobby.members, R.player.name
+    R.ui.open = function()
+        return { { kind = "root", class = "MainMenu" }, { kind = "modal", class = "Modal" },
+                 { kind = "menu", class = "SelectionMenu", flow = "talent" } }
+    end
+    R.lobby.members = function()
+        return { { name = "Ally", hero_id = 2 }, { name = "Me", hero_id = 13 } }
+    end
+    R.player.name = function() return "Me" end
+    st = h({ id = 61, call = "state" }).result
+    check(#st.blocking == 2 and st.blocking[1].class == "Modal" and st.blocking[2].flow == "talent",
+          "state lists the screens that block the hero, not the session-long ones")
+    check(st.lobby_hero == 13, "state reads this player's lobby hero, not an ally's")
+    check(st.hero_cursor == nil, "no hero select page: no cursor")
+    -- The hero-select cursor: the focused portrait's def, by its slot.
+    local grid, list, defs = 0x6b000000, 0x6b001000, 0x6b002000
+    local random, mini1, mini2, holder, def1, def2, path = 0x6b003000, 0x6b004000, 0x6b005000,
+        0x6b006000, 0x6b007000, 0x6b008000, 0x6b009000
+    for _, obj in ipairs({grid, random, mini1, mini2, holder, def1, def2}) do
+        I.write_u64(obj, I.module_base() + 0x100)
+    end
+    I.write_u64(grid + 0x1f0, list); I.write_u32(grid + 0x1f8, 3)
+    I.write_u64(grid + 0x200, defs); I.write_u32(grid + 0x208, 2)
+    I.write_u64(list, random); I.write_u64(list + 8, mini1); I.write_u64(list + 16, mini2)
+    I.write_u64(defs, def1); I.write_u64(defs + 8, def2)
+    I.write_u64(mini2 + 0x238, holder); I.write_u64(holder + 0x78, def2)
+    I.write_u64(def2 + 0x2c8, path); wbytes(path, "Heroes/Piper/Portrait.png")
+    R.ui.open = function() return { { kind = "page", class = "HeroSelectPage", ptr = grid } } end
+    I.write_u64(grid + 0x198, mini2)
+    local cur = h({ id = 62, call = "state" }).result.hero_cursor
+    check(cur and cur.id == 1 and cur.name == "Piper", "the cursor names the focused hero and its id")
+    I.write_u64(grid + 0x198, random)
+    cur = h({ id = 63, call = "state" }).result.hero_cursor
+    check(cur and cur.random == true, "the cursor on Random says so")
+    I.write_u64(grid + 0x198, mini2)
+    I.write_u64(holder + 0x78, def1)
+    cur = h({ id = 64, call = "state" }).result.hero_cursor
+    check(cur and cur.id == nil and type(cur.why) == "string",
+          "a portrait whose def is not its slot's is unreadable (why), not a wrong hero")
+    local shown = 0x6b00a000
+    I.write_u64(grid + 0x1c8, shown); I.write_u64(shown + 0x78, def2)
+    cur = h({ id = 65, call = "state" }).result.hero_cursor
+    check(cur and cur.id == 1 and cur.via == "shown", "the hero the page shows is read first")
+    I.write_u64(grid + 0x1c8, 0)
+    R.ui.open, R.lobby.members, R.player.name = real_open, real_members, real_pname
+    local err = h({ id = 7, call = "trace.start", args = { 42 } })
+    check(err.ok == false and err.error:find("filter"), "an error inside the call comes back as error")
+    local pr = h({ id = 8, call = "input.press", args = { "Nope" } })
+    check(pr.ok == false and not pr.error:find("not an agent call"),
+          "input.press is an agent call; its refusal comes back as error")
+    local real_close, closed = I.game_close, 0
+    I.game_close = function() closed = closed + 1; return true end
+    local q = h({ id = 9, call = "quit" })
+    check(q.ok == true and closed == 1, "quit closes the game window")
+    I.game_close = function() return false end
+    q = h({ id = 10, call = "quit" })
+    check(q.ok == false and q.error:find("no game window"), "quit says when there is no window")
+    I.game_close = nil
+    q = h({ id = 11, call = "quit" })
+    check(q.ok == false and q.error:find("newer loader"), "quit on an older loader says so")
+    I.game_close = real_close
+    local real_named = R.spawn.named
+    R.spawn.named = function() return false, "va-gate closed" end
+    local sp = h({ id = 12, call = "spawn.named", args = { "Enemies\\X.entity.ot" } })
+    check(sp.ok == false and sp.error == "va-gate closed", "a `false, reason` refusal is a failure too")
+    R.spawn.named = real_named
+    local saved_take, saved_put = I.agent_take, I.agent_put
+    I.agent_take, I.agent_put = nil, nil
+    local ok0, why0 = R.agent.serve()
+    check(ok0 == false and why0:find("update the loader"), "old loader: serve is false + why")
+    local inbox, outbox = {}, {}
+    I.agent_take = function() local q = inbox; inbox = {}; return q end
+    I.agent_put = function(t) outbox[#outbox + 1] = t; return true end
+    check(R.agent.serve() == true and outbox[1].result == "ready", "serve announces itself")
+    inbox = { { id = 9, call = "shards.get" } }
+    fire("tick")
+    for _ = 1, 3 do fire("rsmm:main_tick") end
+    check(outbox[2] and outbox[2].id == 9 and outbox[2].ok, "a request taken on the tick is answered on the main thread")
+    I.agent_take, I.agent_put = saved_take, saved_put
 end
 
 -- R.ui (PR #110): what the UI is showing, from the loader's component-runner

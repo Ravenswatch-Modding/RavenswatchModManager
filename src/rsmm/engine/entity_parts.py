@@ -258,6 +258,18 @@ def class_source(name: str) -> cooked.CookedFile:
 
 @functools.cache
 def _class_sources() -> dict[str, str]:
+    """Class name -> the first shipped entity whose class table has it. A
+    whole-corpus sweep (~15 s), so it is kept on disk between processes."""
+    import sys
+
+    from . import corpus, corpus_cache
+    return corpus_cache.load_or_build(
+        "class_sources", corpus.root(), _class_sources_sweep,
+        code=(sys.modules[__name__], cooked, corpus))
+
+
+def _class_sources_sweep() -> dict[str, str]:
+    """:func:`_class_sources`, uncached."""
     from . import corpus
     out: dict[str, str] = {}
     for rel in corpus.rels("EntitySettings/", ".EntitySettingsResource.gen"):

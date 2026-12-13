@@ -1645,6 +1645,10 @@ power = { replace = true, steps = [
   `reads` sets those numbers (`{ "Skill Seeking Available" = true }`), each
   defaulting to the original hero's.
 - **`hit`**: an area attack at that moment (`radius` m, `damage` %, `delay` s).
+  On a frame hero its damage counts as the button's (in a talent action, as
+  the action's `on` ability's), so per-ability talents and the damage meter
+  see it there. In `frame.hooks` it counts as SPECIAL, as the shipped area it
+  copies does.
 - **`forward`** (on `fire` and `hit`): how many metres ahead of the hero the
   shot starts or the area lands (`{ hit = { radius = 3 }, forward = 2.5 }`:
   where the axe comes down). Negative is behind.
@@ -1728,7 +1732,14 @@ travel_until = 0.35     # seconds; default 55% of the clip
   (`0` = full circle); `forward` is only on `steps` (`hit` and `fire`), not
   `hits`.
 - `stun` (seconds), `knockback` and `stagger` are fields of the hit's damage
-  record; `knockback` is -200..200, and below 0 it pulls enemies in. `status`
+  record; `knockback` is -200..200, and below 0 it pulls enemies in. Four more
+  keys shape the push, each written when you give it (0 included) and left at
+  the damage record's 0 when you don't: `pushback_direction_mix` (-1..1; 0
+  pushes away from the impact, 1 along the attack), `full_force_distance` and
+  `zero_force_distance` (0..30 m; the push fades linearly between them) and
+  `pushback_duration` (0..1 s; 0 is one impulse). `fire` steps don't take
+  them: Projectile_Model holds these four as plain numbers no spawner value
+  reaches. `status`
   puts `Rooted`, `Weak`, `Vulnerable`, `Bleed`, `Chilled` or `Ignite` on whoever it hits (a copy of a shipped debuff, on only while the
   button runs). `Marked`, or a [status of your own](#status--a-status-of-your-own-with-a-hud-icon)
   named `"<mod id>:<Name>"`, also needs `status_duration` (seconds); a status of
@@ -1761,6 +1772,27 @@ travel_until = 0.35     # seconds; default 55% of the clip
   The gauge shows on the hero's life bar, drawn like Carmilla's blood gauge,
   and starts empty each run. A critical hit gives no extra. Built from the
   game's data; not yet tried in game.
+- Every hit has an event of its own that runs each time it lands on an enemy,
+  `Event <Button> Ability Hit <N> Character Impact` (`Event Power Ability Hit
+  1 Character Impact` for the power's first hit). `outputs` adds events for
+  other moments: `kill` (it killed a character), `kill_or_destroy` (props
+  too), `damage_dealt` (it dealt more than 0), `first_hit` (once each time
+  the button is used, on the first enemy the hit lands on, however many it
+  hits), `blocked`, `no_effect` (the target was invincible or intangible)
+  and `non_character` (it hit a prop). Each is named `Event
+  <Button> Ability Hit <N> <Output>`, in words: `Kill`, `Kill Or Destroy`,
+  `Damage Dealt`, `First Hit`, `Blocked`, `No Effect`, `Non Character Impact`.
+  `frame.hooks` starts steps on any of them. `kill` and `first_hit` were
+  played 2026-12-12; the others are built from the game's data, not yet tried:
+
+  ```toml
+  [content.frame.abilities.attack]
+  hits = [ { at = 0.2, radius = 3, damage = 100, outputs = ["kill"] } ]
+
+  [[content.frame.hooks]]
+  when  = "Event Attack Ability Hit 1 Kill"        # a blast where it killed
+  steps = [ { hit = { radius = 4, damage = 100 } } ]
+  ```
 - `cost` makes a single-state button spend that gauge: `cost = { <Resource> =
   <amount> }`, above 0 and at most the gauge's `max`. The button starts only
   while the gauge holds at least the amount, and taking it away is part of the
@@ -2128,6 +2160,17 @@ non-empty list, the same steps a button takes:
 ```toml
 [[content.frame.hooks]]
 when  = "Event Dismounted Basic Attack Active Finisher"
+steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
+```
+
+A hook takes `event` in place of `when` to hang on a named event the hero
+hears, such as `ENEMY_DEAD_AROUND`. rsmm writes a listener and a state of the
+hero's own for it. The hero hears the event only when something sends it with
+a target or a broadcast; unplayed:
+
+```toml
+[[content.frame.hooks]]
+event = "ENEMY_DEAD_AROUND"
 steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
 ```
 

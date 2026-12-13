@@ -443,6 +443,10 @@ def _emit_custom(mod_id: str, defn: ContentDef, out_dir: Path, base: str,
         try:
             main = talent_bytes.get(b.stem) or corpus.read(H.entity_rel(main_ref))
             abilities = HK.expand(kit, main, b.stem, hid=hid, copies=kit_copies) + list(abilities)
+            # A hit's copy per ability is fired only once `lent_reads` points
+            # its spawners at it, which a clone hero never runs: without this
+            # the copy was written and preloaded, and nothing spawned it.
+            kit_copies[:] = [c for c in kit_copies if c.damage_type is None]
             # `anim` blocks: the slot's clip swapped for another of the hero's
             # own, in this hero's files only (the `references` swap).
             references = {**HK.anim_swaps(kit, main, b.stem), **references}
@@ -1302,6 +1306,12 @@ def _build_talents(specs: dict, b, hid: str, mod_id: str):
 #: text is appended to.
 _SCRATCH_FOLDER, _SCRATCH_BANK = "Hero_Common", "Common~GAM.xls"
 _SCRATCH_SORT = 14000
+#: Button keys this kind takes off a frame button before the ability parser
+#: sees it (steps become a hook, name / description card keys, icons art),
+#: so every button takes them, a ``template`` button too. ``rsmm lint`` checks
+#: template buttons against ``HA.TEMPLATE_KEYS`` plus these. Not ``add_stats``:
+#: it needs ``passive = true``, which a template button cannot set.
+BUTTON_SDK_KEYS = frozenset({"steps", "name", "description", "icon", "icon_disabled"})
 _SCRATCH_FIELDS = frozenset({"rig", "mesh", "material", "albedo", "materials", "slots",
                              "abilities", "level_up", "ultimates", "weapon",
                              "talents", "sort", "portrait", "animations", "model",
@@ -2452,19 +2462,35 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             out.append(st)
         return out
     free = frame.get("hooks")
+    event_steps: list[dict] = []
     if free is not None:
         if not isinstance(free, list) or not free or not all(isinstance(h, dict) for h in free):
             raise ContentError(f"hero {hid}: frame.hooks is a list of "
-                               "{ when = <state>, steps = [...] }")
+                               "{ when = <state>, steps = [...] } or "
+                               "{ event = <named event>, steps = [...] }")
         for n, h in enumerate(free):
-            if (not isinstance(h.get("when"), str) or not h["when"].strip()
+            name = h.get("event") if "event" in h else h.get("when")
+            if (not isinstance(name, str) or not name.strip()
                     or not isinstance(h.get("steps"), list) or not h["steps"]
-                    or set(h) - {"when", "steps"}):
+                    or set(h) - {("event" if "event" in h else "when"), "steps"}):
                 raise ContentError(f"hero {hid}: frame.hooks[{n}] is {{ when = <state>, "
-                                   "steps = [...] }} (a state name and a non-empty list)")
+                                   "steps = [...] }} or { event = <named event>, "
+                                   "steps = [...] } (one name and a non-empty list)")
             _refuse_anim(hid, f"frame.hooks[{n}].steps", h["steps"])
-            hooks.append({"when": h["when"], "steps": h["steps"]})
+            if "event" in h:
+                # The hero hears the named event through a listener of its own
+                # that switches a new state of its own on; the steps hang on it.
+                # Hooks on the same event share one state and one listener.
+                state = f"Event On {name}"
+                if not any(s.get("listen") == name for s in event_steps):
+                    event_steps += [{"event": state}, {"listen": name, "to": state}]
+                hooks.append({"when": state, "steps": h["steps"]})
+            else:
+                hooks.append({"when": h["when"], "steps": h["steps"]})
+    # `counts_as`: the ability a hook's hits count as (its button, or a
+    # talent action's `on`), so they count as that ability's damage.
     hooks = [{**{k: v for k, v in h.items() if k != "slot"},
+              **({"counts_as": h["slot"]} if h.get("slot") else {}),
               "steps": own_fire(h["steps"], h.get("slot", ""))} for h in hooks]
     # Pets of its own (the kit's `pets`: Hero_Pet_Model, so they follow the
     # hero, take its attack orders and go for enemies; a plain `summon` step
@@ -2507,7 +2533,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             return own_projectiles.get(ref) or HK.reader(kit_copies)(ref)
         kit_aliases = {a.guid: a.stream for a in H.aliases(app)}
         try:
-            main = AE.apply({scope: main}, HF.KIT_DONORS, main=scope,
+            main = AE.apply({scope: main}, [*HF.KIT_DONORS, *event_steps], main=scope,
                             seed=f"{mod_id}:{hid}:kit-donors", read=shipped,
                             aliases=kit_aliases).files[scope]
             # its copies (summons, fired entities) beside its own files: a
@@ -2520,9 +2546,11 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                               own=own_projectiles, folder=_SCRATCH_FOLDER)
             res = AE.apply({scope: main}, steps, main=scope, seed=f"{mod_id}:{hid}:kit",
                            read=shipped, aliases=kit_aliases)
+            # the kit's own spawners too (a `hit` step's Kintaro AOE)
+            main = HK.lent_reads(res.files[scope], scope, hid=hid, folder=_SCRATCH_FOLDER,
+                                 copies=kit_copies, read=read, seed=f"{mod_id}:{hid}")
         except (HK.KitError, AE.AbilityEditError) as e:
             raise ContentError(f"hero {hid}: {e}") from e
-        main = res.files[scope]
         kit_resources = set(res.resources)
         for w in res.warnings:
             print(f"warning: hero {hid}: {w}", file=sys.stderr)
@@ -3132,32 +3160,59 @@ def _frame_family(frame: dict, b, R, H, app: str, herodef: bytes, hero_alias: by
     return out
 
 
+def _preload_index() -> tuple[list[str], dict[str, int]]:
+    """Every shipped preload cache, in the order `_borrow_closure` takes them,
+    and for each resource a cache line names, the index of the first cache that
+    names it. One sweep of ~11k caches, kept on disk: a hero build re-read
+    them all for each borrow (~8 s of a cold build, 2026-12-10)."""
+    from ...engine import corpus, corpus_cache
+    doc = corpus_cache.load_or_build("preload_index", corpus.root(), _preload_sweep,
+                                     code=(sys.modules[__name__], RC, corpus))
+    return doc["caches"], doc["first"]
+
+
+def _preload_sweep() -> dict:
+    """:func:`_preload_index`, uncached."""
+    import itertools
+
+    from ...engine import corpus
+    caches: list[str] = []
+    first: dict[str, int] = {}
+    # Definitions first; then entities, whose caches are the only ones naming
+    # some art (a skin's full-resolution material: a herodef lists _LowRes).
+    for def_rel in itertools.chain(corpus.rels("Definitions/", ".gen"),
+                                   corpus.rels("EntitySettings/", ".gen")):
+        rel = RC.cache_path_for(def_rel)
+        raw = corpus.read(rel)
+        if raw is None:
+            continue
+        for ln in RC.parse(raw):
+            if ln.count("|") == 2:
+                first.setdefault(ln.split("|")[1], len(caches))
+        caches.append(rel)
+    return {"caches": caches, "first": first}
+
+
+def _preloading_lines(targets: list[str]) -> tuple[list[str], set[str]]:
+    """The lines of the first shipped cache listing each of ``targets``, in
+    cache order, and the targets some cache lists."""
+    from ...engine import corpus
+    caches, first = _preload_index()
+    found = {t for t in targets if t in first}
+    lines: list[str] = []
+    for i in sorted({first[t] for t in found}):
+        lines.extend(RC.parse(corpus.read(caches[i]) or b""))
+    return lines, found
+
+
 def _borrow_closure(targets: list[str], out_dir: Path, hid: str) -> list[str]:
     """Cache lines for ``targets`` and everything they reach, taken from the
     shipped caches that already preload them (the way `poi` swaps do it)."""
     if not targets:
         return []
     _refuse_paid(hid, targets)
-    from ...engine import corpus
     from .poi import _reachable
-    lines: list[str] = []
-    found: set[str] = set()
-    # Definitions first; then entities, whose caches are the only ones naming
-    # some art (a skin's full-resolution material: a herodef lists _LowRes).
-    import itertools
-    for def_rel in itertools.chain(corpus.rels("Definitions/", ".gen"),
-                                   corpus.rels("EntitySettings/", ".gen")):
-        raw = corpus.read(RC.cache_path_for(def_rel))
-        if raw is None:
-            continue
-        cache = RC.parse(raw)
-        refs = {ln.split("|")[1] for ln in cache if ln.count("|") == 2}
-        hit = [t for t in targets if t in refs and t not in found]
-        if hit:
-            found.update(hit)
-            lines.extend(cache)
-        if found == set(targets):
-            break
+    lines, found = _preloading_lines(targets)
     missing = sorted(set(targets) - found)
     if missing:
         raise ContentError(f"{hid}: no shipped preload cache lists "

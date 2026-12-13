@@ -6,6 +6,8 @@
     rsmm entity-graph Piper --show "Ability Secondary Active Timer"   one component's fields
     rsmm entity-graph Piper --show "..." --tokens    the same body as raw typed tokens
     rsmm entity-graph Piper --json piper.json              the whole graph
+    rsmm entity-graph --mod my-hero                  the entities a mod built (after apply)
+    rsmm entity-graph --mod my-hero Hero_My_Pet --group "Ability Defensive"
 
 An argument is a hero name (Piper, Juliet, ...) or an entity reference
 (``Heroes\\Hero_Piper\\Hero_Piper_Projectile.entity.ot``). This is the reader
@@ -32,6 +34,17 @@ def _entity_rel(arg: str) -> tuple[str, str] | None:
     return None
 
 
+_GEN = ".entity.ot.EntitySettingsResource.gen"
+
+
+def _mod_entities(mod: str) -> dict[str, Path]:
+    """The entities a mod built, stem -> file: what ``apply`` emitted under
+    ``mods/<id>/assets``, so an author can check the output, not the donor."""
+    from rsmm.engine import paths
+    assets = paths.mods_dir() / mod / "assets"
+    return {p.name[:-len(_GEN)]: p for p in sorted(assets.rglob("*" + _GEN))}
+
+
 def _describe(c, index) -> list[str]:
     lines = [f"  {c.name}  ({c.cls.removeprefix('oCEntityCpnt').removesuffix('Settings')})"]
     if c.override:
@@ -46,7 +59,10 @@ def _describe(c, index) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="rsmm entity-graph", description=__doc__.split("\n\n")[0])
-    ap.add_argument("entity", help="hero name or entity reference")
+    ap.add_argument("entity", nargs="?", help="hero name or entity reference "
+                    "(with --mod: the entity's file stem, or its hero's name)")
+    ap.add_argument("--mod", help="read the entities this mod built (run apply first); "
+                    "no entity lists them")
     ap.add_argument("--group", help="list one group's components with their links")
     ap.add_argument("--closure", help="list everything a group transitively pulls in")
     ap.add_argument("--show", help="one component's fields (named where the class is known)")
@@ -58,12 +74,31 @@ def main(argv: list[str] | None = None) -> int:
     from rsmm.engine import corpus
     from rsmm.engine import entity_graph as EG
 
-    found = _entity_rel(args.entity)
-    raw = corpus.read(found[0]) if found else None
-    if raw is None:
-        print(f"no entity {args.entity!r} in the corpus or the game install", file=sys.stderr)
-        return 1
-    g = EG.parse(raw, found[1])
+    if args.mod:
+        built = _mod_entities(args.mod)
+        if not built:
+            print(f"mod {args.mod!r} has no built entities; run `rsmm apply` first",
+                  file=sys.stderr)
+            return 1
+        if not args.entity:
+            print("\n".join(built))
+            return 0
+        stem = next((k for k in (args.entity, f"Hero_{args.entity}") if k in built), None)
+        if stem is None:
+            print(f"mod {args.mod!r} built no {args.entity!r}; have: {', '.join(built)}",
+                  file=sys.stderr)
+            return 1
+        raw, name = built[stem].read_bytes(), stem
+    else:
+        if not args.entity:
+            ap.error("entity is required (or --mod <id>)")
+        found = _entity_rel(args.entity)
+        raw = corpus.read(found[0]) if found else None
+        if raw is None:
+            print(f"no entity {args.entity!r} in the corpus or the game install", file=sys.stderr)
+            return 1
+        name = found[1]
+    g = EG.parse(raw, name)
     index = g.by_guid()
     groups = g.groups()
 

@@ -8588,6 +8588,15 @@
    }
   },
   {
+   "name": "InputAction_Update",
+   "kind": "function",
+   "category": "input",
+   "raw": "FUN_140681300",
+   "status": "ok",
+   "signature": "void(void* action, const void* frameTime)",
+   "note": "Per-frame update of ONE input action (Ghidra, b9c3 FUN_140680cd0 = current - 0x630, 2026-12-11; found by its bytes, unique in the live exe). Input_Poll calls it for every action in the linked list at DAT_1412f1ec0 (b9c3) at b9c3 0x14067e6ab, AFTER the key records are rewritten from the devices, so an action never sees a record written after the poll. An action holds up to three u16 key ids at +0x10 (stride 4, +0x12 a modifier mask checked against DAT_14143a25e); held = any key record has flag 0x4 (FUN_140680cd0 calls the held test b9c3 FUN_1406810b0). It keeps prev-held +0x9c, pressed edge +0x9d, released edge +0x9e, consumed +0x9f, and calls the press/held/release callbacks at +0x50/+0x38/+0x68 unless consumed. Menus (Menu::Validate, Cancel, Up/Down/...) are input actions. Hooked by hook_input.cpp so R.input.press writes its key record before the first action update of each poll."
+  },
+  {
    "name": "g_InputManager",
    "kind": "data",
    "category": "input",
