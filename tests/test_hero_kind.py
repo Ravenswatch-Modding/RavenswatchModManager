@@ -2856,6 +2856,25 @@ def test_a_zone_step_emits_self_contained_zone_with_button_damage_type_and_forwa
                if r.guid in by_guid and by_guid[r.guid].cls == "oCEntityCpnt3dNodeSettings")
     assert "f32 4" in EF.named(aim, "obj_4").text
 
+    # Kit Aim and its cloned Zone aim node must use entity-facing direction mode
+    # (00 00 00 00), not world +Z (02 00 00 00), and spawners must link both
+    # position and launch_direction to their aim node.
+    def dir_mode(node):
+        toks = list(EG.tokens(node))
+        locs = [i for i, t in enumerate(toks)
+                if t.kind == "object" and t.text == "oCEntity3dLocatorSettings"]
+        sub = toks[locs[0]:]
+        nlocs = [i for i, t in enumerate(sub)
+                 if t.kind == "object" and t.text == "oCEntity3dNodeCpntLocatorSettings"]
+        return sub[nlocs[1] - 1].text
+
+    by_name = {c.name: c for c in main.components}
+    assert dir_mode(by_name["Kit Aim"]) == "00 00 00 00"
+    assert dir_mode(aim) == "00 00 00 00"
+    for spawner, aim_name in ((by_name["Kit Projectile Spawner"], "Kit Aim"), (sp, aim.name)):
+        assert aim_name in EF.named(spawner, "position").text
+        assert aim_name in EF.named(spawner, "launch_direction").text
+
 
 @needs_corpus
 @needs_install
