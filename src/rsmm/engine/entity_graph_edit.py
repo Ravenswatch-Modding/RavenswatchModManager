@@ -581,6 +581,15 @@ class EntityFile:
         c, f, at = self._field(comp, field)
         p = self.objects[c.index - 1]
         if f.kind in EF._PRIM:
+            gated = [e[0] for e in EF.SCHEMAS.get(c.cls, ())
+                     if len(e) > 2 and e[2] in (f.name, "!" + f.name)]
+            if gated and _as(f.kind, value) != struct.unpack_from(
+                    {"bool": "<?", "u32": "<I", "f32": "<f"}[f.kind], p, at + f.offset)[0]:
+                # The record holds those fields only for one value of this
+                # flag: flipping it in place leaves them in (or out of) the
+                # bytes and the game misreads the rest of the entity file.
+                raise EntityEditError(f"{field!r} decides whether {', '.join(gated)} "
+                                      "is stored, so it cannot be changed in place")
             struct.pack_into({"bool": "<?", "u32": "<I", "f32": "<f"}[f.kind], p,
                              at + f.offset, _as(f.kind, value))
             return

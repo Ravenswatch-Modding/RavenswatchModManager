@@ -46,7 +46,7 @@ _SAMPLES = "samples"
 #: A shipped thrown prop's mesh pitch (Red's spike: pi/2 about X) and size.
 PITCH, SIZE = math.pi / 2, 1.5
 FIELDS = {"model", "albedo", "mra", "normal", "scale", "lifetime", "trail", "impact",
-          "pierce", "size", "pitch", "splash"}
+          "pierce", "size", "pitch", "splash", "gain"}
 
 
 class ProjectileError(ValueError):
@@ -215,11 +215,12 @@ def _trail_tuning(obj: bytearray, flag_at: int) -> None:
 def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
           trail: str = "", impact: str = "", pierce: bool = True,
           size: float = SIZE, pitch: float = PITCH, modifier_type: int | None = None,
-          splash: float = 0.0) -> bytes:
+          splash: float = 0.0, notify: str = "") -> bytes:
     """The projectile entity ``stem`` (cooked bytes). ``read`` reads a shipped
     entity by reference; ``mesh``/``material`` are cooked 3D paths of the
     mod's own; ``trail``/``impact`` name ``.vfx.ot`` effects (an empty trail
-    flies bare; an empty impact keeps the base's)."""
+    flies bare; an empty impact keeps the base's). ``notify``: a named event
+    its owner (the hero) is sent each time it lands on a character."""
     raw_base, raw_model = read(BASE), read(MODEL)
     if raw_base is None or raw_model is None:
         raise ProjectileError("the shared projectile base is not readable (no install or mirror)")
@@ -266,9 +267,35 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
                 pp, at, _sz = _value_field(ef, "Alive Fx Default", name)
                 if struct.unpack_from("<I", pp, at + 17)[0] == 2:     # bool union
                     pp[at + 25] = 0
+        if notify:
+            _notify_owner(ef, base, read, notify, seed=f"{stem}:notify")
     except (HF.FrameError, EntityEditError) as e:
         raise ProjectileError(f"projectile {stem}: {e}") from e
     return ef.to_bytes()
+
+
+#: The base's empty hook, run by its damage record on every landing on a
+#: character (Projectile_Model "Event On Impact Character" activates it).
+IMPACT_HOOK = "Child Event On Impact Character"
+#: Geppetto's dummy's sender: a named event sent to the entity's owner (the
+#: same donor as ability_edit's ``notify_owner``).
+NOTIFY_FROM = "Heroes\\Hero_Geppetto\\Hero_Geppetto_Dummy.entity.ot"
+NOTIFY_DONOR = "Owner DUMMY_DESTROYED Event Sender"
+
+
+def _notify_owner(ef: EntityFile, base: EntityFile, read, event: str, *, seed: str) -> None:
+    """Each landing on a character sends named event ``event`` to the owner."""
+    raw = read(NOTIFY_FROM)
+    if raw is None:
+        raise ProjectileError("Geppetto's dummy (the owner sender) is not readable")
+    donor = EntityFile(raw, "Hero_Geppetto_Dummy")
+    HF.fill_slot(ef, base, IMPACT_HOOK)
+    part = f"Owner {event} Sender"
+    src = donor.component(NOTIFY_DONOR)
+    ef.clone([src.path], rename={NOTIFY_DONOR: part}, group={src.group: "Owner Notify"},
+             seed=seed, source=donor)
+    ef.set_value(part, "event", event)
+    ef.add_ref(IMPACT_HOOK, "activates", part)
 
 
 __all__ = ["BASE", "BASE_IMPACT", "FIELDS", "MODEL", "PITCH", "SIZE", "ProjectileError",
