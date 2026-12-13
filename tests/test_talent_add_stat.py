@@ -1048,6 +1048,7 @@ def test_while_status_refuses_untracked_statuses_and_other_conditions(wukong):
 
 def test_every_status_state_exists():
     """Each state `while_status` reads is in the shared entity it names."""
+    hero_file("Beowulf")  # skips when no corpus or game install is on disk
     for status in TA.STATUS_STATES:
         base, name = TA.STATUS_STATES[status]
         assert TA._common_state(name, base).path.endswith("\\" + name)
