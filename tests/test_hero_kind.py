@@ -3345,3 +3345,71 @@ def test_an_entity_of_its_own_with_a_damage_owner_is_warned_about(tmp_path, capl
     got = emit([{"clone": ["Remote Damage Owner"],
                  "from": "Character_Common/Character_Common"}])
     assert len(got) == 1 and "entities.Bomb" in got[0] and "crashes" in got[0]
+
+
+_KINTARO_POWER = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+
+
+@needs_corpus
+@needs_install
+def test_a_scratch_heros_stances(tmp_path):
+    """`frame.stances`: Wukong's state machine over one state per stance, the
+    first switched on as the hero starts; a `stance` step switches to a stance
+    or the next one; `while_stance` gives a bonus only in that stance (#678)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
+        "frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "stances": {"names": ["Fire", "Ice", "Storm"]},
+            "abilities": {
+                "power": {"clip": _KINTARO_POWER, "duration": 0.9,
+                          "steps": [{"wait": 0.2}, {"stance": "next"}]},
+                "special": {"clip": _KINTARO_POWER, "duration": 0.9,
+                            "steps": [{"stance": "ice"}]}},
+            "talents": [
+                {"name": "Cold Edge", "description": "• +{0}",
+                 "add_stats": [{"stat": "Attack power", "values": 0.3,
+                                "while_stance": "Ice"}]}]}}),
+        tmp_path / "assets")
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    raw = main.read_bytes()
+    g = {c.name: c for c in EG.parse(raw, "Hero_Solo").components}
+
+    def field(part, name):
+        return next(f.text for f in EF.fields(g[part]) if f.name == name)
+    m = g["Stance State Machine"]
+    assert m.cls == "oCEntityCpntStateMachineSettings"
+    run = field("Stance State Machine", "states")
+    assert [s in run for s in ("State Stance Fire", "State Stance Ice", "State Stance Storm")] \
+        == [True] * 3
+    init = field("Child Event Initialize Hero Common", "activates")
+    assert "Stance State Machine" in init and "State Stance Fire" in init
+    # next: a tester per stance, each moving on and locking the rest out
+    nxt = field("Event Stance Next", "activates")
+    for n, to in (("Fire", "Ice"), ("Ice", "Storm"), ("Storm", "Fire")):
+        assert f"Stance {n} Next Tester" in nxt
+        assert f"Event Stance To {to}" in field(f"Event Stance {n} To Next", "activates")
+    assert nxt.rsplit("|", 1)[-1].strip().endswith("Event Stance Next Done")
+    assert "State Stance Switching" in field("Event Stance Next Done", "on_enter_deactivate")
+    # the steps fire them: power's after 0.2 s, special's at once
+    moves = [c.name for c in g.values() if "Event Stance Next" in "".join(
+        f.text for f in EF.fields(c) if f.name == "activates")]
+    assert any("Moment" in n for n in moves)
+    to_ice = [c.name for c in g.values() if "Event Stance To Ice" in "".join(
+        f.text for f in EF.fields(c) if f.name == "activates")]
+    assert "Special Ability" in " ".join(to_ice)
+    # the bonus reads Ice's state
+    assert "In Ice" in raw.decode("latin-1")
+
+
+def test_stances_are_checked():
+    from rsmm.engine import hero_stance as HS
+    assert HS.parse({"names": ["A", "B"]}) == ["A", "B"]
+    for bad, msg in (({"names": ["A"]}, "2 to 8"), ({"names": ["A", "a"]}, "each name once"),
+                     ({"names": ["A", "next"]}, "next"), ({"names": ["A", "1x"]}, "not a name"),
+                     ({"names": ["A", "B"], "start": "B"}, "stances is"),
+                     (["A", "B"], "stances is")):
+        with pytest.raises(HS.StanceError, match=msg):
+            HS.parse(bad)

@@ -1653,6 +1653,9 @@ power = { replace = true, steps = [
   shot starts or the area lands (`{ hit = { radius = 3 }, forward = 2.5 }`:
   where the axe comes down). Negative is behind.
 - **`heal`**: health, in the units of the hero's own heals.
+- **`stance`** (a frame hero with `frame.stances`): switches to that stance,
+  `{ stance = "Ice" }`, or on to the next one, `{ stance = "next" }`. See
+  [Stances](#stances).
 - **`summon`**: an enemy that fights for you, spawned ahead of the hero:
   `{ summon = "Enemies/Wolves/Standard_Wolf_Timber" }` (also
   `Standard_Wolf_Dire`, `Elite_Wolf_Alpha`). The hero gets a copy of it on the
@@ -1815,8 +1818,8 @@ travel_until = 0.35     # seconds; default 55% of the clip
 - Every hit counts as its button's damage, so the hero's per-ability talents
   (`Crit chance basic`, `Attack power secondary`, `Increase trait damage for
   each debuff` ...) apply to it.
-- `steps` is the kit's timeline above (`fire`, `hit`, `heal`, `summon`, `wait`,
-  `repeat`), started by the button. The hero gets its own spawner and aim to
+- `steps` is the kit's timeline above (`fire`, `hit`, `heal`, `summon`,
+  `stance`, `wait`, `repeat`), started by the button. The hero gets its own spawner and aim to
   build from, so projectiles work without a base.
 - `template = "<Hero>: <button>"` lends a shipped hero's button whole:
   its states, timing, effects and hit logic, exactly as the game plays it.
@@ -1945,6 +1948,44 @@ A talent's `actions` take the same: `{ on = "special", hits = [...], steps =
 [...] }` runs each time that ability (or event) fires while the talent is
 owned, its hits counting as that ability's damage. Unproven in game
 (2026-11-07).
+
+#### Stances
+
+A frame hero can have stances: named modes, of which exactly one is on at a
+time, as Sun Wukong's Yin and Yang. Declare them in order; the first is on
+when the hero starts.
+
+```toml
+[content.frame.stances]
+names = ["Fire", "Ice"]
+
+[content.frame.abilities.trait]
+clip     = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+duration = 0.6
+steps    = [ { stance = "next" } ]
+
+[[content.frame.talents]]
+name        = "Cold Edge"
+description = "In Ice stance, attack power &+{0}%~"
+add_stats   = [ { stat = "Attack power", values = 0.3, while_stance = "Ice" } ]
+```
+
+- `names` holds 2 to 8 names: a letter, then letters, digits and spaces, each
+  name once. `next` is taken by the step.
+- A `stance` step (in a button's `steps`, a talent's `actions` or
+  `frame.hooks`) switches stance: `{ stance = "Ice" }` to that one,
+  `{ stance = "next" }` on to the next in `names`, the last going back to the
+  first. One `next` moves one stance on.
+- `while_stance` on an `add_stats` entry gives the bonus only while the hero
+  is in that stance. It does not combine with `during`, `after` or `on`.
+- The stances are Wukong's state machine (one state per stance, switching
+  one on switches the others off). Each is a state named
+  `State Stance <Name>`, so `frame.edits` and `frame.hooks` can use them too.
+
+Played 2026-12-12 (#678): a `{ stance = "Ice" }` step switched the stance from
+both other stances, a `next` step moved exactly one stance on (Ice to Storm),
+and `while_stance = "Ice"` gave basic attacks +50% in Ice only. A `next` from
+the first or the last stance was not played.
 
 #### Quest and proc talents
 

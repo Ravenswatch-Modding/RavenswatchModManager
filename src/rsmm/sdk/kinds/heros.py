@@ -1317,7 +1317,7 @@ _SCRATCH_FIELDS = frozenset({"rig", "mesh", "material", "albedo", "materials", "
                              "talents", "sort", "portrait", "animations", "model",
                              "projectiles", "book", "new_hero", "skin_icon", "codex",
                              "banner", "effects", "sounds", "entities", "pets", "edits",
-                             "skeleton", "skins", "hooks", "resources"})
+                             "skeleton", "skins", "hooks", "resources", "stances"})
 #: Where a clone's field lives on a hero written from scratch, for the error a
 #: scratch hero gets when it passes one (anything missing has no counterpart).
 _CLONE_TO_FRAME = {
@@ -2222,6 +2222,11 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         resources = HR.parse(frame.get("resources"))
     except HR.ResourceError as e:
         raise ContentError(f"hero {hid}: frame.{e}") from e
+    from ...engine import hero_stance as HS
+    try:
+        stances = HS.parse(frame.get("stances"))
+    except HS.StanceError as e:
+        raise ContentError(f"hero {hid}: frame.{e}") from e
     try:
         slots = HF.rig_slots(read, rig)
         if skel_spec is not None:
@@ -2279,7 +2284,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                        if skel_spec is not None else None),
             split=str((skel_spec or {}).get("split") or ""),
             level_up=_level_up(frame.get("level_up"), hid),
-            submeshes=own_submeshes, resources=resources)
+            submeshes=own_submeshes, resources=resources, stances=stances)
     except (HF.FrameError, HA.AbilityError) as e:
         raise ContentError(f"hero {hid}: {e}") from e
 
