@@ -559,6 +559,7 @@ def test_omit_drops_a_lent_buttons_effects_and_sounds_but_keeps_its_timing():
         AT.Template.parse("Red: Wolf Primary", {"omit": ["smell"]})
 
 
+@needs_corpus
 def test_lend_adds_its_event_only_to_a_frame_entity():
     """A file with no kit event is a clone hero's unless the caller says it is
     a frame.entities child: only that one gets the event, the rest refuse."""
