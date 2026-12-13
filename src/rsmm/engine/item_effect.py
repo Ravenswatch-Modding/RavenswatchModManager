@@ -102,8 +102,9 @@ class Trigger:
 #: PROVEN in game 2026-10-20 (effect-triggers-test): damage_taken, dash,
 #: special, defense, power, talent_picked, item_picked_up,
 #: dream_shards_gained, night_start. Not yet exercised: ultimate, day_start,
-#: sandman_purchase, reroll. Written from the shipped listeners and not yet
-#: played: dusk_start, dusk_end, dawn_start, dawn_end, death_door.
+#: sandman_purchase, reroll. PROVEN in game 2026-12-13 on a talent's add_stats
+#: (hero-frame-test): dusk_start, dusk_end, dawn_start, dawn_end, death_door;
+#: each raised its stat and the bonus lapsed after its 30 s.
 #: No "hit": Passive_Heal's CHARACTER_HAS_BEEN_HIT is sent by Character_Common
 #: with no targets and the world flag off (mode 0), so it reaches no one
 #: (sender FUN_140780390); it never fired in 18 hits. Use damage_taken.
