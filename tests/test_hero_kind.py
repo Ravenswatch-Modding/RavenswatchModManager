@@ -891,6 +891,28 @@ def test_a_fire_step_knockback_past_minus_50_is_refused():
         HK.timeline([{"fire": laser, "knockback": -60}])
 
 
+def test_zone_step_validation_and_range_rejection():
+    from rsmm.engine import hero_kit as HK
+    assert HK.timeline([{"zone": {}}]) == [(0.0, {"zone": {}})]
+    assert HK.timeline([{"zone": {"radius": 6, "damage": 40}, "forward": 4}]) == [
+        (0.0, {"zone": {"radius": 6, "damage": 40}, "forward": 4})]
+    for bad in (
+        [{"zone": "snow"}],
+        [{"zone": {"lifetime": 5}}],
+        [{"zone": {"radius": True}}],
+        [{"zone": {"damage": False}}],
+        [{"zone": {"radius": 0.4}}],
+        [{"zone": {"radius": 30.1}}],
+        [{"zone": {"damage": -1}}],
+        [{"zone": {"damage": 5001}}],
+        [{"zone": {"radius": 5}, "forward": True}],
+        [{"zone": {"radius": 5}, "forward": -31}],
+        [{"zone": {"radius": 5}, "forward": 31}],
+    ):
+        with pytest.raises(HK.KitError):
+            HK.timeline(bad)
+
+
 @needs_corpus
 @needs_install
 def test_hero_talents_are_rebuilt_from_generated_parts(tmp_path):
@@ -2792,6 +2814,47 @@ def test_a_hit_step_counts_as_its_buttons_or_actions_ability(tmp_path):
             continue
         copy = next(x for x in spawned[sp.name] if "_Hit_" in x)
         assert any(copy in x for x in v.literals), (v.name, v.literals)
+
+
+@needs_corpus
+@needs_install
+def test_a_zone_step_emits_self_contained_zone_with_button_damage_type_and_forward(tmp_path):
+    """Row 5 (#674): ``zone`` spawns a self-contained lasting zone copy whose
+    damage counts as its button's ability, with ``Radius`` / ``Damage Multiplier``
+    spawner values and optional ``forward`` offset on the aim node."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine.hero_ability import DAMAGE_TYPE
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"wait": 0.15}, {"zone": {"radius": 6, "damage": 40}, "forward": 4}]}})
+    copies = {p.name.split(".")[0]: p for p in files
+              if "_Zone_" in p.name and p.name.endswith(".gen")}
+    assert set(copies) == {"Hero_Solo_Zone_Power"}
+    zone_graph = EG.parse(copies["Hero_Solo_Zone_Power"].read_bytes())
+    dmg = [c for c in zone_graph.components if c.cls == "oCDtEntityCpntDamageSettings"]
+    assert dmg and all(EF.named(c, "value_35").text == f"int {DAMAGE_TYPE['power']}" for c in dmg)
+
+    main = _solo_main(files)
+    by_guid = {c.guid: c for c in main.components}
+    spawners = [c for c in main.components
+                if c.cls == "oCEntityCpntEntitySpawnerSettings" and " Zone " in c.name]
+    assert len(spawners) == 1
+    sp = spawners[0]
+    assert any("Hero_Solo_Zone_Power" in x for x in sp.literals)
+
+    svs = {v.name: v for v in main.components
+           if v.cls == "oCEntityCpntSpawnerValueSettings" and v.refs
+           and v.refs[0].guid == sp.guid}
+    assert len(svs) == 2
+    for v in svs.values():
+        assert any("Hero_Solo_Zone_Power" in x for x in v.literals)
+    vals = {EF.named(v, "value").text for v in svs.values()}
+    assert any("f32 6" in x for x in vals) and any("f32 0.4" in x for x in vals)
+
+    aim = next(by_guid[r.guid] for r in sp.refs
+               if r.guid in by_guid and by_guid[r.guid].cls == "oCEntityCpnt3dNodeSettings")
+    assert "f32 4" in EF.named(aim, "obj_4").text
 
 
 @needs_corpus

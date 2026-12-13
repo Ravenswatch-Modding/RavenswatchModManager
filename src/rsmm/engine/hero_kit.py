@@ -387,7 +387,8 @@ _NO_TUNING = (None, None, True, None, None, None, None, True, None)
 STEP_KEYS = {"fire": {"fire", "angles", "offsets", "speed", "ricochet", "ricochet_damage", "reads",
                       "forward", *PROJ_VALUES, *PROJ_STATUS},
              "wait": {"wait"}, "repeat": {"repeat", "every", "steps"},
-             "anim": {"anim"}, "hit": {"hit", "forward"}, "heal": {"heal"},
+             "anim": {"anim"}, "hit": {"hit", "forward"}, "zone": {"zone", "forward"},
+             "heal": {"heal"},
              "summon": {"summon", "lifetime", "burst", "burst_on_hit", "appear", "attack",
                         "attack_area", "attack_speed", "attack_debuffs", "attack_cooldown",
                         "attack_reach", "attack_range", "attack_targets", "look"}}
@@ -400,6 +401,12 @@ HIT_ENTITY = "Heroes\\Hero_Kintaro\\Hero_Kintaro_Special_Delayed_AOE.entity.ot"
 HIT_VALUES = {"radius": ("Skill Special Delayed AOE Radius", 3.5, 0.5, 30.0, 1.0),
               "damage": ("Skill Special Delayed AOE Damage Multiplier", 100.0, 0.0, 5000.0, 0.01),
               "delay": ("Skill Special Delayed AOE Delay Duration", 0.0, 0.0, 10.0, 1.0)}
+#: A lasting zone is Snow Queen's self-contained Ultimate 2 entity spawned at the
+#: cast point (with optional ``forward`` offset); it stays put when the caster
+#: moves, ticks damage credited to the caster, and despawns cleanly.
+ZONE_ENTITY = "Heroes\\Hero_Snow_Queen\\Hero_Snow_Queen_Ultimate_2.entity.ot"
+ZONE_VALUES = {"radius": ("Radius", 5.0, 0.5, 30.0, 1.0),
+               "damage": ("Damage Multiplier", 25.0, 0.0, 5000.0, 0.01)}
 _HITS = {"oCEntityCpntGpnTargetAttackSettings", "oCEntityCpntZoneAttackSettings",
          "oCEntityCpntEntitySpawnerSettings", "oCEntityCpntContinuousAttackSettings",
          "oCEntityAttackEntityCpntSettings"}
@@ -414,8 +421,8 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
     for n, st in enumerate(steps, 1):
         kind = next((k for k in STEP_KEYS if k in st), None)
         if kind is None or set(st) - STEP_KEYS[kind]:
-            raise KitError(f"step {n} {st!r}: one of fire, hit, heal, summon, wait, repeat, anim "
-                           "(with its own keys only)")
+            raise KitError(f"step {n} {st!r}: one of fire, hit, zone, heal, summon, wait, "
+                           "repeat, anim (with its own keys only)")
         if kind == "wait":
             w = st["wait"]
             if isinstance(w, bool) or not isinstance(w, (int, float)) or not 0 <= w <= 30:
@@ -461,15 +468,16 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
                 v = st["heal"]
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 10000:
                     raise KitError(f"step {n}: heal is an amount above 0")
-            if kind == "hit":
-                h = st["hit"]
-                if not isinstance(h, dict) or set(h) - set(HIT_VALUES):
-                    raise KitError(f"step {n}: hit is {{ radius, damage, delay }}")
-                for k, (_, _, lo, hi, _) in HIT_VALUES.items():
+            if kind in ("hit", "zone"):
+                table = HIT_VALUES if kind == "hit" else ZONE_VALUES
+                h = st[kind]
+                if not isinstance(h, dict) or set(h) - set(table):
+                    raise KitError(f"step {n}: {kind} is {{ {', '.join(table)} }}")
+                for k, (_, _, lo, hi, _) in table.items():
                     v = h.get(k)
                     if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))
                                           or not lo <= v <= hi):
-                        raise KitError(f"step {n}: hit {k} is {lo:g}..{hi:g}")
+                        raise KitError(f"step {n}: {kind} {k} is {lo:g}..{hi:g}")
             out.append((round(t, 4), st))
     return out
 
@@ -478,7 +486,8 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
            ctx: _Ctx) -> list[dict]:
     trigger = _trigger(slot, spec, g, alt)
     plan = timeline(spec.get("steps") or [])
-    if not any("fire" in b or "hit" in b or "heal" in b or "summon" in b for _, b in plan):
+    if not any("fire" in b or "hit" in b or "zone" in b or "heal" in b or "summon" in b
+               for _, b in plan):
         return _replace(trigger, g) if spec.get("replace") else []
     by = {c.guid: c for c in g.components}
 
@@ -494,7 +503,8 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
 
     aimed = [c for c in g.components
              if c.cls == "oCEntityCpntEntitySpawnerSettings" and node_of(c)]
-    needs_spawner = any("fire" in b or "hit" in b or "summon" in b for _, b in plan)
+    needs_spawner = any("fire" in b or "hit" in b or "zone" in b or "summon" in b
+                        for _, b in plan)
     if not aimed and needs_spawner:
         raise KitError(f"kit {slot}: this base has no spawner aiming through a 3D node "
                        "to build from (Carmilla and Sun Wukong have none)")
@@ -597,7 +607,8 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
     has_values = bool(spawner) and any(f.name == "spawner_values" for f in EF.fields(spawner))
     moments: dict[float, str] = {0.0: trigger}
     for t, block in plan:
-        if not ("fire" in block or "hit" in block or "heal" in block or "summon" in block):
+        if not ("fire" in block or "hit" in block or "zone" in block or "heal" in block
+                or "summon" in block):
             continue
         if t not in moments:
             k = len(moments)
@@ -630,22 +641,27 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                       {"set": f"{hp}.value_2", "value": float(block["heal"])},
                       {"add_link": f"{moments[t]}.activates", "to": hp}]
             continue
-        if "hit" in block:
+        if "hit" in block or "zone" in block:
+            area_kind = "hit" if "hit" in block else "zone"
+            entity, values_table = ((HIT_ENTITY, HIT_VALUES) if area_kind == "hit"
+                                    else (ZONE_ENTITY, ZONE_VALUES))
             if sv_donor is None:
-                raise KitError(f"kit {slot}: this base has no spawner value to copy for a hit")
+                raise KitError(f"kit {slot}: this base has no spawner value to copy for a "
+                               f"{area_kind}")
             made += 1
-            sp, nd = f"{tag} Hit {made}", f"{tag} Hit {made} Aim"
-            _count_hit_as(ctx, sp, spec.get("counts_as") or (slot if slot in SLOTS else ""))
+            sp, nd = f"{tag} {area_kind.title()} {made}", f"{tag} {area_kind.title()} {made} Aim"
+            _count_as(ctx, sp, spec.get("counts_as") or (slot if slot in SLOTS else ""),
+                      entity, area_kind.title())
             steps += [{"clone": [spawner.name, node.name],
                        "rename": {spawner.name: sp, node.name: nd}},
-                      {"set": f"{sp}.template[1]", "value": HIT_ENTITY}]
+                      {"set": f"{sp}.template[1]", "value": entity}]
             clear_dangling(nd)
             if block.get("forward"):
                 steps.append({"set": f"{nd}.obj_4[{_FORWARD}]", "value": float(block["forward"])})
             steps += [{"remove_link": f"{sp}.spawner_values[0]"}] * n_values
-            for key, (target, default, _, _, scale) in HIT_VALUES.items():
-                setv(sp, HIT_ENTITY, key.title(), target,
-                     float(block["hit"].get(key, default)) * scale)
+            for key, (target, default, _, _, scale) in values_table.items():
+                setv(sp, entity, key.title(), target,
+                     float(block[area_kind].get(key, default)) * scale)
             steps.append({"add_link": f"{moments[t]}.activates", "to": sp})
             continue
         if "summon" in block:
@@ -2175,22 +2191,27 @@ def _target_while_alive(model: bytes, m_stem: str, slot: str) -> bytes:
     return ef.to_bytes()
 
 
-def _count_hit_as(ctx: _Ctx, spawner: str, ability: str) -> None:
-    """Make ``spawner``'s hit count as ``ability``'s damage (a button, or a
-    talent action's ``on``): the hero's own copy of the hit's AOE for that
-    ability (:class:`Copy` ``damage_type``), which `lent_reads` points the
-    spawner at. Another ``ability`` (a game event) leaves the AOE's own."""
+def _count_as(ctx: _Ctx, spawner: str, ability: str, entity: str, kind: str) -> None:
+    """Make ``spawner``'s spawned ``entity`` count as ``ability``'s damage (a
+    button, or a talent action's ``on``): the hero's own copy of ``entity`` for
+    that ability (:class:`Copy` ``damage_type``), which `lent_reads` points the
+    spawner at. Another ``ability`` (a game event) leaves the entity's own."""
     from .hero_ability import DAMAGE_TYPE
     t = DAMAGE_TYPE.get(ability)
     if t is None:
         return
-    k = next((k for k in ctx.copies if k.source == HIT_ENTITY and k.damage_type == t), None)
+    k = next((k for k in ctx.copies if k.source == entity and k.damage_type == t), None)
     if k is None:
         word = re.sub(r"\W+", "_", ability.title())
-        k = Copy(HIT_ENTITY, f"Heroes\\{ctx.folder}\\Hero_{ctx.hid}_Hit_{word}.entity.ot", {},
+        k = Copy(entity, f"Heroes\\{ctx.folder}\\Hero_{ctx.hid}_{kind}_{word}.entity.ot", {},
                  damage_type=t)
         ctx.copies.append(k)
     k.spawners.append(spawner)
+
+
+def _count_hit_as(ctx: _Ctx, spawner: str, ability: str) -> None:
+    """Make ``spawner``'s hit count as ``ability``'s damage."""
+    _count_as(ctx, spawner, ability, HIT_ENTITY, "Hit")
 
 
 def reader(copies: list[Copy]):
@@ -2221,13 +2242,15 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
         rds = owner_reads(ent) if ent else []
         common = "Heroes\\Hero_Common\\Hero_Common.entity.ot"
         heroes = {r["hero"] for r in rds if r["own"] and r["hero"] != common}
-        if ent and not heroes and owned_by_hero(read(ent)):
+        explicit = next((k.ref for k in copies if k.source == ent and c.name in k.spawners), None)
+        if ent and (explicit is not None or (not heroes and owned_by_hero(read(ent)))):
             # Its damage takes its owner's base damage from an owner of one
-            # hero type only (Kintaro's delayed AOE: Hero_Kintaro). Spawned by
-            # another hero it found no owner and hit for nothing (play test
-            # 2026-12-12): a copy of the hero's own, its collector on this
-            # hero (build_copy).
-            ref = next((k.ref for k in copies if k.source == ent and c.name in k.spawners), None)
+            # hero type only (Kintaro's delayed AOE: Hero_Kintaro), or a
+            # spawner explicitly registered a typed copy (e.g. a `zone` step).
+            # Spawned without repointing it either found no owner or kept the
+            # donor's damage type: a copy of the hero's own, its collector on
+            # this hero (build_copy).
+            ref = explicit
             # else only a plain copy: a projectile's (flags), a summon's (data)
             # or a typed hit's copy of the same entity is not this one
             ref = ref or next((k.ref for k in copies if k.source == ent and not k.reads
