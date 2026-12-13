@@ -132,14 +132,17 @@ def test_report_reuses_the_pinned_build_and_slices_the_log(tmp_path):
     assert json.loads(s.with_suffix(".report.json").read_text(encoding="utf-8"))["rows"]
 
 
-def test_on_and_off_set_only_the_observe_flag(tmp_path):
+def test_on_sets_hero_capture_too_and_off_leaves_it(tmp_path):
+    """A session needs the hero captured: without the capture flag auto-start
+    gave up with no session and no reason."""
     flags = tmp_path / "rsmm_loader_flags.json"
     flags.write_text('["RSMM_ENABLE_UI_HOOK"]', encoding="utf-8")
     assert CO.main(["--game-dir", str(tmp_path), "on"]) == 0
     assert sorted(json.loads(flags.read_text(encoding="utf-8"))) == [
-        "RSMM_ENABLE_UI_HOOK", "RSMM_OBSERVE"]
+        "RSMM_ENABLE_HERO_CAPTURE", "RSMM_ENABLE_UI_HOOK", "RSMM_OBSERVE"]
     assert CO.main(["--game-dir", str(tmp_path), "off"]) == 0
-    assert json.loads(flags.read_text(encoding="utf-8")) == ["RSMM_ENABLE_UI_HOOK"]
+    assert sorted(json.loads(flags.read_text(encoding="utf-8"))) == [
+        "RSMM_ENABLE_HERO_CAPTURE", "RSMM_ENABLE_UI_HOOK"]
 
 
 def test_trace_times_are_moved_onto_the_recorder_clock(tmp_path):
@@ -258,3 +261,115 @@ def test_the_report_picks_the_mod_whose_hero_was_played(tmp_path, monkeypatch):
     rec = [{"type": "header", "mods": [{"id": "stale"}, {"id": "played"}]},
            _part(1.0, "Kit Hit", True), _part(1.1, "Fury Current", True)]
     assert CO._mod_dir(rec, None).name == "played"
+
+
+def _hero_mods(tmp_path, monkeypatch, mods):
+    from types import SimpleNamespace
+
+    from rsmm.engine import entity_graph as EG
+    for mod, hero, parts in mods:
+        d = tmp_path / mod / "assets" / "EntitySettings" / "Heroes" / hero
+        d.mkdir(parents=True)
+        (d / f"{hero}.entity.ot.EntitySettingsResource.gen").write_text(parts)
+    monkeypatch.setenv("RSMM_MODS_DIR", str(tmp_path))
+    monkeypatch.setattr(EG, "parse", lambda raw, *a: SimpleNamespace(components=[
+        SimpleNamespace(name=n) for n in raw.decode().split("|")]))
+
+
+def test_the_header_hero_template_picks_the_mod(tmp_path, monkeypatch):
+    """The played hero's template (a skin of Hero_<id>) names the mod, whatever
+    the part scores say."""
+    _hero_mods(tmp_path, monkeypatch, [("other", "Hero_Other", "Kit Hit"),
+                                       ("frame", "Hero_Frame", "Nothing seen")])
+    rec = [{"type": "header", "mods": [{"id": "other"}, {"id": "frame"}],
+            "hero_template": "Heroes\\Hero_Frame\\Hero_Frame_Default.entity.ot"},
+           _part(1.0, "Kit Hit", True)]
+    assert CO._mod_dir(rec, None).name == "frame"
+    rec[0]["hero_template"] = "Heroes\\Hero_Beowulf\\Hero_Beowulf_Default.entity.ot"
+    import pytest
+    with pytest.raises(FileNotFoundError, match="Hero_Beowulf_Default"):
+        CO._mod_dir(rec, None)
+
+
+def test_a_tie_or_no_part_seen_is_not_a_pick(tmp_path, monkeypatch):
+    import pytest
+    _hero_mods(tmp_path, monkeypatch, [("a", "Hero_A", "X"), ("b", "Hero_B", "X")])
+    rec = [{"type": "header", "mods": [{"id": "a"}, {"id": "b"}]}, _part(1.0, "X", True)]
+    with pytest.raises(FileNotFoundError, match="pass --mod"):
+        CO._mod_dir(rec, None)
+    with pytest.raises(FileNotFoundError, match="pass --mod"):
+        CO._mod_dir(rec[:1], None)
+
+
+def test_a_swing_beside_a_point_blank_shot_keeps_its_hits():
+    """Power swings (power damage) and fires a shot that ends at point blank:
+    the swing's hits stay the swing's (Windows session 2026-12-13_031638_163)."""
+    power = OR.Button("P", "State Power", hits=[
+        OR.Hit("Event Power Hit", 0.2, damage="D", kind="power", landed="L")],
+        looks=[OR.Look("Shot", "spawn")])
+    r = [{"type": "header", "t": 0.0},
+         _part(147.6, "State Power", True), _part(147.8, "Event Power Hit", True),
+         _part(148.2, "State Power", False)]
+    r += [{"type": "hit", "t": t, "kind": "dealt", "damage": "power", "amount": 10}
+          for t in (147.846, 147.868, 147.890)]
+    r += [{"type": "event", "t": 147.893, "name": "PROJECTILE_DESTROYED"}]
+    r += [{"type": "hit", "t": 147.9, "kind": "dealt", "damage": "attack", "amount": 30}]
+    for i, x in enumerate(r, 1):
+        x["seq"] = i
+    rows = OR.report([power], r)
+    v = _verdicts(rows)
+    assert v[("P", "hit 1 (Event Power Hit) dealt power damage")] is True
+    assert "1 ended, 1 hit(s) 30 total" in OR.render(rows)
+
+
+def test_hits_sharing_a_type_are_checked_once_for_the_button():
+    """Four combo steps all deal "attack": the trace cannot say which landed,
+    so no step passes on the others' evidence."""
+    steps = [OR.Hit(f"Event Step {i}", None, damage="D", kind="attack", landed="L")
+             for i in range(1, 5)]
+    b = OR.Button("A", "State Attack", hits=steps)
+    r = [{"type": "header", "t": 0.0}, _part(1.0, "State Attack", True),
+         _part(1.5, "State Attack", False),
+         {"type": "hit", "t": 1.2, "kind": "dealt", "damage": "attack", "amount": 5}]
+    for i, x in enumerate(r, 1):
+        x["seq"] = i
+    v = _verdicts(OR.report([b], r))
+    assert v[("A", "hits 1, 2, 3, 4 dealt attack damage")] is True
+    assert not any("hit 1 (Event Step 1) dealt" in c for _, c in v)
+    assert v[("A", "hit 2 (Event Step 2) fired")] is None
+
+
+def test_fired_counts_presses_not_impacts():
+    """An impact on three enemies in one press is one press that fired (the
+    report printed "17 of 8 press(es)")."""
+    b = OR.Button("C", "State X", hits=[OR.Hit("Event X Impact", None)])
+    r = [_part(1.0, "State X", True), _part(1.5, "State X", False)]
+    r += [_part(1.2, "Event X Impact", True), _part(1.2, "Event X Impact", False)] * 3
+    rows = OR.report([b], r)
+    assert _verdicts(rows)[("C", "hit 1 (Event X Impact) fired")] is True
+    assert "1 of 1 press(es)" in OR.render(rows)
+
+
+def test_every_press_cut_short_is_no_verdict():
+    b = OR.Button("C", "State X", hits=[OR.Hit("Event X Hit", 0.3, timer="X Timer")])
+    rec = [_part(1.0, "State X", True), _part(1.05, "State X", False)]
+    assert _verdicts(OR.report([b], rec))[("C", "hit 1 (Event X Hit) fired")] is None
+
+
+def test_a_stagger_that_did_not_break_is_not_a_fail():
+    """Stagger fills a bar over many hits; one press need not break it."""
+    b = OR.Button("P", "State P", hits=[
+        OR.Hit("Event P Hit", None, damage="D", kind="power", landed="L",
+               shows={"stagger": 15.0})])
+    r = [_part(1.0, "State P", True), _part(1.5, "State P", False)]
+    assert _verdicts(OR.report([b], r))[("P", "hit 1 (Event P Hit) staggers (stagger 15)")] is None
+
+
+def test_health_moving_while_held_does_not_prove_a_buff():
+    b = OR.Button("D", "State D", held=[OR.Held("State Buff", None, [OR.Status("M", AP, None)])])
+    r = [_part(1.0, "State D", True), _part(1.0, "State Buff", True),
+         {"type": "stat", "t": 1.2, "name": "hp", "value": 80, "was": 100},
+         _part(2.0, "State Buff", False), _part(2.0, "State D", False)]
+    v = _verdicts(OR.report([b], r))
+    assert v[("D", "stats while held")] is False
+    assert v[("D", "Attack power modifier reached the hero")] is False

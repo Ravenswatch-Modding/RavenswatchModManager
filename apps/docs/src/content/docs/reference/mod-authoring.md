@@ -419,11 +419,20 @@ rsmm observe compare <before> <after>
 rsmm observe off
 ```
 
+`rsmm observe on` also sets `RSMM_ENABLE_HERO_CAPTURE`, because a session
+needs the hero captured. `off` leaves that flag on.
+
+`report` checks the mod whose hero was played. The session header names the
+hero's entity template, and a mod that doesn't build that hero isn't checked;
+pass `--mod` to choose one.
+
 `report` compares each press with what the hero's mod built. It says PASS or
 FAIL for each step, with the evidence: the button's state switched on, each hit
-fired, each hit landed on a character, and damage of that type was dealt. Built
-stuns and staggers must switch on an enemy's Stun or Stagger part. Built
-statuses must reach an enemy as an `ADD_MODIFIER`, with damage after the press
+fired, each hit landed on a character, and damage of that type was dealt.
+Damage records carry the button's type, not the hit, so when several hits of a
+button share a type, their damage is checked once for the button. A built stun
+must switch on an enemy's Stun part. A stagger fills a bar over many hits, so a
+press that doesn't break it shows `-`, not FAIL. Built statuses must reach an enemy as an `ADD_MODIFIER`, with damage after the press
 for a damage over time. A buff's state must stay on as long as its timer says,
 its modifier must reach the hero, and the report lists the stats that moved.
 Each effect, sound, indicator and spawner the button reaches must start when it

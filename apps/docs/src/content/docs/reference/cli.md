@@ -201,6 +201,7 @@ button reaches must start when it is pressed. A look that started but did not
 show in game points at its asset, not its wiring. Shots are matched to the
 button that fired them, even when their damage carries another button's type.
 A session that recorded no play is marked `(empty)` and skipped by default.
+`observe on` also sets `RSMM_ENABLE_HERO_CAPTURE`, which recording needs.
 
 ### `rsmm overlay`
 

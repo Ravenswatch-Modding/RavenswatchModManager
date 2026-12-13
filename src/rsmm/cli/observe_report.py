@@ -8,14 +8,17 @@ press against it:
 * pressed: the ability controller's state switched on;
 * each hit: the event its timer fires switched on; the event its damage
   record fires on a character (``on_hit``) switched on; damage of that
-  button's type was dealt and to whom;
-* stun / stagger built: an enemy part named Stun / Stagger switched on;
+  button's type was dealt and to whom (per hit when only that hit deals the
+  type, else once for the button: the trace cannot tell its hits apart);
+* stun / stagger built: an enemy part named Stun / Stagger switched on (a
+  stagger that never broke the bar is not a FAIL: it builds over hits);
 * statuses built: an ADD_MODIFIER with the status's key reached an enemy, with
   the duration it carried, and damage came after (a damage over time);
 * held effects (a buff): the state holding the modifier lasted as long as the
   timer that ends it, the modifier reached the hero, and which stats moved.
 
-Every check says PASS, FAIL or - (nothing built to check) with the evidence,
+Every check says PASS, FAIL or - (nothing built to check, or the session
+cannot tell) with the evidence,
 so a FAIL names the first link in the chain that broke. `compare` puts two
 sessions' checks side by side: a fix is proven by the same press going from
 FAIL to PASS.
@@ -80,6 +83,8 @@ LOOKS = {"oCEntityCpntFxSettings": "effect", "oCEntityCpntFModEventSettings": "s
 FLIGHT = 3.0
 #: A hit within this many seconds of a projectile ending was that projectile's.
 LANDS = 0.15
+#: Stats a held buff's check leaves out: they move in a fight whatever it holds.
+_NOT_A_BUFF = {"hp", "shards"}
 
 
 @dataclass
@@ -376,9 +381,13 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
             if last:
                 owner[i] = last[-1]
     # Their hits: a projectile's damage borrows a type (often "attack"), so
-    # without this a fired shot counts as the basic attack's hit.
-    shot_hits = {id(h) for h in hits if any(abs(h.get("t", -1e9) - records[i]["t"]) <= LANDS
-                                            for i in owner)}
+    # without this a fired shot counts as the basic attack's hit. A hit of
+    # the spawning button's own type stays the button's: one that swings and
+    # fires a shot ending at point blank would lose its swing's hits.
+    own = {b.controller: {h.kind for h in b.hits if h.kind} for b in buttons}
+    shot_hits = {id(h) for h in hits for i, c in owner.items()
+                 if abs(h.get("t", -1e9) - records[i]["t"]) <= LANDS
+                 and h.get("damage") not in own[c]}
     rows = []
     for b in buttons:
         presses = spans(records, b.state)
@@ -396,44 +405,80 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
         def within(r, windows=windows):
             return any(_in(r, a, z) for a, z in windows)
 
+        def dealt(kind):
+            return [r for r in hits if r.get("kind") == "dealt" and r.get("damage") == kind
+                    and r.get("local_hero", True) and within(r) and id(r) not in shot_hits]
+
+        def damage_detail(mine):
+            who = sorted({r.get("target") or "?" for r in mine})
+            return (f"{len(mine)} hit(s), {_fmt(sum(r.get('amount', 0) for r in mine))} total, "
+                    f"on {', '.join(who)}") if mine else "no hit of this type"
+
+        # Damage records carry the button's type, not the hit: when several
+        # hits share a type, the session cannot say which of them landed.
+        # Their damage is checked once for the button, never per hit.
+        sharing: dict[str, list[int]] = {}
+        for i, h in enumerate(b.hits, 1):
+            if h.kind:
+                sharing.setdefault(h.kind, []).append(i)
+        for kind, ids in sharing.items():
+            if len(ids) > 1:
+                mine = dealt(kind)
+                landed = any(b.hits[i - 1].landed for i in ids)
+                add(f"hits {', '.join(map(str, ids))} dealt {kind} damage",
+                    bool(mine) if landed else None,
+                    damage_detail(mine) + " (shared by these hits: not split per hit)")
+
         for i, h in enumerate(b.hits, 1):
             label = f"hit {i} ({h.event})"
-            mine = [r for r in hits if r.get("kind") == "dealt" and r.get("damage") == h.kind
-                    and r.get("local_hero", True) and within(r)
-                    and id(r) not in shot_hits] if h.kind else []
+            mine = dealt(h.kind) if h.kind else []
+            shared = len(sharing.get(h.kind, ())) > 1
             # An event state is instant and never shows in the part trace: the
             # hit fired when its timer ran out (stayed on for its duration).
             fired = spans(records, h.event)
+            by_damage = False
             if not fired and h.timer:
                 fired = [(s, e) for s, e in spans(records, h.timer)
                          if e is not None and e - s >= (h.at or 0) - 0.1]
             elif not fired and h.at is None:
-                fired = [(r["t"], r["t"]) for r in mine]
+                fired, by_damage = [(r["t"], r["t"]) for r in mine], True
             built = [f"{k} {_fmt(v)}" for k, v in h.shows.items()]
             built += [key_name(s.key) for s in h.statuses]
             # A combo step (found by group, at None) fires on its own turn only.
             # A press cut short before the hit's time (another button, a
             # dash) never reaches it: only the ones that lasted count.
-            lasted = [x for x, y in presses
+            lasted = [(x, y) for x, y in presses
                       if h.at is None or (y if y is not None else end_all) - x >= h.at - 0.1]
-            need = len(lasted) if h.at is not None else 1
             cut = len(presses) - len(lasted)
-            add(f"{label} fired", len(fired) >= need,
-                f"{len(fired)} of {len(lasted)} press(es)"
-                + (f" ({cut} cut short before {_fmt(h.at)} s)" if cut else "") + "; "
-                f"built: {', '.join(built) or 'damage only'}")
-            if h.kind:
-                who = sorted({r.get("target") or "?" for r in mine})
+            # Presses in which it fired, not every firing: a hit that lands on
+            # three enemies fires three times in one press.
+            got = sum(1 for x, y in lasted
+                      if any(x <= s <= (y if y is not None else end_all) + GRACE
+                             for s, _e in fired))
+            need = len(lasted) if h.at is not None else min(1, len(lasted))
+            ok = None if not lasted else got >= need
+            if by_damage and shared:
+                ok = None               # another hit of its type may have dealt it
+            add(f"{label} fired", ok,
+                f"{got} of {len(lasted)} press(es)"
+                + (f" ({cut} cut short before {_fmt(h.at)} s)" if cut else "")
+                + ("; seen only as damage its other hits share" if by_damage and shared else "")
+                + f"; built: {', '.join(built) or 'damage only'}")
+            if h.kind and not shared:
                 add(f"{label} dealt {h.kind} damage", bool(mine) if h.landed else None,
-                    (f"{len(mine)} hit(s), {_fmt(sum(r.get('amount', 0) for r in mine))} total, "
-                     f"on {', '.join(who)}") if mine else "no hit of this type")
+                    damage_detail(mine))
             for k in ("stun", "stagger"):
                 if k not in h.shows:
                     continue
                 seen = [r for r in eparts if k in r.get("name", "").lower() and within(r)]
                 names = sorted({f"{r.get('entity')}: {r['name']}" for r in seen})
-                add(f"{label} {k}s ({k} {_fmt(h.shows[k])})", bool(seen),
+                # Stagger fills a bar (an enemy's Stagger Max Points) over many
+                # hits: a press that did not break it has not failed.
+                add(f"{label} {k}s ({k} {_fmt(h.shows[k])})",
+                    True if seen else (None if k == "stagger" else False),
                     ", ".join(names[:6]) if seen else
+                    "no enemy broke its stagger bar in these presses (it fills over "
+                    "hits; this proves nothing either way)" if k == "stagger" else
                     f"no enemy part named {k.title()} switched on "
                     "(were enemies hit? see the damage check)")
             for s in h.statuses:
@@ -494,7 +539,8 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
             short = [d for d in lasted if x.seconds and d < x.seconds - 0.5]
             add(f"held {x.state}" + (f" for {_fmt(x.seconds)} s" if x.seconds else ""),
                 not short, "lasted " + ", ".join(f"{d:.1f} s" for d in lasted))
-            moved = [r for r in stats if any(_in(r, s, (e or end_all) + 0.6) for s, e in sp)]
+            moved = [r for r in stats if r.get("name") not in _NOT_A_BUFF
+                     and any(_in(r, s, (e or end_all) + 0.6) for s, e in sp)]
             for m in x.modifiers:
                 got = [r for r in mods if int(r["key"], 16) == m.key
                        and r.get("entity") in ("hero", None)

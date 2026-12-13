@@ -12,7 +12,8 @@
 -- WHAT IS RECORDED (one JSON object per line; `t` = seconds on I.now(), the
 -- GetTickCount64 clock R.trace stamps with, so every source lines up):
 --
---   header   game build, enabled mods and versions, the hero
+--   header   game build, enabled mods and versions, the hero (its name, and
+--            the entity template it was built from: Hero_<id>_<skin>)
 --   part     a part of the hero switched on or off (every named part)
 --   epart    a part of an enemy the hero hit switched on or off (its states,
 --            listeners and hit reactions: stun, stagger, statuses, dying)
@@ -40,7 +41,7 @@ local M = {}
 local FLUSH_EVERY  = 0.5
 local STAT_EVERY   = 0.5
 local VALUE_EVERY  = 1.0
-local KEEP         = 20000      -- records kept in memory for take()
+local KEEP         = 20000      -- newest records kept in memory for take()
 local MAX_ENEMIES  = 16         -- enemies whose parts are watched at once
 local MAX_VALUES   = 400        -- hero value parts sampled
 local VALUE_SLICE  = 60         -- of them per VALUE_EVERY
@@ -68,13 +69,10 @@ local function add(rec)
     S.seq = S.seq + 1
     rec.seq = S.seq
     rec.t = rec.t or now()
-    S.mem[#S.mem + 1] = rec
+    -- A ring: the newest KEEP records, by seq. Shifting a full list moved
+    -- 20,000 entries on every record.
+    S.mem[S.seq % KEEP] = rec
     S.out[#S.out + 1] = rec
-    local over = #S.mem - KEEP
-    if over > 0 then
-        table.move(S.mem, over + 1, #S.mem, 1)
-        for i = #S.mem, KEEP + 1, -1 do S.mem[i] = nil end
-    end
 end
 
 local function flush()
@@ -91,10 +89,16 @@ end
 
 -- Entities -------------------------------------------------------------------
 
--- The entity's settings name (its .entity.ot path). Page-guarded reads only:
--- the settings object (entity+0x28) points at its resource path within its
--- first 0x100 bytes, directly or through one more pointer. nil when not found.
+-- The entity's settings name (its .entity.ot path). Page-guarded reads only.
+-- First the template hop R.hero.entity proved in game (R.interact.name on the
+-- oCEntity); else the settings object (entity+0x28) points at its resource
+-- path within its first 0x100 bytes, directly or through one more pointer.
+-- nil when not found.
 local function settings_name(ent)
+    if R.interact and R.interact.name then
+        local ok, n = pcall(R.interact.name, ent)
+        if ok and type(n) == "string" and n ~= "" then return n end
+    end
     local set = I.read_u64(ent + 0x28)
     if not set or set < 0x10000 then return nil end
     for off = 0, 0xf8, 8 do
@@ -201,7 +205,9 @@ local NOISE = { tick = true, ["rsmm:main_tick"] = true, ["input:mouse_move"] = t
                 ["input:drag"] = true,
                 ["input:wheel"] = true }
 -- Records of one event name per second past which the rest are only counted
--- (an unknown per-frame event must not drown the session).
+-- (an unknown per-frame event must not drown the session). Counted after the
+-- filter, and the hero's own events in a bucket of their own: in a crowded
+-- fight every enemy's ADD_MODIFIER would otherwise use up the hero's.
 local PER_NAME_PER_SEC = 20
 
 local function over_rate(name)
@@ -223,9 +229,11 @@ local SKIP_GAME = { event = true }
 local function on_event(ev, name)
     if not S or type(ev) ~= "table" then return end
     name = name or ev.event or ""
-    if NOISE[name] or over_rate(name) then return end
+    if NOISE[name] then return end
     if name:sub(1, 9) ~= "gameplay:" then
-        add(scalars(ev, { type = "game", name = name }, SKIP_GAME))
+        if not over_rate(name) then
+            add(scalars(ev, { type = "game", name = name }, SKIP_GAME))
+        end
         return
     end
     local bare = name:sub(10)
@@ -235,7 +243,7 @@ local function on_event(ev, name)
         if keep then break end
         keep = bare:find(w, 1, true) ~= nil
     end
-    if not keep then return end
+    if not keep or over_rate(who == "hero" and name .. " (hero)" or name) then return end
     local rec = scalars(ev, { type = "event", name = bare, entity = who }, SKIP_BUS)
     if ev.u54 then
         -- oCGameEventNetworkModifier (ModifierEvent_Ctor; the offsets
@@ -286,7 +294,8 @@ local function sample_stats()
             S.stats[name] = v
         end
     end
-    local ok, hp = pcall(R.entity.hp)
+    -- R.hp, not the deprecated R.entity.hp: that one reads dream shards.
+    local ok, hp = pcall(R.hp and R.hp.get or function() return nil end)
     if ok and type(hp) == "number" and S.stats["hp"] ~= hp then
         add({ type = "stat", name = "hp", value = hp, was = S.stats["hp"] })
         S.stats["hp"] = hp
@@ -331,12 +340,18 @@ function M.start(opts)
     end
     local sha_ok, sha = false, nil
     if I.exe_sha256 then sha_ok, sha = pcall(I.exe_sha256) end
+    -- R.hero.name() knows shipped heroes by the events they fire; a custom
+    -- hero fires its base's or none, so the template names it instead.
     local hok, hero = pcall(R.hero.name)
+    local template = settings_name(ent)
+    local stem = template and (template:match("([^\\/]+)$") or template):gsub("%.entity%.ot$", "")
+    if not (hok and hero) then hok, hero = stem ~= nil, stem end
     add({ type = "header", format = 1, started = os.date("!%Y-%m-%dT%H:%M:%SZ"),
           -- the loader log's own clock (local time), to cut its slice
           started_local = os.date("%Y-%m-%d %H:%M:%S"),
           exe_sha256 = sha_ok and type(sha) == "string" and sha or nil,
-          hero = hok and hero or nil, hero_entity = string.format("0x%x", ent), mods = mods,
+          hero = hok and hero or nil, hero_template = template,
+          hero_entity = string.format("0x%x", ent), mods = mods,
           -- this loader records one-frame parts (hit effects, sounds, events)
           pulses = I.trace_pulses ~= nil or nil })
     local n, terr = R.trace.start(opts.parts, { log = false })
@@ -383,13 +398,15 @@ function M.stop()
     return name
 end
 
---- Records with seq > `since` still in memory, oldest first.
+--- Records with seq > `since` still in memory (the newest KEEP), oldest first.
 function M.take(since)
     if not S then return {} end
     drain_trace()
     since = tonumber(since) or 0
     local out = {}
-    for _, r in ipairs(S.mem) do if r.seq > since then out[#out + 1] = r end end
+    for seq = math.max(since + 1, S.seq - KEEP + 1), S.seq do
+        out[#out + 1] = S.mem[seq % KEEP]
+    end
     return out
 end
 
@@ -412,9 +429,17 @@ function M._auto()
         local tries = 0
         waiting = R.schedule.every(0.5, function()
             tries = tries + 1
-            if S or M.start() or tries >= 30 then
+            local ok, why = S ~= nil, nil
+            if not ok then ok, why = M.start() end
+            if ok or tries >= 30 then
                 R.schedule.cancel(waiting)
                 waiting = nil
+            end
+            if not ok and tries >= 30 then
+                local permit = R.entity.capture_enabled and R.entity.capture_enabled()
+                R.log("[rsmm.observe] no session this run: " .. tostring(why or "no hero")
+                      .. (permit == false and " (RSMM_ENABLE_HERO_CAPTURE is off; "
+                          .. "`rsmm observe on` sets it)" or " after 15 s"))
             end
         end)
     end

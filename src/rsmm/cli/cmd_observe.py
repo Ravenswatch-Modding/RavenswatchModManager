@@ -30,6 +30,7 @@ import argparse
 import dataclasses
 import hashlib
 import json
+import re
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -37,6 +38,7 @@ from pathlib import Path
 from rsmm.cli import observe_report as OR
 
 FLAG = "RSMM_OBSERVE"
+CAPTURE = "RSMM_ENABLE_HERO_CAPTURE"
 #: Loader log lines worth keeping with a report.
 _LOG_KEEP = ("error", "warn", "fail", "[rsmm.observe]", "traceback", "stack")
 
@@ -97,30 +99,58 @@ def _header(path: Path) -> dict:
     return r if isinstance(r, dict) and r.get("type") == "header" else {}
 
 
+def _template_stem(name: str) -> str:
+    """``Heroes\\Hero_X\\Hero_X_Default.entity.ot`` -> ``Hero_X_Default``."""
+    return re.split(r"[\\/]", name)[-1].split(".", 1)[0]
+
+
 def _mod_dir(records: list[dict], mod: str | None) -> Path:
-    """The mod whose hero was played: --mod, else, of the session's mods with
-    a built hero, the one whose hero file has the most of the parts the
-    session saw switch. The first such mod was taken before, and a stale mod
-    loaded beside the played one got the report (2026-12-12)."""
+    """The mod whose hero was played: --mod, else the session's mod whose built
+    hero (``Hero_<id>``) the header's hero template is, or one of its skins
+    (``Hero_<id>_<skin>``). A session recorded before the header named the
+    template falls back to the mod whose hero file has the most of the parts
+    the session saw switch, and only when exactly one mod leads: a tie, or no
+    part seen at all, would otherwise go to whichever mod is listed first."""
     from rsmm.engine import entity_graph as EG
     from rsmm.engine import paths as P
     root = P.mods_dir()
     if mod:
         return root / mod if (root / mod).is_dir() else Path(mod)
     head = next((r for r in records if r.get("type") == "header"), {})
-    seen = {r.get("name") for r in records if r.get("type") == "part"}
-    best, score = None, -1
+    heroes: dict[Path, Path] = {}
     for m in head.get("mods", []):
         d = root / str(m.get("id"))
         try:
-            names = {c.name for c in EG.parse(OR.hero_file(d).read_bytes()).components}
-        except (FileNotFoundError, OSError, ValueError):
+            heroes[d] = OR.hero_file(d)
+        except (FileNotFoundError, OSError):
             continue
-        if len(names & seen) > score:
-            best, score = d, len(names & seen)
-    if best is None:
+    if not heroes:
         raise FileNotFoundError("no mod of this session has a built hero; pass --mod ID")
-    return best
+    played = head.get("hero_template")
+    if played:
+        stem = _template_stem(played)
+        found = [(len(_template_stem(f.name)), d) for d, f in heroes.items()
+                 if stem == _template_stem(f.name) or stem.startswith(_template_stem(f.name) + "_")]
+        if not found:
+            raise FileNotFoundError(f"the session played {stem}, which no enabled mod of it "
+                                    f"builds ({', '.join(d.name for d in heroes)}); pass --mod ID")
+        return max(found)[1]
+    seen = {r.get("name") for r in records if r.get("type") == "part"}
+    scores = []
+    for d, f in heroes.items():
+        try:
+            names = {c.name for c in EG.parse(f.read_bytes()).components}
+        except (OSError, ValueError):
+            continue
+        scores.append((len(names & seen), d))
+    scores.sort(key=lambda x: -x[0])
+    if len(scores) == 1:
+        return scores[0][1]
+    if not scores or scores[0][0] == 0 or scores[0][0] == scores[1][0]:
+        raise FileNotFoundError(
+            "this session does not name its hero and its parts do not single out one mod ("
+            + ", ".join(f"{d.name} {n}" for n, d in scores) + "); pass --mod ID")
+    return scores[0][1]
 
 
 def log_slice(game: Path, records: list[dict]) -> list[str]:
@@ -198,11 +228,17 @@ def _print_report(rep: dict) -> None:
 
 def set_flag(game: Path, on: bool) -> None:
     """Switch the RSMM_OBSERVE loader flag (`observe on|off`, `run --observe`,
-    `playtest --observe`). It is the player's flag: apply keeps it."""
+    `playtest --observe`). It is the player's flag: apply keeps it. A session
+    needs the hero captured, so `on` sets RSMM_ENABLE_HERO_CAPTURE too; `off`
+    leaves that one, which other mods may need."""
     from rsmm.engine import loader_flags as LF
     fp = game / LF.FLAGS_FILE
-    LF.write_flags(fp, [f for f in LF.read_flags(fp) if f != FLAG] + ([FLAG] if on else []))
-    print(f"{FLAG} {'on' if on else 'off'}; it takes effect at the next game start"
+    flags = [f for f in LF.read_flags(fp) if f != FLAG]
+    added = on and CAPTURE not in flags
+    LF.write_flags(fp, flags + ([FLAG, CAPTURE] if on else []))
+    print(f"{FLAG} {'on' if on else 'off'}"
+          + (f" (and {CAPTURE}: a session needs the hero captured)" if added else "")
+          + "; it takes effect at the next game start"
           + (f". Sessions go to {game / 'rsmm' / 'observe'}" if on else ""))
 
 

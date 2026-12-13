@@ -12548,8 +12548,11 @@ do
     check(type(R.observe) == "table", "R.observe is loaded")
     local HERO_E, FOE = 0x5000, 0x9000
     local saved = { I.trace_watch, I.trace_take, I.trace_clear, I.trace_unwatch, I.observe_append,
-                    R.entity._hero_entity, R.entity._parts, R.rtti.name, R.damage }
+                    R.entity._hero_entity, R.entity._parts, R.rtti.name, R.damage, R.interact.name }
     local watched, queue, written = {}, {}, {}
+    R.interact.name = function(e)
+        return e == HERO_E and "Heroes\\Hero_Frame\\Hero_Frame_Default.entity.ot" or nil
+    end
     I.trace_watch = function(p) watched[p] = true; return true end
     I.trace_unwatch = function(p) watched[p] = nil end
     I.trace_take = function() local q = queue; queue = {}; return q, 0 end
@@ -12574,12 +12577,29 @@ do
     check(watched[0x90] and not watched[0x91], "the enemy hit gets its hit-reaction parts traced, not every part")
     fire("gameplay:ADD_MODIFIER", { dispatcher = string.format("0x%x", FOE + 0x40), u54 = 390057388,
                                     u58 = 7, u80 = 0x40a00000, u84 = 0x3f800000, u90 = HERO_E })
+    -- A crowded fight: the enemies' ADD_MODIFIERs fill their bucket, the
+    -- hero's own still gets through.
+    for _ = 1, 25 do
+        fire("gameplay:ADD_MODIFIER", { dispatcher = string.format("0x%x", FOE + 0x40), u54 = 1 })
+    end
+    fire("gameplay:ADD_MODIFIER", { dispatcher = string.format("0x%x", HERO_E + 0x40), u54 = 2 })
     queue = { { ptr = 0x90, on = true, ms = 123456 } }
     R.trace._poll()
     local recs = R.observe.take()
+    local hero_mod, foe_mods = false, 0
+    for _, r in ipairs(recs) do
+        if r.type == "event" and r.key == "0x00000002" and r.entity == "hero" then hero_mod = true end
+        if r.type == "event" and r.key == "0x00000001" then foe_mods = foe_mods + 1 end
+    end
+    check(hero_mod, "the hero's ADD_MODIFIER is kept when the enemies' fill the rate limit")
+    check(foe_mods < 25, "the enemies' ADD_MODIFIERs past the limit are only counted")
+    check(#R.observe.take(recs[#recs].seq - 2) == 2, "take(since) returns only the newer records")
     local by = {}
     for _, r in ipairs(recs) do by[r.type] = by[r.type] or r end
     check(by.header and by.header.hero_entity == "0x5000", "the header names the hero entity")
+    check(by.header and by.header.hero == "Hero_Frame_Default"
+          and by.header.hero_template:find("Hero_Frame_Default.entity.ot", 1, true),
+          "a hero R.hero.name does not know is named by its template")
     check(by.enemy and by.enemy.label == "enemy 1" and by.enemy.parts == 1, "the first hit target is enemy 1")
     check(by.hit and by.hit.target == "enemy 1" and by.hit.damage == "power" and by.hit.amount == 50, "a hit names its target and type")
     local ev = by.event
@@ -12595,6 +12615,7 @@ do
     check(#R.observe.take() == 0, "nothing is kept after stop")
     I.trace_watch, I.trace_take, I.trace_clear, I.trace_unwatch, I.observe_append = saved[1], saved[2], saved[3], saved[4], saved[5]
     R.entity._hero_entity, R.entity._parts, R.rtti.name, R.damage = saved[6], saved[7], saved[8], saved[9]
+    R.interact.name = saved[10]
 end
 
 -- R.agent: the request loop behind `rsmm agent`. Only allowlisted R.* calls
