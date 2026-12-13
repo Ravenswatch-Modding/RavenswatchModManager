@@ -1655,8 +1655,13 @@ power = { replace = true, steps = [
   the action's `on` ability's), so per-ability talents and the damage meter
   see it there. In `frame.hooks` it counts as SPECIAL, as the shipped area it
   copies does.
-- **`forward`** (on `fire` and `hit`): how many metres ahead of the hero the
-  shot starts or the area lands (`{ hit = { radius = 3 }, forward = 2.5 }`:
+- **`zone`**: a lasting ground zone spawned at that moment (`radius` m,
+  default `5`; `damage` %, default `25`). It stays at its cast point when the
+  hero moves away, ticks damage credited to the hero, and despawns when it
+  expires. Like `hit`, its damage counts as the button's (or action's `on`)
+  ability.
+- **`forward`** (on `fire`, `hit`, and `zone`): how many metres ahead of the hero
+  the shot starts or the area/zone lands (`{ hit = { radius = 3 }, forward = 2.5 }`:
   where the axe comes down). Negative is behind.
 - **`heal`**: health, in the units of the hero's own heals.
 - **`summon`**: an enemy that fights for you, spawned ahead of the hero:
@@ -1735,8 +1740,8 @@ travel_until = 0.35     # seconds; default 55% of the clip
 
 - `damage` in `hits` is a percentage of a normal hit (`100` deals 10 at base
   attack). `arc` is the total cone angle in degrees centered ahead of the hero
-  (`0` = full circle); `forward` is only on `steps` (`hit` and `fire`), not
-  `hits`.
+  (`0` = full circle); `forward` is only on `steps` (`hit`, `zone`, and `fire`),
+  not `hits`.
 - `stun` (seconds), `knockback` and `stagger` are fields of the hit's damage
   record; `knockback` is -200..200, and below 0 it pulls enemies in. Four more
   keys shape the push, each written when you give it (0 included) and left at
