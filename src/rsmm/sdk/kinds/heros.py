@@ -443,6 +443,10 @@ def _emit_custom(mod_id: str, defn: ContentDef, out_dir: Path, base: str,
         try:
             main = talent_bytes.get(b.stem) or corpus.read(H.entity_rel(main_ref))
             abilities = HK.expand(kit, main, b.stem, hid=hid, copies=kit_copies) + list(abilities)
+            # A hit's copy per ability is fired only once `lent_reads` points
+            # its spawners at it, which a clone hero never runs: without this
+            # the copy was written and preloaded, and nothing spawned it.
+            kit_copies[:] = [c for c in kit_copies if c.damage_type is None]
             # `anim` blocks: the slot's clip swapped for another of the hero's
             # own, in this hero's files only (the `references` swap).
             references = {**HK.anim_swaps(kit, main, b.stem), **references}
@@ -2470,7 +2474,10 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                                    "steps = [...] }} (a state name and a non-empty list)")
             _refuse_anim(hid, f"frame.hooks[{n}].steps", h["steps"])
             hooks.append({"when": h["when"], "steps": h["steps"]})
+    # `counts_as`: the ability a hook's hits count as (its button, or a
+    # talent action's `on`), so they count as that ability's damage.
     hooks = [{**{k: v for k, v in h.items() if k != "slot"},
+              **({"counts_as": h["slot"]} if h.get("slot") else {}),
               "steps": own_fire(h["steps"], h.get("slot", ""))} for h in hooks]
     # Pets of its own (the kit's `pets`: Hero_Pet_Model, so they follow the
     # hero, take its attack orders and go for enemies; a plain `summon` step
