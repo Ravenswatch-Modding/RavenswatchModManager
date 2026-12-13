@@ -1645,6 +1645,10 @@ power = { replace = true, steps = [
   `reads` sets those numbers (`{ "Skill Seeking Available" = true }`), each
   defaulting to the original hero's.
 - **`hit`**: an area attack at that moment (`radius` m, `damage` %, `delay` s).
+  On a frame hero its damage counts as the button's (in a talent action, as
+  the action's `on` ability's), so per-ability talents and the damage meter
+  see it there. In `frame.hooks` it counts as SPECIAL, as the shipped area it
+  copies does.
 - **`forward`** (on `fire` and `hit`): how many metres ahead of the hero the
   shot starts or the area lands (`{ hit = { radius = 3 }, forward = 2.5 }`:
   where the axe comes down). Negative is behind.
@@ -2145,6 +2149,17 @@ non-empty list, the same steps a button takes:
 ```toml
 [[content.frame.hooks]]
 when  = "Event Dismounted Basic Attack Active Finisher"
+steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
+```
+
+A hook takes `event` in place of `when` to hang on a named event the hero
+hears, such as `ENEMY_DEAD_AROUND`. rsmm writes a listener and a state of the
+hero's own for it. The hero hears the event only when something sends it with
+a target or a broadcast; unplayed:
+
+```toml
+[[content.frame.hooks]]
+event = "ENEMY_DEAD_AROUND"
 steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
 ```
 
