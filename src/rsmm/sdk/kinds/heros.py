@@ -2462,18 +2462,31 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             out.append(st)
         return out
     free = frame.get("hooks")
+    event_steps: list[dict] = []
     if free is not None:
         if not isinstance(free, list) or not free or not all(isinstance(h, dict) for h in free):
             raise ContentError(f"hero {hid}: frame.hooks is a list of "
-                               "{ when = <state>, steps = [...] }")
+                               "{ when = <state>, steps = [...] } or "
+                               "{ event = <named event>, steps = [...] }")
         for n, h in enumerate(free):
-            if (not isinstance(h.get("when"), str) or not h["when"].strip()
+            name = h.get("event") if "event" in h else h.get("when")
+            if (not isinstance(name, str) or not name.strip()
                     or not isinstance(h.get("steps"), list) or not h["steps"]
-                    or set(h) - {"when", "steps"}):
+                    or set(h) - {("event" if "event" in h else "when"), "steps"}):
                 raise ContentError(f"hero {hid}: frame.hooks[{n}] is {{ when = <state>, "
-                                   "steps = [...] }} (a state name and a non-empty list)")
+                                   "steps = [...] }} or { event = <named event>, "
+                                   "steps = [...] } (one name and a non-empty list)")
             _refuse_anim(hid, f"frame.hooks[{n}].steps", h["steps"])
-            hooks.append({"when": h["when"], "steps": h["steps"]})
+            if "event" in h:
+                # The hero hears the named event through a listener of its own
+                # that switches a new state of its own on; the steps hang on it.
+                # Hooks on the same event share one state and one listener.
+                state = f"Event On {name}"
+                if not any(s.get("listen") == name for s in event_steps):
+                    event_steps += [{"event": state}, {"listen": name, "to": state}]
+                hooks.append({"when": state, "steps": h["steps"]})
+            else:
+                hooks.append({"when": h["when"], "steps": h["steps"]})
     # `counts_as`: the ability a hook's hits count as (its button, or a
     # talent action's `on`), so they count as that ability's damage.
     hooks = [{**{k: v for k, v in h.items() if k != "slot"},
@@ -2520,7 +2533,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             return own_projectiles.get(ref) or HK.reader(kit_copies)(ref)
         kit_aliases = {a.guid: a.stream for a in H.aliases(app)}
         try:
-            main = AE.apply({scope: main}, HF.KIT_DONORS, main=scope,
+            main = AE.apply({scope: main}, [*HF.KIT_DONORS, *event_steps], main=scope,
                             seed=f"{mod_id}:{hid}:kit-donors", read=shipped,
                             aliases=kit_aliases).files[scope]
             # its copies (summons, fired entities) beside its own files: a
