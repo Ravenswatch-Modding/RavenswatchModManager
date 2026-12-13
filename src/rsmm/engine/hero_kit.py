@@ -2228,8 +2228,11 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
             # 2026-12-12): a copy of the hero's own, its collector on this
             # hero (build_copy).
             ref = next((k.ref for k in copies if k.source == ent and c.name in k.spawners), None)
+            # else only a plain copy: a projectile's (flags), a summon's (data)
+            # or a typed hit's copy of the same entity is not this one
             ref = ref or next((k.ref for k in copies if k.source == ent and not k.reads
-                               and k.damage_type is None), None)
+                               and k.damage_type is None and not k.flags
+                               and k.data is None), None)
             if ref is None:
                 ref = f"Heroes\\{folder}\\Hero_{hid}_Lent{len(copies) + 1}.entity.ot"
                 copies.append(Copy(ent, ref, {}))
@@ -2376,6 +2379,13 @@ _COLLECTOR = "oCOwnerEntityCollectorSettings"
 _HERO_REF = re.compile(rb"Heroes\\(Hero_\w+)\\\1\.entity\.ot")
 
 
+def _hero_ref(o) -> re.Match | None:
+    """The one hero type an owner collector object names; Hero_Common takes
+    any hero, so it is left as it is (as lent_reads leaves its reads)."""
+    return next((m for m in _HERO_REF.finditer(bytes(o)) if m.group(1) != b"Hero_Common"),
+                None)
+
+
 def owned_by_hero(raw: bytes | None) -> bool:
     """Whether an owner collector of ``raw`` (an entity) takes only an owner
     of one hero type."""
@@ -2387,7 +2397,7 @@ def owned_by_hero(raw: bytes | None) -> bool:
     if _COLLECTOR not in names:
         return False
     k = names.index(_COLLECTOR)
-    return any(struct.unpack_from("<I", o, 0)[0] == k and _HERO_REF.search(bytes(o))
+    return any(struct.unpack_from("<I", o, 0)[0] == k and _hero_ref(o)
                for o in ef.objects)
 
 
@@ -2402,7 +2412,7 @@ def _collect_owner(ef, main_ref: str) -> None:
     for i, o in enumerate(ef.objects):
         if struct.unpack_from("<I", o, 0)[0] != k:
             continue
-        m = _HERO_REF.search(bytes(o))
+        m = _hero_ref(o)
         if m:
             old = _lstr(m.group(0).decode("ascii"))
             at = bytes(o).index(old)
