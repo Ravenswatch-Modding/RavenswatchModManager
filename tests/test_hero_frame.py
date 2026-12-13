@@ -1491,6 +1491,8 @@ def test_hit_outputs_are_events_on_the_damage_record():
         HA.Ability.parse("power", {"clip": clip, "hits": [{"at": 0.3, "outputs": ["crit"]}]})
 
 
+@needs_corpus
+@needs_install
 def test_gain_on_first_hit_pays_once_per_use():
     """``gain_on = "first_hit"``: the gauge fills from the hit's First Hit
     event (once per use), not from each enemy's impact (#679)."""
