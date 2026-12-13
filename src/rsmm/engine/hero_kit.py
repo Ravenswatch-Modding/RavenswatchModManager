@@ -136,6 +136,12 @@ class Copy:
     #: Projectile_Model debuff flag slots overridden as active (STARTS_ACTIVE)
     #: on this projectile copy, because Damage debuffs read STATE_ON, not value.
     flags: tuple[str, ...] = ()
+    #: The ability its damage counts as (``hero_ability.DAMAGE_TYPE``), written
+    #: into each damage record of the copy: a `hit` step's AOE counts as the
+    #: button or the talent action's ability, not as Kintaro's SPECIAL.
+    damage_type: int | None = None
+    #: The hero's spawners that spawn this copy (`lent_reads` points them at it).
+    spawners: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -211,7 +217,7 @@ def _expand(kit: dict, main: bytes, name: str, *, hid: str,
         if not isinstance(hooks, list) or not all(isinstance(h, dict) for h in hooks):
             raise KitError("kit talents is a list of { when = <state>, steps = [...] }")
         for n, h in enumerate(hooks, 1):
-            if not h.get("when") or set(h) - {"steps", "when"}:
+            if not h.get("when") or set(h) - {"steps", "when", "counts_as"}:
                 raise KitError(f"kit talents[{n}]: {{ when = <state>, steps = [...] }} "
                                "(when is required; replace is for slots only)")
             steps += _moves(f"talent {n}", h, g, alt, ctx)
@@ -629,6 +635,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 raise KitError(f"kit {slot}: this base has no spawner value to copy for a hit")
             made += 1
             sp, nd = f"{tag} Hit {made}", f"{tag} Hit {made} Aim"
+            _count_hit_as(ctx, sp, spec.get("counts_as") or (slot if slot in SLOTS else ""))
             steps += [{"clone": [spawner.name, node.name],
                        "rename": {spawner.name: sp, node.name: nd}},
                       {"set": f"{sp}.template[1]", "value": HIT_ENTITY}]
@@ -2168,6 +2175,24 @@ def _target_while_alive(model: bytes, m_stem: str, slot: str) -> bytes:
     return ef.to_bytes()
 
 
+def _count_hit_as(ctx: _Ctx, spawner: str, ability: str) -> None:
+    """Make ``spawner``'s hit count as ``ability``'s damage (a button, or a
+    talent action's ``on``): the hero's own copy of the hit's AOE for that
+    ability (:class:`Copy` ``damage_type``), which `lent_reads` points the
+    spawner at. Another ``ability`` (a game event) leaves the AOE's own."""
+    from .hero_ability import DAMAGE_TYPE
+    t = DAMAGE_TYPE.get(ability)
+    if t is None:
+        return
+    k = next((k for k in ctx.copies if k.source == HIT_ENTITY and k.damage_type == t), None)
+    if k is None:
+        word = re.sub(r"\W+", "_", ability.title())
+        k = Copy(HIT_ENTITY, f"Heroes\\{ctx.folder}\\Hero_{ctx.hid}_Hit_{word}.entity.ot", {},
+                 damage_type=t)
+        ctx.copies.append(k)
+    k.spawners.append(spawner)
+
+
 def reader(copies: list[Copy]):
     """The corpus reader, answering a copy's ref with its source (what the
     ability check and spawner values need to know of it)."""
@@ -2196,6 +2221,32 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
         rds = owner_reads(ent) if ent else []
         common = "Heroes\\Hero_Common\\Hero_Common.entity.ot"
         heroes = {r["hero"] for r in rds if r["own"] and r["hero"] != common}
+        if ent and not heroes and owned_by_hero(read(ent)):
+            # Its damage takes its owner's base damage from an owner of one
+            # hero type only (Kintaro's delayed AOE: Hero_Kintaro). Spawned by
+            # another hero it found no owner and hit for nothing (play test
+            # 2026-12-12): a copy of the hero's own, its collector on this
+            # hero (build_copy).
+            ref = next((k.ref for k in copies if k.source == ent and c.name in k.spawners), None)
+            # else only a plain copy: a projectile's (flags), a summon's (data)
+            # or a typed hit's copy of the same entity is not this one
+            ref = ref or next((k.ref for k in copies if k.source == ent and not k.reads
+                               and k.damage_type is None and not k.flags
+                               and k.data is None), None)
+            if ref is None:
+                ref = f"Heroes\\{folder}\\Hero_{hid}_Lent{len(copies) + 1}.entity.ot"
+                copies.append(Copy(ent, ref, {}))
+            ef.set_value(c.name, "template[1]", ref)
+            # Only this spawner and its own values (a value's first link is
+            # its spawner): they share a group with every other hit's values,
+            # and a talent action's hit took POWER's radius and damage into
+            # its copy, so POWER's hit spawned without them and dealt nothing
+            # (play test 2026-12-12).
+            own = {c.name} | {v.name for v in ef.graph().components
+                              if v.cls == "oCEntityCpntSpawnerValueSettings"
+                              and v.refs and v.refs[0].guid == c.guid}
+            _repoint_into_copy(ef, ent, ref, read, only=own)
+            continue
         if len(heroes) != 1:
             continue
         dref = heroes.pop()
@@ -2240,12 +2291,13 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
     return ef.to_bytes()
 
 
-def _repoint_into_copy(ef, ent: str, ref: str, read, group: str = "") -> None:
+def _repoint_into_copy(ef, ent: str, ref: str, read, group: str = "",
+                       only: set[str] | None = None) -> None:
     """Links of ``ef`` into shipped entity ``ent`` (a lent spawner value's
     target: Piper's zone duration and radius) re-pointed at ``ref``, its copy,
     whose GUIDs the hero kind restamps from ``ref`` (prop_cook). Only parts in
-    ``group`` (the lent spawner's, or a subgroup) move: another lend's links
-    into ``ent`` stay for its own copy."""
+    ``group`` (the lent spawner's, or a subgroup), or only the parts named in
+    ``only``, move: another lend's links into ``ent`` stay for its own copy."""
     from . import ability_template as AT
     from . import hero_cook as H
     from . import prop_cook as PC
@@ -2260,6 +2312,8 @@ def _repoint_into_copy(ef, ent: str, ref: str, read, group: str = "") -> None:
     head = AT._picker_head(ef)
 
     def mine(c) -> bool:
+        if only is not None:
+            return c.name in only
         return c.group == group or c.group.startswith(group + "/")
     # a spawner value names the entity its target is in, too
     for c in list(ef.graph().components):
@@ -2300,6 +2354,11 @@ def build_copy(copy: Copy, main: bytes, main_ref: str) -> bytes:
         ef.set_value(gv, "template[1]", main_ref)
         label = f"[Value] {main_stem}\\" + (f"{v.group}\\" if v.group else "") + v.name
         point(ef, gv, "value", v.guid, label)
+    _collect_owner(ef, main_ref)
+    if copy.damage_type is not None:
+        for c in ef.graph().components:
+            if c.cls == "oCDtEntityCpntDamageSettings" and c.override is None:
+                ef.set_value(c.name, "value_35", copy.damage_type)
     if copy.flags:
         from . import hero_frame as HF
         pm_raw = CK._corpus_reader(PROJ_MODEL)
@@ -2313,6 +2372,51 @@ def build_copy(copy: Copy, main: bytes, main_ref: str) -> bytes:
                 have.add(flag_name)
             HF.set_starts_active(ef, flag_name, True)
     return ef.to_bytes()
+
+
+_COLLECTOR = "oCOwnerEntityCollectorSettings"
+#: A hero's own gameplay entity, as an owner collector names it.
+_HERO_REF = re.compile(rb"Heroes\\(Hero_\w+)\\\1\.entity\.ot")
+
+
+def _hero_ref(o) -> re.Match | None:
+    """The one hero type an owner collector object names; Hero_Common takes
+    any hero, so it is left as it is (as lent_reads leaves its reads)."""
+    return next((m for m in _HERO_REF.finditer(bytes(o)) if m.group(1) != b"Hero_Common"),
+                None)
+
+
+def owned_by_hero(raw: bytes | None) -> bool:
+    """Whether an owner collector of ``raw`` (an entity) takes only an owner
+    of one hero type."""
+    if not raw:
+        return False
+    from .entity_graph_edit import EntityFile
+    ef = EntityFile(raw)
+    names = [c.name for c in ef.cf.classes]
+    if _COLLECTOR not in names:
+        return False
+    k = names.index(_COLLECTOR)
+    return any(struct.unpack_from("<I", o, 0)[0] == k and _hero_ref(o)
+               for o in ef.objects)
+
+
+def _collect_owner(ef, main_ref: str) -> None:
+    """Each owner collector of ``ef`` that takes one hero type takes this
+    hero (``main_ref``) instead."""
+    from .entity_graph_edit import _lstr
+    names = [c.name for c in ef.cf.classes]
+    if _COLLECTOR not in names:
+        return
+    k = names.index(_COLLECTOR)
+    for i, o in enumerate(ef.objects):
+        if struct.unpack_from("<I", o, 0)[0] != k:
+            continue
+        m = _hero_ref(o)
+        if m:
+            old = _lstr(m.group(0).decode("ascii"))
+            at = bytes(o).index(old)
+            ef.objects[i][at:at + len(old)] = _lstr(main_ref)
 
 
 def point(ef, part: str, fld: str, guid: bytes, label: str) -> None:
