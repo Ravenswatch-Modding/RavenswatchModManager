@@ -719,3 +719,51 @@ def test_a_blank_map_has_no_enemy_camps_but_keeps_its_day_cycle(tmp_path):
     assert len(camps) == 104 and all(p.pos[1] < -500 for p in camps)
     day = [p for p in placed if "Day_Cycle_Manager" in p.ref]
     assert len(day) == 1 and day[0].pos[1] > -500
+
+
+@needs_corpus
+def test_the_test_arena_chapter_places_only_its_start_and_boss(tmp_path, monkeypatch):
+    """`rsmm agent arena`'s chapter: every kind but Start and Map_Boss at 0 on
+    the clone's own recipe, every shipped slot kept, nothing filled."""
+    import tomllib
+
+    from rsmm.cli import cmd_agent as A
+    from rsmm.engine import prop_cook as PC
+    from rsmm.engine import tilegen as TG
+
+    monkeypatch.setenv("RSMM_MODS_DIR", str(tmp_path / "mods"))
+    A.write_arena(tmp_path / "mods", 1000)
+    m = tomllib.loads((tmp_path / "mods" / A.ARENA_ID / "manifest.toml").read_text())
+    (spec,) = [c for c in m["content"] if c["kind"] == "map"]
+    fields = {k: v for k, v in spec.items() if k not in ("kind", "id")}
+    out = tmp_path / "out"
+    maps.emit(A.ARENA_ID, ContentDef(kind="map", id=spec["id"], fields=fields), out)
+
+    folder = "DarkHills"
+    own = out / PC.level_cooked_path(f"{folder}\\Map_{spec['id']}_TileGeneration.level.ot")
+    tg = TG.read(own.read_bytes())
+    counts = {tg.kinds[k].name: tg.kinds[k].count for k in tg.spawner.kind_ids}
+    assert counts.pop("Start") == 1 and counts.pop("Map_Boss") == 1
+    assert set(counts.values()) == {0}, counts
+    vanilla = maps._read(PC.level_cooked_path(
+        f"{folder}\\Map_Dark_Hills_LiveOps_Update5_TileGeneration.level.ot"), "vanilla")
+    assert len(tg.slots) == len(TG.read(vanilla).slots)
+    # Every slot that can take the start (one per difficulty scenario) is in
+    # the middle, and every boss slot in the far corner: one start, one boss
+    # place, whatever scenario the run rolls.
+    start = tg.kind_names.index("Start")
+    can_start = [s for s in tg.slots.values()
+                 if s.kinds and (s.kinds[start] and s in _group(tg, "40x40")
+                                 or any(row[start] == 1 for row in s.compat))]
+    assert len(can_start) == 4
+    assert {tuple(round(v, 3) for v in s.pos) for s in can_start} == {A.ARENA_CENTER}
+    assert {tuple(round(v, 3) for v in s.pos) for s in _group(tg, "64x64")} == {A._BOSS_CORNER}
+    # the pen's walls stand in a scenery level of the clone's own
+    scenery = (out / PC.level_cooked_path(f"{folder}\\Map_{spec['id']}_Scenery.level.ot"))
+    assert scenery.is_file()
+
+
+def _group(tg, name):
+    (sz,) = [tg.sizes[i] for i in tg.spawner.size_ids
+             if f"{tg.sizes[i].width}x{tg.sizes[i].height}" == name]
+    return [tg.slots[i] for i in sz.slots]

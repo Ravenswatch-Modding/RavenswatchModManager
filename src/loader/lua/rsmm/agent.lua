@@ -32,14 +32,15 @@ local CALLS = {
     "stat.get", "stat.names", "stat.modify",
     "ability.reset_cooldown", "ability.add_charge",
     "run.active", "run.playing", "run.next_chapter", "run.win", "run.lose",
-    "hero.name", "hero.ready", "entity.part",
+    "hero.name", "hero.ready", "hero.position", "entity.part",
     "events.seen", "events.count", "events.list",
     "ui.open", "ui.any", "ui.page", "ui.book", "ui.is_open",
     "trace.start", "trace.stop", "trace.events", "trace.watching",
     "observe.start", "observe.stop", "observe.take", "observe.status",
     "input.press", "input.actions",
+    "plan.play", "plan.status", "plan.stop",
     "damage.enable", "damage.reset", "damage.total",
-    "spawn.named", "spawn.why",
+    "spawn.named", "spawn.ring", "spawn.why",
 }
 local ALLOWED = {}
 for _, c in ipairs(CALLS) do ALLOWED[c] = true end

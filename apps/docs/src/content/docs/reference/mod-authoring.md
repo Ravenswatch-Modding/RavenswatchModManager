@@ -376,7 +376,7 @@ rsmm agent trace "^Kit " --seconds 10  # which hero parts switched on and off
 rsmm agent call calls                  # every call it accepts
 rsmm agent call quit                   # close the game, as Alt+F4 does
 rsmm agent look                        # screenshot the game window, print the PNG path
-rsmm agent arena                       # write the training-dummy mod into mods/
+rsmm agent arena                       # write the test-chapter mod into mods/
 rsmm agent off
 ```
 
@@ -396,7 +396,8 @@ loader log as `[rsmm-trace] <seconds> on|off <part>`.
 
 #### Recording a session while you play
 
-`rsmm observe` checks a hero by watching a person play it. It presses nothing.
+`rsmm observe` checks a hero by watching a person or an agent play it. It
+presses nothing itself.
 Turn it on once with `rsmm observe on`, or start the game with
 `rsmm run --observe` (`rsmm playtest --observe` does the same). From the next game start, every run is
 recorded to `<game>/rsmm/observe/<session>.jsonl`. The agent channel isn't
@@ -404,7 +405,11 @@ needed. A recording holds:
 
 - the hero's parts switching on and off;
 - the states and hit reactions of every enemy the hero hits;
-- each damage hit, with its type and target;
+- each damage hit, with its type and target. A target that isn't an enemy,
+  such as a barrel, is named `prop N` and counted apart from the enemies;
+- each press and release of a key bound to a hero action, with the action, the
+  device, and whether the agent (`R.input.press` or `R.plan`) or the player
+  pressed it;
 - each `ADD_MODIFIER`, with its key, duration and source;
 - stat and value part changes.
 
@@ -427,7 +432,9 @@ hero's entity template, and a mod that doesn't build that hero isn't checked;
 pass `--mod` to choose one.
 
 `report` compares each press with what the hero's mod built. It says PASS or
-FAIL for each step, with the evidence: the button's state switched on, each hit
+FAIL for each step, with the evidence: each press of the button's key started
+its state (a press that didn't was on cooldown, or another state held the
+hero), the button's state switched on, each hit
 fired, each hit landed on a character, and damage of that type was dealt.
 Damage records carry the button's type, not the hit, so when several hits of a
 button share a type, their damage is checked once for the button. A built stun
@@ -543,44 +550,107 @@ A failed `until`, `hero` or `clear` stops the script, because the steps after
 it depend on that state. Any other failed check is reported, and the script
 goes on.
 
-#### A training dummy
+#### Presses the game plays for you
 
-`rsmm agent arena` writes the `rsmm-test-arena` mod into your mods folder:
-a training dummy, a copy of the Day Scarecrow, which already stands still and
-never attacks, with `--health` hit points (default 1000). Its power cost is
-more than any camp can pay, so it appears only when something spawns it: a
-script, `rsmm agent call spawn.named`, or a key you bind to *Spawn training
-dummy* in Settings > Controls (unbound at first). Its definition loads on maps
-that use the Scarecrows tribe, such as Dark Hills. It is content, so `rsmm
-apply` installs it, or name it to `playtest`:
-
-```sh
-rsmm agent arena --health 500
-rsmm playtest rsmm-test-arena --script mods/rsmm-test-arena/playtest.toml --launch
-```
-
-`arena` also writes `playtest.toml`, a whole check from boot to verdict: wait
-for the lobby, press READY, wait for the run to load, spawn the dummy, hold a
-basic attack and expect damage. It presses menus with the pad bindings, since
-a keyboard press acts on whatever the mouse cursor is over. At boot it
-waits for the lobby with `nudge`, which presses A every 3 seconds until the
-lobby is up: once to skip the intro video, once for the title screen's START.
-Neither screen shows in `state`. After the run loads it runs `clear`. The run starts with the last hero picked. Uncomment its `hero`
-step to pick one.
+Each `press` step is a round trip: the CLI writes a request, the game answers,
+and an agent driving by hand also looks at a screenshot before the next press.
+That takes seconds, and the game does not wait. For anything timed, such as a
+held attack with a dash in the middle, or a press as soon as a hit lands,
+send a `plan`. The loader plays it frame by frame (`R.plan`), and the step
+passes when the whole plan played:
 
 ```toml
 [[step]]
-call = "spawn.named"          # three metres from the hero
-args = ["Enemies\\Scarecrows\\RSMM_Dummy.entity.ot", { offset = [3, 0, 0] }]
+plan = [
+  { press = "BasicAttack", hold = 1.5, device = "pad" },  # goes on at once; the hold runs on
+  { wait = 0.3 },
+  { press = "DashAbility", device = "pad" },              # pressed while the attack is held
+  { until_part = "Hit", timeout = 2 },                    # a traced part matching "Hit" switched on
+  { reset_cooldown = true },
+  { press = "PrimaryAbility", device = "pad" },
+  { mark = "power pressed" },                             # a timed line in the log
+]
+timeout = 20                  # optional; default: the plan's waits, holds and timeouts + 10 s
+```
+
+The game checks the whole plan before it presses anything. One plan plays at
+a time. `until_part` reads the trace, so start one first (a `trace` step) or
+record with `--observe`. A timed-out `until_part` fails the plan unless it
+has `optional = true`. With `rsmm agent`: `rsmm agent call plan.play
+'[{"press": "BasicAttack", "hold": 1}]'`, then `plan.status` for the state
+and a log line per step with its time, and `plan.stop`. Not yet checked in
+game.
+
+#### A test chapter
+
+`rsmm agent arena` writes the `rsmm-test-arena` mod into your mods folder.
+While it is enabled, chapter 1 of every run is a test chapter:
+
+- Dark Hills, flattened at 0 m, with its scenery, invisible walls and fixed
+  camps sunk under the ground (the `map` kind's `blank`).
+- Only the start and the boss are placed: no camps, crystals, teleporters,
+  fountains or other tiles. Every generation slot stays, because a chapter
+  without its slots placed no start and no hero.
+- The start is always in the middle of the map. Dark Hills rolls its start
+  among four slots, one per difficulty scenario; the arena moves all four to
+  (0, 0). The boss's slots all move to the far corner (176, 176).
+- A pen: invisible walls 40 m from the middle on each side, so a dash or a
+  knockback never carries the hero away from the dummies.
+- Range marks painted on the ground around the middle: a red ring at 3 m,
+  yellow at 8 m, blue at 15 m, and a dark line along the walls. They show in
+  `rsmm agent look` screenshots.
+- A ten-hour day, so night and the boss never come (`R.daynight`).
+- Rings of training dummies around the hero from the start of each run: 6 at
+  3 m, 6 at 8 m, 8 at 15 m. Every swing direction meets the 3 m ring, so a
+  button is checked without aiming. The outer rings are for shots and reach.
+  They are placed around the hero, the painted marks around the middle, so
+  the two match when the hero stands where the start tile puts it.
+  `rsmm agent call hero.position` says where that is.
+
+A training dummy is a copy of the Day Scarecrow, which already stands still
+and never attacks, with `--health` hit points (default 1000). Its power cost is
+more than any camp can pay, so it appears only when something spawns it: the
+rings, `rsmm agent call spawn.ring`, `rsmm agent call spawn.named`, or a key
+you bind to *Spawn training dummy* in Settings > Controls (unbound at first).
+
+`rsmm playtest` keeps the arena on beside the mod under test, so a hero mod's
+playtest runs on the test chapter. `--no-map` writes only the dummy, and
+chapter 1 stays the real Dark Hills. Disable the arena to play normally.
+
+```sh
+rsmm agent arena --health 500
+rsmm playtest rsmm-test-arena --script mods/rsmm-test-arena/playtest.toml --launch --observe
+rsmm playtest my-hero --script mods/rsmm-test-arena/playtest.toml --launch --observe
+rsmm observe report
+```
+
+`arena` also writes `playtest.toml`, a whole check from boot to verdict: wait
+for the lobby, press READY, wait for the run to load, then one `plan` that
+holds a basic attack and presses the power, special and defense buttons with
+their cooldowns reset, and expect damage. With `--observe`, `rsmm observe report` says what each press
+did. The script presses menus with the pad bindings, since a keyboard press
+acts on whatever the mouse cursor is over. At boot it waits for the lobby
+with `nudge`, which presses A every 3 seconds until the lobby is up: once to
+skip the intro video, once for the title screen's START. Neither screen shows
+in `state`. After the run loads it runs `clear`. The run starts with the last
+hero picked. Uncomment its `hero` step to pick one.
+
+To place more dummies from a script:
+
+```toml
+[[step]]
+call = "spawn.ring"           # 8 dummies, 5 m out, the first on +x
+args = ["Enemies\\Scarecrows\\RSMM_Dummy.entity.ot", { radius = 5, count = 8 }]
 
 [[step]]
 wait = 2                      # the dummy loads on the main thread first
 ```
 
-`spawn.named` answering ok means the spawn was queued; `spawn.why` says why
-one did not happen. Checked in game: the dummy spawns, stands still, never
-attacks and takes damage. The arena map with a pinned tile and a
-configurable POI waits on starting a run from the menu.
+`spawn.ring` and `spawn.named` answering ok means the spawns were queued;
+`spawn.why` says why one did not happen. Checked in game (2026-12-11): the
+dummy spawns, stands still, never attacks and takes damage. Not yet checked
+in game: the test chapter itself (that the hero spawns on it, in the
+middle), the walls, the painted marks, the rings and the long day.
 
 A step may have a `name` for the report. When an `until` step times out, the
 script stops, since the steps after it need that state. Any other failed check

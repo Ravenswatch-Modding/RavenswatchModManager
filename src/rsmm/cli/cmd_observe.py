@@ -9,8 +9,9 @@
 Nothing is pressed for you. With the RSMM_OBSERVE loader flag on, the loader
 records every run (R.observe, src/loader/lua/rsmm/observe.lua) to
 <game>/rsmm/observe/<session>.jsonl: the hero's parts switching, the parts of
-every enemy it hits, damage, modifiers (key, duration, source), stats and value
-parts, on one clock, flushed twice a second so a crash keeps all but the last
+every enemy it hits, damage (props apart from enemies), modifiers (key,
+duration, source), stats and value parts, and each press of a hero key by the
+player or the agent, on one clock, flushed twice a second so a crash keeps all but the last
 half second. `rsmm restore` keeps the folder. An agent can start and stop a
 session without the flag (`rsmm observe start` / `stop`, over `rsmm agent`).
 

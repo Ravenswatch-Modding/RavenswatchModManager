@@ -358,3 +358,61 @@ def test_until_nudges_only_until_the_state_is_reached():
               sleep=sleep, clock=clock)
     assert res[0]["ok"] and pressed == [["Validate", 0.0, "pad"]] * 2
     assert res[0]["detail"] == "2 nudge(s)"
+
+
+PLAN = [{"press": "BasicAttack", "hold": 1.5, "device": "pad"}, {"wait": 0.3},
+        {"until_part": "Hit", "timeout": 2}]
+
+
+def test_plan_hands_the_whole_plan_to_the_game_and_reports_it():
+    statuses = iter([{"state": "running", "step": 2, "n": 3},
+                     {"state": "done", "step": 3, "n": 3, "t": 1.84,
+                      "log": [{"step": 1, "ok": True, "what": "press BasicAttack"}]}])
+    game, calls = _game(**{"plan.play": {"ok": True, "result": "p"}})
+
+    def call(name, args):           # the status answer changes from poll to poll
+        if name == "plan.status":
+            calls.append((name, args))
+            return {"ok": True, "result": next(statuses)}
+        return game(name, args)
+    res = run([{"plan": PLAN}], call, sleep=lambda _: None)
+    assert calls[0] == ("plan.play", [PLAN, {"name": "plan of 3 step(s)"}])
+    assert res == [{"step": "plan of 3 step(s)", "ok": True, "detail": "3 step(s) in 1.84 s"}]
+
+
+def test_a_failed_plan_names_the_step_that_failed():
+    done = {"state": "failed", "step": 3, "n": 3, "log": [
+        {"step": 1, "ok": True, "what": "press BasicAttack"},
+        {"step": 3, "ok": False, "what": "until_part Hit", "why": "no matching part"}]}
+    call, _ = _game(**{"plan.play": {"ok": True, "result": "p"},
+                       "plan.status": {"ok": True, "result": done}})
+    (r,) = run([{"plan": PLAN, "name": "combo"}], call, sleep=lambda _: None)
+    assert r["ok"] is False and r["detail"] == "failed step 3 until_part Hit: no matching part"
+
+
+def test_a_plan_that_overruns_is_stopped():
+    t = [0.0]
+
+    def clock():
+        t[0] += 5
+        return t[0]
+    call, calls = _game(**{"plan.play": {"ok": True, "result": "p"},
+                           "plan.status": {"ok": True, "result": {"state": "running",
+                                                                  "step": 1, "n": 3}},
+                           "plan.stop": {"ok": True, "result": True}})
+    (r,) = run([{"plan": PLAN, "timeout": 12}], call, sleep=lambda _: None, clock=clock)
+    assert r["ok"] is False and "stopped" in r["detail"]
+    assert ("plan.stop", []) in calls
+
+
+def test_a_refused_plan_and_a_bad_plan_step(tmp_path):
+    call, _ = _game(**{"plan.play": {"ok": False, "error": "step 2: wait is 0..60 seconds"}})
+    (r,) = run([{"plan": PLAN}], call, sleep=lambda _: None)
+    assert r == {"step": "plan of 3 step(s)", "ok": False,
+                 "detail": "step 2: wait is 0..60 seconds"}
+    f = tmp_path / "s.toml"
+    f.write_text('[[step]]\nplan = "BasicAttack"\n')
+    with pytest.raises(ScriptError, match="plan is a list"):
+        load(f)
+    f.write_text('[[step]]\nplan = [{ press = "BasicAttack", hold = 1.5 }, { wait = 0.3 }]\n')
+    assert load(f)[0]["plan"][0]["hold"] == 1.5

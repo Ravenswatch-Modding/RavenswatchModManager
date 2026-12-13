@@ -564,6 +564,54 @@ void press_on_poll(const void* frame_time) {
     }
 }
 
+// --- the key edge log (R.observe) -----------------------------------------
+//
+// After the poll, and after a press of ours is written, every key record's
+// held bit is compared with the last poll's: a change is an edge. Comparing
+// held, not the pressed/released flags, keeps the poll's skip branch (which
+// leaves flags as they were) from reporting one press twice. A key a press of
+// ours holds, or let go this poll, is marked `ours`.
+
+std::atomic<bool> g_edges_on{false};
+bool g_edges_primed = false;              // game thread: g_was_held is this session's
+std::uint8_t g_was_held[kKeyCount];       // game thread only
+std::mutex g_edges_mx;                    // guards the ring
+InputEdge g_edges[kEdgeLogSize];
+std::uint32_t g_edge_seq = 0;             // last seq written
+
+bool held_by_us(std::uint32_t key) {
+    for (int i = 0; i < g_npress; ++i) if (g_press[i].key == key) return true;
+    for (int i = 0; i < g_nrelease; ++i) if (g_release[i] == key) return true;
+    return false;
+}
+
+void edges_on_poll() {
+    if (!g_edges_on.load(std::memory_order_relaxed)) {
+        g_edges_primed = false;
+        return;
+    }
+    if (!g_press_armed.load(std::memory_order_relaxed)) return;   // table unchecked
+    const double t = script_now_seconds();
+    InputEdge found[16];
+    int n = 0;
+    for (std::uint32_t key = 1; key < kKeyCount; ++key) {
+        const std::uint8_t held = (*key_record(key) & kHeld) ? 1 : 0;
+        // The first poll after turning on only learns what is already held.
+        if (g_edges_primed && held != g_was_held[key] && n < 16) {
+            found[n++] = InputEdge{0, static_cast<std::uint16_t>(key), held != 0,
+                                   held_by_us(key), t};
+        }
+        g_was_held[key] = held;
+    }
+    g_edges_primed = true;
+    if (n == 0) return;
+    std::lock_guard<std::mutex> lk(g_edges_mx);
+    for (int i = 0; i < n; ++i) {
+        found[i].seq = ++g_edge_seq;
+        g_edges[found[i].seq % kEdgeLogSize] = found[i];
+    }
+}
+
 // The poll updates the input actions (menus: Menu::Validate, Cancel, ...)
 // itself, right after it rewrites the records from the devices, so a record
 // written after the poll never reaches them: the next poll overwrites it first.
@@ -595,6 +643,7 @@ void detour_poll(void* mgr, const void* frame_time) {
         g_press_due = false;
         press_on_poll(frame_time);
     }
+    edges_on_poll();
     // Mod keybinds: registration on the first polls, then presses (hook_keybinds.cpp).
     keybinds_on_poll();
     hud_on_main_poll();
@@ -675,6 +724,22 @@ bool input_press(std::uint32_t key, float seconds) {
     if (g_press_nreq >= kPressSlots) return false;
     g_press_req[g_press_nreq++] = Press{key, left, false};
     return true;
+}
+
+void input_edges_enable(bool on) { g_edges_on.store(on, std::memory_order_relaxed); }
+
+int input_edges_since(std::uint32_t since, InputEdge* out, int max) {
+    if (!out || max <= 0) return 0;
+    std::lock_guard<std::mutex> lk(g_edges_mx);
+    const std::uint32_t last = g_edge_seq;
+    std::uint32_t first = since + 1;
+    // Older than the ring holds: start at the oldest kept.
+    if (last >= static_cast<std::uint32_t>(kEdgeLogSize)
+        && first <= last - kEdgeLogSize) first = last - kEdgeLogSize + 1;
+    int n = 0;
+    for (std::uint32_t seq = first; seq <= last && n < max; ++seq)
+        out[n++] = g_edges[seq % kEdgeLogSize];
+    return n;
 }
 
 void input_wheel_totals(std::uint64_t* up, std::uint64_t* down) {

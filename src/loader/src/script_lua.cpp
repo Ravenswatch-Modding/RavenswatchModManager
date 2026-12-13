@@ -283,6 +283,34 @@ int lua_input_press(lua_State* L) {
     return 1;
 }
 
+// rsmm._internal.input_edges_watch(on): start or stop the key edge log.
+int lua_input_edges_watch(lua_State* L) {
+    input_edges_enable(lua_toboolean(L, 1) != 0);
+    return 0;
+}
+
+// rsmm._internal.input_edges(since) -> { {seq, key, down, ours, t}, ... }
+//   The key edges with seq > since, oldest first (hook_input.cpp).
+int lua_input_edges(lua_State* L) {
+    const lua_Integer since = luaL_optinteger(L, 1, 0);
+    static InputEdge buf[kEdgeLogSize];
+    static std::mutex buf_mx;              // several mod states may ask at once
+    std::lock_guard<std::mutex> lk(buf_mx);
+    const int n = input_edges_since(static_cast<std::uint32_t>(since < 0 ? 0 : since),
+                                    buf, kEdgeLogSize);
+    lua_createtable(L, n, 0);
+    for (int i = 0; i < n; ++i) {
+        lua_createtable(L, 0, 5);
+        lua_pushinteger(L, buf[i].seq);  lua_setfield(L, -2, "seq");
+        lua_pushinteger(L, buf[i].key);  lua_setfield(L, -2, "key");
+        lua_pushboolean(L, buf[i].down); lua_setfield(L, -2, "down");
+        lua_pushboolean(L, buf[i].ours); lua_setfield(L, -2, "ours");
+        lua_pushnumber(L, buf[i].t);     lua_setfield(L, -2, "t");
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+
 // rsmm._internal.game_close() -> bool
 //   Post WM_CLOSE to the game's window (hook_input.cpp); false when none found.
 int lua_game_close(lua_State* L) {
@@ -463,19 +491,7 @@ int lua_audio_status(lua_State* L) {
 //   resolution — so `R.schedule.after(0.25, ...)` was really "somewhere in the
 //   next second or two", and repeated sub-second polls all fired at once.
 int lua_now(lua_State* L) {
-    static const LARGE_INTEGER freq = []{
-        LARGE_INTEGER f{}; QueryPerformanceFrequency(&f); return f;
-    }();
-    static const LARGE_INTEGER start = []{
-        LARGE_INTEGER c{}; QueryPerformanceCounter(&c); return c;
-    }();
-    LARGE_INTEGER now{};
-    if (freq.QuadPart == 0 || !QueryPerformanceCounter(&now)) {
-        lua_pushnumber(L, static_cast<lua_Number>(GetTickCount64()) / 1000.0);
-        return 1;
-    }
-    lua_pushnumber(L, static_cast<lua_Number>(now.QuadPart - start.QuadPart)
-                        / static_cast<lua_Number>(freq.QuadPart));
+    lua_pushnumber(L, static_cast<lua_Number>(script_now_seconds()));
     return 1;
 }
 
@@ -2937,6 +2953,8 @@ void register_api(lua_State* L, bool raw_allowed) {
         { "input_armed",             lua_input_armed },
         { "input_wheel_totals",      lua_input_wheel_totals },
         { "input_press",             lua_input_press },
+        { "input_edges_watch",       lua_input_edges_watch },
+        { "input_edges",             lua_input_edges },
         { "game_close",              lua_game_close },
         { "input_drag_state",        lua_input_drag_state },
         { "input_look_set",          lua_input_look_set },
@@ -3087,6 +3105,20 @@ bool script_has_handler(const char* name) {
 // script_lua.h). g_shared lives in the anonymous namespace above; these reach
 // it within the same translation unit, giving native code (e.g. hero-capture)
 // and the Lua bridge one store.
+double script_now_seconds() {
+    static const LARGE_INTEGER freq = []{
+        LARGE_INTEGER f{}; QueryPerformanceFrequency(&f); return f;
+    }();
+    static const LARGE_INTEGER start = []{
+        LARGE_INTEGER c{}; QueryPerformanceCounter(&c); return c;
+    }();
+    LARGE_INTEGER now{};
+    if (freq.QuadPart == 0 || !QueryPerformanceCounter(&now))
+        return static_cast<double>(GetTickCount64()) / 1000.0;
+    return static_cast<double>(now.QuadPart - start.QuadPart)
+           / static_cast<double>(freq.QuadPart);
+}
+
 void shared_set(int slot, std::uint64_t value) {
     if (slot >= 0 && slot < kSharedCount) g_shared[slot].store(value);
 }

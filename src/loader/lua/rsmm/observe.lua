@@ -135,14 +135,23 @@ end
 
 -- The label of entity `ent`: "hero", or "enemy N" registered on first sight
 -- (its parts then watched, the oldest watched enemy dropped past MAX_ENEMIES).
-local function label_of(ent)
+-- A thing hit that is not an enemy (`is_enemy` false: a barrel, a bottle) is
+-- "prop N" instead, counted on its own.
+local function label_of(ent, is_enemy)
     if not S or type(ent) ~= "number" or ent == 0 then return nil end
     if ent == S.hero_ent then return "hero" end
     local e = S.enemies[ent]
     if e then return e.label end
     if R.rtti.name(ent) ~= "oCEntity" then return nil end
-    S.enemy_n = S.enemy_n + 1
-    e = { label = "enemy " .. S.enemy_n, ptr = ent }
+    local label
+    if is_enemy == false then
+        S.prop_n = S.prop_n + 1
+        label = "prop " .. S.prop_n
+    else
+        S.enemy_n = S.enemy_n + 1
+        label = "enemy " .. S.enemy_n
+    end
+    e = { label = label, ptr = ent }
     S.enemies[ent] = e
     S.order[#S.order + 1] = e
     local parts = enemy_parts(ent)
@@ -183,7 +192,7 @@ local function on_hit(h)
     local target = type(h.target) == "number" and h.target or nil
     add({ type = "hit", kind = h.kind, amount = h.amount, damage = h.damage_kind,
           by = h.label, local_hero = h.is_local, killed = h.killed or nil,
-          enemy = h.is_enemy, target = target and label_of(target) or nil })
+          enemy = h.is_enemy, target = target and label_of(target, h.is_enemy) or nil })
     local e = target and S.enemies[target]
     if h.killed and e then
         -- Keep watching a moment: its dying state is part of the story.
@@ -278,9 +287,44 @@ local function drain_trace()
         if e.seq > S.trace_seen then
             S.trace_seen = e.seq
             local who, part = e.name:match("^(enemy %d+): (.+)$")
+            if not who then who, part = e.name:match("^(prop %d+): (.+)$") end
             add({ type = who and "epart" or "part", on = e.on, name = part or e.name,
                   entity = who, ms = e.ms,
                   t = e.ms and S.clock_off and (e.ms / 1000 + S.clock_off) or nil })
+        end
+    end
+end
+
+-- Key presses: the loader's key edge log (I.input_edges), a person's or the
+-- agent's, kept for the keys bound to a hero action (Explo::). Read from the
+-- native log, so a press made from another mod's Lua state (the agent's, a
+-- plan's) is recorded too.
+local function input_keys()
+    local map = {}
+    for _, a in ipairs(R.input and R.input.actions and R.input.actions() or {}) do
+        local short = a.action:match("^Explo::(.+)$")
+        if short then
+            if a.key and a.key ~= 0 then map[a.key] = { short, "key" } end
+            if a.pad and a.pad ~= 0 then map[a.pad] = { short, "pad" } end
+        end
+    end
+    return map
+end
+
+local function drain_input()
+    if not (S and S.input_seen and I.input_edges) then return end
+    local ok, edges = pcall(I.input_edges, S.input_seen)
+    if not ok or type(edges) ~= "table" then return end
+    for _, e in ipairs(edges) do
+        S.input_seen = math.max(S.input_seen, e.seq)
+        local a = S.keys[e.key]
+        if not a and now() - S.keys_at > 5 then     -- rebound since the start?
+            S.keys, S.keys_at = input_keys(), now()
+            a = S.keys[e.key]
+        end
+        if a then
+            add({ type = "input", action = a[1], device = a[2], down = e.down,
+                  by = e.ours and "agent" or "player", t = e.t })
         end
     end
 end
@@ -332,7 +376,7 @@ function M.start(opts)
     S = { name = opts.name or (os.date("!%Y-%m-%d_%H%M%S") .. "_"
                                .. string.format("%03d", math.floor(now() * 1000) % 1000)),
           seq = 0, mem = {}, out = {}, hero_ent = ent, enemies = {}, order = {},
-          enemy_n = 0, stats = {}, values = {}, value_names = {}, trace_seen = 0,
+          enemy_n = 0, prop_n = 0, stats = {}, values = {}, value_names = {}, trace_seen = 0,
           handles = {}, rate = {}, dropped = {}, value_at = 0 }
     local mods = {}
     for _, m in ipairs(R.mods.list() or {}) do
@@ -353,7 +397,15 @@ function M.start(opts)
           hero = hok and hero or nil, hero_template = template,
           hero_entity = string.format("0x%x", ent), mods = mods,
           -- this loader records one-frame parts (hit effects, sounds, events)
-          pulses = I.trace_pulses ~= nil or nil })
+          pulses = I.trace_pulses ~= nil or nil,
+          -- and keeps every press of a hero button (`input` records)
+          inputs = I.input_edges ~= nil or nil })
+    if I.input_edges and I.input_edges_watch then
+        I.input_edges_watch(true)
+        local last = I.input_edges(0)
+        S.input_seen = #last > 0 and last[#last].seq or 0
+        S.keys, S.keys_at = input_keys(), now()
+    end
     local n, terr = R.trace.start(opts.parts, { log = false })
     if not n then add({ type = "note", text = "no part trace: " .. tostring(terr) }) end
     for _, p in ipairs(R.entity._parts(ent) or {}) do
@@ -368,7 +420,9 @@ function M.start(opts)
     end
     if R.damage then pcall(R.damage.enable) end
     S.events_sub = R.on_match(".", on_event)
-    S.handles[#S.handles + 1] = R.schedule.every(FLUSH_EVERY, function() drain_trace(); flush() end)
+    S.handles[#S.handles + 1] = R.schedule.every(FLUSH_EVERY, function()
+        drain_trace(); drain_input(); flush()
+    end)
     S.handles[#S.handles + 1] = R.schedule.every_main(STAT_EVERY, sample_stats)
     S.handles[#S.handles + 1] = R.schedule.every_main(VALUE_EVERY, sample_values)
     add({ type = "note", text = ("watching %s hero part(s) and %d value part(s)")
@@ -383,6 +437,8 @@ end
 function M.stop()
     if not S then return nil end
     drain_trace()
+    drain_input()
+    if S.input_seen and I.input_edges_watch then I.input_edges_watch(false) end
     for name, n in pairs(S.dropped) do
         add({ type = "note", text = ("%d %s event(s) over %d a second were counted, not recorded")
                                     :format(n, name, PER_NAME_PER_SEC) })

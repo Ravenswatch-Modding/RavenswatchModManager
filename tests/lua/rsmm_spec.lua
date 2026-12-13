@@ -10894,6 +10894,28 @@ do
     R.schedule._main_tick()
     check(calls[1] and calls[1].settings == RES + 0x98 and about(calls[1].pos[1], 13),
           "at the hero plus the offset, from the resource's embedded settings")
+    -- ring: N of them on a circle around the hero, the first on +x.
+    calls = {}
+    check(R.spawn.ring("Enemies\\Wolves\\Kuma.entity.ot", { radius = 4, count = 4 }) == 4,
+          "ring() queues one spawn per place on the circle")
+    R.schedule._main_tick()
+    check(#calls == 4 and about(calls[1].pos[1], calls[3].pos[1] + 8)
+          and about(calls[2].pos[3], calls[4].pos[3] + 8)
+          and about(calls[1].pos[3], calls[3].pos[3]),
+          "evenly around the hero, radius metres out, the first on +x")
+    calls = {}
+    check(R.spawn.ring("Enemies\\Wolves\\Kuma.entity.ot", { count = 4 }) == false
+          and (R.spawn.why() or ""):find("radius", 1, true),
+          "a ring without a radius is refused")
+    check(R.spawn.ring("Enemies\\Wolves\\Kuma.entity.ot", { radius = 3, count = 33 }) == false
+          and R.spawn.ring("Enemies\\Wolves\\Kuma.entity.ot", { radius = 3, count = 1.5 }) == false
+          and R.spawn.ring("Enemies\\Wolves\\Kuma.entity.ot", { radius = 101 }) == false,
+          "so are more than 32, part of one, and a radius past 100 m")
+    R.schedule._main_tick()
+    check(#calls == 0, "and a refused ring queues nothing")
+    local hp = R.hero.position()
+    check(type(hp) == "table" and about(hp[1], 10) and #hp == 3,
+          "R.hero.position reads where the hero stands, as { x, y, z }")
     -- load_enemy: an enemy no camp has built is loaded the way the picker does
     -- it, preload set then entity ref, and only after the provider the resolver
     -- dereferences unconditionally is proven to exist.
@@ -12569,12 +12591,35 @@ do
     R.rtti.name = function(p) return (p == HERO_E or p == FOE) and "oCEntity" or "other" end
     local hit_cb
     R.damage = { on = function(cb) hit_cb = cb end, enable = function() end }
+    -- The key edge log: one edge before the session (not recorded), then the
+    -- agent's and the player's presses of bound keys, and a key bound to nothing.
+    local edges_on, edge_log = nil, { { seq = 4, key = 85, down = true, ours = false, t = 0.5 } }
+    local saved_edges = { I.input_edges_watch, I.input_edges, R.input.actions }
+    I.input_edges_watch = function(on) edges_on = on end
+    I.input_edges = function(since)
+        local out = {}
+        for _, e in ipairs(edge_log) do if e.seq > since then out[#out + 1] = e end end
+        return out
+    end
+    R.input.actions = function()
+        return { { action = "Menu::Validate", key = 40, pad = 0 },
+                 { action = "Explo::BasicAttack", key = 85, pad = 200 },
+                 { action = "Explo::PrimaryAbility", key = 17, pad = 0 } }
+    end
+    local PROP = 0x9800
 
     local name = R.observe.start({ name = "spec_session" })
+    check(edges_on == true, "a session turns the key edge log on")
+    edge_log[#edge_log + 1] = { seq = 5, key = 17, down = true, ours = true, t = 1.0 }
+    edge_log[#edge_log + 1] = { seq = 6, key = 17, down = false, ours = true, t = 1.2 }
+    edge_log[#edge_log + 1] = { seq = 7, key = 200, down = true, ours = false, t = 1.5 }
+    edge_log[#edge_log + 1] = { seq = 8, key = 40, down = true, ours = false, t = 1.6 }
     check(name == "spec_session" and R.observe.start() == "spec_session", "start names the session; a second start keeps it")
     check(watched[0x10], "the hero's parts are traced")
     hit_cb({ kind = "dealt", amount = 50, target = FOE, damage_kind = "power", is_local = true })
     check(watched[0x90] and not watched[0x91], "the enemy hit gets its hit-reaction parts traced, not every part")
+    R.rtti.name = function(p) return (p == HERO_E or p == FOE or p == PROP) and "oCEntity" or "other" end
+    hit_cb({ kind = "dealt", amount = 5, target = PROP, damage_kind = "basic", is_local = true, is_enemy = false })
     fire("gameplay:ADD_MODIFIER", { dispatcher = string.format("0x%x", FOE + 0x40), u54 = 390057388,
                                     u58 = 7, u80 = 0x40a00000, u84 = 0x3f800000, u90 = HERO_E })
     -- A crowded fight: the enemies' ADD_MODIFIERs fill their bucket, the
@@ -12610,12 +12655,28 @@ do
           "an enemy part change is named and owned, with its raw stamp")
     check(by.epart and by.epart.t <= R.observe.take()[#R.observe.take()].t + 1e-6,
           "its time is moved onto the recorder's clock")
+    local labels, hit_prop = {}, false
+    for _, r in ipairs(recs) do
+        if r.type == "enemy" then labels[#labels + 1] = r.label end
+        if r.type == "hit" and r.target == "prop 1" and r.enemy == false then hit_prop = true end
+    end
+    check(labels[1] == "enemy 1" and labels[2] == "prop 1" and hit_prop,
+          "a thing hit that is not an enemy is a prop, counted apart from the enemies")
     check(R.observe.stop() == "spec_session" and R.observe.status() == nil, "stop ends the session")
+    check(edges_on == false, "stop turns the key edge log off")
+    local ins = {}
+    for _, r in ipairs(written) do if r.type == "input" then ins[#ins + 1] = r end end
+    check(#ins == 3, "only edges after the start, of keys bound to a hero action, are recorded")
+    check(ins[1].action == "PrimaryAbility" and ins[1].down == true and ins[1].by == "agent"
+          and ins[1].device == "key" and ins[1].t == 1.0, "a press names its action, device, presser and time")
+    check(ins[2].down == false and ins[3].action == "BasicAttack" and ins[3].device == "pad"
+          and ins[3].by == "player", "a release and a player's pad press are recorded too")
     check(written[1].type == "header" and written[#written].text == "session ended", "everything reached the file, in order")
     check(#R.observe.take() == 0, "nothing is kept after stop")
     I.trace_watch, I.trace_take, I.trace_clear, I.trace_unwatch, I.observe_append = saved[1], saved[2], saved[3], saved[4], saved[5]
     R.entity._hero_entity, R.entity._parts, R.rtti.name, R.damage = saved[6], saved[7], saved[8], saved[9]
     R.interact.name = saved[10]
+    I.input_edges_watch, I.input_edges, R.input.actions = saved_edges[1], saved_edges[2], saved_edges[3]
 end
 
 -- R.agent: the request loop behind `rsmm agent`. Only allowlisted R.* calls
@@ -13244,6 +13305,90 @@ do
     local old = R._mem_find_slice("t", "abc", 4, 48, 0)
     check(type(old) == "table" and old[1] == 0x7000, "an older loader falls back to the inline search")
     I.mem_find_start, I.mem_find_poll, I.mem_find = saved[1], saved[2], saved[3]
+end
+
+-- R.plan: a timed list of presses played on the tick, so an agent's whole
+-- plan keeps its timing instead of one press per agent round trip.
+do
+    check(type(R.plan) == "table" and type(R.plan.play) == "function", "R.plan is loaded")
+    local real_now, clock = I.now, 5000
+    I.now = function() return clock end
+    local real_press, real_reset = R.input.press, R.ability and R.ability.reset_cooldown
+    local real_events, real_watching = R.trace.events, R.trace.watching
+    local pressed, resets, evs, watching = {}, 0, {}, 1
+    R.input.press = function(a, s, d)
+        if a == "Nope" then return nil, "no key action Nope" end
+        pressed[#pressed + 1] = { a, s, d, clock }; return true
+    end
+    R.ability = R.ability or {}
+    R.ability.reset_cooldown = function() resets = resets + 1; return true end
+    R.trace.events = function() return evs end
+    R.trace.watching = function() return watching end
+    local function tick(dt) clock = clock + (dt or 0); R.plan._poll() end
+
+    check(R.plan.status().state == "idle", "status is idle before any plan")
+    local name, why = R.plan.play({ { press = "BasicAttack", hold = 1.5, device = "pad" },
+                                    { wait = 0.3 },
+                                    { press = "DashAbility" },
+                                    { reset_cooldown = true },
+                                    { mark = "dashed" } }, { name = "combo" })
+    check(name == "combo" and #pressed == 1 and pressed[1][2] == 1.5 and pressed[1][3] == "pad",
+          "play() presses the first step at once, hold and device passed on: " .. tostring(why))
+    tick(0.1)
+    check(#pressed == 1 and R.plan.status().state == "running", "a wait holds the next press")
+    check(select(2, R.plan.play({ { wait = 1 } })):find("playing", 1, true),
+          "a second plan is refused while one plays")
+    tick(0.25)
+    check(#pressed == 2 and pressed[2][1] == "DashAbility" and resets == 1,
+          "after the wait the next instant steps all run in the same tick")
+    local st = R.plan.status()
+    check(st.state == "done" and st.log[#st.log].what == "mark dashed"
+          and math.abs(st.log[3].t - 0.35) < 1e-9, "the plan ends done, with timed log lines")
+
+    -- until_part waits for a traced part that switches on after the step starts
+    evs = { { seq = 7, on = true, name = "Kit Old Hit" } }
+    R.plan.play({ { until_part = "Hit$", timeout = 2 }, { press = "PrimaryAbility" } })
+    tick(0.5)
+    check(#pressed == 2, "a part that switched on before the step does not count")
+    evs[#evs + 1] = { seq = 8, on = true, name = "Kit Power Hit" }
+    tick(0.1)
+    check(#pressed == 3 and R.plan.status().log[1].part == "Kit Power Hit",
+          "a matching part switching on ends the wait and names the part")
+    R.plan.play({ { until_part = "Never", timeout = 1 }, { press = "PrimaryAbility" } })
+    tick(1.1)
+    st = R.plan.status()
+    check(st.state == "failed" and #pressed == 3 and st.log[1].why:find("1 s", 1, true),
+          "an until_part that times out fails the plan before the next press")
+    R.plan.play({ { until_part = "Never", timeout = 1, optional = true },
+                  { press = "PrimaryAbility" } })
+    tick(1.1)
+    check(R.plan.status().state == "done" and #pressed == 4, "unless the step is optional")
+    watching = 0
+    R.plan.play({ { until_part = "Hit" } })
+    st = R.plan.status()
+    check(st.state == "failed" and st.log[1].why:find("no trace", 1, true),
+          "until_part with no trace running fails, saying why")
+
+    -- checked whole before anything is pressed
+    local n0 = #pressed
+    for _, bad in ipairs({ {}, { { press = "A" }, { wait = 99 } }, { { press = "A", wait = 1 } },
+                           { { hold = 1 } }, { { wait = 1, hold = 1 } },
+                           { { until_part = "[" } }, { { press = "A", device = "mouse" } },
+                           { { jump = true } } }) do
+        local ok, w = R.plan.play(bad)
+        check(ok == nil and type(w) == "string", "refused: " .. tostring(w))
+    end
+    check(#pressed == n0, "a refused plan presses nothing")
+    R.plan.play({ { press = "Nope" }, { press = "BasicAttack" } })
+    check(R.plan.status().state == "failed" and #pressed == n0,
+          "a press the input layer refuses fails the plan there")
+    R.plan.play({ { wait = 5 } })
+    check(R.plan.stop() == true and R.plan.status().state == "stopped" and R.plan.stop() == false,
+          "stop() ends a playing plan")
+
+    I.now = real_now
+    R.input.press, R.ability.reset_cooldown = real_press, real_reset
+    R.trace.events, R.trace.watching = real_events, real_watching
 end
 
 -- Audit L1: default sandboxed SDK facade hides raw native primitives while

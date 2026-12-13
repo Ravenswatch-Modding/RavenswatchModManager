@@ -37,6 +37,17 @@ action key:
                                           # this hero: a name or a lobby hero id
 
     [[step]]
+    plan = [                              # CHECK: the game plays these presses
+      { press = "BasicAttack", hold = 1.5, device = "pad" },   # frame by frame
+      { wait = 0.3 },                     # (R.plan): their timing is kept, not
+      { press = "DashAbility", device = "pad" },  # an agent round trip apart
+      { until_part = "Hit", timeout = 2 },# a traced part switched on
+      { reset_cooldown = true },
+    ]
+    timeout = 20                          # optional; default: the plan's own
+                                          # waits, holds and timeouts + 10 s
+
+    [[step]]
     clear = true                          # CHECK: wait out loading, press through
     timeout = 60                          # modals, cutscenes and menus until
     settle = 2                            # nothing blocks the hero for `settle` s
@@ -63,7 +74,7 @@ import time
 import tomllib
 from pathlib import Path
 
-ACTIONS = ("until", "press", "wait", "call", "trace", "part", "expect", "hero", "clear")
+ACTIONS = ("until", "press", "wait", "call", "trace", "part", "expect", "hero", "clear", "plan")
 STOPS = ("until", "hero", "clear")          # a failure here ends the script
 
 
@@ -91,6 +102,9 @@ def load(path: Path) -> list[dict]:
             raise ScriptError(f"{path}: step {i}: expect needs above, below or equals")
         if "until" in s and not isinstance(s["until"], dict):
             raise ScriptError(f"{path}: step {i}: until is a table of state fields")
+        if "plan" in s and not (isinstance(s["plan"], list) and s["plan"]
+                                and all(isinstance(x, dict) for x in s["plan"])):
+            raise ScriptError(f"{path}: step {i}: plan is a list of step tables")
     return steps
 
 
@@ -98,7 +112,43 @@ def _label(s: dict) -> str:
     if "name" in s:
         return str(s["name"])
     act = next(a for a in ACTIONS if a in s)
+    if act == "plan":
+        return f"plan of {len(s['plan'])} step(s)"
     return f"{act} {s[act]}"
+
+
+def _plan_seconds(plan: list[dict]) -> float:
+    """How long a plan can take on its own: every wait, hold and timeout."""
+    return sum(float(x.get("wait", 0)) + float(x.get("hold", 0))
+               + (float(x.get("timeout", 3)) if "until_part" in x else 0.0) for x in plan)
+
+
+def _play(s, call, check, sleep, clock) -> None:
+    """A `plan` step: hand the whole plan to R.plan, then watch its status."""
+    ans = call("plan.play", [s["plan"], {"name": _label(s)}])
+    if not ans.get("ok"):
+        check(s, False, ans.get("error"))
+        return
+    deadline = clock() + float(s.get("timeout", _plan_seconds(s["plan"]) + 10))
+    st: dict = {}
+    while True:
+        sleep(0.25)
+        st = call("plan.status", []).get("result") or {}
+        if st.get("state") != "running":
+            break
+        if clock() >= deadline:
+            call("plan.stop", [])
+            check(s, False, f"still playing step {st.get('step')} of {st.get('n')} "
+                            f"after the timeout; stopped")
+            return
+    log = st.get("log") or []
+    bad = next((x for x in log if not x.get("ok")), None)
+    if st.get("state") == "done":
+        check(s, True, f"{st.get('n')} step(s) in {float(st.get('t') or 0):.2f} s"
+                       + (f"; {bad.get('what')}: {bad.get('why')}" if bad else ""))
+    else:
+        where = f"step {bad.get('step')} {bad.get('what')}: {bad.get('why')}" if bad else ""
+        check(s, False, f"{st.get('state')} {where}".strip())
 
 
 def _norm(name) -> str:
@@ -316,7 +366,9 @@ class _Stop(Exception):
 
 def _basic(s, call, check, sleep, clock, seen: int) -> int:
     """Run one plain step; returns the last trace event seq checked."""
-    if "wait" in s:
+    if "plan" in s:
+        _play(s, call, check, sleep, clock)
+    elif "wait" in s:
         sleep(float(s["wait"]))
     elif "press" in s:
         args = [s["press"], float(s.get("seconds", 0))]

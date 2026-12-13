@@ -83,6 +83,12 @@ LOOKS = {"oCEntityCpntFxSettings": "effect", "oCEntityCpntFModEventSettings": "s
 FLIGHT = 3.0
 #: A hit within this many seconds of a projectile ending was that projectile's.
 LANDS = 0.15
+#: Seconds after a press (past its hold) in which the button's state
+#: must start for the press to count as reaching it.
+REACT = 0.5
+#: What a look check that passed means, said once under the report.
+LOOK_NOTE = ("A look that started but did not show or play in game points at its asset "
+             "or its look, not its wiring.")
 #: Stats a held buff's check leaves out: they move in a fight whatever it holds.
 _NOT_A_BUFF = {"hp", "shards"}
 
@@ -313,6 +319,46 @@ def _align(records: list[dict]) -> None:
             r["t"] = raw(r) + off
 
 
+def button_key(name: str) -> str:
+    """An input action ("Explo::PrimaryAbility", "BasicAttack", "Dash") and a
+    button controller ("Primary Ability Controller", "Alt Primary Ability
+    Controller") reduce to the same key, so an agent's press finds its button."""
+    k = re.sub(r"[^a-z0-9]", "", str(name).split("::")[-1].lower())
+    k = k.removesuffix("controller").removeprefix("alt")
+    return k.replace("ability", "")
+
+
+def key_presses(records, controller: str) -> list[dict]:
+    """The presses of `controller`'s key: {t, hold, by} from the recorder's
+    `input` edges (a down, then the up of the same action and device). `by` is
+    "agent" for a press the loader held (R.input.press, a plan), else "player".
+    A press still down when the session ended has hold None."""
+    want = button_key(controller)
+    out, down = [], {}
+    for r in records:
+        if r.get("type") != "input" or button_key(r.get("action", "")) != want:
+            continue
+        dev = r.get("device")
+        if r.get("down"):
+            if dev not in down:
+                down[dev] = {"t": r.get("t", 0.0), "hold": None, "by": r.get("by", "player")}
+                out.append(down[dev])
+        elif dev in down:
+            p = down.pop(dev)
+            p["hold"] = max(0.0, r.get("t", 0.0) - p["t"])
+    return out
+
+
+def props(records) -> set[str]:
+    """Labels of the things hit that are not enemies (barrels, bottles): every
+    hit on them says enemy = false."""
+    seen: dict[str, bool] = {}
+    for r in records:
+        if r.get("type") == "hit" and r.get("target") and r.get("enemy") is not None:
+            seen[r["target"]] = seen.get(r["target"], False) or bool(r["enemy"])
+    return {t for t, enemy in seen.items() if not enemy}
+
+
 def spans(records, name, *, kind="part", entity=None) -> list[tuple[float, float | None]]:
     """(on, off) times of a traced part; off is None while it was still on."""
     out, on = [], None
@@ -370,6 +416,7 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
     stats = [r for r in records if r.get("type") == "stat"]
     all_presses = sorted(s for b in buttons for s, _ in spans(records, b.state))
     pulses = has_pulses(records)
+    not_enemies = props(records)
     # Each projectile end belongs to the last press of a spawning button
     # before it, if that press was at most FLIGHT s ago.
     shots = sorted((s, b.controller) for b in buttons if any(_shoots(x) for x in b.looks)
@@ -397,8 +444,28 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
         def add(check, ok, detail, row=row):
             row["checks"].append({"check": check, "ok": ok, "detail": detail})
 
+        pressed = key_presses(records, b.controller)
+        if pressed:
+            # The first link: did each press of the key start the button's
+            # state? A press that did not points at cooldown, another state
+            # holding the hero, or a binding, never at the effect.
+            late = []
+            for r in pressed:
+                t0 = r["t"]
+                t1 = t0 + (r["hold"] or 0.0) + REACT
+                if not any(t0 - 0.05 <= s0 <= t1 or (s0 < t0 and (e0 is None or e0 >= t0))
+                           for s0, e0 in presses):
+                    late.append(r)
+            agent = sum(r["by"] == "agent" for r in pressed)
+            add("presses started its state", not late,
+                f"{len(pressed) - len(late)} of {len(pressed)} press(es) started {b.state}"
+                + (f" ({agent} by the agent)" if agent else "")
+                + ("; not at " + ", ".join(f"{_fmt(r['t'])} s" for r in late[:6])
+                   + (f" and {len(late) - 6} more" if len(late) > 6 else "")
+                   + ": on cooldown, or another state held the hero" if late else ""))
         if not presses:
-            add("pressed", None, "not pressed in this session")
+            if not pressed:
+                add("pressed", None, "not pressed in this session")
             continue
         windows = [(s, (e if e is not None else end_all) + GRACE) for s, e in presses]
 
@@ -410,9 +477,8 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
                     and r.get("local_hero", True) and within(r) and id(r) not in shot_hits]
 
         def damage_detail(mine):
-            who = sorted({r.get("target") or "?" for r in mine})
             return (f"{len(mine)} hit(s), {_fmt(sum(r.get('amount', 0) for r in mine))} total, "
-                    f"on {', '.join(who)}") if mine else "no hit of this type"
+                    f"on {_targets(mine, not_enemies)}") if mine else "no hit of this type"
 
         # Damage records carry the button's type, not the hit: when several
         # hits share a type, the session cannot say which of them landed.
@@ -499,9 +565,7 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
             add(f"{x.kind} {x.part} started",
                 True if ran else (False if pulses or x.kind == "shape" else None),
                 f"{len(ran)} time(s) in {len(presses)} press(es)" + (
-                    "; it ran, so if nothing showed or played in game the fault is "
-                    "in its asset or its look, not the wiring" if ran else
-                    "; never started: the button's wiring does not reach it")
+                    "" if ran else "; never started: the button's wiring does not reach it")
                 if pulses or x.kind == "shape" or ran else
                 "this session's loader records no one-frame parts (update the loader)")
         if any(_shoots(x) for x in b.looks):
@@ -512,11 +576,10 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
             landed = [h for h in hits if h.get("kind") == "dealt" and h.get("local_hero", True)
                       and id(h) in shot_hits
                       and any(abs(h.get("t", -1e9) - p["t"]) <= LANDS for p in ends)]
-            who = sorted({r.get("target") or "?" for r in landed})
             add("its projectiles hit", bool(landed) if ends else None,
                 (f"{len(ends)} ended, {len(landed)} hit(s) "
                  f"{_fmt(sum(r.get('amount', 0) for r in landed))} total on "
-                 f"{', '.join(who) or 'nothing'}") if ends else
+                 f"{_targets(landed, not_enemies) if landed else 'nothing'}") if ends else
                 "no PROJECTILE_DESTROYED after a press (nothing fired, or it spawns no projectile)")
         if any(h.statuses for h in b.hits):
             # A damage over time is dealt by the target's own pool, not a button.
@@ -560,6 +623,17 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
 
 # --- the whole session ------------------------------------------------------------
 
+def _targets(hits, not_enemies: set[str]) -> str:
+    """"enemy 1, enemy 3 and 2 props" for the targets of `hits`."""
+    who = sorted({r.get("target") or "?" for r in hits})
+    foes = [w for w in who if w not in not_enemies]
+    n = len(who) - len(foes)
+    text = ", ".join(foes)
+    if n:
+        text += (" and " if text else "") + (f"{n} prop" + ("s" if n > 1 else ""))
+    return text or "?"
+
+
 def summary(records: list[dict]) -> list[str]:
     """What else happened: the session, enemies, damage by type, modifiers by
     key and entity, enemy parts that switched on, the recorder's notes."""
@@ -574,18 +648,37 @@ def summary(records: list[dict]) -> list[str]:
     for r in records:
         by[r.get("type")] = by.get(r.get("type"), 0) + 1
     out.append("  records: " + ", ".join(f"{k} {v}" for k, v in sorted(by.items(), key=str)))
-    enemies = [r for r in records if r.get("type") == "enemy"]
+    not_enemies = props(records)
+
+    def named(r):
+        return f"{r['label']} {Path(str(r.get('name') or '?').replace(chr(92), '/')).name}"
+    hit_things = [r for r in records if r.get("type") == "enemy"]
+    enemies = [r for r in hit_things if r.get("label") not in not_enemies]
+    things = [r for r in hit_things if r.get("label") in not_enemies]
     if enemies:
-        out.append(f"  enemies: {len(enemies)}; " + ", ".join(
-            f"{r['label']} {Path(str(r.get('name') or '?').replace(chr(92), '/')).name}"
-            for r in enemies[:8]))
+        out.append(f"  enemies: {len(enemies)}; " + ", ".join(named(r) for r in enemies[:8])
+                   + (f", and {len(enemies) - 8} more" if len(enemies) > 8 else ""))
+    if things:
+        out.append(f"  props hit: {len(things)}; " + ", ".join(named(r) for r in things[:8])
+                   + (f", and {len(things) - 8} more" if len(things) > 8 else ""))
     dmg: dict[tuple, list] = {}
     for r in records:
         if r.get("type") == "hit":
             key = (r.get("kind"), r.get("damage") or "other")
-            dmg.setdefault(key, []).append(r.get("amount", 0))
+            dmg.setdefault(key, []).append(r)
     for (k, d), v in sorted(dmg.items(), key=str):
-        out.append(f"  {k} {d}: {len(v)} hit(s), {_fmt(sum(v))} total")
+        on_props = [r for r in v if r.get("target") in not_enemies]
+        out.append(f"  {k} {d}: {len(v)} hit(s), {_fmt(sum(r.get('amount', 0) for r in v))} total"
+                   + (f" ({len(on_props)} on props)" if on_props else ""))
+    inputs: dict[str, list[int]] = {}
+    for r in records:
+        if r.get("type") == "input" and r.get("down"):
+            n = inputs.setdefault(str(r.get("action", "?")).split("::")[-1], [0, 0])
+            n[0] += 1
+            n[1] += r.get("by") == "agent"
+    if inputs:
+        out.append("  presses: " + ", ".join(
+            f"{a} {n}x" + (f" ({g} by the agent)" if g else "") for a, (n, g) in inputs.items()))
     keys: dict[tuple, list] = {}
     for r in records:
         if r.get("type") == "event" and r.get("key"):
@@ -599,8 +692,9 @@ def summary(records: list[dict]) -> list[str]:
         if r.get("type") == "epart" and r.get("on"):
             on[r["name"]] = on.get(r["name"], 0) + 1
     if on:
-        out.append("  enemy parts switched on: " + ", ".join(
-            f"{n} {c}x" for n, c in sorted(on.items(), key=lambda x: -x[1])[:20]))
+        top = sorted(on.items(), key=lambda x: -x[1])
+        out.append("  enemy parts switched on: " + ", ".join(f"{n} {c}x" for n, c in top[:8])
+                   + (f", and {len(top) - 8} more" if len(top) > 8 else ""))
     for r in records:
         if r.get("type") == "note":
             out.append(f"  note: {r.get('text')}")
@@ -613,6 +707,9 @@ def render(rows: list[dict]) -> str:
     for r in rows:
         out.append(f"{r['button']}  ({r['presses']} press(es))")
         out += [f"  {mark[c['ok']]}  {c['check']}: {c['detail']}" for c in r["checks"]]
+    if any(c["ok"] and c["check"].split(" ")[0] in LOOKS.values() and
+           c["check"].endswith(" started") for r in rows for c in r["checks"]):
+        out += ["", LOOK_NOTE]
     return "\n".join(out)
 
 

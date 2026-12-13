@@ -63,24 +63,57 @@ def test_call_times_out_with_a_hint(tmp_path):
         raise AssertionError("expected a timeout")
 
 
-def test_arena_writes_the_dummy_mod(tmp_path, monkeypatch):
+def _arena(tmp_path, monkeypatch, *argv):
     import tomllib
     monkeypatch.setenv("RSMM_MODS_DIR", str(tmp_path))
-    assert A.main(["arena", "--health", "250"]) == 0
-    m = tomllib.loads((tmp_path / A.ARENA_ID / "manifest.toml").read_text())
+    assert A.main(["arena", *argv]) == 0
+    root = tmp_path / A.ARENA_ID
+    from rsmm.cli.playtest_script import load
+    return (tomllib.loads((root / "manifest.toml").read_text()),
+            (root / "init.lua").read_text(), load(root / "playtest.toml"))
+
+
+def test_arena_writes_the_dummy(tmp_path, monkeypatch):
+    m, lua, steps = _arena(tmp_path, monkeypatch, "--health", "250")
     assert m["mod"]["id"] == A.ARENA_ID and m["mod"]["experimental"] is True
-    (dummy,) = m["content"]
+    dummy = m["content"][0]
+    assert dummy["kind"] == "enemy" and dummy["base"] == "Day_Scarecrow"
     assert dummy["power"] == 1000 and dummy["ai"]["values"]["Raw Max Health"] == 250
-    assert dummy["base"] == "Day_Scarecrow"
     assert "RSMM_ENABLE_HERO_CAPTURE" in m["mod"]["loader_flags"]
     assert A.DUMMY_ENTITY.endswith("\\" + dummy["id"] + ".entity.ot")
-    lua = (tmp_path / A.ARENA_ID / "init.lua").read_text()
     assert A.DUMMY_ENTITY.replace("\\", "\\\\") in lua and "R.spawn.named" in lua
-    from rsmm.cli.playtest_script import load
-    steps = load(tmp_path / A.ARENA_ID / "playtest.toml")
+    assert any(s.get("press") == "ThirdAction" and s.get("device") == "pad" for s in steps)
+    assert any(s.get("expect") == "damage.total" for s in steps)
+
+
+def test_arena_makes_chapter_one_the_test_chapter(tmp_path, monkeypatch):
+    m, lua, steps = _arena(tmp_path, monkeypatch)
+    (chapter,) = [c for c in m["content"] if c["kind"] == "map"]
+    assert chapter["chapter"] == 0 and chapter["base"] == "Dark_Hills"
+    assert chapter["blank"] == {"height": 0.0}
+    kinds = chapter["tilegen"]["kinds"]
+    assert "Start" not in kinds and "Map_Boss" not in kinds
+    assert all(k["count"] == 0 for k in kinds.values()) and "Camp" in kinds
+    assert "remove_slots" not in chapter["tilegen"], "every slot stays: no slot, no start"
+    assert set(chapter["tilegen"]["fill"]) == set(A._ARENA_GROUPS)
+    # the rings, once per run, and the long day
+    assert "R.spawn.ring" in lua and "R.daynight.set" in lua
+    for r, n, _ in A.ARENA_RINGS:
+        assert f"radius = {r:g}, count = {n}" in lua
+    # the script waits for the rings instead of spawning its own dummy
+    assert not any(s.get("call") == "spawn.named" for s in steps)
+    (plan,) = [s["plan"] for s in steps if "plan" in s]
+    pressed = {p["press"] for p in plan if "press" in p}
+    assert {"BasicAttack", "PrimaryAbility", "SecondaryAbility", "DefensiveAbility"} <= pressed
+    assert any(s.get("call") == "hero.position" for s in steps)
+
+
+def test_arena_no_map_spawns_the_dummy_from_the_script(tmp_path, monkeypatch):
+    m, lua, steps = _arena(tmp_path, monkeypatch, "--no-map")
+    assert [c["kind"] for c in m["content"]] == ["enemy"]
+    assert "R.spawn.ring" not in lua
     spawn = next(s for s in steps if s.get("call") == "spawn.named")
     assert spawn["args"][0] == A.DUMMY_ENTITY
-    assert any(s.get("press") == "ThirdAction" and s.get("device") == "pad" for s in steps)
 
 
 def _xwd(width, height, pixels, byte_order=0):

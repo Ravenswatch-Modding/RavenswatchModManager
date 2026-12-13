@@ -2723,6 +2723,20 @@ function R.hero.entity_is(stem)
     return n == stem or n:sub(1, #stem + 1) == stem .. "_"
 end
 
+-- Where the live hero stands: { x, y, z } in world metres (the hero's entity
+-- has no parent), read the way R.spawn.near reads it. nil until a hero is
+-- captured, or when the read is not a finite position. Lets a playtest check
+-- that the hero started where the test map puts it.
+function R.hero.position()
+    local h = R.entity and R.entity.hero and R.entity.hero()
+    if not h or not (R.spawn and R.spawn.position_of) then return nil end
+    local x, y, z = R.spawn.position_of(h)
+    for _, v in ipairs({ x, y, z }) do
+        if type(v) ~= "number" or v ~= v or v - v ~= 0 then return nil end
+    end
+    return { x, y, z }
+end
+
 -- Dump the distinctive (non-generic) events seen for the current hero this
 -- session — the raw material for seeding _HERO_SIGNATURES. Play one hero, fire
 -- its abilities, then call this; the hero-exclusive lines become its signature.
@@ -3191,6 +3205,19 @@ do
     if ok and type(x) == "table" and R.trace then
         R.observe = x
         x._auto()
+    end
+end
+
+-- Lives in rsmm/plan.lua. A timed list of presses the loader plays frame by
+-- frame, so an agent sends a whole plan instead of pressing at agent speed.
+--
+--   R.plan.play(steps[, {name}]) -> name | nil, why
+--   R.plan.status() / .stop()
+do
+    local ok, x = _submodule_fn("plan", { R = R, I = I })
+    if ok and type(x) == "table" then
+        R.plan = x
+        R.on("tick", function() x._poll() end)
     end
 end
 
