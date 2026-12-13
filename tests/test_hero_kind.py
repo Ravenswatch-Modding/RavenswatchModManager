@@ -2707,6 +2707,22 @@ def test_a_frame_hook_can_hang_on_a_named_event(tmp_path):
 
 @needs_corpus
 @needs_install
+def test_frame_hooks_on_one_event_share_its_state_and_listener(tmp_path):
+    """Two hooks on the same event build one state and one listener, and both
+    hooks' shots hang on that state."""
+    files = _solo(tmp_path / "a", abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9}},
+                  hooks=[{"event": "ABILITY_EXIT", "steps": [{"fire": _SPIKE}]},
+                         {"event": "ABILITY_EXIT", "steps": [{"fire": _SPIKE, "speed": 20}]}])
+    g = _solo_main(files)
+    assert [c.name for c in g.components].count("Event On ABILITY_EXIT") == 1
+    assert [c.name for c in g.components].count("ABILITY_EXIT Event Listener") == 1
+    state = next(c for c in g.components if c.name == "Event On ABILITY_EXIT")
+    shots = [r.path for r in state.refs if " Shot " in r.path]
+    assert len(shots) == 2, shots
+
+
+@needs_corpus
+@needs_install
 @pytest.mark.parametrize("hook", [
     {"event": "A", "when": "State X", "steps": [{"wait": 1}]},
     {"event": "", "steps": [{"wait": 1}]}, {"event": "A", "steps": []}])

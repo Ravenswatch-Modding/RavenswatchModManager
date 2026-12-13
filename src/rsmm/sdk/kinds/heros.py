@@ -2480,8 +2480,10 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             if "event" in h:
                 # The hero hears the named event through a listener of its own
                 # that switches a new state of its own on; the steps hang on it.
+                # Hooks on the same event share one state and one listener.
                 state = f"Event On {name}"
-                event_steps += [{"event": state}, {"listen": name, "to": state}]
+                if not any(s.get("listen") == name for s in event_steps):
+                    event_steps += [{"event": state}, {"listen": name, "to": state}]
                 hooks.append({"when": state, "steps": h["steps"]})
             else:
                 hooks.append({"when": h["when"], "steps": h["steps"]})
