@@ -597,8 +597,12 @@ reads the same selector as `during`, on the State the game itself holds on while
 character carries that status (Character_Common's "Strength Modifier Listener" holds
 "State Has Strength Modifier"). It takes `Bleed`, `Chilled`, `Cursed`, `Disease`,
 `Ignite`, `Marked`, `Regeneration`, `Resistant`, `Rooted`, `Shield`, `Strength`,
-`Vulnerable` and `Weak`. Haste, Poison and Concealed have no such State, so they are
-refused. It does not combine with `during`, `after` or `on`.
+`Vulnerable` and `Weak`. It also takes `Haste`, `Poison` and `Concealed`, which no
+shared State tracks: for those the talent runs a Modifier Listener of its own (a copy
+of Character_Common's Chilled one) on the status's stat, holding a new State. It does
+not combine with `during`, `after` or `on`. Played 2026-12-12 with Haste from an item: the bonus was
+on for exactly the 4 s of each Haste and off outside it. Poison and Concealed were not
+played.
 
 ```toml
 add_stats = [
