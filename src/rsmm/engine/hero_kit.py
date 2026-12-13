@@ -385,7 +385,7 @@ INT_SV_DONOR = ("Juliet", "Common Ability Modifier Type Spawner Value")
 _NO_TUNING = (None, None, True, None, None, None, None, True, None)
 
 STEP_KEYS = {"fire": {"fire", "angles", "offsets", "speed", "ricochet", "ricochet_damage", "reads",
-                      "forward", *PROJ_VALUES, *PROJ_STATUS},
+                      "forward", "auto_aim", *PROJ_VALUES, *PROJ_STATUS},
              "wait": {"wait"}, "repeat": {"repeat", "every", "steps"},
              "anim": {"anim"}, "hit": {"hit", "forward"}, "zone": {"zone", "forward"},
              "heal": {"heal"},
@@ -411,6 +411,18 @@ _HITS = {"oCEntityCpntGpnTargetAttackSettings", "oCEntityCpntZoneAttackSettings"
          "oCEntityCpntEntitySpawnerSettings", "oCEntityCpntContinuousAttackSettings",
          "oCEntityAttackEntityCpntSettings"}
 _YAW = 8                                   # node obj_4: literal 8 is the Y angle
+#: Auto-aim (Row 30 #674): Snow Queen's attack auto-aim searches within 10 m,
+#: computes the signed Y angle between hero facing and target, and falls back
+#: to 0 when no valid target is found.
+AUTO_AIM_FROM = "Heroes/Hero_Snow_Queen/Hero_Snow_Queen"
+AUTO_AIM_PARTS = (
+    ("State Attack Auto Aim", "State"),
+    ("Attack Auto Aim Traverser", "Traverser"),
+    ("Attack Auto Aim Target Computer", "Target"),
+    ("Auto Aim Y Angle Operation", "Angle"),
+    ("Auto Aim And Target Valid Condition", "Valid"),
+    ("Character Mesh Y Angle Selector", "Selector"),
+)
 
 
 def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
@@ -460,6 +472,11 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
                 if sp is not None and (isinstance(sp, bool) or not isinstance(sp, (int, float))
                                        or not 0 <= sp <= 200):
                     raise KitError(f"step {n}: speed is 0..200")
+                aa = st.get("auto_aim")
+                if aa is not None and not isinstance(aa, bool):
+                    raise KitError(f"step {n}: auto_aim is true or false")
+                if aa and any(a != 0 for a in (st.get("angles") or [])):
+                    raise KitError(f"step {n}: auto_aim cannot be combined with angles")
             fw = st.get("forward")
             if fw is not None and (isinstance(fw, bool) or not isinstance(fw, (int, float))
                                    or not -30 <= fw <= 30):
@@ -700,7 +717,25 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
             if block.get("forward"):
                 steps.append({"set": f"{nd}.obj_4[{_FORWARD}]", "value": float(block["forward"])})
             steps += [{"remove_link": f"{sp}.spawner_values[0]"}] * n_values
-            if deg:
+            if block.get("auto_aim"):
+                if yaw_ref is None:
+                    raise KitError(f"kit {slot}: auto_aim needs an aim node with a Y-angle value")
+                rename = {src: f"{tag} Auto Aim {made} {sfx}" for src, sfx in AUTO_AIM_PARTS}
+                aa_state = rename["State Attack Auto Aim"]
+                aa_valid = rename["Auto Aim And Target Valid Condition"]
+                aa_sel = rename["Character Mesh Y Angle Selector"]
+                trig_comp = next((c for c in g.components if c.name == trigger), None)
+                trig_slot = ("while_active" if trig_comp is not None and not trig_comp.is_event
+                             else "activates")
+                steps += [
+                    {"clone": [src for src, _ in AUTO_AIM_PARTS], "from": AUTO_AIM_FROM,
+                     "rename": rename},
+                    {"add_link": f"{aa_state}.while_active", "to": aa_valid},
+                    {"add_link": f"{aa_state}.while_active", "to": aa_sel},
+                    {"add_link": f"{trigger}.{trig_slot}", "to": aa_state},
+                    {"link": f"{nd}.obj_4[{yaw_ref}]", "to": aa_sel},
+                ]
+            elif deg:
                 rad = math.radians(float(deg))
                 if yaw_ref is not None:
                     yaw = num(f"Shot {made} Yaw", rad)

@@ -913,6 +913,22 @@ def test_zone_step_validation_and_range_rejection():
             HK.timeline(bad)
 
 
+def test_auto_aim_validation_and_angles_conflict():
+    from rsmm.engine import hero_kit as HK
+    laser = "Enemies/Tentacle_Nightmares/Projectile_Tentacle_Nightmare_Laser_Shot"
+    assert HK.timeline([{"fire": laser, "auto_aim": True}]) == [
+        (0.0, {"fire": laser, "auto_aim": True})]
+    assert HK.timeline([{"fire": laser, "auto_aim": False, "angles": [-20, 20]}]) == [
+        (0.0, {"fire": laser, "auto_aim": False, "angles": [-20, 20]})]
+    for bad in (
+        [{"fire": laser, "auto_aim": 1}],
+        [{"fire": laser, "auto_aim": "yes"}],
+        [{"fire": laser, "auto_aim": True, "angles": [-20, 20]}],
+    ):
+        with pytest.raises(HK.KitError):
+            HK.timeline(bad)
+
+
 @needs_corpus
 @needs_install
 def test_hero_talents_are_rebuilt_from_generated_parts(tmp_path):
@@ -3584,3 +3600,37 @@ def test_a_homing_frame_projectile_wires_steering_and_keeps_non_piercing(tmp_pat
     assert math.isclose(turn_val, math.radians(450), rel_tol=1e-4)
     sel = EF.named(comps["Projectile Attack Selector"], "obj_2").text
     assert "Projectile_Model\\Projectile Attack" in sel and "Piercing" not in sel
+
+
+@needs_corpus
+@needs_install
+def test_auto_aim_on_fire_wires_snow_queen_target_angle_to_shot_aim(tmp_path):
+    """Row 30 (#674): ``auto_aim = true`` on a ``fire`` step clones Snow
+    Queen's auto-aim chain, activates it on the button state, and links the
+    shot's aim Y angle to the auto-aim selector without leaking donor strings."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_kit as HK
+    (tmp_path / "art").mkdir(parents=True)
+    (tmp_path / "art" / "bean.glb").write_bytes(_tiny_glb())
+    files = _solo(tmp_path, projectiles={"Bolt": {"model": "art/bean.glb", "pierce": False}},
+                  abilities={"power": {
+                      "clip": _SOLO_CLIP, "duration": 0.9,
+                      "steps": [{"wait": 0.15},
+                                {"fire": "own:Bolt", "speed": 20, "damage": 40,
+                                 "auto_aim": True}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Snow_Queen" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1 Auto Aim 1"
+    names = {sfx: f"{prefix} {sfx}" for _, sfx in HK.AUTO_AIM_PARTS}
+    for part in names.values():
+        assert part in by_name
+    assert names["State"] in EF.named(by_name["State Power Ability"], "while_active").text
+    aa_while = EF.named(by_name[names["State"]], "while_active").text
+    for sfx in ("Traverser", "Target", "Angle", "Valid", "Selector"):
+        assert names[sfx] in aa_while
+    aim = next(c for c in main.components
+               if c.cls == "oCEntityCpnt3dNodeSettings" and " Shot 1 Aim" in c.name)
+    assert names["Selector"] in EF.named(aim, "obj_4").text

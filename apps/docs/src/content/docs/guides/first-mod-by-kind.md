@@ -1639,7 +1639,9 @@ power = { replace = true, steps = [
 
 - **`fire`**: any shipped projectile or attack, an enemy's included. `angles`
   fan it (degrees, 0 = facing), `offsets` set shots side by side (metres),
-  `speed`. Projectiles also take `damage` (%), `lifetime` (s), `size`,
+  `speed`, and `auto_aim = true` steers the initial shot toward the nearest
+  enemy within 10 m (firing straight ahead when none is in range; cannot be
+  combined with `angles`). Projectiles also take `damage` (%), `lifetime` (s), `size`,
   `knockback` (-50..50; below 0 pulls enemies in), `stagger`, `explode`
   (radius), status effects `burn`, `poison`, `root` (seconds) and `curse`, `vulnerable` (`true`), set per shot on the
   generic projectile model (`vulnerable` sets `Projectile_Model`'s `Hero Is
