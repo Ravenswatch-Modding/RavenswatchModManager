@@ -1491,6 +1491,8 @@ def test_hit_outputs_are_events_on_the_damage_record():
         HA.Ability.parse("power", {"clip": clip, "hits": [{"at": 0.3, "outputs": ["crit"]}]})
 
 
+@needs_corpus
+@needs_install
 def test_resource_life_bar_color_show_value_and_combo_gain():
     """``life_bar`` sets ``Blood Gauge Ui.value_25`` when ``color`` is given,
     re-parents ``Blood Label`` onto ``Character Specific Game Ui`` when
