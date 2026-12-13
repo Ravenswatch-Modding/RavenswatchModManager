@@ -2234,11 +2234,15 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
                 ref = f"Heroes\\{folder}\\Hero_{hid}_Lent{len(copies) + 1}.entity.ot"
                 copies.append(Copy(ent, ref, {}))
             ef.set_value(c.name, "template[1]", ref)
-            groups = {c.group} | {v.group for v in ef.graph().components
-                                  if v.cls == "oCEntityCpntSpawnerValueSettings"
-                                  and ent in v.literals}
-            for grp in sorted(groups):
-                _repoint_into_copy(ef, ent, ref, read, grp)
+            # Only this spawner and its own values (a value's first link is
+            # its spawner): they share a group with every other hit's values,
+            # and a talent action's hit took POWER's radius and damage into
+            # its copy, so POWER's hit spawned without them and dealt nothing
+            # (play test 2026-12-12).
+            own = {c.name} | {v.name for v in ef.graph().components
+                              if v.cls == "oCEntityCpntSpawnerValueSettings"
+                              and v.refs and v.refs[0].guid == c.guid}
+            _repoint_into_copy(ef, ent, ref, read, only=own)
             continue
         if len(heroes) != 1:
             continue
@@ -2284,12 +2288,13 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
     return ef.to_bytes()
 
 
-def _repoint_into_copy(ef, ent: str, ref: str, read, group: str = "") -> None:
+def _repoint_into_copy(ef, ent: str, ref: str, read, group: str = "",
+                       only: set[str] | None = None) -> None:
     """Links of ``ef`` into shipped entity ``ent`` (a lent spawner value's
     target: Piper's zone duration and radius) re-pointed at ``ref``, its copy,
     whose GUIDs the hero kind restamps from ``ref`` (prop_cook). Only parts in
-    ``group`` (the lent spawner's, or a subgroup) move: another lend's links
-    into ``ent`` stay for its own copy."""
+    ``group`` (the lent spawner's, or a subgroup), or only the parts named in
+    ``only``, move: another lend's links into ``ent`` stay for its own copy."""
     from . import ability_template as AT
     from . import hero_cook as H
     from . import prop_cook as PC
@@ -2304,6 +2309,8 @@ def _repoint_into_copy(ef, ent: str, ref: str, read, group: str = "") -> None:
     head = AT._picker_head(ef)
 
     def mine(c) -> bool:
+        if only is not None:
+            return c.name in only
         return c.group == group or c.group.startswith(group + "/")
     # a spawner value names the entity its target is in, too
     for c in list(ef.graph().components):

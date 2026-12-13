@@ -2726,6 +2726,18 @@ def test_a_hit_step_counts_as_its_buttons_or_actions_ability(tmp_path):
                if c.cls == "oCEntityCpntEntitySpawnerSettings" and " Hit " in c.name}
     assert any(any("Hero_Solo_Hit_Power" in x for x in lit) for lit in spawned.values())
     assert any(any("Hero_Solo_Hit_Attack" in x for x in lit) for lit in spawned.values())
+    # Each spawner's radius, damage and delay point into the copy it fires:
+    # the values share a group, and POWER's went into the ATTACK copy, so its
+    # hit dealt nothing (play test 2026-12-12).
+    by_guid = {c.guid: c for c in main.components}
+    for v in main.components:
+        if v.cls != "oCEntityCpntSpawnerValueSettings" or not v.refs:
+            continue
+        sp = by_guid.get(v.refs[0].guid)
+        if sp is None or sp.name not in spawned:
+            continue
+        copy = next(x for x in spawned[sp.name] if "_Hit_" in x)
+        assert any(copy in x for x in v.literals), (v.name, v.literals)
 
 
 @needs_corpus
