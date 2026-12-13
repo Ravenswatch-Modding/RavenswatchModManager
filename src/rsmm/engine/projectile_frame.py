@@ -47,7 +47,7 @@ _SAMPLES = "samples"
 #: A shipped thrown prop's mesh pitch (Red's spike: pi/2 about X) and size.
 PITCH, SIZE = math.pi / 2, 1.5
 FIELDS = {"model", "albedo", "mra", "normal", "scale", "lifetime", "trail", "impact",
-          "pierce", "size", "pitch", "splash", "gain", "gain_on"}
+          "pierce", "size", "pitch", "splash", "gain", "gain_on", "homing"}
 
 
 class ProjectileError(ValueError):
@@ -216,13 +216,15 @@ def _trail_tuning(obj: bytearray, flag_at: int) -> None:
 def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
           trail: str = "", impact: str = "", pierce: bool = True,
           size: float = SIZE, pitch: float = PITCH, modifier_type: int | None = None,
-          splash: float = 0.0, notify: str = "", notify_once: bool = False) -> bytes:
+          splash: float = 0.0, notify: str = "", notify_once: bool = False,
+          homing: dict[str, float] | None = None) -> bytes:
     """The projectile entity ``stem`` (cooked bytes). ``read`` reads a shipped
     entity by reference; ``mesh``/``material`` are cooked 3D paths of the
     mod's own; ``trail``/``impact`` name ``.vfx.ot`` effects (an empty trail
     flies bare; an empty impact keeps the base's). ``notify``: a named event
     its owner (the hero) is sent each time it lands on a character, or with
-    ``notify_once`` only on its damage record's first hit."""
+    ``notify_once`` only on its damage record's first hit. ``homing``: parsed
+    range/turn/speed steering toward nearby enemies in flight."""
     raw_base, raw_model = read(BASE), read(MODEL)
     if raw_base is None or raw_model is None:
         raise ProjectileError("the shared projectile base is not readable (no install or mirror)")
@@ -271,6 +273,8 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
                     pp[at + 25] = 0
         if notify:
             _notify_owner(ef, base, read, notify, once=notify_once, seed=f"{stem}:notify")
+        if homing:
+            _homing(ef, base, read, homing, seed=f"{stem}:homing")
     except (HF.FrameError, EntityEditError) as e:
         raise ProjectileError(f"projectile {stem}: {e}") from e
     return ef.to_bytes()
@@ -317,5 +321,51 @@ def _notify_owner(ef: EntityFile, base: EntityFile, read, event: str, *, once: b
     ef.add_ref(hook, "activates", part)
 
 
-__all__ = ["BASE", "BASE_IMPACT", "FIELDS", "MODEL", "PITCH", "SIZE", "ProjectileError",
-           "build"]
+#: Homing steering in flight (Row 22 #674): Carmilla's bat projectile pairs a
+#: GpnTargetComputer (traversing enemies within Target Radius) with a LookAt3d
+#: and BasicMove, activated on the base's Child State Alive hook.
+HOMING_FROM = "Heroes\\Hero_Carmilla\\Hero_Carmilla_Bat_Projectile.entity.ot"
+HOMING_PARTS = ("Target Radius", "Target Traverser", "Target Computer",
+                "Target Look At Dir Selector", "Target Look At", "Move")
+HOMING_DEFAULTS = {"range": 15.0, "turn": 360.0, "speed": 15.0}
+HOMING_RANGES = {"range": (1.0, 50.0), "turn": (10.0, 1440.0), "speed": (1.0, 100.0)}
+
+
+def parse_homing(raw, what: str = "homing") -> dict[str, float] | None:
+    """Parse ``homing = true | { range, turn, speed }`` into float settings."""
+    if raw is None or raw is False:
+        return None
+    if raw is True:
+        return dict(HOMING_DEFAULTS)
+    if not isinstance(raw, dict) or set(raw) - set(HOMING_DEFAULTS):
+        keys = ", ".join(HOMING_DEFAULTS)
+        raise ProjectileError(f"{what}: true, false, or {{ {keys} }}")
+    out = dict(HOMING_DEFAULTS)
+    for key, (lo, hi) in HOMING_RANGES.items():
+        if key not in raw:
+            continue
+        v = raw[key]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+            raise ProjectileError(f"{what}.{key} is {lo:g}..{hi:g}")
+        out[key] = float(v)
+    return out
+
+
+def _homing(ef: EntityFile, base: EntityFile, read, spec: dict[str, float], *, seed: str) -> None:
+    """Attach in-flight enemy-tracking steering to ``ef`` on ``Child State Alive``."""
+    raw = read(HOMING_FROM)
+    if raw is None:
+        raise ProjectileError("Carmilla's bat projectile (homing donor) is not readable")
+    donor = EntityFile(raw, "Hero_Carmilla_Bat_Projectile")
+    hook = HF.fill_slot(ef, base, "Child State Alive")
+    ef.clone([donor.component(p).path for p in HOMING_PARTS],
+             group={"": "Homing"}, seed=seed, source=donor)
+    ef.set_value("Target Radius", "value", float(spec["range"]))
+    ef.set_value("Target Look At", "value_7", math.radians(float(spec["turn"])))
+    ef.set_value("Move", "value_2", float(spec["speed"]))
+    for p in HOMING_PARTS:
+        ef.add_ref(hook, "activates", p)
+
+
+__all__ = ["BASE", "BASE_IMPACT", "FIELDS", "HOMING_DEFAULTS", "HOMING_RANGES", "MODEL",
+           "PITCH", "SIZE", "ProjectileError", "build", "parse_homing"]

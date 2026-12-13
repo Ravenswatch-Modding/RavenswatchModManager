@@ -3533,3 +3533,54 @@ def test_every_frame_hero_of_a_mod_keeps_its_alias(tmp_path):
         key = keys[row].encode()
         at = herodef.find(struct.pack("<I", len(key)) + key)
         assert at > 0 and struct.unpack_from("<I", herodef, at - 4)[0] == row
+
+
+def _tiny_glb() -> bytes:
+    from rsmm.engine import gltf
+    b = gltf.GlbBuilder()
+    pi = b.add_positions([(0, 0, 0), (1, 0, 0), (0, 0, 1), (0, 1, 0)])
+    ni = b.add_vec3([(0, 1, 0)] * 4)
+    ui = b.add_vec2([(0, 0)] * 4)
+    ii = b.add_indices([0, 1, 2, 0, 1, 3, 0, 2, 3, 1, 2, 3])
+    m = b.add_mesh(gltf.Mesh(name="t", primitives=[gltf.Primitive(
+        attributes={"POSITION": pi, "NORMAL": ni, "TEXCOORD_0": ui}, indices=ii)]))
+    b.add_node(gltf.Node(name="t", mesh=m), is_root=True)
+    return b.build_glb()
+
+
+@needs_corpus
+@needs_install
+def test_a_homing_frame_projectile_wires_steering_and_keeps_non_piercing(tmp_path):
+    """Row 22 (#674): ``homing`` on ``frame.projectiles.<Id>`` activates
+    Carmilla's bat steering on ``Child State Alive`` with custom range/turn/speed
+    while keeping ``pierce = false`` and leaking no donor hero strings."""
+    import math
+
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import projectile_frame as PF
+    (tmp_path / "art").mkdir(parents=True)
+    (tmp_path / "art" / "bean.glb").write_bytes(_tiny_glb())
+    files = _solo(tmp_path, projectiles={"Seeker": {
+        "model": "art/bean.glb", "pierce": False,
+        "homing": {"range": 18, "turn": 450, "speed": 16}}},
+        abilities={"special": {
+            "clip": _SOLO_CLIP, "duration": 0.9,
+            "steps": [{"fire": "own:Seeker"}]}})
+    proj_file = next(
+        p for p in files
+        if p.name == "Hero_Solo_Seeker_Special.entity.ot.EntitySettingsResource.gen"
+    )
+    raw = proj_file.read_bytes()
+    assert b"Hero_Carmilla" not in raw
+    comps = {c.name: c for c in EG.parse(raw, "Hero_Solo_Seeker_Special").components}
+    activates = EF.named(comps["Child State Alive"], "activates").text
+    for part in PF.HOMING_PARTS:
+        assert part in comps
+        assert part in activates
+    assert EF.named(comps["Target Radius"], "value").text == "f32 18"
+    assert EF.named(comps["Move"], "value_2").text == "f32 16"
+    turn_val = float(EF.named(comps["Target Look At"], "value_7").text.split()[-1])
+    assert math.isclose(turn_val, math.radians(450), rel_tol=1e-4)
+    sel = EF.named(comps["Projectile Attack Selector"], "obj_2").text
+    assert "Projectile_Model\\Projectile Attack" in sel and "Piercing" not in sel
