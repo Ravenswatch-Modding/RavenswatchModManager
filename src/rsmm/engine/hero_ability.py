@@ -176,6 +176,7 @@ class Hit:
     impact: str = ""          # .vfx.ot played ON each enemy hit (default IMPACT_FX)
     gain: dict = field(default_factory=dict)  # resource -> amount per enemy hit (#542)
     outputs: tuple = ()       # HIT_OUTPUTS keys: each an "Event <pre> <Label>" to hook
+    gain_on: str = ""         # a HIT_OUTPUTS key `gain` pays on; "" = each enemy hit
 
 
 #: A range indicator: Kintaro's ultimate target ring (a ground decal, the
@@ -612,13 +613,15 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
         if hit.arc:
             _cone(ef, pre, group, seed=f"{seed}:hit{i}:cone", degrees=hit.arc)
         _impact(ef, pre, group, seed=f"{seed}:hit{i}:impact", vfx=hit.impact or IMPACT_FX)
-        for out in hit.outputs:
+        for out in dict.fromkeys(hit.outputs + ((hit.gain_on,) if hit.gain_on else ())):
             _output(ef, pre, out, seed=f"{seed}:hit{i}:{out}")
         if hit.gain:
             from . import hero_resource as HR
+            on = (f"Event {pre} {HIT_OUTPUTS[hit.gain_on][1]}" if hit.gain_on
+                  else f"Event {pre} Character Impact")
             for res, amount in sorted(hit.gain.items()):
                 try:
-                    HR.gain(ef, res, f"Event {pre} Character Impact", amount)
+                    HR.gain(ef, res, on, amount)
                 except HR.ResourceError as e:
                     raise AbilityError(f"{pre}: {e}") from e
         ef.set_value(f"{pre} Damage", "value_28", hit.damage / 100.0)
@@ -640,7 +643,8 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
 
 _HIT_KEYS = {"at", "radius", "damage", "status", "status_duration", "status_amount",
              "status_damage", "bleed", "fx",
-             "shake", "sound", "arc", "impact", "gain", "outputs", *HIT_FIELDS, *HIT_PUSH}
+             "shake", "sound", "arc", "impact", "gain", "gain_on", "outputs",
+             *HIT_FIELDS, *HIT_PUSH}
 #: What a hit sends on (#679): each a damage record field the engine runs as
 #: the hit lands, linked to a one-frame event of the hit's own,
 #: "Event <pre> <Label>", which `frame.hooks` (`when`) hangs steps on. The
@@ -884,6 +888,11 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
             raise AbilityError(f"{what}: hits[{n}].outputs = {outs!r}: a list of "
                                f"{', '.join(HIT_OUTPUTS)}")
         extra["outputs"] = tuple(outs)
+        gain_on = h.get("gain_on", "")
+        if gain_on and (gain_on not in HIT_OUTPUTS or not gain):
+            raise AbilityError(f"{what}: hits[{n}].gain_on = {gain_on!r}: with a `gain`, one "
+                               f"of {', '.join(HIT_OUTPUTS)} (`first_hit`: once per use)")
+        extra["gain_on"] = gain_on
         out.append(Hit(float(h["at"]), float(h.get("radius", 3.0)),
                        float(h.get("damage", 100.0)), status=status,
                        status_duration=None if dur is None else float(dur),
