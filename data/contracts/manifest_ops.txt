@@ -3,6 +3,7 @@ ability:add_effect
 ability:add_link
 ability:add_physics
 ability:add_selector
+ability:add_spawn_entry
 ability:add_status
 ability:add_subobject
 ability:animatic_clip
@@ -33,6 +34,7 @@ ability:scale_with_level
 ability:set
 ability:set_effect
 ability:set_physics
+ability:set_spawn_entry
 ability:sound_volume
 ability:swap_ref
 ability:switch_off
