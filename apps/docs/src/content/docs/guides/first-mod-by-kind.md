@@ -1697,6 +1697,13 @@ power = { replace = true, steps = [
   the beam end to the ground height. Supports `forward` offset (`-30..30` m).
 - **`clamp`** on a zone with a positive `forward` distance places it on
   the ground at the first wall or at the requested distance, whichever is closer.
+- **`spread`** on a fire step places a volley on nearby enemies, with
+  remaining shots spread around the caster. Use `spread = { count = 3, radius = 4 }`.
+  `count` is 1–6 and `radius` is the fallback spread radius in metres (0.5–30).
+- A hero-owned projectile can use `follow = true` to follow targets using
+  pathfinding, or `return_after = 0.5` to start steering back to its owner
+  after half a second. Choose one of these or `homing`. The return time must
+  be earlier than the projectile's lifetime.
 - **`forward`** (on `fire`, `hit`, `zone`, and `beam`): how many metres ahead of the hero
   the shot starts or the area/zone lands (`{ hit = { radius = 3 }, forward = 2.5 }`:
   where the axe comes down). Negative is behind.

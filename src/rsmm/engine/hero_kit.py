@@ -385,7 +385,7 @@ INT_SV_DONOR = ("Juliet", "Common Ability Modifier Type Spawner Value")
 _NO_TUNING = (None, None, True, None, None, None, None, True, None)
 
 STEP_KEYS = {"fire": {"fire", "angles", "offsets", "speed", "ricochet", "ricochet_damage", "reads",
-                      "forward", "auto_aim", *PROJ_VALUES, *PROJ_STATUS},
+                      "forward", "auto_aim", "spread", *PROJ_VALUES, *PROJ_STATUS},
              "wait": {"wait"}, "repeat": {"repeat", "every", "steps"},
              "anim": {"anim"}, "hit": {"hit", "forward"}, "zone": {"zone", "forward", "clamp"},
              "lob": {"lob"}, "beam": {"beam", "forward"}, "target_attack": {"target_attack"},
@@ -543,6 +543,17 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
                     raise KitError(f"step {n}: auto_aim is true or false")
                 if aa and any(a != 0 for a in (st.get("angles") or [])):
                     raise KitError(f"step {n}: auto_aim cannot be combined with angles")
+                spread = st.get("spread")
+                if "spread" in st:
+                    if not isinstance(spread, dict) or set(spread) - {"count", "radius"}:
+                        raise KitError(f"step {n}: spread is {{ count, radius }}")
+                    count, radius = spread.get("count", 3), spread.get("radius", 4.0)
+                    if type(count) is not int or not 1 <= count <= 6:
+                        raise KitError(f"step {n}: spread count is 1..6 (whole projectiles)")
+                    if type(radius) not in (int, float) or not 0.5 <= radius <= 30:
+                        raise KitError(f"step {n}: spread radius is 0.5..30 metres")
+                    if any(st.get(key) for key in ("angles", "offsets", "forward", "auto_aim")):
+                        raise KitError(f"step {n}: spread owns placement and aim")
             fw = st.get("forward")
             if fw is not None and (isinstance(fw, bool) or not isinstance(fw, (int, float))
                                    or not -30 <= fw <= 30):
@@ -1170,8 +1181,47 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 # (A summon's own lifetime is its end, not a projectile's.)
                 raise KitError(f"kit {slot}: {block['fire']} is not a projectile "
                                "(Projectile_Model); damage, lifetime and effects need one")
-            steps.append({"add_link": f"{moments[t]}.activates", "to": sp})
+            if "spread" in block:
+                steps.extend(_enemy_spread(sp, moments[t], block["spread"], empty))
+            else:
+                steps.append({"add_link": f"{moments[t]}.activates", "to": sp})
     return steps
+
+
+def _enemy_spread(spawner: str, moment: str, spread: dict, empty) -> list[dict]:
+    """Copy the target/fallback loop from the shipped Starfall spawner."""
+    donor = "Heroes/Hero_Merlin/Hero_Merlin_Starfall_Spawner"
+    names = ("Counter", "Starfall Delay Timer", "Event Spawn Starfall", "State No Target Found",
+             "State Target Found", "Has Target Tester", "Counter Inc Method",
+             "Counter Max Operation", "Target Count Selector", "Target Computer",
+             "No Target Spread Pos", "Not Enough Target Spread Pos", "Target Pos Selector",
+             "Radius Value", "Traverser", "No Target Spread Pos Rot Random",
+             "Spawn Delay", "Spawn Delay Bias")
+    parts = {name: f"{spawner} Spread {name}" for name in names}
+    count, radius = parts["Target Count Selector"], parts["Radius Value"]
+    computer, selector = parts["Target Computer"], parts["Target Pos Selector"]
+    spawn = parts["Event Spawn Starfall"]
+    start = f"{spawner} Start Spread"
+    out = [
+        {"clone": list(parts), "from": donor, "rename": parts},
+        _trigger_step(empty, start),
+        {"set": f"{count}.value_2", "value": 0},
+        {"set": f"{count}.obj_4[1]", "value": int(spread.get("count", 3))},
+        {"set": f"{radius}.value", "value": float(spread.get("radius", 4.0))},
+        {"link": f"{computer}.ref_12", "to": ""},
+        {"swap_ref": spawn, "from": donor, "node": "Starfall Spawner", "to": spawner},
+        {"link": f"{spawner}.position[0]", "to": ""},
+        {"read": f"{spawner}.position[0]", "to": selector, "accessor": 0x0FD2C967},
+    ]
+    out.extend({"add_link": f"{start}.on_enter_deactivate", "to": parts[n]}
+               for n in ("State Target Found", "State No Target Found", "Counter",
+                         "Starfall Delay Timer", "No Target Spread Pos", "Target Computer"))
+    out.extend({"add_link": f"{start}.activates", "to": parts[n]}
+               for n in ("Spawn Delay", "Spawn Delay Bias", "Radius Value", "Target Count Selector",
+                         "Traverser", "Target Computer", "Target Pos Selector",
+                         "Has Target Tester"))
+    out.append({"add_link": f"{moment}.activates", "to": start})
+    return out
 
 
 def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str, *,
@@ -1364,7 +1414,6 @@ def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str, *,
         out.append({"add_link": f"{ev_step}.activates", "to": p})
     out.append({"add_link": f"{moment}.activates", "to": ev_start})
     return out
-
 
 
 def _teleport_steps(prefix: str, moment: str, spec: dict, distance: str,
