@@ -1640,9 +1640,11 @@ power = { replace = true, steps = [
 
 - **`fire`**: any shipped projectile or attack, an enemy's included. `angles`
   fan it (degrees, 0 = facing), `offsets` set shots side by side (metres),
-  `speed`, and `auto_aim = true` steers the initial shot toward the nearest
+  `speed`, `auto_aim = true` steers the initial shot toward the nearest
   enemy within 10 m (firing straight ahead when none is in range; cannot be
-  combined with `angles`). Projectiles also take `damage` (%), `lifetime` (s), `size`,
+  combined with `angles`), and `select = [{ when = "<state>", entity = "<entity>" }, ...]`
+  picks the first matching conditional entity to spawn via `oCEntitySelectorToSpawnEntityCpnt`,
+  falling back to `fire` when none holds (`when` can name any state, tester, or bool value on the hero). Projectiles also take `damage` (%), `lifetime` (s), `size`,
   `width` (path-hit sweep width in metres, `0.1..20`, via `GpnProjectileAttack`),
   `knockback` (-50..50; below 0 pulls enemies in), `stagger`, `explode`
   (radius), status effects `burn`, `poison`, `root` (seconds) and `curse`, `vulnerable` (`true`), set per shot on the

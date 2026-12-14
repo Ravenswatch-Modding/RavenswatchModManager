@@ -386,7 +386,7 @@ INT_SV_DONOR = ("Juliet", "Common Ability Modifier Type Spawner Value")
 _NO_TUNING = (None, None, True, None, None, None, None, True, None)
 
 STEP_KEYS = {"fire": {"fire", "angles", "offsets", "speed", "ricochet", "ricochet_damage", "reads",
-                      "forward", "auto_aim", *PROJ_VALUES, *PROJ_STATUS},
+                      "forward", "auto_aim", "select", *PROJ_VALUES, *PROJ_STATUS},
              "wait": {"wait"}, "repeat": {"repeat", "every", "steps"},
              "anim": {"anim"}, "hit": {"hit", "forward"}, "zone": {"zone", "forward"},
              "lob": {"lob"}, "heal": {"heal"},
@@ -441,6 +441,9 @@ AUTO_AIM_PARTS = (
     ("Auto Aim And Target Valid Condition", "Valid"),
     ("Character Mesh Y Angle Selector", "Selector"),
 )
+#: Spawn selector (Row 31 #674): Kintaro's ordered oCEntitySelectorToSpawnEntityCpntSettings
+#: picks the first matching conditional entry, falling back to the default entity.
+SPAWN_SELECTOR_DONOR = ("Kintaro", "Skill Power Throws Axe Entity Selector")
 
 
 def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
@@ -495,6 +498,24 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
                     raise KitError(f"step {n}: auto_aim is true or false")
                 if aa and any(a != 0 for a in (st.get("angles") or [])):
                     raise KitError(f"step {n}: auto_aim cannot be combined with angles")
+                sel = st.get("select")
+                if sel is not None:
+                    if not isinstance(sel, list) or not sel or not all(
+                            isinstance(e, dict) for e in sel):
+                        raise KitError(
+                            f"step {n}: select is a non-empty list of "
+                            "{ when = <state/condition>, entity = <entity> }"
+                        )
+                    for k, entry in enumerate(sel, 1):
+                        if (set(entry) != {"when", "entity"}
+                                or not isinstance(entry["when"], str)
+                                or not entry["when"].strip()
+                                or not isinstance(entry["entity"], str)
+                                or not entry["entity"].strip()):
+                            raise KitError(
+                                f"step {n}: select[{k}] is "
+                                "{ when = <state/condition>, entity = <entity> }"
+                            )
             fw = st.get("forward")
             if fw is not None and (isinstance(fw, bool) or not isinstance(fw, (int, float))
                                    or not -30 <= fw <= 30):
@@ -813,6 +834,44 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                             if _is_projectile(ent) else ())
             shot = _copy_for(ent, block.get("reads") or {}, steps, ctx, slot,
                              status_flags=status_flags)
+            select_name: str | None = None
+            if block.get("select"):
+                from .entity_graph_edit import EntityFile
+                by_name = {c.name: c for c in g.components}
+                cases: list[tuple[str, str]] = []
+                for entry in block["select"]:
+                    cond_name = entry["when"]
+                    cond_comp = by_name.get(cond_name)
+                    if cond_comp is None or cond_comp.cls not in EntityFile.BOOL_ACCESSOR:
+                        raise KitError(
+                            f"kit {slot}: select when = {cond_name!r} must be a state, "
+                            "tester, or bool value on this hero"
+                        )
+                    ent_i = _entity_ref(entry["entity"])
+                    if (any(block.get(k) is not None for k in (*PROJ_VALUES, *PROJ_STATUS))
+                            and not _is_projectile(ent_i)):
+                        raise KitError(
+                            f"kit {slot}: {entry['entity']} is not a projectile "
+                            "(Projectile_Model); damage, lifetime and effects need one"
+                        )
+                    flags_i = (tuple(PROJ_STATUS[k][0] for k in ("burn", "poison", "root", "curse")
+                                     if block.get(k))
+                               if _is_projectile(ent_i) else ())
+                    shot_i = _copy_for(ent_i, {}, steps, ctx, slot, status_flags=flags_i)
+                    if shot_i == ent_i and owned_by_hero(_read(ent_i)):
+                        k = len(ctx.copies) + 1
+                        shot_i = f"Heroes\\{ctx.folder}\\Hero_{ctx.hid}_Kit{k}.entity.ot"
+                        ctx.copies.append(Copy(ent_i, shot_i, {}, flags=flags_i))
+                    cases.append((cond_name, shot_i))
+                select_name = f"{tag} Select {made + 1}"
+                steps += [
+                    {"clone": [SPAWN_SELECTOR_DONOR[1]], "from": SPAWN_SELECTOR_DONOR[0],
+                     "rename": {SPAWN_SELECTOR_DONOR[1]: select_name}},
+                    {"set_spawn_entry": select_name, "index": 0, "value": shot},
+                ]
+                for cond_name, shot_i in reversed(cases):
+                    steps.append({"add_spawn_entry": select_name, "value": shot_i,
+                                  "condition": cond_name, "prepend": True})
             angles = block.get("angles") or [0]
             offsets = block.get("offsets") or []
         for what, xs in (("angles", angles), ("offsets", offsets)):
@@ -823,12 +882,16 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
             angles = [0] * len(offsets)          # parallel: one straight shot per offset
         if offsets and len(offsets) != len(angles):
             raise KitError(f"kit {slot}: give one offset per direction")
+        if "summon" in block:
+            select_name = None
         for n_shot, deg in enumerate(angles):
             made += 1
             sp, nd = f"{tag} Shot {made}", f"{tag} Shot {made} Aim"
             steps += [{"clone": [spawner.name, node.name],
                        "rename": {spawner.name: sp, node.name: nd}},
                       {"set": f"{sp}.template[1]", "value": shot}]
+            if select_name is not None:
+                steps.append({"link": f"{sp}.selector", "to": select_name})
             clear_dangling(nd)
             if block.get("forward"):
                 steps.append({"set": f"{nd}.obj_4[{_FORWARD}]", "value": float(block["forward"])})

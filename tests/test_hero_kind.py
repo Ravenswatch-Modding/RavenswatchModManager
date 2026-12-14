@@ -3790,3 +3790,80 @@ def test_path_hit_width_on_frame_projectile_and_fire_step(tmp_path):
         _solo(tmp_path / "bad", projectiles={
             "Wave": {"model": "art/bean.glb", "width": 25.0},
         })
+
+
+@needs_corpus
+@needs_install
+def test_fire_select_switches_spawned_entity_by_condition(tmp_path):
+    """Row 31 (#674): ``select`` on a ``fire`` step builds an ordered
+    ``oCEntitySelectorToSpawnEntityCpntSettings`` linked to ``spawner.selector``,
+    checking declared conditions first and falling back to ``fire``."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    (tmp_path / "art").mkdir(parents=True)
+    (tmp_path / "art" / "bean.glb").write_bytes(_tiny_glb())
+    files = _solo(
+        tmp_path,
+        projectiles={
+            "BaseBolt": {"model": "art/bean.glb", "pierce": False},
+            "EmpoweredBolt": {"model": "art/bean.glb", "pierce": True, "width": 3.0},
+        },
+        talents=[{
+            "name": "Power Empower",
+            "title": "Empower",
+            "description": "Upgrades power shot.",
+            "starter": True,
+        }],
+        abilities={"power": {
+            "clip": _SOLO_CLIP,
+            "duration": 0.9,
+            "steps": [{
+                "fire": "own:BaseBolt",
+                "select": [{"when": "Skill Power Empower", "entity": "own:EmpoweredBolt"}],
+            }],
+        }},
+    )
+    main_raw = next(
+        p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen"
+    ).read_bytes()
+    assert b"Hero_Kintaro" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    sel = by_name["Kit Talent 1 Select 1"]
+    assert sel.cls == "oCEntitySelectorToSpawnEntityCpntSettings"
+    assert EF.named(sel, "random?").text == "False"
+    entries_fld = EF.named(sel, "entries")
+    ids = [int(tok.lstrip("#")) for tok in entries_fld.text.split()]
+    assert len(ids) == 2
+
+    from rsmm.engine.entity_graph_edit import EntityFile
+    ef = EntityFile(main_raw, "Hero_Solo")
+    e0 = EG.Component(0, "oCEntitySelectorToSpawnEntrySettings", "", "", b"", None,
+                      body=bytes(ef.objects[ids[0]][4:]),
+                      classes=[x.name for x in ef.cf.classes])
+    e1 = EG.Component(0, "oCEntitySelectorToSpawnEntrySettings", "", "", b"", None,
+                      body=bytes(ef.objects[ids[1]][4:]),
+                      classes=[x.name for x in ef.cf.classes])
+    t0 = [(t.kind, t.text) for t in EG.tokens(e0)]
+    t1 = [(t.kind, t.text) for t in EG.tokens(e1)]
+    assert any(k == "ref" and "Skill Power Empower" in v for k, v in t0)
+    assert any(k == "string" and "Hero_Solo_EmpoweredBolt_Power.entity.ot" in v for k, v in t0)
+    assert not any(k == "ref" for k, _ in t1)
+    assert any(k == "value" and v == "bool True" for k, v in t1)
+    assert any(k == "string" and "Hero_Solo_BaseBolt_Power.entity.ot" in v for k, v in t1)
+
+    sp = next(c for c in main.components if c.cls == "oCEntityCpntEntitySpawnerSettings"
+              and c.name == "Kit Talent 1 Shot 1")
+    assert sel.name in EF.named(sp, "selector").text
+
+    # Validation rejections: unknown condition, bad entry shape, unknown own: id
+    with pytest.raises(ContentError, match="select"):
+        _solo(tmp_path / "bad_shape", projectiles={"BaseBolt": {"model": "art/bean.glb"}},
+              abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9,
+                                   "steps": [{"fire": "own:BaseBolt", "select": []}]}})
+    with pytest.raises(ContentError, match="select when"):
+        _solo(tmp_path / "bad_when", projectiles={"BaseBolt": {"model": "art/bean.glb"}},
+              abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9,
+                                   "steps": [{"fire": "own:BaseBolt",
+                                              "select": [{"when": "No Such State",
+                                                          "entity": "own:BaseBolt"}]}]}})

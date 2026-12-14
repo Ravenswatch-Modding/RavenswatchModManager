@@ -2500,16 +2500,28 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     def own_fire(steps, slot: str = ""):
         """``fire = "own:<id>"`` / ``burst = "own:<id>"`` -> that entity of its
         own (a projectile: its copy typed as ``slot``'s damage)."""
+        def resolve_own(val: str, key: str) -> str:
+            if isinstance(val, str) and val.startswith("own:"):
+                pid = val[4:]
+                if pid not in own_ref:
+                    raise ContentError(f"hero {hid}: {key} = {val!r}: no "
+                                       f"projectiles.{pid} or entities.{pid}")
+                return typed(pid, slot)
+            return val
+
         out = []
         for st in steps or []:
             st = dict(st)
             for key in ("fire", "burst"):
                 if isinstance(st.get(key), str) and st[key].startswith("own:"):
-                    pid = st[key][4:]
-                    if pid not in own_ref:
-                        raise ContentError(f"hero {hid}: {key} = {st[key]!r}: no "
-                                           f"projectiles.{pid} or entities.{pid}")
-                    st[key] = typed(pid, slot)
+                    st[key] = resolve_own(st[key], key)
+            if isinstance(st.get("select"), list):
+                st["select"] = [
+                    {**e, "entity": resolve_own(e["entity"], "select.entity")}
+                    if isinstance(e, dict) and isinstance(e.get("entity"), str)
+                    else e
+                    for e in st["select"]
+                ]
             if st.get("steps"):
                 st["steps"] = own_fire(st["steps"], slot)
             out.append(st)

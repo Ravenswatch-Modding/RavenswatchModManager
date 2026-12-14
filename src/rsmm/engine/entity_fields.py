@@ -162,6 +162,11 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
         ("bytes_1", "bytes"), ("value_2", "value"), ("obj_3", "obj"), ("value_4", "value"),
         ("value_5", "value"), ("value_6", "value"), ("value_7", "value"), ("bytes_8", "bytes"),
         ("value_9", "value")],
+    # 216 shipped spawn selectors: random? (bool: 0 ordered first-match,
+    # 1 weighted random), ref_2 (always none), entries (ids of
+    # oCEntitySelectorToSpawnEntrySettings: condition, weight, weak ref).
+    "oCEntitySelectorToSpawnEntityCpntSettings": [
+        ("random?", "bool"), ("ref_2", "ref"), ("entries", "ids")],
 }
 
 #: Readable names for the positional fields of classes without a SCHEMA, the

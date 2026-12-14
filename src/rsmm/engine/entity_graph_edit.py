@@ -1223,6 +1223,98 @@ class EntityFile:
         start, end = _override_span(p, comp)
         p[start:end] = P.link_bytes(P.Link(guid, label), P.PartWriter(self, "override").ci)
 
+    def _set_spawn_entry_weakref(self, oid: int, entity: str) -> None:
+        """Point ``oCEntitySelectorToSpawnEntrySettings`` sub-object ``oid``'s
+        weak reference at ``entity`` (``""`` clears it)."""
+        from . import entity_parts as P
+        if self._class(oid) != "oCEntitySelectorToSpawnEntrySettings":
+            raise EntityEditError(f"sub-object #{oid} is {self._class(oid)}, "
+                                  "not oCEntitySelectorToSpawnEntrySettings")
+        p = self.objects[oid]
+        if "oCResourceWeakRef" not in [x.name for x in self.cf.classes]:
+            raise EntityEditError(f"sub-object #{oid} has no oCResourceWeakRef")
+        wr = _B + struct.pack("<I", self._class_index("oCResourceWeakRef"))
+        a = p.find(wr)
+        if a < 0:
+            raise EntityEditError(f"sub-object #{oid} has no oCResourceWeakRef")
+        b = cooked._find_section_end(bytes(p), a + len(_B))
+        if b < 0:
+            raise EntityEditError(f"sub-object #{oid} weak reference has no end mark")
+        body = (P._lstr("EntitySettings") + P._lstr(entity)) if entity else bytes(8)
+        p[a + 8:b] = body + _E
+
+    def _set_spawn_entry_condition(self, oid: int, condition: str | None) -> None:
+        """Point ``oCEntitySelectorToSpawnEntrySettings`` sub-object ``oid``'s
+        condition picker at ``condition`` (or constant True when None)."""
+        p = self.objects[oid]
+        vp = _B + struct.pack("<I", self._class_index("oCEntityCpntValuePicker"))
+        un = _B + struct.pack("<I", self._class_index("oCEntityValueUnion"))
+        a = p.find(vp)
+        u = p.find(un, a) if a >= 0 else -1
+        if a < 0 or u < 0 or struct.unpack_from("<I", p, u + 8)[0] != 2:
+            raise EntityEditError(f"sub-object #{oid} has no boolean condition slot")
+        if condition is None:
+            p[a + 8:u] = b"\x00"
+            u = a + 9
+            p[u + 16] = 1
+            return
+        t = self.component(condition)
+        acc = self.BOOL_ACCESSOR.get(t.cls)
+        if acc is None:
+            raise EntityEditError(f"{condition!r} is a {t.cls}; no known way to read it as on/off")
+        p[a + 8:u] = b"\x01\x00" + self._picker(condition) + struct.pack("<I", acc)
+        u = p.find(un, a)
+        p[u + 16] = 0
+
+    def set_spawn_entry(self, comp: str, index: int, entity: str, *,
+                        condition: str | None = None) -> int:
+        """Set entry ``index`` of ``oCEntitySelectorToSpawnEntityCpntSettings``
+        ``comp`` to spawn ``entity`` (and optionally read ``condition``)."""
+        c = self.component(comp)
+        if c.cls != "oCEntitySelectorToSpawnEntityCpntSettings":
+            raise EntityEditError(f"{comp!r} is a {c.cls}, not a spawn selector")
+        f = next((x for x in EF.fields(c) if x.name == "entries"), None)
+        if f is None:
+            raise EntityEditError(f"{comp!r} has no entries list")
+        pad, tail = id_list_bounds(c, f)
+        n = struct.unpack_from("<I", c.body, f.offset + pad)[0]
+        if f.size != pad + 4 + 4 * n + tail or not 0 <= index < n:
+            raise EntityEditError(f"{comp}.entries has entries 0..{n - 1}")
+        oid = struct.unpack_from("<I", c.body, f.offset + pad + 4 + 4 * index)[0]
+        self._set_spawn_entry_weakref(oid, entity)
+        if condition is not None:
+            self._set_spawn_entry_condition(oid, condition)
+        return oid
+
+    def add_spawn_entry(self, comp: str, entity: str, *, condition: str | None = None,
+                        prepend: bool = False) -> int:
+        """Add an entry to ``oCEntitySelectorToSpawnEntityCpntSettings`` ``comp``
+        spawning ``entity`` when ``condition`` holds (or always when None)."""
+        c = self.component(comp)
+        if c.cls != "oCEntitySelectorToSpawnEntityCpntSettings":
+            raise EntityEditError(f"{comp!r} is a {c.cls}, not a spawn selector")
+        f = next((x for x in EF.fields(c) if x.name == "entries"), None)
+        if f is None:
+            raise EntityEditError(f"{comp!r} has no entries list")
+        pad, tail = id_list_bounds(c, f)
+        n = struct.unpack_from("<I", c.body, f.offset + pad)[0]
+        if f.size != pad + 4 + 4 * n + tail or n < 1:
+            raise EntityEditError(f"{comp}.entries needs at least one donor entry to copy")
+        donor_oid = struct.unpack_from("<I", c.body, f.offset + pad + 4)[0]
+        new_id = self.add_subobject(comp, "entries", self, donor_oid, switch=condition)
+        self._set_spawn_entry_weakref(new_id, entity)
+        self._set_spawn_entry_condition(new_id, condition)
+        if prepend:
+            c2 = self.component(comp)
+            f2 = next(x for x in EF.fields(c2) if x.name == "entries")
+            pad2, _ = id_list_bounds(c2, f2)
+            p = self.objects[c2.index - 1]
+            at = len(p) - len(c2.body) + f2.offset + pad2 + 4
+            ids = list(struct.unpack_from(f"<{n + 1}I", p, at))
+            ids = [ids[-1], *ids[:-1]]
+            struct.pack_into(f"<{n + 1}I", p, at, *ids)
+        return new_id
+
     def _copy_subobject(self, donor: EntityFile, obj: int, refs: dict[bytes, str] | None,
                         switch: str | None) -> bytearray:
         if donor.subtree({obj}):
