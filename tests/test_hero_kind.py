@@ -929,6 +929,28 @@ def test_auto_aim_validation_and_angles_conflict():
             HK.timeline(bad)
 
 
+def test_lob_step_validation_and_range_rejection():
+    from rsmm.engine import hero_kit as HK
+    assert HK.timeline([{"lob": {}}]) == [(0.0, {"lob": {}})]
+    assert HK.timeline([{"lob": {"distance": 10, "radius": 5, "damage": 120}}]) == [
+        (0.0, {"lob": {"distance": 10, "radius": 5, "damage": 120}})]
+    for bad in (
+        [{"lob": "rock"}],
+        [{"lob": {"forward": 5}}],
+        [{"lob": {"distance": True}}],
+        [{"lob": {"radius": False}}],
+        [{"lob": {"damage": True}}],
+        [{"lob": {"distance": 0.5}}],
+        [{"lob": {"distance": 31}}],
+        [{"lob": {"radius": 0.4}}],
+        [{"lob": {"radius": 31}}],
+        [{"lob": {"damage": -1}}],
+        [{"lob": {"damage": 5001}}],
+    ):
+        with pytest.raises(HK.KitError):
+            HK.timeline(bad)
+
+
 @needs_corpus
 @needs_install
 def test_hero_talents_are_rebuilt_from_generated_parts(tmp_path):
@@ -3634,3 +3656,43 @@ def test_auto_aim_on_fire_wires_snow_queen_target_angle_to_shot_aim(tmp_path):
     aim = next(c for c in main.components
                if c.cls == "oCEntityCpnt3dNodeSettings" and " Shot 1 Aim" in c.name)
     assert names["Selector"] in EF.named(aim, "obj_4").text
+
+
+@needs_corpus
+@needs_install
+def test_a_lob_step_emits_ballistic_computer_and_lobbed_spawner(tmp_path):
+    """Row 20 (#674): ``lob`` clones Juliet's ballistic computer + entity-facing
+    target node, points ``launch_speed`` at the ballistic computer, and spawns
+    ``LOB_ENTITY`` with radius, damage, and button damage-type spawner values."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    from rsmm.engine import hero_kit as HK
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"wait": 0.15}, {"lob": {"distance": 10, "radius": 5, "damage": 120}}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Juliet" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1"
+    fp = by_name[f"{prefix} Lob 1 Firing Pos"]
+    tp = by_name[f"{prefix} Lob 1 Target Pos"]
+    bc = by_name[f"{prefix} Lob 1 Ballistic"]
+    sp = by_name[f"{prefix} Lob 1 Spawner"]
+    dist = by_name[f"{prefix} Lob 1 Distance"]
+
+    assert EF.named(dist, "value").text == "f32 10"
+    assert dist.name in EF.named(tp, "obj_4").text
+    assert tp.name in EF.named(bc, "value_6").text
+    assert HK.LOB_ENTITY in sp.literals
+    assert bc.name in EF.named(sp, "launch_speed").text
+
+    svs = {v.name: v for v in main.components
+           if v.cls == "oCEntityCpntSpawnerValueSettings" and v.refs
+           and v.refs[0].guid == sp.guid}
+    assert len(svs) == 3
+    vals = {EF.named(v, "value").text for v in svs.values()}
+    assert {"f32 5", "f32 1.2", f"int {HA.DAMAGE_TYPE['power']}"} <= vals
+    assert all(HK.LOB_BASE in v.literals for v in svs.values())
+    assert fp.name in EF.named(by_name["State Power Ability"], "while_active").text

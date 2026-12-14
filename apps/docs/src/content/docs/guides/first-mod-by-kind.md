@@ -1662,6 +1662,10 @@ power = { replace = true, steps = [
   hero moves away, ticks damage credited to the hero, and despawns when it
   expires. Like `hit`, its damage counts as the button's (or action's `on`)
   ability.
+- **`lob`**: a ballistic lobbed projectile launched in an arc toward a point
+  ahead of the hero (`distance` m, `1..30`, default `8`; `radius` m, default `4`;
+  `damage` %, default `100`). It computes launch speed via a ballistic computer
+  and explodes on landing, credited to the button's ability.
 - **`forward`** (on `fire`, `hit`, and `zone`): how many metres ahead of the hero
   the shot starts or the area/zone lands (`{ hit = { radius = 3 }, forward = 2.5 }`:
   where the axe comes down). Negative is behind.

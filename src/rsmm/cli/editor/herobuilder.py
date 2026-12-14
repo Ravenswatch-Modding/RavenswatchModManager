@@ -59,7 +59,7 @@ _ID = re.compile(r"[A-Za-z][A-Za-z0-9]*\Z")
 _REF = re.compile(r"^(anim|fx|own):(.+)$")
 #: A `steps` entry is named by the first of these it has. No `anim`: a hero
 #: written from scratch sets a button's clip with `clip` (heros._refuse_anim).
-STEP_TYPES = ("fire", "hit", "zone", "heal", "summon", "wait", "repeat")
+STEP_TYPES = ("fire", "hit", "zone", "lob", "heal", "summon", "wait", "repeat")
 
 
 # --- what the page picks from ------------------------------------------------------
@@ -111,6 +111,7 @@ def schema() -> dict:
             "steps": {t: sorted(HK.STEP_KEYS[t]) for t in STEP_TYPES},
             "step_hit": sorted(HK.HIT_VALUES),
             "step_zone": sorted(HK.ZONE_VALUES),
+            "step_lob": sorted(HK.LOB_KEYS),
         },
         "enums": {
             "status": list(TS.DONORS),
