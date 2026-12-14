@@ -3866,7 +3866,12 @@ def test_zone_clamp_spawns_at_ground_raycast(tmp_path):
     parts = {part.name: part for part in _solo_main(files).components}
     zone = "Kit Talent 1 Zone 1"
     wall, ground = f"{zone} Wall Raycast", f"{zone} Ground Raycast"
-    assert ground in EF.named(parts[zone], "position").text
+    socket = f"{zone} Ground Socket"
+    # Played 2026-12-14: a spawner fed straight from the raycast spawned at
+    # the hero. It must read a 3d node that holds the ground hit.
+    assert socket in EF.named(parts[zone], "position").text
+    assert ground not in EF.named(parts[zone], "position").text
+    assert ground in EF.named(parts[socket], "obj_4").text
     assert wall in EF.named(parts[ground], "obj_2").text
     assert "Zone 1 Range" in EF.named(parts[wall], "obj_3").text
     assert wall in EF.named(parts["State Power Ability"], "activates").text

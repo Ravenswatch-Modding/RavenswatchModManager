@@ -750,20 +750,28 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
             if block.get("clamp"):
                 distance = num(f"Zone {made} Range", float(block["forward"]))
                 wall, ground = f"{sp} Wall Raycast", f"{sp} Ground Raycast"
+                socket = f"{sp} Ground Socket"
                 wall_donor = "Secondary Primary Ability Wall Raycast"
                 ground_donor = "Secondary Primary Ability Ground Raycast"
+                socket_donor = "Secondary Primary Ability End Socket"
+                # A spawner reads its position from a 3d node, never from a
+                # raycast: Merlin's End Socket takes the ground hit in
+                # obj_4[1] (its obj_4[3] is his beam height, cleared here).
                 steps += [
-                    {"clone": [wall_donor, ground_donor], "from": BEAM_DONOR_FROM,
-                     "rename": {wall_donor: wall, ground_donor: ground}},
+                    {"clone": [wall_donor, ground_donor, socket_donor],
+                     "from": BEAM_DONOR_FROM,
+                     "rename": {wall_donor: wall, ground_donor: ground,
+                                socket_donor: socket}},
                     {"set": f"{nd}.obj_4[{_FORWARD}]", "value": 0.0},
                     {"link": f"{wall}.obj_2[0]", "to": nd},
                     {"link": f"{wall}.obj_3[0]", "to": nd},
                     {"link": f"{wall}.obj_3[2]", "to": distance},
-                    {"link": f"{sp}.position[0]", "to": ""},
-                    {"link": f"{sp}.position[1]", "to": ground},
+                    {"link": f"{socket}.obj_4[1]", "to": ground},
+                    {"link": f"{socket}.obj_4[3]", "to": ""},
+                    {"link": f"{sp}.position[0]", "to": socket},
                 ]
                 steps.extend({"add_link": f"{moments[t]}.activates", "to": part}
-                             for part in (nd, wall, ground))
+                             for part in (nd, wall, ground, socket))
             elif block.get("forward"):
                 steps.append({"set": f"{nd}.obj_4[{_FORWARD}]", "value": float(block["forward"])})
             steps += [{"remove_link": f"{sp}.spawner_values[0]"}] * n_values
