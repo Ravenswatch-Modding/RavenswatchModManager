@@ -951,7 +951,7 @@ def _enemy_spread(spawner: str, moment: str, spread: dict, empty) -> list[dict]:
         {"link": f"{computer}.ref_12", "to": ""},
         {"swap_ref": spawn, "from": donor, "node": "Starfall Spawner", "to": spawner},
         {"link": f"{spawner}.position[0]", "to": ""},
-        {"link": f"{spawner}.position[1]", "to": selector},
+        {"read": f"{spawner}.position[0]", "to": selector, "accessor": 0x0FD2C967},
     ]
     out.extend({"add_link": f"{start}.on_enter_deactivate", "to": parts[n]}
                for n in ("State Target Found", "State No Target Found", "Counter",
