@@ -1706,9 +1706,11 @@ power = { replace = true, steps = [
   remaining shots spread around the caster. Use `spread = { count = 3, radius = 4 }`.
   `count` is 1–6 and `radius` is the fallback spread radius in metres (0.5–30).
 - A hero-owned projectile can use `follow = true` to follow targets using
-  pathfinding, or `return_after = 0.5` to start steering back to its owner
-  after half a second. Choose one of these or `homing`. The return time must
-  be earlier than the projectile's lifetime.
+  pathfinding, `return_after = 0.5` to curve back to its owner via steering
+  after half a second, or `boomerang = 0.5` (or
+  `boomerang = { after = 0.5, speed = 15, catch = 1.0 }`) to snap straight back
+  toward its owner and despawn on catch. Choose one of these or `homing`. The
+  return time must be earlier than the projectile's lifetime.
 - **`forward`** (on `fire`, `hit`, `zone`, and `beam`): how many metres ahead of the hero
   the shot starts or the area/zone lands (`{ hit = { radius = 3 }, forward = 2.5 }`:
   where the axe comes down). Negative is behind.

@@ -2396,6 +2396,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             try:
                 homing = PF.parse_homing(spec.get("homing"), f"projectiles.{pid}.homing")
                 width = PF.parse_width(spec.get("width"), f"projectiles.{pid}.width")
+                boomerang = PF.parse_boomerang(spec.get("boomerang"),
+                                               f"projectiles.{pid}.boomerang")
             except PF.ProjectileError as e:
                 raise ContentError(f"hero {hid}: {e}") from e
             proj_args[str(pid)] = {
@@ -2407,7 +2409,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 "width": width,
                 "pitch": math.radians(float(spec["pitch"])) if "pitch" in spec else PF.PITCH,
                 "homing": homing, "follow": spec.get("follow", False),
-                "return_after": spec.get("return_after")}
+                "return_after": spec.get("return_after"), "boomerang": boomerang}
             if gain:
                 # Each landing tells the hero (a named event of this
                 # projectile's own); the hero's listener state pays the gain.
