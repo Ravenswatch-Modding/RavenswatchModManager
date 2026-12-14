@@ -3934,11 +3934,19 @@ def test_hero_movement_steps_emit_teleport_and_timed_move(tmp_path):
         assert parts[name].cls == "oCEntityCpntTeleportSettings"
         assert f"{name} Ground" in EF.named(parts[name], "obj_2").text
         assert f"{name} Profile" in EF.named(parts[name], "ref_5").text
-    valid = parts[f"{second} Valid"]
-    assert second in EF.named(valid, "on_true").text
-    target = parts[f"{second} Computer"].guid
-    assert any(target in entity.objects[i] for i in entity.subtree({valid.index - 1}))
-    assert EF.named(parts[f"{second} Search Range"], "value").text == "f32 12"
+    # Played 2026-12-14: 0.25 / 01 made the blink a dash; shipped teleports use 0 / 00.
+    assert EF.named(parts[first], "value_6").text == "f32 0"
+    assert EF.named(parts[first], "bytes_7").text == "00"
+    # Played 2026-12-14: the earlier enemy search (Snow Queen's passive
+    # condition as a tester) never fired. It now runs on the parts the
+    # chained target_attack proved: computer -> Has First flag -> gate ->
+    # Go, which reads the target through the Pos Store into the raycast.
+    assert EF.named(parts[f"{second} Radius"], "value").text == "f32 12"
+    assert f"{second} Has First" in EF.named(parts[f"{second} Computer"], "ref_4").text
+    assert f"{second} Go" in EF.named(parts[f"{second} Gate"], "on_true").text
+    assert second in EF.named(parts[f"{second} Go"], "activates").text
+    assert f"{second} Pos Store" in EF.named(parts[f"{second} Ground"], "obj_2").text
+    assert f"{second} Computer" in EF.named(parts[f"{second} Pos Store"], "entries").text
     assert EF.named(parts[f"{move} Speed"], "value").text == "f32 8"
     assert f"{move} Move" in EF.named(parts[f"{move} State"], "while_active").text
     assert EF.named(parts[f"{move} Timer"], "duration").text == "f32 0.5"

@@ -452,7 +452,6 @@ TARGET_CHAIN_WUKONG_FROM = "Heroes/Hero_SunWukong/Hero_SunWukong"
 _HERO_MOVE_DONOR = "Heroes/Hero_Geppetto/Hero_Geppetto"
 _TELEPORT_DONOR = "Heroes/Hero_SunWukong/Hero_SunWukong"
 _TELEPORT_RAYCAST_DONOR = "Heroes/Hero_Merlin/Hero_Merlin"
-_TELEPORT_DEST_DONOR = "Heroes/Hero_Piper/Hero_Piper"
 TELEPORT_KEYS = {"target", "distance"}
 MOVE_KEYS = {"speed", "duration", "direction"}
 #: `direction = "aim"`: the top-down LookAt that Hero_Common's dash uses for
@@ -768,7 +767,8 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
             teleport = block["teleport"]
             distance = (num(f"Teleport {made} Distance", float(teleport.get("distance", 8.0)))
                         if teleport.get("target", "forward") == "forward" else "")
-            steps.extend(_teleport_steps(f"{tag} Teleport {made}", moments[t], teleport, distance))
+            steps.extend(_teleport_steps(f"{tag} Teleport {made}", moments[t], teleport, distance,
+                                         empty))
             continue
         if "move" in block:
             made += 1
@@ -1204,7 +1204,8 @@ def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str, *,
 
 
 
-def _teleport_steps(prefix: str, moment: str, spec: dict, distance: str) -> list[dict]:
+def _teleport_steps(prefix: str, moment: str, spec: dict, distance: str,
+                    empty: EG.Component) -> list[dict]:
     teleport = prefix
     ground = f"{prefix} Ground"
     profile = f"{prefix} Profile"
@@ -1232,52 +1233,71 @@ def _teleport_steps(prefix: str, moment: str, spec: dict, distance: str) -> list
             {"link": f"{ground}.obj_2[1]", "to": wall},
             {"link": f"{ground}.obj_3[1]", "to": wall},
             {"link": f"{teleport}.obj_2[1]", "to": ground},
-            {"set": f"{teleport}.value_6", "value": 0.25},
-            {"set": f"{teleport}.bytes_7", "value": "01"},
         ]
         out.extend({"add_link": f"{moment}.activates", "to": n}
                    for n in (start, wall, ground, teleport))
         return out
 
-    traverser, computer = f"{prefix} Traverser", f"{prefix} Computer"
+    # Played 2026-12-14: a search built from Sun Wukong's unused teleport
+    # parts, Piper's destination and Snow Queen's passive condition never
+    # fired. This uses the parts the chained target_attack proved in game:
+    # Kintaro's target computer sets Flag Has First Target, Thrown Axe's
+    # Ellipse Or Target Tester reads that flag, and its Last Hit Target
+    # Position Store feeds Sun Wukong's destination raycast, which reads a
+    # value selector in his own kit too.
+    short = {"Target Computer": "Computer", "Max Targets": "Max Targets"}
+    parts = ("Target Computer", "Traverser", "Radius", "Max Targets")
+    tc, trv = f"{prefix} Computer", f"{prefix} Traverser"
+    rad, mx = f"{prefix} Radius", f"{prefix} Max Targets"
+    has_first, pos = f"{prefix} Has First", f"{prefix} Pos Store"
+    gate, start, go = f"{prefix} Gate", f"{prefix} Start", f"{prefix} Go"
+    axe = {"Flag Has First Target": has_first,
+           "Flag Has Next Target": f"{prefix} Has Next",
+           "Next Target Computer": f"{prefix} Next Computer",
+           "Next Target Traverser": f"{prefix} Next Traverser",
+           "Rebound Counter": f"{prefix} Counter",
+           "Rebound Counter Increment Method": f"{prefix} Inc",
+           "First Target Condition": f"{prefix} First Cond",
+           "Last Hit Target Position Store": pos,
+           "Last Hit Target Radius Store": f"{prefix} Radius Store"}
     ground_donor = "Primary Ability Teleport Destination Raycast"
-    range_donor = "Primary Ability Max Target Distance"
-    trav_donor = "Primary Ability First Target Traverser"
-    computer_donor = "Primary Ability First Target Computer"
-    dest, height = f"{prefix} Destination", f"{prefix} Height"
-    dest_donor = "Skill Attack Ghost Notes Has Target Destination Operation"
-    height_donor = "Skill Attack Ghost Notes Target Y Offset"
-    state, valid = f"{prefix} State", f"{prefix} Valid"
     out += [
-        {"clone": [ground_donor, range_donor, trav_donor, computer_donor],
-         "from": _TELEPORT_DONOR,
-         "rename": {ground_donor: ground, range_donor: f"{prefix} Search Range",
-                    trav_donor: traverser, computer_donor: computer}},
-        {"link": f"{computer}.ref_10", "to": ""},
-        {"link": f"{computer}.value_12", "to": ""},
-        {"set": f"{prefix} Search Range.value", "value": float(spec.get("distance", 8.0))},
-        {"clone": [dest_donor, height_donor], "from": _TELEPORT_DEST_DONOR,
-         "rename": {dest_donor: dest, height_donor: height}},
-        {"set": f"{height}.value", "value": 0.0},
-        {"swap_ref": dest, "from": _TELEPORT_DEST_DONOR,
-         "node": "Skill Attack Ghost Notes Target Computer", "to": computer},
-        {"link": f"{ground}.obj_2[1]", "to": dest},
-        {"link": f"{ground}.obj_3[1]", "to": dest},
+        {"clone": [f"{TARGET_ATTACK_DONOR}{p}" for p in parts], "from": TARGET_ATTACK_FROM,
+         "rename": {f"{TARGET_ATTACK_DONOR}{p}": f"{prefix} {short.get(p, p)}"
+                    for p in parts}},
+        {"set": f"{rad}.value", "value": float(spec.get("distance", 8.0))},
+        {"set": f"{mx}.value", "value": 1},
+        {"set": f"{tc}.value_6", "value": False},
+        {"link": f"{tc}.ref_12", "to": ""},
+        {"clone": list(axe), "from": TARGET_CHAIN_FROM, "rename": axe},
+        {"remove_link": f"{has_first}.while_active[0]"},
+        {"remove_link": f"{prefix} Has Next.while_active[0]"},
+        {"link": f"{prefix} Counter.ref_3", "to": ""},
+        {"link": f"{tc}.ref_4", "to": has_first},
+        {"swap_ref": pos, "from": TARGET_CHAIN_FROM, "node": "First Target Computer",
+         "to": tc},
+        {"swap_ref": f"{prefix} Radius Store", "from": TARGET_CHAIN_FROM,
+         "node": "First Target Computer", "to": tc},
+        {"clone": ["Ellipse Or Target Tester"], "from": TARGET_CHAIN_FROM,
+         "rename": {"Ellipse Or Target Tester": gate}},
+        {"swap_ref": gate, "from": TARGET_CHAIN_FROM, "node": "Flag Has First Target",
+         "to": has_first},
+        _trigger_step(empty, start),
+        _trigger_step(empty, go),
+        {"link": f"{gate}.on_true", "to": go},
+        {"link": f"{gate}.on_false", "to": ""},
+        {"clone": [ground_donor], "from": _TELEPORT_DONOR,
+         "rename": {ground_donor: ground}},
+        {"link": f"{ground}.obj_2[1]", "to": pos},
+        {"link": f"{ground}.obj_3[1]", "to": pos},
         {"link": f"{teleport}.obj_2[1]", "to": ground},
-        {"clone": ["Auto Aim And Target Valid Condition", "State Attack Auto Aim"],
-         "from": AUTO_AIM_FROM,
-         "rename": {"Auto Aim And Target Valid Condition": valid,
-                    "State Attack Auto Aim": state}},
-        {"swap_ref": valid, "from": AUTO_AIM_FROM,
-         "node": "Attack Auto Aim Target Computer", "to": computer},
-        {"link": f"{valid}.on_true", "to": teleport},
-        {"remove_link": f"{state}.while_active[0]"},
-        {"remove_link": f"{state}.while_active[0]"},
-        {"remove_link": f"{state}.while_active[0]"},
-        {"add_link": f"{moment}.while_active", "to": state},
     ]
-    out.extend({"add_link": f"{state}.while_active", "to": n}
-               for n in (traverser, computer, dest, ground, valid))
+    for p in (tc, has_first):
+        out.append({"add_link": f"{start}.on_enter_deactivate", "to": p})
+        out.append({"add_link": f"{go}.on_exit_deactivate", "to": p})
+    out.extend({"add_link": f"{start}.activates", "to": p} for p in (rad, mx, trv, tc, gate))
+    out.extend({"add_link": f"{go}.activates", "to": p} for p in (pos, ground, teleport))
+    out.append({"add_link": f"{moment}.activates", "to": start})
     return out
 
 
