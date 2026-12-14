@@ -2406,7 +2406,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 "splash": float(spec.get("splash", 0.0)),
                 "width": width,
                 "pitch": math.radians(float(spec["pitch"])) if "pitch" in spec else PF.PITCH,
-                "homing": homing}
+                "homing": homing, "follow": spec.get("follow", False),
+                "return_after": spec.get("return_after")}
             if gain:
                 # Each landing tells the hero (a named event of this
                 # projectile's own); the hero's listener state pays the gain.

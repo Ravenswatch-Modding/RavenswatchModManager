@@ -215,8 +215,8 @@ MAX_NUMBERED_EDITS = 10_000
 
 _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "round", "add_subobject",
         "replace_subobject", "switch_off", "override", "retarget", "retarget_targets", "event",
-        "listen", "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip",
-        "sound_volume",
+        "state", "listen", "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip",
+        "sound_volume", "inline_width",
         "add_selector", "set_spawn_entry", "add_spawn_entry", "unlink_reads", "add_physics",
         "set_physics", "remove_physics",
         "add_effect", "set_effect", "lend",
@@ -320,14 +320,43 @@ class AbilityEditError(ValueError):
 
 
 def _read(ef: EntityFile, step: dict) -> None:
-    """``read = "Part.value_N"``, ``to``, ``accessor``: the slot reads ``to``."""
+    """``read = "Part.value_N"`` or ``"Part.obj_field[k]"``, ``to``, ``accessor``:
+    the slot reads ``to``."""
     from . import entity_fields as EF
     part, _, fld = str(step["read"]).rpartition(".")
     acc = step.get("accessor")
     if not part or not step.get("to") or not isinstance(acc, int) or isinstance(acc, bool):
         raise AbilityEditError("read = 'Part.value_N', to = <part>, accessor = <int>")
-    fld = EF.canonical(ef.component(part).cls, fld)
-    values = [x.name for x in EF.fields(ef.component(part)) if x.kind == "value"]
+    c = ef.component(part)
+    if "[" in fld and fld.endswith("]"):
+        base, _, raw_idx = fld[:-1].partition("[")
+        try:
+            k = int(raw_idx)
+        except ValueError as e:
+            raise AbilityEditError(f"read: invalid slot index in {fld!r}") from e
+        base = EF.canonical(c.cls, base)
+        f = next((x for x in EF.fields(c) if x.name == base and x.kind in ("obj", "obj[]")), None)
+        if f is None:
+            raise AbilityEditError(f"read: {part!r} has no object field {base!r}")
+        vps = ef._value_pickers(c)
+        in_field = [t for t in vps if f.offset <= t.offset < f.offset + f.size]
+        if not 0 <= k < len(in_field):
+            raise AbilityEditError(
+                f"read: {part!r}.{base} has {len(in_field)} value slot(s), no index {k}")
+        ef.source_value(part, vps.index(in_field[k]), str(step["to"]), accessor=acc)
+        if base == "position" and k == 0:
+            c2 = ef.component(part)
+            f2 = next(x for x in EF.fields(c2) if x.name == base and x.kind in ("obj", "obj[]"))
+            in_field2 = [t for t in ef._value_pickers(c2)
+                         if f2.offset <= t.offset < f2.offset + f2.size]
+            p = ef.objects[c2.index - 1]
+            vp_at = len(p) - len(c2.body) + in_field2[0].offset
+            if (vp_at >= 8 and p[vp_at - 8:vp_at - 4] == b"\x22\x22\xbb\xaa"
+                    and p[vp_at - 4:vp_at] == b"\x00\x00\x00\x00"):
+                struct.pack_into("<I", p, vp_at - 4, 1)
+        return
+    fld = EF.canonical(c.cls, fld)
+    values = [x.name for x in EF.fields(c) if x.kind == "value"]
     if fld not in values:
         raise AbilityEditError(f"read: {part!r} has no value field {fld!r} ({', '.join(values)})")
     ef.source_value(part, values.index(fld), str(step["to"]), accessor=acc)
@@ -705,6 +734,10 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                 from . import talent_writer as TW
                 TW.TalentWriter(ef, f"{seed}:{n}", "Kit").state(str(step["event"]),
                                                                  flags=TW.EVENT)
+            elif op == "state":
+                from . import talent_writer as TW
+                TW.TalentWriter(ef, f"{seed}:{n}", "Kit").state(str(step["state"]),
+                                                                 flags=TW.PERSISTENT)
             elif op == "listen":
                 # A listener for named event `listen` that switches state `to`
                 # on, in a file that has that state.
@@ -742,6 +775,10 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                 if c.cls != "oCEntityCpntFModEventSettings":
                     raise AbilityEditError(f"{c.name!r} is a {c.cls}, not a sound (FMod event)")
                 ef.set_value(c.name, "volume", float(step["value"]))
+            elif op == "inline_width":
+                if "value" not in step:
+                    raise AbilityEditError("inline_width needs value = <metres>")
+                ef.set_inline_width(str(step["inline_width"]), float(step["value"]))
             elif op == "add_selector":
                 if not step.get("to") or not step.get("condition"):
                     raise AbilityEditError(

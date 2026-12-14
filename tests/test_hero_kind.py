@@ -963,6 +963,79 @@ def test_lob_step_validation_and_range_rejection():
             HK.timeline(bad)
 
 
+def test_beam_step_validation_and_range_rejection():
+    from rsmm.engine import hero_kit as HK
+    assert HK.timeline([{"beam": {}}]) == [(0.0, {"beam": {}})]
+    assert HK.timeline([
+        {"beam": {"range": 12, "width": 2.0, "damage": 35, "duration": 1.5, "tick": 0.25},
+         "forward": 0.5}
+    ]) == [(0.0, {"beam": {"range": 12, "width": 2.0, "damage": 35, "duration": 1.5, "tick": 0.25},
+                  "forward": 0.5})]
+    for bad in (
+        [{"beam": "ice"}],
+        [{"beam": {"radius": 3}}],
+        [{"beam": {"range": True}}],
+        [{"beam": {"width": False}}],
+        [{"beam": {"damage": True}}],
+        [{"beam": {"duration": False}}],
+        [{"beam": {"tick": True}}],
+        [{"beam": {"range": 0.5}}],
+        [{"beam": {"range": 51}}],
+        [{"beam": {"width": 0.1}}],
+        [{"beam": {"width": 11}}],
+        [{"beam": {"damage": -1}}],
+        [{"beam": {"damage": 5001}}],
+        [{"beam": {"duration": 0.01}}],
+        [{"beam": {"duration": 31}}],
+        [{"beam": {"tick": 0.01}}],
+        [{"beam": {"tick": 6}}],
+        [{"beam": {}, "forward": True}],
+        [{"beam": {}, "forward": -31}],
+        [{"beam": {}, "forward": 31}],
+    ):
+        with pytest.raises(HK.KitError):
+            HK.timeline(bad)
+
+
+def test_target_attack_step_validation_and_range_rejection():
+    from rsmm.engine import hero_kit as HK
+    assert HK.timeline([{"target_attack": {}}]) == [(0.0, {"target_attack": {}})]
+    assert HK.timeline([{"target_attack": {"range": 12, "damage": 150}}]) == [
+        (0.0, {"target_attack": {"range": 12, "damage": 150}})]
+    assert HK.timeline([{"target_attack": {
+        "range": 12, "damage": 150, "chain": 3,
+        "chain_range": 8, "chain_delay": 0.2, "chain_damage": 80,
+    }}]) == [(0.0, {"target_attack": {
+        "range": 12, "damage": 150, "chain": 3,
+        "chain_range": 8, "chain_delay": 0.2, "chain_damage": 80,
+    }})]
+    for bad in (
+        [{"target_attack": "bolt"}],
+        [{"target_attack": {"radius": 5}}],
+        [{"target_attack": {"range": 10}, "forward": 2}],
+        [{"target_attack": {"range": True}}],
+        [{"target_attack": {"damage": False}}],
+        [{"target_attack": {"range": 0.4}}],
+        [{"target_attack": {"range": 30.1}}],
+        [{"target_attack": {"damage": -1}}],
+        [{"target_attack": {"damage": 5001}}],
+        [{"target_attack": {"chain": True}}],
+        [{"target_attack": {"chain": 1.5}}],
+        [{"target_attack": {"chain": -1}}],
+        [{"target_attack": {"chain": 21}}],
+        [{"target_attack": {"chain_range": 8}}],
+        [{"target_attack": {"chain": 0, "chain_delay": 0.2}}],
+        [{"target_attack": {"chain": 2, "chain_range": 0.4}}],
+        [{"target_attack": {"chain": 2, "chain_range": 31}}],
+        [{"target_attack": {"chain": 2, "chain_delay": -0.1}}],
+        [{"target_attack": {"chain": 2, "chain_delay": 5.1}}],
+        [{"target_attack": {"chain": 2, "chain_damage": -1}}],
+        [{"target_attack": {"chain": 2, "chain_damage": 5001}}],
+    ):
+        with pytest.raises(HK.KitError):
+            HK.timeline(bad)
+
+
 @needs_corpus
 @needs_install
 def test_hero_talents_are_rebuilt_from_generated_parts(tmp_path):
@@ -3794,6 +3867,29 @@ def test_path_hit_width_on_frame_projectile_and_fire_step(tmp_path):
 
 @needs_corpus
 @needs_install
+def test_enemy_spread_uses_targets_and_fallback_positions(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_kit as HK
+
+    with pytest.raises(HK.KitError, match="spread count"):
+        HK.timeline([{"fire": _SPIKE, "spread": {"count": 7}}])
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "steps": [{"fire": _SPIKE, "spread": {"count": 4, "radius": 6}}]}})
+    parts = {part.name: part for part in _solo_main(files).components}
+    shot = "Kit Talent 1 Shot 1"
+    prefix = f"{shot} Spread"
+    assert f"{prefix} Target Pos Selector" in EF.named(parts[shot], "position").text
+    selector = parts[f"{prefix} Target Pos Selector"]
+    entries = EF.named(selector, "entries").text
+    assert f"{prefix} Target Computer" in entries
+    assert f"{prefix} No Target Spread Pos" in entries
+    assert EF.named(parts[f"{prefix} Radius Value"], "value").text == "f32 6"
+    assert f"{prefix} Event Spawn Starfall" in EF.named(
+        parts[f"{prefix} No Target Spread Pos"], "ref_17").text
+
+
+@needs_corpus
+@needs_install
 def test_fire_select_switches_spawned_entity_by_condition(tmp_path):
     """Row 31 (#674): ``select`` on a ``fire`` step builds an ordered
     ``oCEntitySelectorToSpawnEntityCpntSettings`` linked to ``spawner.selector``,
@@ -3867,6 +3963,111 @@ def test_fire_select_switches_spawned_entity_by_condition(tmp_path):
                                    "steps": [{"fire": "own:BaseBolt",
                                               "select": [{"when": "No Such State",
                                                           "entity": "own:BaseBolt"}]}]}})
+
+
+@needs_corpus
+@needs_install
+def test_a_beam_step_wires_raycasts_end_pos_op_traverser_and_fx(tmp_path):
+    """Row 26 (#674): ``beam`` wires a wall raycast, ground end raycast,
+    End Pos Op, Dir Op, in-line traverser (reading wall hit distance
+    0x1B5E390A), ZoneAttack + Damage, and beam FX under a timed beam state,
+    with zero donor hero strings leaked."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"wait": 0.15},
+                  {"beam": {"range": 14, "width": 2.0, "damage": 35,
+                            "duration": 1.2, "tick": 0.25}, "forward": 0.5}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Merlin" not in main_raw and b"Hero_Snow_Queen\\" not in main_raw
+    assert b"Hero_Snow_Queen_FX\\Ultimate1_Frost_Beam.vfx.ot" in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1 Beam 1"
+
+    start_nd = by_name[f"{prefix} Start"]
+    wall_rc = by_name[f"{prefix} Wall Raycast"]
+    end_rc = by_name[f"{prefix} End Raycast"]
+    end_pos_op = by_name[f"{prefix} End Pos Op"]
+    dir_op = by_name[f"{prefix} Dir Op"]
+    end_nd = by_name[f"{prefix} End"]
+    beam_trav = by_name[f"{prefix} Traverser"]
+    beam_atk = by_name[f"{prefix} Attack"]
+    beam_dmg = by_name[f"{prefix} Damage"]
+    beam_fx = by_name[f"{prefix} Fx"]
+    beam_state = by_name[f"{prefix} State"]
+    beam_tm = by_name[f"{prefix} Timer"]
+    beam_end = by_name[f"{prefix} End Event"]
+    range_val = by_name["Kit Talent 1 Beam 1 Range"]
+
+    assert EF.named(range_val, "value").text == "f32 14"
+    assert "f32 0.5" in EF.named(start_nd, "obj_4").text
+    assert start_nd.name in EF.named(wall_rc, "obj_2").text
+    assert start_nd.name in EF.named(wall_rc, "obj_3").text
+    assert range_val.name in EF.named(wall_rc, "obj_3").text
+    assert wall_rc.name in EF.named(end_rc, "obj_2").text
+    assert wall_rc.name in EF.named(end_rc, "obj_3").text
+    assert end_rc.name in EF.named(end_pos_op, "operations").text
+    assert start_nd.name in EF.named(dir_op, "operations").text
+    assert end_pos_op.name in EF.named(dir_op, "operations").text
+    assert end_pos_op.name in EF.named(end_nd, "obj_4").text
+    assert dir_op.name in EF.named(end_nd, "obj_4").text
+
+    assert EF.named(beam_atk, "hit_once").text == "False"
+    assert EF.named(beam_atk, "hit_interval").text == "f32 0.25"
+    assert EF.named(beam_dmg, "value_28").text == "f32 0.35"
+    assert EF.named(beam_dmg, "value_35").text == f"int {HA.DAMAGE_TYPE['power']}"
+    assert EF.named(beam_tm, "duration").text == "f32 1.2"
+    assert beam_state.name in EF.named(beam_end, "on_enter_deactivate").text
+
+    while_active = EF.named(beam_state, "while_active").text
+    for p in (start_nd, wall_rc, end_rc, end_pos_op, dir_op, end_nd, beam_trav,
+              beam_atk, beam_fx):
+        assert p.name in while_active
+    moment = EF.named(by_name["Kit Talent 1 Moment 1"], "activates").text
+    assert beam_state.name in moment and beam_tm.name in moment
+
+
+@needs_corpus
+@needs_install
+def test_a_target_attack_step_emits_single_target_computer_and_attack(tmp_path):
+    """Row 18 (#674): ``target_attack`` clones Kintaro's target computer,
+    traverser, and target attack with ``Max Targets = 1`` and Hero_Common's
+    clean damage record, without leaking donor hero strings."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"wait": 0.15}, {"target_attack": {"range": 12, "damage": 160}}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Kintaro" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1 Target 1"
+    ta = by_name[f"{prefix} Attack"]
+    tc = by_name[f"{prefix} Computer"]
+    trv = by_name[f"{prefix} Traverser"]
+    rad = by_name[f"{prefix} Radius"]
+    mx = by_name[f"{prefix} Max Targets"]
+    dmg = by_name[f"{prefix} Damage"]
+
+    assert EF.named(rad, "value").text == "f32 12"
+    assert EF.named(mx, "value").text == "int 1"
+    assert EF.named(tc, "value_6").text == "bool False"
+    assert EF.named(tc, "ref_12").text == "(none)"
+    assert trv.name in EF.named(tc, "ref_3").text
+    assert mx.name in EF.named(tc, "value_5").text
+    assert tc.name in EF.named(ta, "ref_2").text
+    assert dmg.name in EF.named(ta, "ref_4").text
+    assert EF.named(dmg, "value_28").text == "f32 1.6"
+    assert EF.named(dmg, "value_35").text == f"int {HA.DAMAGE_TYPE['power']}"
+    moment_acts = EF.named(by_name["Kit Talent 1 Moment 1"], "activates").text
+    for part in (rad, mx, trv, tc, ta):
+        assert part.name in moment_acts
+    assert tc.name in EF.named(by_name["Kit Talent 1 Moment 1"], "on_exit_deactivate").text
 
 
 @needs_corpus
@@ -3950,3 +4151,199 @@ def test_channelled_attack_wires_continuous_attack_and_tick_event(tmp_path):
     ):
         with pytest.raises(HA.AbilityError):
             HA.Ability.parse("power", bad_spec)
+
+
+@needs_corpus
+@needs_install
+def test_zone_clamp_spawns_at_ground_raycast(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_kit as HK
+
+    with pytest.raises(HK.KitError, match="positive forward"):
+        HK.timeline([{"zone": {}, "clamp": True}])
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "steps": [{"zone": {}, "forward": 8, "clamp": True}]}})
+    parts = {part.name: part for part in _solo_main(files).components}
+    zone = "Kit Talent 1 Zone 1"
+    wall, ground = f"{zone} Wall Raycast", f"{zone} Ground Raycast"
+    socket = f"{zone} Ground Socket"
+    # Played 2026-12-14: a spawner fed straight from the raycast spawned at
+    # the hero. It must read a 3d node that holds the ground hit.
+    assert socket in EF.named(parts[zone], "position").text
+    assert ground not in EF.named(parts[zone], "position").text
+    assert ground in EF.named(parts[socket], "obj_4").text
+    assert wall in EF.named(parts[ground], "obj_2").text
+    assert "Zone 1 Range" in EF.named(parts[wall], "obj_3").text
+    assert wall in EF.named(parts["State Power Ability"], "activates").text
+
+
+@needs_corpus
+@needs_install
+def test_pathfinding_and_return_projectiles():
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import projectile_frame as PF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    kw = {"stem": "Hero_T_Steer", "mesh": "test.fbx", "material": "", "lifetime": 2}
+    read = CK._corpus_reader
+    follow = EntityFile(PF.build(read, **kw, follow=True), "Hero_T_Steer")
+    pathfinder = follow.component("Kit Steering Attack Pos Computer")
+    assert pathfinder.cls == "oCEntityCpntAttackPosComputerSettings"
+    assert "Kit Steering Follow Target Pos Selector" in EF.named(pathfinder, "value_3").text
+    assert "Kit Steering Pathfinding Profile" in EF.named(pathfinder, "ref_9").text
+
+    returning = EntityFile(PF.build(read, **kw, return_after=0.5), "Hero_T_Steer")
+    timer = returning.component("Kit Return Timer")
+    steering = returning.component("Kit Steering Recall Steering")
+    assert EF.named(timer, "duration").text == "f32 0.5"
+    assert "Kit Steering Active" in EF.named(timer, "on_end").text
+    assert "Kit Steering Owner Position Listener" in EF.named(steering, "value_7").text
+    with pytest.raises(PF.ProjectileError, match="return_after"):
+        PF.build(read, **kw, return_after=2)
+    with pytest.raises(PF.ProjectileError, match="choose one"):
+        PF.build(read, **kw, follow=True, return_after=0.5)
+
+
+@needs_corpus
+@needs_install
+def test_a_chained_target_attack_wires_first_and_next_target_computers(tmp_path):
+    """Row 19 (#674): ``target_attack`` with ``chain`` wires First Target
+    Computer -> Last Hit Pos/Radius Store -> Next Target Computer (with
+    Sun Wukong's target-centered traverser shape), Counter, Timer, and clean
+    termination gates without leaking donor hero strings."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    files = _solo(tmp_path, abilities={"special": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"target_attack": {
+            "range": 10, "damage": 150, "chain": 3,
+            "chain_range": 7, "chain_delay": 0.2, "chain_damage": 80,
+        }}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Kintaro" not in main_raw
+    assert b"Hero_SunWukong" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1 Target 1"
+    tc = by_name[f"{prefix} Computer"]
+    next_tc = by_name[f"{prefix} Next Computer"]
+    next_trv = by_name[f"{prefix} Next Traverser"]
+    next_ta = by_name[f"{prefix} Next Attack"]
+    next_dmg = by_name[f"{prefix} Next Damage"]
+    chain_rad = by_name[f"{prefix} Chain Range"]
+    chain_lim = by_name[f"{prefix} Chain Limit"]
+    counter = by_name[f"{prefix} Counter"]
+    pos_store = by_name[f"{prefix} Pos Store"]
+    rad_store = by_name[f"{prefix} Radius Store"]
+    chain_tm = by_name[f"{prefix} Chain Timer"]
+    first_gate = by_name[f"{prefix} First Gate"]
+    next_gate = by_name[f"{prefix} Next Gate"]
+    hit_gate = by_name[f"{prefix} Hit Gate"]
+    count_gate = by_name[f"{prefix} Count Gate"]
+
+    assert f"{prefix} Has First" in EF.named(tc, "ref_4").text
+    assert f"{prefix} Has Next" in EF.named(next_tc, "ref_4").text
+    assert next_trv.name in EF.named(next_tc, "ref_3").text
+    assert next_tc.name in EF.named(next_ta, "ref_2").text
+    assert next_dmg.name in EF.named(next_ta, "ref_4").text
+    assert EF.named(chain_rad, "value").text == "f32 7"
+    assert EF.named(chain_lim, "value").text == "int 4"
+    assert EF.named(counter, "value_5").text == "int 4"
+    assert EF.named(counter, "ref_3").text == "(none)"
+    assert EF.named(next_dmg, "value_28").text == "f32 0.8"
+    assert EF.named(next_dmg, "value_35").text == f"int {HA.DAMAGE_TYPE['special']}"
+    assert EF.named(chain_tm, "duration").text == "f32 0.2"
+    assert hit_gate.name in EF.named(chain_tm, "on_end").text
+    assert f"{prefix} First Hit" in EF.named(first_gate, "on_true").text
+    assert f"{prefix} End" in EF.named(first_gate, "on_false").text
+    assert chain_tm.name in EF.named(next_gate, "on_true").text
+    assert f"{prefix} End" in EF.named(next_gate, "on_false").text
+    assert f"{prefix} Chain Hit" in EF.named(hit_gate, "on_true").text
+    assert f"{prefix} End" in EF.named(hit_gate, "on_false").text
+    assert f"{prefix} End" in EF.named(count_gate, "on_true").text
+    assert f"{prefix} Step" in EF.named(count_gate, "on_false").text
+    assert tc.name in EF.named(pos_store, "entries").text
+    assert next_tc.name in EF.named(pos_store, "entries").text
+    assert tc.name in EF.named(rad_store, "entries").text
+    assert next_tc.name in EF.named(rad_store, "entries").text
+    assert f"{prefix} Start" in EF.named(by_name["State Special Ability"], "activates").text
+
+
+def test_hero_movement_step_validation():
+    from rsmm.engine import hero_kit as HK
+
+    for step in ({"teleport": {"target": "cursor"}}, {"teleport": {"distance": True}},
+                 {"teleport": {"distance": 31}}, {"move": {"speed": 0}},
+                 {"move": {"duration": 11}}, {"move": {"other": 1}},
+                 {"move": {"direction": "cursor"}}):
+        with pytest.raises(HK.KitError):
+            HK.timeline([step])
+    assert HK.timeline([{"teleport": {"target": "enemy", "distance": 12}}])
+    assert HK.timeline([{"move": {"speed": 8, "duration": 0.5}}])
+    assert HK.timeline([{"move": {"direction": "aim"}}])
+
+
+@needs_corpus
+@needs_install
+def test_hero_movement_steps_emit_teleport_and_timed_move(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"teleport": {"distance": 6}},
+                  {"wait": 0.1}, {"teleport": {"target": "enemy", "distance": 12}},
+                  {"wait": 0.1}, {"move": {"speed": 8, "duration": 0.5}}]}})
+    raw = next(p for p in files
+               if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    entity = EntityFile(raw, "Hero_Solo")
+    parts = {c.name: c for c in entity.graph().components}
+    first, second, move = ("Kit Talent 1 Teleport 1", "Kit Talent 1 Teleport 2",
+                           "Kit Talent 1 Move 3")
+
+    for name in (first, second):
+        assert parts[name].cls == "oCEntityCpntTeleportSettings"
+        assert f"{name} Ground" in EF.named(parts[name], "obj_2").text
+        assert f"{name} Profile" in EF.named(parts[name], "ref_5").text
+    # Played 2026-12-14: 0.25 / 01 made the blink a dash; shipped teleports use 0 / 00.
+    assert EF.named(parts[first], "value_6").text == "f32 0"
+    assert EF.named(parts[first], "bytes_7").text == "00"
+    # Played 2026-12-14: the earlier enemy search (Snow Queen's passive
+    # condition as a tester) never fired. It now runs on the parts the
+    # chained target_attack proved: computer -> Has First flag -> gate ->
+    # Go, which reads the target through the Pos Store into the raycast.
+    assert EF.named(parts[f"{second} Radius"], "value").text == "f32 12"
+    assert f"{second} Has First" in EF.named(parts[f"{second} Computer"], "ref_4").text
+    assert f"{second} Go" in EF.named(parts[f"{second} Gate"], "on_true").text
+    assert second in EF.named(parts[f"{second} Go"], "activates").text
+    assert f"{second} Pos Store" in EF.named(parts[f"{second} Ground"], "obj_2").text
+    assert f"{second} Computer" in EF.named(parts[f"{second} Pos Store"], "entries").text
+    assert EF.named(parts[f"{move} Speed"], "value").text == "f32 8"
+    assert f"{move} Move" in EF.named(parts[f"{move} State"], "while_active").text
+    assert EF.named(parts[f"{move} Timer"], "duration").text == "f32 0.5"
+    assert f"{move} End" in EF.named(parts[f"{move} Timer"], "on_end").text
+    assert f"{move} State" in EF.named(parts[f"{move} End"], "on_enter_deactivate").text
+    assert f"{move} Look At Aim" not in parts
+
+
+@needs_corpus
+@needs_install
+def test_hero_move_toward_aim_turns_with_dash_look_at(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"move": {"speed": 8, "duration": 0.5, "direction": "aim"}}]}})
+    raw = next(p for p in files
+               if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    parts = {c.name: c for c in EntityFile(raw, "Hero_Solo").graph().components}
+    move = "Kit Talent 1 Move 1"
+    look = parts[f"{move} Look At Aim"]
+
+    assert look.cls == "oCEntityCpntLookAtSettings"
+    assert "Hero Controller" in EF.named(look, "value_5").text
+    active = EF.named(parts[f"{move} State"], "while_active").text
+    assert look.name in active and f"{move} Move" in active
