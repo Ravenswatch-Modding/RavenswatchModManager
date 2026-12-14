@@ -4347,3 +4347,26 @@ def test_hero_move_toward_aim_turns_with_dash_look_at(tmp_path):
     assert "Hero Controller" in EF.named(look, "value_5").text
     active = EF.named(parts[f"{move} State"], "while_active").text
     assert look.name in active and f"{move} Move" in active
+
+
+@needs_corpus
+@needs_install
+def test_frame_pets_link_hero_common_init_event(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    files = _solo(
+        tmp_path,
+        abilities={"trait": {"clip": _SOLO_CLIP, "duration": 0.5}},
+        pets={
+            "entity": "Enemies/Wolves/Standard_Wolf_Dire",
+            "count": 2,
+            "button": "trait",
+        },
+    )
+    raw = next(p for p in files
+               if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    parts = {c.name: c for c in EntityFile(raw, "Hero_Solo").graph().components}
+    init_ev = parts["Child Event Initialize Hero Common"]
+    assert init_ev.override is not None
+    assert "Kit Pet In Run Tester" in EF.named(init_ev, "activates").text
