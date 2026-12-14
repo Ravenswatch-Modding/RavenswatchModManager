@@ -1669,6 +1669,14 @@ power = { replace = true, steps = [
   buttons, replace `distance` with `min_distance`, `max_distance`, and optional
   `hold_time` (s, `0.1..10`, default `1.0`): a short tap lobs at `min_distance`,
   holding lerps out to `max_distance`, and releasing fires.
+- **`target_attack`**: a single-target attack that picks the nearest valid
+  enemy within `range` metres (`0.5..30`, default `10`) and deals `damage` %
+  (`0..5000`, default `100`) directly to that target without area spillover,
+  credited to the button's ability. Add `chain` (`1..20` jumps) to bounce from
+  target to target, with optional `chain_range` m (`0.5..30`, default `range`),
+  `chain_delay` s (`0..5`, default `0.15`), and `chain_damage` % (`0..5000`,
+  default `damage`); the chain ends cleanly once `chain` jumps finish or no
+  valid next target is in range.
 - **`forward`** (on `fire`, `hit`, and `zone`): how many metres ahead of the hero
   the shot starts or the area/zone lands (`{ hit = { radius = 3 }, forward = 2.5 }`:
   where the axe comes down). Negative is behind.

@@ -963,6 +963,45 @@ def test_lob_step_validation_and_range_rejection():
             HK.timeline(bad)
 
 
+def test_target_attack_step_validation_and_range_rejection():
+    from rsmm.engine import hero_kit as HK
+    assert HK.timeline([{"target_attack": {}}]) == [(0.0, {"target_attack": {}})]
+    assert HK.timeline([{"target_attack": {"range": 12, "damage": 150}}]) == [
+        (0.0, {"target_attack": {"range": 12, "damage": 150}})]
+    assert HK.timeline([{"target_attack": {
+        "range": 12, "damage": 150, "chain": 3,
+        "chain_range": 8, "chain_delay": 0.2, "chain_damage": 80,
+    }}]) == [(0.0, {"target_attack": {
+        "range": 12, "damage": 150, "chain": 3,
+        "chain_range": 8, "chain_delay": 0.2, "chain_damage": 80,
+    }})]
+    for bad in (
+        [{"target_attack": "bolt"}],
+        [{"target_attack": {"radius": 5}}],
+        [{"target_attack": {"range": 10}, "forward": 2}],
+        [{"target_attack": {"range": True}}],
+        [{"target_attack": {"damage": False}}],
+        [{"target_attack": {"range": 0.4}}],
+        [{"target_attack": {"range": 30.1}}],
+        [{"target_attack": {"damage": -1}}],
+        [{"target_attack": {"damage": 5001}}],
+        [{"target_attack": {"chain": True}}],
+        [{"target_attack": {"chain": 1.5}}],
+        [{"target_attack": {"chain": -1}}],
+        [{"target_attack": {"chain": 21}}],
+        [{"target_attack": {"chain_range": 8}}],
+        [{"target_attack": {"chain": 0, "chain_delay": 0.2}}],
+        [{"target_attack": {"chain": 2, "chain_range": 0.4}}],
+        [{"target_attack": {"chain": 2, "chain_range": 31}}],
+        [{"target_attack": {"chain": 2, "chain_delay": -0.1}}],
+        [{"target_attack": {"chain": 2, "chain_delay": 5.1}}],
+        [{"target_attack": {"chain": 2, "chain_damage": -1}}],
+        [{"target_attack": {"chain": 2, "chain_damage": 5001}}],
+    ):
+        with pytest.raises(HK.KitError):
+            HK.timeline(bad)
+
+
 @needs_corpus
 @needs_install
 def test_hero_talents_are_rebuilt_from_generated_parts(tmp_path):
@@ -3751,3 +3790,109 @@ def test_a_hold_lob_step_wires_timer_lerp_and_fires_on_release(tmp_path):
     on_exit = EF.named(by_name["State Special Ability"], "on_exit_activate").text
     for part in (dist_op, tp, bc, sp):
         assert part.name in on_exit
+
+
+@needs_corpus
+@needs_install
+def test_a_target_attack_step_emits_single_target_computer_and_attack(tmp_path):
+    """Row 18 (#674): ``target_attack`` clones Kintaro's target computer,
+    traverser, and target attack with ``Max Targets = 1`` and Hero_Common's
+    clean damage record, without leaking donor hero strings."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"wait": 0.15}, {"target_attack": {"range": 12, "damage": 160}}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Kintaro" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1 Target 1"
+    ta = by_name[f"{prefix} Attack"]
+    tc = by_name[f"{prefix} Computer"]
+    trv = by_name[f"{prefix} Traverser"]
+    rad = by_name[f"{prefix} Radius"]
+    mx = by_name[f"{prefix} Max Targets"]
+    dmg = by_name[f"{prefix} Damage"]
+
+    assert EF.named(rad, "value").text == "f32 12"
+    assert EF.named(mx, "value").text == "int 1"
+    assert EF.named(tc, "value_6").text == "bool False"
+    assert EF.named(tc, "ref_12").text == "(none)"
+    assert trv.name in EF.named(tc, "ref_3").text
+    assert mx.name in EF.named(tc, "value_5").text
+    assert tc.name in EF.named(ta, "ref_2").text
+    assert dmg.name in EF.named(ta, "ref_4").text
+    assert EF.named(dmg, "value_28").text == "f32 1.6"
+    assert EF.named(dmg, "value_35").text == f"int {HA.DAMAGE_TYPE['power']}"
+    moment_acts = EF.named(by_name["Kit Talent 1 Moment 1"], "activates").text
+    for part in (rad, mx, trv, tc, ta):
+        assert part.name in moment_acts
+    assert tc.name in EF.named(by_name["Kit Talent 1 Moment 1"], "on_exit_deactivate").text
+
+
+@needs_corpus
+@needs_install
+def test_a_chained_target_attack_wires_first_and_next_target_computers(tmp_path):
+    """Row 19 (#674): ``target_attack`` with ``chain`` wires First Target
+    Computer -> Last Hit Pos/Radius Store -> Next Target Computer (with
+    Sun Wukong's target-centered traverser shape), Counter, Timer, and clean
+    termination gates without leaking donor hero strings."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    files = _solo(tmp_path, abilities={"special": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"target_attack": {
+            "range": 10, "damage": 150, "chain": 3,
+            "chain_range": 7, "chain_delay": 0.2, "chain_damage": 80,
+        }}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Kintaro" not in main_raw
+    assert b"Hero_SunWukong" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1 Target 1"
+    tc = by_name[f"{prefix} Computer"]
+    next_tc = by_name[f"{prefix} Next Computer"]
+    next_trv = by_name[f"{prefix} Next Traverser"]
+    next_ta = by_name[f"{prefix} Next Attack"]
+    next_dmg = by_name[f"{prefix} Next Damage"]
+    chain_rad = by_name[f"{prefix} Chain Range"]
+    chain_lim = by_name[f"{prefix} Chain Limit"]
+    counter = by_name[f"{prefix} Counter"]
+    pos_store = by_name[f"{prefix} Pos Store"]
+    rad_store = by_name[f"{prefix} Radius Store"]
+    chain_tm = by_name[f"{prefix} Chain Timer"]
+    first_gate = by_name[f"{prefix} First Gate"]
+    next_gate = by_name[f"{prefix} Next Gate"]
+    hit_gate = by_name[f"{prefix} Hit Gate"]
+    count_gate = by_name[f"{prefix} Count Gate"]
+
+    assert f"{prefix} Has First" in EF.named(tc, "ref_4").text
+    assert f"{prefix} Has Next" in EF.named(next_tc, "ref_4").text
+    assert next_trv.name in EF.named(next_tc, "ref_3").text
+    assert next_tc.name in EF.named(next_ta, "ref_2").text
+    assert next_dmg.name in EF.named(next_ta, "ref_4").text
+    assert EF.named(chain_rad, "value").text == "f32 7"
+    assert EF.named(chain_lim, "value").text == "int 4"
+    assert EF.named(counter, "value_5").text == "int 4"
+    assert EF.named(counter, "ref_3").text == "(none)"
+    assert EF.named(next_dmg, "value_28").text == "f32 0.8"
+    assert EF.named(next_dmg, "value_35").text == f"int {HA.DAMAGE_TYPE['special']}"
+    assert EF.named(chain_tm, "duration").text == "f32 0.2"
+    assert hit_gate.name in EF.named(chain_tm, "on_end").text
+    assert f"{prefix} First Hit" in EF.named(first_gate, "on_true").text
+    assert f"{prefix} End" in EF.named(first_gate, "on_false").text
+    assert chain_tm.name in EF.named(next_gate, "on_true").text
+    assert f"{prefix} End" in EF.named(next_gate, "on_false").text
+    assert f"{prefix} Chain Hit" in EF.named(hit_gate, "on_true").text
+    assert f"{prefix} End" in EF.named(hit_gate, "on_false").text
+    assert f"{prefix} End" in EF.named(count_gate, "on_true").text
+    assert f"{prefix} Step" in EF.named(count_gate, "on_false").text
+    assert tc.name in EF.named(pos_store, "entries").text
+    assert next_tc.name in EF.named(pos_store, "entries").text
+    assert tc.name in EF.named(rad_store, "entries").text
+    assert next_tc.name in EF.named(rad_store, "entries").text
+    assert f"{prefix} Start" in EF.named(by_name["State Special Ability"], "activates").text
