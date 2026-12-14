@@ -3828,6 +3828,45 @@ def test_a_hold_lob_step_wires_timer_lerp_and_fires_on_release(tmp_path):
 
 @needs_corpus
 @needs_install
+def test_path_hit_width_on_frame_projectile_and_fire_step(tmp_path):
+    """Row 25 (#674): ``width`` on ``frame.projectiles.<Id>`` fills
+    ``Projectile Attack Width`` (feeding ``GpnProjectileAttack.width``) and
+    ``width`` on a ``fire`` step emits a spawner value targeting it."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_kit as HK
+    (tmp_path / "art").mkdir(parents=True)
+    (tmp_path / "art" / "bean.glb").write_bytes(_tiny_glb())
+    files = _solo(tmp_path, projectiles={
+        "Wave": {"model": "art/bean.glb", "pierce": True, "width": 3.5},
+    }, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [
+            {"fire": "own:Wave", "width": 4.2},
+        ],
+    }})
+    wave = next(
+        p for p in files
+        if p.name == "Hero_Solo_Wave_Power.entity.ot.EntitySettingsResource.gen"
+    )
+    comps = {c.name: c for c in EG.parse(wave.read_bytes(), "Hero_Solo_Wave_Power").components}
+    assert EF.named(comps["Projectile Attack Width"], "value").text == "f32 3.5"
+    main = _solo_main(files)
+    svs = [c for c in main.components
+           if c.cls == "oCEntityCpntSpawnerValueSettings"
+           and any("Projectile Attack Width" in r.path for r in c.refs)]
+    assert len(svs) == 1
+    assert EF.named(svs[0], "value").text == "f32 4.2"
+    assert HK.PROJ_MODEL in svs[0].literals
+
+    with pytest.raises(ContentError, match="width"):
+        _solo(tmp_path / "bad", projectiles={
+            "Wave": {"model": "art/bean.glb", "width": 25.0},
+        })
+
+
+@needs_corpus
+@needs_install
 def test_enemy_spread_uses_targets_and_fallback_positions(tmp_path):
     from rsmm.engine import entity_fields as EF
     from rsmm.engine import hero_kit as HK
@@ -3847,6 +3886,83 @@ def test_enemy_spread_uses_targets_and_fallback_positions(tmp_path):
     assert EF.named(parts[f"{prefix} Radius Value"], "value").text == "f32 6"
     assert f"{prefix} Event Spawn Starfall" in EF.named(
         parts[f"{prefix} No Target Spread Pos"], "ref_17").text
+
+
+@needs_corpus
+@needs_install
+def test_fire_select_switches_spawned_entity_by_condition(tmp_path):
+    """Row 31 (#674): ``select`` on a ``fire`` step builds an ordered
+    ``oCEntitySelectorToSpawnEntityCpntSettings`` linked to ``spawner.selector``,
+    checking declared conditions first and falling back to ``fire``."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    (tmp_path / "art").mkdir(parents=True)
+    (tmp_path / "art" / "bean.glb").write_bytes(_tiny_glb())
+    files = _solo(
+        tmp_path,
+        projectiles={
+            "BaseBolt": {"model": "art/bean.glb", "pierce": False},
+            "EmpoweredBolt": {"model": "art/bean.glb", "pierce": True, "width": 3.0},
+        },
+        talents=[{
+            "name": "Power Empower",
+            "title": "Empower",
+            "description": "Upgrades power shot.",
+            "starter": True,
+        }],
+        abilities={"power": {
+            "clip": _SOLO_CLIP,
+            "duration": 0.9,
+            "steps": [{
+                "fire": "own:BaseBolt",
+                "select": [{"when": "Skill Power Empower", "entity": "own:EmpoweredBolt"}],
+            }],
+        }},
+    )
+    main_raw = next(
+        p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen"
+    ).read_bytes()
+    assert b"Hero_Kintaro" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    sel = by_name["Kit Talent 1 Select 1"]
+    assert sel.cls == "oCEntitySelectorToSpawnEntityCpntSettings"
+    assert EF.named(sel, "random?").text == "False"
+    entries_fld = EF.named(sel, "entries")
+    ids = [int(tok.lstrip("#")) for tok in entries_fld.text.split()]
+    assert len(ids) == 2
+
+    from rsmm.engine.entity_graph_edit import EntityFile
+    ef = EntityFile(main_raw, "Hero_Solo")
+    e0 = EG.Component(0, "oCEntitySelectorToSpawnEntrySettings", "", "", b"", None,
+                      body=bytes(ef.objects[ids[0]][4:]),
+                      classes=[x.name for x in ef.cf.classes])
+    e1 = EG.Component(0, "oCEntitySelectorToSpawnEntrySettings", "", "", b"", None,
+                      body=bytes(ef.objects[ids[1]][4:]),
+                      classes=[x.name for x in ef.cf.classes])
+    t0 = [(t.kind, t.text) for t in EG.tokens(e0)]
+    t1 = [(t.kind, t.text) for t in EG.tokens(e1)]
+    assert any(k == "ref" and "Skill Power Empower" in v for k, v in t0)
+    assert any(k == "string" and "Hero_Solo_EmpoweredBolt_Power.entity.ot" in v for k, v in t0)
+    assert not any(k == "ref" for k, _ in t1)
+    assert any(k == "value" and v == "bool True" for k, v in t1)
+    assert any(k == "string" and "Hero_Solo_BaseBolt_Power.entity.ot" in v for k, v in t1)
+
+    sp = next(c for c in main.components if c.cls == "oCEntityCpntEntitySpawnerSettings"
+              and c.name == "Kit Talent 1 Shot 1")
+    assert sel.name in EF.named(sp, "selector").text
+
+    # Validation rejections: unknown condition, bad entry shape, unknown own: id
+    with pytest.raises(ContentError, match="select"):
+        _solo(tmp_path / "bad_shape", projectiles={"BaseBolt": {"model": "art/bean.glb"}},
+              abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9,
+                                   "steps": [{"fire": "own:BaseBolt", "select": []}]}})
+    with pytest.raises(ContentError, match="select when"):
+        _solo(tmp_path / "bad_when", projectiles={"BaseBolt": {"model": "art/bean.glb"}},
+              abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9,
+                                   "steps": [{"fire": "own:BaseBolt",
+                                              "select": [{"when": "No Such State",
+                                                          "entity": "own:BaseBolt"}]}]}})
 
 
 @needs_corpus
@@ -3952,6 +4068,89 @@ def test_a_target_attack_step_emits_single_target_computer_and_attack(tmp_path):
     for part in (rad, mx, trv, tc, ta):
         assert part.name in moment_acts
     assert tc.name in EF.named(by_name["Kit Talent 1 Moment 1"], "on_exit_deactivate").text
+
+
+@needs_corpus
+@needs_install
+def test_channelled_attack_wires_continuous_attack_and_tick_event(tmp_path):
+    """Row 32 (#674): ``channel`` on a button clones Piper's
+    ``oCDtEntityCpntContinuousAttackSettings`` + delay/release operations,
+    points the controller at it, loops the clip without an end timer, and fires
+    ``steps``/``hits`` on ``Event <Slot> Ability Shoot``."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    (tmp_path / "art").mkdir(parents=True)
+    (tmp_path / "art" / "bean.glb").write_bytes(_tiny_glb())
+    files = _solo(
+        tmp_path,
+        projectiles={"Note": {"model": "art/bean.glb", "pierce": False}},
+        abilities={
+            "attack": {
+                "clip": _SOLO_CLIP,
+                "moving": True,
+                "channel": {"interval": 0.15, "release": 0.25},
+                "steps": [{"fire": "own:Note", "speed": 18, "damage": 60}],
+            },
+            "power": {
+                "clip": _SOLO_CLIP,
+                "cooldown": 4,
+                "channel": 0.3,
+                "hits": [{"at": 0.0, "radius": 3.5, "damage": 40}],
+            },
+        },
+    )
+    main_raw = next(
+        p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen"
+    ).read_bytes()
+    assert b"Hero_Piper" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+
+    # Attack channel: explicit interval + release
+    ca = by_name["Attack Ability Continuous Attack"]
+    assert ca.cls == "oCDtEntityCpntContinuousAttackSettings"
+    assert "Basic Attack Controller" in EF.named(ca, "controller").text
+    assert "Attack Ability Delay Operation" in EF.named(ca, "delay").text
+    assert "Attack Ability Release Duration Operation" in EF.named(ca, "release_duration").text
+    assert "State Attack Ability" in EF.named(ca, "state").text
+    assert "Event Attack Ability Shoot" in EF.named(ca, "on_tick").text
+    assert EF.named(by_name["Attack Ability Delay"], "value").text == "f32 0.15"
+    assert EF.named(by_name["Attack Ability Release Duration Operation"], "b").text == "f32 0.25"
+    assert "Attack Ability Continuous Attack" in EF.named(
+        by_name["Basic Attack Controller"], "state"
+    ).text
+    assert by_name["Event Attack Ability Shoot"].is_event
+    assert "Kit Talent 1 Shot 1" in EF.named(
+        by_name["Event Attack Ability Shoot"], "activates"
+    ).text
+    assert "Attack Ability End Timer" not in by_name
+    assert "(none)" in EF.named(by_name["Attack Ability Clip"], "ref_11").text
+
+    # Power channel: default release (Delay Operation + 0.05) and hits on Shoot event
+    pca = by_name["Power Ability Continuous Attack"]
+    assert "State Power Ability" in EF.named(pca, "state").text
+    assert "Event Power Ability Shoot" in EF.named(pca, "on_tick").text
+    assert EF.named(by_name["Power Ability Delay"], "value").text == "f32 0.3"
+    assert "Power Ability Delay Operation" in EF.named(
+        by_name["Power Ability Release Duration Operation"], "a"
+    ).text
+    assert EF.named(by_name["Power Ability Release Duration Operation"], "b").text == "f32 0.05"
+    assert "Power Ability Hit 1 Timer" in EF.named(
+        by_name["Event Power Ability Shoot"], "activates"
+    ).text
+    assert "Power Ability Continuous Attack" in EF.named(
+        by_name["Primary Ability Controller"], "state"
+    ).text
+
+    # Validation rejections
+    for bad_spec in (
+        {"clip": _SOLO_CLIP, "channel": 0.01},
+        {"clip": _SOLO_CLIP, "channel": {"interval": 0.2, "unknown": 1}},
+        {"clip": _SOLO_CLIP, "channel": True, "hold": True},
+        {"clip": _SOLO_CLIP, "channel": True, "strike": {"clip": _SOLO_CLIP}},
+    ):
+        with pytest.raises(HA.AbilityError):
+            HA.Ability.parse("power", bad_spec)
 
 
 @needs_corpus

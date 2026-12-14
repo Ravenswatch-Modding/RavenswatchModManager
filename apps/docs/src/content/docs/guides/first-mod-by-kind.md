@@ -1459,6 +1459,8 @@ give one value per index. A range can expand to at most 10,000 edits.
   | Counter | `start`, `on_full`, `max`, `events` |
   | Animation | `player`, `root_motion`, `speed` |
   | Damage-over-time owner | `ignite`, `bleed`, `poison`, `ignite_explosion`, `lightning_explode`, `lightning_bolt`, `rose_seed`, `rose_seed_2?`, `chilled` |
+  | Projectile attack | `hit_delay`, `width`, `damage`, `on_hit`, `on_gpn_collision`, `on_physic_collision`, `collision_damage` |
+  | Continuous attack | `controller`, `delay`, `release_duration`, `state`, `on_tick` |
 
   - `clone = "<group>"` + `as = "<new group>"` copies a group under new part
     names (`suffix`, default `" " + as`). Use a clone map to name individual
@@ -1639,9 +1641,12 @@ power = { replace = true, steps = [
 
 - **`fire`**: any shipped projectile or attack, an enemy's included. `angles`
   fan it (degrees, 0 = facing), `offsets` set shots side by side (metres),
-  `speed`, and `auto_aim = true` steers the initial shot toward the nearest
+  `speed`, `auto_aim = true` steers the initial shot toward the nearest
   enemy within 10 m (firing straight ahead when none is in range; cannot be
-  combined with `angles`). Projectiles also take `damage` (%), `lifetime` (s), `size`,
+  combined with `angles`), and `select = [{ when = "<state>", entity = "<entity>" }, ...]`
+  picks the first matching conditional entity to spawn via `oCEntitySelectorToSpawnEntityCpnt`,
+  falling back to `fire` when none holds (`when` can name any state, tester, or bool value on the hero). Projectiles also take `damage` (%), `lifetime` (s), `size`,
+  `width` (path-hit sweep width in metres, `0.1..20`, via `GpnProjectileAttack`),
   `knockback` (-50..50; below 0 pulls enemies in), `stagger`, `explode`
   (radius), status effects `burn`, `poison`, `root` (seconds) and `curse`, `vulnerable` (`true`), set per shot on the
   generic projectile model (`vulnerable` sets `Projectile_Model`'s `Hero Is
@@ -1944,6 +1949,13 @@ travel_until = 0.35     # seconds; default 55% of the clip
   it only for the first that many seconds.
 - `loop = true` loops `clip` for the button's whole `duration` instead of
   playing it once (not on a combo).
+- `channel` makes a button a continuous channelled attack
+  (`oCDtEntityCpntContinuousAttack`, as Piper's basic attack): `channel = true`
+  (default `0.2` s tick), `channel = 0.15` (tick interval in seconds, `0.05..10`),
+  or `channel = { interval = 0.15, release = 0.25 }`. The clip loops while held,
+  `steps` and `hits` fire every `interval` seconds on `Event <Slot> Ability Shoot`,
+  and releasing ends the state cleanly after `release` (default `interval + 0.05` s).
+  Cannot be combined with `combo`, `passive`, `strike`, or `hold`.
 - A `duration` longer than the clip keeps the button running after the clip
   ends, so later `hits` still apply their `status`. Without `duration` the
   button ends with its clip.
@@ -1989,7 +2001,8 @@ Projectiles of the hero's own, `[content.frame.projectiles.<id>]`, are fired
 with `fire = "own:<id>"`: each is the engine's generic hero projectile (flight,
 hit, despawn) wearing your `model` (a static glb, +Y = flight) and `albedo` /
 `mra` / `normal`, with its own `scale`, `lifetime`, `pierce` (`false` stops at
-the first enemy hit; default `true`, passes through enemies), `size`, `pitch`,
+the first enemy hit; default `true`, passes through enemies), `size`, `width`
+(path-hit sweep width in metres, `0.1..20`), `pitch`,
 `trail` and `impact` effects (any shipped `.vfx.ot`), `splash = <m>` for
 area damage of that radius wherever it hits (the projectile base's own splash,
 as Piper's Big Shots), and `homing` (`homing = true` or

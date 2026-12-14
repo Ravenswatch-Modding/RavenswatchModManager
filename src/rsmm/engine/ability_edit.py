@@ -217,7 +217,8 @@ _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "round", "
         "replace_subobject", "switch_off", "override", "retarget", "retarget_targets", "event",
         "state", "listen", "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip",
         "sound_volume", "inline_width",
-        "add_selector", "unlink_reads", "add_physics", "set_physics", "remove_physics",
+        "add_selector", "set_spawn_entry", "add_spawn_entry", "unlink_reads", "add_physics",
+        "set_physics", "remove_physics",
         "add_effect", "set_effect", "lend",
         "swap_ref", "scale_by_talent", "talent_number", "talent_text", "owner_read",
         "scale_with_level",
@@ -232,7 +233,7 @@ _KEYS = {*_OPS, "value", "to", "entity", "as", "as_new", "suffix", "from", "rena
          "values", "tag", "flag", "factor", "base", "status", "switch", "duration", "amount",
          "status_damage",
          "accessor", "text", "inputs", "count", "radius", "hit", "parent", "preset",
-         "start", "int", "bank"}
+         "start", "int", "bank", "index", "prepend"}
 
 #: `targets`: Kintaro's quest lightning carries the whole pick-targets set,
 #: linked among itself (computer -> traverser -> radius, computer -> max
@@ -784,6 +785,19 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                         "add_selector needs to = <part> and condition = <state or value>")
                 ef.prepend_selector_entry(
                     str(step["add_selector"]), str(step["to"]), str(step["condition"]))
+            elif op == "set_spawn_entry":
+                if "value" not in step:
+                    raise AbilityEditError("set_spawn_entry needs value = <entity path>")
+                ef.set_spawn_entry(
+                    str(step[op]), int(step.get("index", 0)), str(step["value"]),
+                    condition=str(step["condition"]) if step.get("condition") else None)
+            elif op == "add_spawn_entry":
+                if "value" not in step:
+                    raise AbilityEditError("add_spawn_entry needs value = <entity path>")
+                ef.add_spawn_entry(
+                    str(step[op]), str(step["value"]),
+                    condition=str(step["condition"]) if step.get("condition") else None,
+                    prepend=bool(step.get("prepend", False)))
             elif op == "unlink_reads":
                 from . import hero_ability as HA
                 HA._unlink_value_reads(ef, str(step["unlink_reads"]))
