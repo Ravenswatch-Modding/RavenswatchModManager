@@ -2390,13 +2390,18 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                            {"fit": "none", "scale": float(spec.get("scale", 1.0))})
             maps = {k: spec[k] for k in ("albedo", "mra", "normal") if spec.get(k)}
             p_mat = p_material(AB.TEMPLATE_MAT, maps, tag, what) if maps else ""
+            try:
+                homing = PF.parse_homing(spec.get("homing"), f"projectiles.{pid}.homing")
+            except PF.ProjectileError as e:
+                raise ContentError(f"hero {hid}: {e}") from e
             proj_args[str(pid)] = {
                 "mesh": p_geo, "material": p_mat, "lifetime": float(spec.get("lifetime", 1.0)),
                 "trail": str(spec.get("trail") or ""), "impact": str(spec.get("impact") or ""),
                 "pierce": bool(spec.get("pierce", True)),
                 "size": float(spec.get("size", PF.SIZE)),
                 "splash": float(spec.get("splash", 0.0)),
-                "pitch": math.radians(float(spec["pitch"])) if "pitch" in spec else PF.PITCH}
+                "pitch": math.radians(float(spec["pitch"])) if "pitch" in spec else PF.PITCH,
+                "homing": homing}
             if gain:
                 # Each landing tells the hero (a named event of this
                 # projectile's own); the hero's listener state pays the gain.

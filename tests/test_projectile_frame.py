@@ -107,3 +107,20 @@ def test_splash_switches_on_the_base_splash():
                                                          "Splash Radius": "f32 2.5"}
     with pytest.raises(PF.ProjectileError):
         PF.build(_read, splash=-1, **kw)
+
+
+def test_parse_homing_validates_and_rejects_out_of_range():
+    assert PF.parse_homing(None) is None
+    assert PF.parse_homing(False) is None
+    assert PF.parse_homing(True) == PF.HOMING_DEFAULTS
+    assert PF.parse_homing({"range": 20, "turn": 540}) == {
+        "range": 20.0, "turn": 540.0, "speed": PF.HOMING_DEFAULTS["speed"]}
+    for bad in (
+        "fast", 10, ["range"], {"unknown": 1},
+        {"range": True}, {"turn": False}, {"speed": "10"},
+        {"range": 0.5}, {"range": 51},
+        {"turn": 9}, {"turn": 1441},
+        {"speed": 0.5}, {"speed": 101},
+    ):
+        with pytest.raises(PF.ProjectileError):
+            PF.parse_homing(bad)

@@ -1639,7 +1639,9 @@ power = { replace = true, steps = [
 
 - **`fire`**: any shipped projectile or attack, an enemy's included. `angles`
   fan it (degrees, 0 = facing), `offsets` set shots side by side (metres),
-  `speed`. Projectiles also take `damage` (%), `lifetime` (s), `size`,
+  `speed`, and `auto_aim = true` steers the initial shot toward the nearest
+  enemy within 10 m (firing straight ahead when none is in range; cannot be
+  combined with `angles`). Projectiles also take `damage` (%), `lifetime` (s), `size`,
   `knockback` (-50..50; below 0 pulls enemies in), `stagger`, `explode`
   (radius), status effects `burn`, `poison`, `root` (seconds) and `curse`, `vulnerable` (`true`), set per shot on the
   generic projectile model (`vulnerable` sets `Projectile_Model`'s `Hero Is
@@ -1946,9 +1948,12 @@ with `fire = "own:<id>"`: each is the engine's generic hero projectile (flight,
 hit, despawn) wearing your `model` (a static glb, +Y = flight) and `albedo` /
 `mra` / `normal`, with its own `scale`, `lifetime`, `pierce` (`false` stops at
 the first enemy hit; default `true`, passes through enemies), `size`, `pitch`,
-`trail` and `impact` effects (any shipped `.vfx.ot`), and `splash = <m>` for
+`trail` and `impact` effects (any shipped `.vfx.ot`), `splash = <m>` for
 area damage of that radius wherever it hits (the projectile base's own splash,
-as Piper's Big Shots). `gain = { <resource> = <amount> }` fills one of the
+as Piper's Big Shots), and `homing` (`homing = true` or
+`homing = { range = 15, turn = 360, speed = 15 }`) to steer in flight toward
+nearby enemies (`range` 1–50 m, `turn` 10–1440 deg/s, `speed` 1–100 m/s; pair
+with `pierce = false` to stop on the first hit). `gain = { <resource> = <amount> }` fills one of the
 hero's `frame.resources` each time the projectile lands on an enemy: the
 projectile sends its hero a named event, `RSMM_<HERO>_<ID>_HIT`, and the hero
 pays the gain when it hears it (played 2026-12-12: one gain per enemy hit).
