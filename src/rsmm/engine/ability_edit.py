@@ -215,8 +215,8 @@ MAX_NUMBERED_EDITS = 10_000
 
 _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "round", "add_subobject",
         "replace_subobject", "switch_off", "override", "retarget", "retarget_targets", "event",
-        "listen", "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip",
-        "sound_volume",
+        "state", "listen", "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip",
+        "sound_volume", "inline_width",
         "add_selector", "unlink_reads", "add_physics", "set_physics", "remove_physics",
         "add_effect", "set_effect", "lend",
         "swap_ref", "scale_by_talent", "talent_number", "talent_text", "owner_read",
@@ -704,6 +704,10 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                 from . import talent_writer as TW
                 TW.TalentWriter(ef, f"{seed}:{n}", "Kit").state(str(step["event"]),
                                                                  flags=TW.EVENT)
+            elif op == "state":
+                from . import talent_writer as TW
+                TW.TalentWriter(ef, f"{seed}:{n}", "Kit").state(str(step["state"]),
+                                                                 flags=TW.PERSISTENT)
             elif op == "listen":
                 # A listener for named event `listen` that switches state `to`
                 # on, in a file that has that state.
@@ -741,6 +745,10 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                 if c.cls != "oCEntityCpntFModEventSettings":
                     raise AbilityEditError(f"{c.name!r} is a {c.cls}, not a sound (FMod event)")
                 ef.set_value(c.name, "volume", float(step["value"]))
+            elif op == "inline_width":
+                if "value" not in step:
+                    raise AbilityEditError("inline_width needs value = <metres>")
+                ef.set_inline_width(str(step["inline_width"]), float(step["value"]))
             elif op == "add_selector":
                 if not step.get("to") or not step.get("condition"):
                     raise AbilityEditError(

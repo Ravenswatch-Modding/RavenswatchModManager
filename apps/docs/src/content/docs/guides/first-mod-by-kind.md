@@ -1669,7 +1669,15 @@ power = { replace = true, steps = [
   buttons, replace `distance` with `min_distance`, `max_distance`, and optional
   `hold_time` (s, `0.1..10`, default `1.0`): a short tap lobs at `min_distance`,
   holding lerps out to `max_distance`, and releasing fires.
-- **`forward`** (on `fire`, `hit`, and `zone`): how many metres ahead of the hero
+- **`beam`**: a continuous raycasted beam forward along aim (`range` m, `1..50`,
+  default `15`; `width` m, `0.2..10`, default `1.5`; `damage` %, `0..5000`,
+  default `25`; `duration` s, `0.05..30`, default `1.0`; `tick` s, `0.05..5`,
+  default `0.2`). A wall raycast terminates both the visual beam and its line
+  damage at obstacles/walls, and a ground raycast + end-position operation pins
+  the beam end to the ground height. Supports `forward` offset (`-30..30` m).
+- **`clamp`** on a zone with a positive `forward` distance places it on
+  the ground at the first wall or at the requested distance, whichever is closer.
+- **`forward`** (on `fire`, `hit`, `zone`, and `beam`): how many metres ahead of the hero
   the shot starts or the area/zone lands (`{ hit = { radius = 3 }, forward = 2.5 }`:
   where the axe comes down). Negative is behind.
 - **`heal`**: health, in the units of the hero's own heals.
@@ -1749,7 +1757,7 @@ travel_until = 0.35     # seconds; default 55% of the clip
 
 - `damage` in `hits` is a percentage of a normal hit (`100` deals 10 at base
   attack). `arc` is the total cone angle in degrees centered ahead of the hero
-  (`0` = full circle); `forward` is only on `steps` (`hit`, `zone`, and `fire`),
+  (`0` = full circle); `forward` is only on `steps` (`hit`, `zone`, `fire`, and `beam`),
   not `hits`.
 - `stun` (seconds), `knockback` and `stagger` are fields of the hit's damage
   record; `knockback` is -200..200, and below 0 it pulls enemies in. Four more
