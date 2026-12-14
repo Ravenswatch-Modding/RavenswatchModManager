@@ -388,7 +388,7 @@ STEP_KEYS = {"fire": {"fire", "angles", "offsets", "speed", "ricochet", "ricoche
                       "forward", "auto_aim", *PROJ_VALUES, *PROJ_STATUS},
              "wait": {"wait"}, "repeat": {"repeat", "every", "steps"},
              "anim": {"anim"}, "hit": {"hit", "forward"}, "zone": {"zone", "forward"},
-             "lob": {"lob"}, "heal": {"heal"},
+             "lob": {"lob"}, "target_attack": {"target_attack"}, "heal": {"heal"},
              "summon": {"summon", "lifetime", "burst", "burst_on_hit", "appear", "attack",
                         "attack_area", "attack_speed", "attack_debuffs", "attack_cooldown",
                         "attack_reach", "attack_range", "attack_targets", "look"}}
@@ -424,6 +424,20 @@ _LOB_PITCH = -math.pi / 4  # 45 deg upward launch arc
 HOLD_LERP_FROM = "Heroes/Hero_Red/Hero_Red"
 HOLD_LERP_PART = "Skill Scondary Can Hold Dist Operation"
 HOLD_INDICATOR_PART = "Secondary Ability Can Hold Indicator Decal"
+#: Single-target attack (Row 18 #674): Kintaro's quest-lightning target
+#: computer, traverser, and target attack paired with Hero_Common's clean
+#: damage record.
+TARGET_ATTACK_FROM = "Heroes/Hero_Kintaro/Hero_Kintaro"
+TARGET_ATTACK_DONOR = "Skill Attack Quest Lightning "
+TARGET_ATTACK_PARTS = ("Target Attack", "Target Computer", "Traverser",
+                       "Radius", "Max Targets")
+TARGET_ATTACK_DAMAGE_FROM = "Hero_Common"
+TARGET_ATTACK_DAMAGE_PART = "Critical Health Explosion Damage"
+TARGET_ATTACK_RANGES: dict[str, tuple[float, float, float]] = {
+    "range": (10.0, 0.5, 30.0),
+    "damage": (100.0, 0.0, 5000.0),
+}
+TARGET_ATTACK_KEYS = set(TARGET_ATTACK_RANGES)
 _HITS = {"oCEntityCpntGpnTargetAttackSettings", "oCEntityCpntZoneAttackSettings",
          "oCEntityCpntEntitySpawnerSettings", "oCEntityCpntContinuousAttackSettings",
          "oCEntityAttackEntityCpntSettings"}
@@ -450,8 +464,8 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
     for n, st in enumerate(steps, 1):
         kind = next((k for k in STEP_KEYS if k in st), None)
         if kind is None or set(st) - STEP_KEYS[kind]:
-            raise KitError(f"step {n} {st!r}: one of fire, hit, zone, lob, heal, summon, wait, "
-                           "repeat, anim (with its own keys only)")
+            raise KitError(f"step {n} {st!r}: one of fire, hit, zone, lob, target_attack, "
+                           "heal, summon, wait, repeat, anim (with its own keys only)")
         if kind == "wait":
             w = st["wait"]
             if isinstance(w, bool) or not isinstance(w, (int, float)) or not 0 <= w <= 30:
@@ -542,6 +556,16 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
                     if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))
                                           or not lo <= v <= hi):
                         raise KitError(f"step {n}: lob {k} is {lo:g}..{hi:g}")
+            if kind == "target_attack":
+                h = st["target_attack"]
+                if not isinstance(h, dict) or set(h) - TARGET_ATTACK_KEYS:
+                    raise KitError(
+                        f"step {n}: target_attack is {{ {', '.join(sorted(TARGET_ATTACK_KEYS))} }}")
+                for k, (_, lo, hi) in TARGET_ATTACK_RANGES.items():
+                    v = h.get(k)
+                    if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))
+                                          or not lo <= v <= hi):
+                        raise KitError(f"step {n}: target_attack {k} is {lo:g}..{hi:g}")
             out.append((round(t, 4), st))
     return out
 
@@ -550,8 +574,8 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
            ctx: _Ctx) -> list[dict]:
     trigger = _trigger(slot, spec, g, alt)
     plan = timeline(spec.get("steps") or [])
-    if not any("fire" in b or "hit" in b or "zone" in b or "lob" in b or "heal" in b
-               or "summon" in b for _, b in plan):
+    if not any("fire" in b or "hit" in b or "zone" in b or "lob" in b
+               or "target_attack" in b or "heal" in b or "summon" in b for _, b in plan):
         return _replace(trigger, g) if spec.get("replace") else []
     by = {c.guid: c for c in g.components}
 
@@ -672,7 +696,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
     moments: dict[float, str] = {0.0: trigger}
     for t, block in plan:
         if not ("fire" in block or "hit" in block or "zone" in block or "lob" in block
-                or "heal" in block or "summon" in block):
+                or "target_attack" in block or "heal" in block or "summon" in block):
             continue
         if t not in moments:
             k = len(moments)
@@ -796,6 +820,12 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 for p in (fp, tp, bc, sp):
                     steps.append({"add_link": f"{moments[t]}.activates", "to": p})
             continue
+        if "target_attack" in block:
+            made += 1
+            ability = spec.get("counts_as") or (slot if slot in SLOTS else "")
+            steps += _target_attack_steps(block["target_attack"], f"{tag} Target {made}",
+                                          moments[t], ability)
+            continue
         if "summon" in block:
             # An enemy as an ally, spawned where a shot would be (one, ahead).
             ent = shot = _summon_for(block["summon"], ctx, slot,
@@ -912,6 +942,41 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                                "(Projectile_Model); damage, lifetime and effects need one")
             steps.append({"add_link": f"{moments[t]}.activates", "to": sp})
     return steps
+
+
+def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str) -> list[dict]:
+    """Emit ability steps for a single-target ``target_attack`` (Row 18 #674)."""
+    from .hero_ability import DAMAGE_TYPE
+    short = {"Target Attack": "Attack", "Target Computer": "Computer"}
+    rename = {f"{TARGET_ATTACK_DONOR}{p}": f"{prefix} {short.get(p, p)}"
+              for p in TARGET_ATTACK_PARTS}
+    ta = f"{prefix} Attack"
+    tc = f"{prefix} Computer"
+    trv = f"{prefix} Traverser"
+    rad = f"{prefix} Radius"
+    mx = f"{prefix} Max Targets"
+    dmg = f"{prefix} Damage"
+    out: list[dict] = [
+        {"clone": [f"{TARGET_ATTACK_DONOR}{p}" for p in TARGET_ATTACK_PARTS],
+         "from": TARGET_ATTACK_FROM, "rename": rename},
+        {"clone": [TARGET_ATTACK_DAMAGE_PART], "from": TARGET_ATTACK_DAMAGE_FROM,
+         "rename": {TARGET_ATTACK_DAMAGE_PART: dmg}},
+        {"set": f"{rad}.value",
+         "value": float(spec.get("range", TARGET_ATTACK_RANGES["range"][0]))},
+        {"set": f"{mx}.value", "value": 1},
+        {"set": f"{tc}.value_6", "value": False},
+        # Kintaro's quest lightning reads a delay random from an external entity.
+        {"link": f"{tc}.ref_12", "to": ""},
+        {"link": f"{ta}.ref_4", "to": dmg},
+        {"set": f"{dmg}.value_28",
+         "value": float(spec.get("damage", TARGET_ATTACK_RANGES["damage"][0])) * 0.01},
+    ]
+    if ability in DAMAGE_TYPE:
+        out.append({"set": f"{dmg}.value_35", "value": DAMAGE_TYPE[ability]})
+    for p in (rad, mx, trv, tc, ta):
+        out.append({"add_link": f"{moment}.activates", "to": p})
+    out.append({"add_link": f"{moment}.on_exit_deactivate", "to": tc})
+    return out
 
 
 def _is_projectile(ent: str) -> bool:

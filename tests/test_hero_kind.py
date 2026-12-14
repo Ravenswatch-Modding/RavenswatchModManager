@@ -963,6 +963,26 @@ def test_lob_step_validation_and_range_rejection():
             HK.timeline(bad)
 
 
+def test_target_attack_step_validation_and_range_rejection():
+    from rsmm.engine import hero_kit as HK
+    assert HK.timeline([{"target_attack": {}}]) == [(0.0, {"target_attack": {}})]
+    assert HK.timeline([{"target_attack": {"range": 12, "damage": 150}}]) == [
+        (0.0, {"target_attack": {"range": 12, "damage": 150}})]
+    for bad in (
+        [{"target_attack": "bolt"}],
+        [{"target_attack": {"radius": 5}}],
+        [{"target_attack": {"range": 10}, "forward": 2}],
+        [{"target_attack": {"range": True}}],
+        [{"target_attack": {"damage": False}}],
+        [{"target_attack": {"range": 0.4}}],
+        [{"target_attack": {"range": 30.1}}],
+        [{"target_attack": {"damage": -1}}],
+        [{"target_attack": {"damage": 5001}}],
+    ):
+        with pytest.raises(HK.KitError):
+            HK.timeline(bad)
+
+
 @needs_corpus
 @needs_install
 def test_hero_talents_are_rebuilt_from_generated_parts(tmp_path):
@@ -3751,3 +3771,43 @@ def test_a_hold_lob_step_wires_timer_lerp_and_fires_on_release(tmp_path):
     on_exit = EF.named(by_name["State Special Ability"], "on_exit_activate").text
     for part in (dist_op, tp, bc, sp):
         assert part.name in on_exit
+
+
+@needs_corpus
+@needs_install
+def test_a_target_attack_step_emits_single_target_computer_and_attack(tmp_path):
+    """Row 18 (#674): ``target_attack`` clones Kintaro's target computer,
+    traverser, and target attack with ``Max Targets = 1`` and Hero_Common's
+    clean damage record, without leaking donor hero strings."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"wait": 0.15}, {"target_attack": {"range": 12, "damage": 160}}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Kintaro" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1 Target 1"
+    ta = by_name[f"{prefix} Attack"]
+    tc = by_name[f"{prefix} Computer"]
+    trv = by_name[f"{prefix} Traverser"]
+    rad = by_name[f"{prefix} Radius"]
+    mx = by_name[f"{prefix} Max Targets"]
+    dmg = by_name[f"{prefix} Damage"]
+
+    assert EF.named(rad, "value").text == "f32 12"
+    assert EF.named(mx, "value").text == "int 1"
+    assert EF.named(tc, "value_6").text == "bool False"
+    assert EF.named(tc, "ref_12").text == "(none)"
+    assert trv.name in EF.named(tc, "ref_3").text
+    assert mx.name in EF.named(tc, "value_5").text
+    assert tc.name in EF.named(ta, "ref_2").text
+    assert dmg.name in EF.named(ta, "ref_4").text
+    assert EF.named(dmg, "value_28").text == "f32 1.6"
+    assert EF.named(dmg, "value_35").text == f"int {HA.DAMAGE_TYPE['power']}"
+    moment_acts = EF.named(by_name["Kit Talent 1 Moment 1"], "activates").text
+    for part in (rad, mx, trv, tc, ta):
+        assert part.name in moment_acts
+    assert tc.name in EF.named(by_name["Kit Talent 1 Moment 1"], "on_exit_deactivate").text
