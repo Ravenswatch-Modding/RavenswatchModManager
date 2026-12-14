@@ -384,7 +384,8 @@ _FOLLOW_PARTS = ("Owner Entity Listener", "Follow Traverser", "Follow Target Com
                  "Follow Target Pos Selector", "Pathfinding Profile", "Attack Pos Computer",
                  "Look At TopDown", "Basic Move")
 _RETURN_FROM = "Heroes\\Hero_Melusine\\Hero_Melusine_Wisp.entity.ot"
-_RETURN_PARTS = ("Owner Position Listener", "Recall Pathfinding Profile", "Recall Steering")
+_RETURN_PARTS = ("Owner Position Listener", "Recall Pathfinding Profile",
+                 "Recall Steering", "Look At")
 
 
 def _projectile_steering(ef: EntityFile, base: EntityFile, read, *, seed: str,
@@ -406,9 +407,9 @@ def _projectile_steering(ef: EntityFile, base: EntityFile, read, *, seed: str,
     w = TW.TalentWriter(ef, seed, "Kit Steering")
     state = "Kit Steering Active"
     w.state(state, flags=TW.PERSISTENT)
-    for name in names.values():
-        ef.add_ref(state, "while_active", name)
     if follow:
+        for name in names.values():
+            ef.add_ref(state, "while_active", name)
         ef.set_value("Basic Dynamic", "value_4", 40.0)
         ef.set_value("Basic Dynamic", "value_5", 80.0)
         ef.set_value(names["Basic Move"], "value_2", 8.0)
@@ -417,16 +418,16 @@ def _projectile_steering(ef: EntityFile, base: EntityFile, read, *, seed: str,
 
     ef.set_value("Basic Dynamic", "value_4", 40.0)
     ef.set_value("Basic Dynamic", "value_5", 120.0)
-    out_move = "Kit Steering Out Move"
+    out_move = "Kit Steering Move"
     ef.clone([donor.component("Move").path], rename={"Move": out_move},
-             seed=seed + ":out", source=donor)
+             seed=seed + ":move", source=donor)
     ef.set_value(out_move, "value_2", 15.0)
-    out_state = "Kit Steering Out"
-    w.state(out_state, flags=TW.PERSISTENT)
-    ef.add_ref(out_state, "while_active", out_move)
-    ef.add_ref("Child State Alive", "while_active", out_state)
-    ef.add_ref("Child State Alive", "on_exit_deactivate", out_state)
-    ef.add_ref(state, "on_enter_deactivate", out_state)
+    ef.add_ref("Child State Alive", "while_active", out_move)
+    ef.add_ref("Child State Alive", "while_active", names["Owner Position Listener"])
+    for key in ("Recall Pathfinding Profile", "Recall Steering", "Look At"):
+        ef.add_ref(state, "while_active", names[key])
+    ef.set_ref(names["Look At"], "value_5", names["Recall Steering"])
+    ef.set_value(names["Look At"], "value_8", 12.0)
     ef.set_value(names["Recall Pathfinding Profile"], "value_2", 0.5)
     ef.set_value(names["Recall Steering"], "value_4", 15.0)
     timer = "Kit Return Timer"
