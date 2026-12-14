@@ -929,6 +929,40 @@ def test_auto_aim_validation_and_angles_conflict():
             HK.timeline(bad)
 
 
+def test_lob_step_validation_and_range_rejection():
+    from rsmm.engine import hero_kit as HK
+    assert HK.timeline([{"lob": {}}]) == [(0.0, {"lob": {}})]
+    assert HK.timeline([{"lob": {"distance": 10, "radius": 5, "damage": 120}}]) == [
+        (0.0, {"lob": {"distance": 10, "radius": 5, "damage": 120}})]
+    assert HK.timeline([{"lob": {"min_distance": 3, "max_distance": 14, "hold_time": 1.0}}]) == [
+        (0.0, {"lob": {"min_distance": 3, "max_distance": 14, "hold_time": 1.0}})]
+    for bad in (
+        [{"lob": "rock"}],
+        [{"lob": {"forward": 5}}],
+        [{"lob": {"distance": True}}],
+        [{"lob": {"radius": False}}],
+        [{"lob": {"damage": True}}],
+        [{"lob": {"distance": 0.5}}],
+        [{"lob": {"distance": 31}}],
+        [{"lob": {"radius": 0.4}}],
+        [{"lob": {"radius": 31}}],
+        [{"lob": {"damage": -1}}],
+        [{"lob": {"damage": 5001}}],
+        [{"lob": {"min_distance": 3}}],
+        [{"lob": {"max_distance": 14}}],
+        [{"lob": {"min_distance": 10, "max_distance": 10}}],
+        [{"lob": {"min_distance": 12, "max_distance": 6}}],
+        [{"lob": {"distance": 8, "min_distance": 3, "max_distance": 14}}],
+        [{"lob": {"hold_time": 1.0}}],
+        [{"lob": {"min_distance": 3, "max_distance": 14, "hold_time": 0.05}}],
+        [{"lob": {"min_distance": 3, "max_distance": 14, "hold_time": 11}}],
+        [{"lob": {"min_distance": 0.5, "max_distance": 14}}],
+        [{"lob": {"min_distance": 3, "max_distance": 31}}],
+    ):
+        with pytest.raises(HK.KitError):
+            HK.timeline(bad)
+
+
 @needs_corpus
 @needs_install
 def test_hero_talents_are_rebuilt_from_generated_parts(tmp_path):
@@ -3634,3 +3668,86 @@ def test_auto_aim_on_fire_wires_snow_queen_target_angle_to_shot_aim(tmp_path):
     aim = next(c for c in main.components
                if c.cls == "oCEntityCpnt3dNodeSettings" and " Shot 1 Aim" in c.name)
     assert names["Selector"] in EF.named(aim, "obj_4").text
+
+
+@needs_corpus
+@needs_install
+def test_a_lob_step_emits_ballistic_computer_and_lobbed_spawner(tmp_path):
+    """Row 20 (#674): ``lob`` clones Juliet's ballistic computer + entity-facing
+    target node, points ``launch_speed`` at the ballistic computer, and spawns
+    ``LOB_ENTITY`` with radius, damage, and button damage-type spawner values."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    from rsmm.engine import hero_kit as HK
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"wait": 0.15}, {"lob": {"distance": 10, "radius": 5, "damage": 120}}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Juliet" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1"
+    fp = by_name[f"{prefix} Lob 1 Firing Pos"]
+    tp = by_name[f"{prefix} Lob 1 Target Pos"]
+    bc = by_name[f"{prefix} Lob 1 Ballistic"]
+    sp = by_name[f"{prefix} Lob 1 Spawner"]
+    dist = by_name[f"{prefix} Lob 1 Distance"]
+
+    assert EF.named(dist, "value").text == "f32 10"
+    assert dist.name in EF.named(tp, "obj_4").text
+    assert tp.name in EF.named(bc, "value_6").text
+    assert HK.LOB_ENTITY in sp.literals
+    assert bc.name in EF.named(sp, "launch_speed").text
+
+    svs = {v.name: v for v in main.components
+           if v.cls == "oCEntityCpntSpawnerValueSettings" and v.refs
+           and v.refs[0].guid == sp.guid}
+    assert len(svs) == 3
+    vals = {EF.named(v, "value").text for v in svs.values()}
+    assert {"f32 5", "f32 1.2", f"int {HA.DAMAGE_TYPE['power']}"} <= vals
+    assert all(HK.LOB_BASE in v.literals for v in svs.values())
+    assert dist.name in EF.named(by_name["State Power Ability"], "while_active").text
+    moment = EF.named(by_name[f"{prefix} Moment 1"], "activates").text
+    for part in (fp, tp, bc, sp):
+        assert part.name in moment
+
+
+@needs_corpus
+@needs_install
+def test_a_hold_lob_step_wires_timer_lerp_and_fires_on_release(tmp_path):
+    """Row 7 (#674): hold-to-aim ``lob`` clones Red's timer-progress lerp
+    operation and ground indicator decal, interpolates between ``min_distance``
+    and ``max_distance`` over ``hold_time``, and evaluates ``Dist Op`` ->
+    ``Target Pos`` -> ``Ballistic`` -> ``Spawner`` on ``on_exit_activate``."""
+    from rsmm.engine import entity_fields as EF
+    files = _solo(tmp_path, abilities={"special": {
+        "clip": _SOLO_CLIP, "duration": 1.5, "hold": True, "loop": True,
+        "steps": [{"lob": {"min_distance": 3, "max_distance": 14, "hold_time": 1.0}}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Red" not in main_raw and b"Hero_Juliet" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1"
+    dist_op = by_name[f"{prefix} Lob 1 Dist Op"]
+    hold_tm = by_name[f"{prefix} Lob 1 Hold Timer"]
+    ind = by_name[f"{prefix} Lob 1 Indicator"]
+    mn = by_name[f"{prefix} Lob 1 Min Dist"]
+    mx = by_name[f"{prefix} Lob 1 Max Dist"]
+    tp = by_name[f"{prefix} Lob 1 Target Pos"]
+    bc = by_name[f"{prefix} Lob 1 Ballistic"]
+    sp = by_name[f"{prefix} Lob 1 Spawner"]
+
+    assert EF.named(mn, "value").text == "f32 3"
+    assert EF.named(mx, "value").text == "f32 14"
+    assert EF.named(hold_tm, "duration").text == "f32 1"
+    ops_text = EF.named(dist_op, "operations").text
+    assert mn.name in ops_text and mx.name in ops_text and hold_tm.name in ops_text
+    assert dist_op.name in EF.named(ind, "obj_3").text
+    assert dist_op.name in EF.named(ind, "obj_4").text
+    assert dist_op.name in EF.named(tp, "obj_4").text
+    assert ind.name in EF.named(by_name["State Special Ability"], "while_active").text
+    on_exit = EF.named(by_name["State Special Ability"], "on_exit_activate").text
+    for part in (dist_op, tp, bc, sp):
+        assert part.name in on_exit
