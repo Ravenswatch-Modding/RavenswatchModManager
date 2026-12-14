@@ -2057,8 +2057,15 @@ def _pets(spec, g: EG.EntityGraph, alt: tuple[str, ...], ctx: _Ctx,
                   # A tester's on_true is a state: one that starts the timer.
                   _trigger_step(empty, "Kit Pet Start"),
                   {"add_link": "Kit Pet Start.activates", "to": "Kit Pet Start Timer"},
-                  {"link": "Kit Pet In Run Tester.on_true", "to": "Kit Pet Start"},
-                  {"add_link": "Child Event Initialize.activates", "to": "Kit Pet In Run Tester"}]
+                  {"link": "Kit Pet In Run Tester.on_true", "to": "Kit Pet Start"}]
+        comp_names = {c.name for c in g.components}
+        if "Child Event Initialize" in comp_names:
+            init_event = "Child Event Initialize"
+        else:
+            init_event = "Child Event Initialize Hero Common"
+            if init_event not in comp_names:
+                steps.append({"override": init_event, "from": "Hero_Common"})
+        steps.append({"add_link": f"{init_event}.activates", "to": "Kit Pet In Run Tester"})
     spawn_target = "Kit Pet Upgrade Tester" if (upgrade and pet_up) else "Kit Pet Spread Pos"
     steps += [{"add_link": f"{start}.activates", "to": "Kit Pet Centre"},
               {"add_link": f"{start}.activates", "to": "Kit Pet Random"},
