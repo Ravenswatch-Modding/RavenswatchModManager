@@ -382,7 +382,7 @@ def _homing(ef: EntityFile, base: EntityFile, read, spec: dict[str, float], *, s
 _FOLLOW_FROM = "Heroes\\Hero_Merlin\\Hero_Merlin_FrostOrb.entity.ot"
 _FOLLOW_PARTS = ("Owner Entity Listener", "Follow Traverser", "Follow Target Computer",
                  "Follow Target Pos Selector", "Pathfinding Profile", "Attack Pos Computer",
-                 "Look At TopDown")
+                 "Look At TopDown", "Basic Move")
 _RETURN_FROM = "Heroes\\Hero_Melusine\\Hero_Melusine_Wisp.entity.ot"
 _RETURN_PARTS = ("Owner Position Listener", "Recall Pathfinding Profile", "Recall Steering")
 
@@ -408,11 +408,12 @@ def _projectile_steering(ef: EntityFile, base: EntityFile, read, *, seed: str,
     for name in names.values():
         ef.add_ref(state, "while_active", name)
     if follow:
+        ef.set_value(names["Basic Move"], "value_2", 8.0)
         ef.add_ref("Child State Alive", "while_active", state)
         return
 
     ef.set_value(names["Recall Pathfinding Profile"], "value_2", 0.5)
-    ef.set_value(names["Recall Steering"], "value_4", 5.0)
+    ef.set_value(names["Recall Steering"], "value_4", 15.0)
     timer = "Kit Return Timer"
     lifetime = base.component("Lifetime Timer")
     ef.clone([lifetime.path], rename={lifetime.name: timer}, seed=seed + ":return", source=base)
