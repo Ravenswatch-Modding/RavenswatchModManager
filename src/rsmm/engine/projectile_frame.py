@@ -402,16 +402,31 @@ def _projectile_steering(ef: EntityFile, base: EntityFile, read, *, seed: str,
     names = {part: f"Kit Steering {part}" for part in parts}
     ef.clone([donor.component(p).path for p in parts], rename=names, seed=seed, source=donor)
     HF.fill_slot(ef, base, "Child State Alive")
+    HF.fill_slot(ef, base, "Basic Dynamic")
     w = TW.TalentWriter(ef, seed, "Kit Steering")
     state = "Kit Steering Active"
     w.state(state, flags=TW.PERSISTENT)
     for name in names.values():
         ef.add_ref(state, "while_active", name)
     if follow:
+        ef.set_value("Basic Dynamic", "value_4", 40.0)
+        ef.set_value("Basic Dynamic", "value_5", 80.0)
         ef.set_value(names["Basic Move"], "value_2", 8.0)
         ef.add_ref("Child State Alive", "while_active", state)
         return
 
+    ef.set_value("Basic Dynamic", "value_4", 40.0)
+    ef.set_value("Basic Dynamic", "value_5", 120.0)
+    out_move = "Kit Steering Out Move"
+    ef.clone([donor.component("Move").path], rename={"Move": out_move},
+             seed=seed + ":out", source=donor)
+    ef.set_value(out_move, "value_2", 15.0)
+    out_state = "Kit Steering Out"
+    w.state(out_state, flags=TW.PERSISTENT)
+    ef.add_ref(out_state, "while_active", out_move)
+    ef.add_ref("Child State Alive", "while_active", out_state)
+    ef.add_ref("Child State Alive", "on_exit_deactivate", out_state)
+    ef.add_ref(state, "on_enter_deactivate", out_state)
     ef.set_value(names["Recall Pathfinding Profile"], "value_2", 0.5)
     ef.set_value(names["Recall Steering"], "value_4", 15.0)
     timer = "Kit Return Timer"
