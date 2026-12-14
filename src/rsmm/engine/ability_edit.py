@@ -343,6 +343,16 @@ def _read(ef: EntityFile, step: dict) -> None:
             raise AbilityEditError(
                 f"read: {part!r}.{base} has {len(in_field)} value slot(s), no index {k}")
         ef.source_value(part, vps.index(in_field[k]), str(step["to"]), accessor=acc)
+        if base == "position" and k == 0:
+            c2 = ef.component(part)
+            f2 = next(x for x in EF.fields(c2) if x.name == base and x.kind in ("obj", "obj[]"))
+            in_field2 = [t for t in ef._value_pickers(c2)
+                         if f2.offset <= t.offset < f2.offset + f2.size]
+            p = ef.objects[c2.index - 1]
+            vp_at = len(p) - len(c2.body) + in_field2[0].offset
+            if (vp_at >= 8 and p[vp_at - 8:vp_at - 4] == b"\x22\x22\xbb\xaa"
+                    and p[vp_at - 4:vp_at] == b"\x00\x00\x00\x00"):
+                struct.pack_into("<I", p, vp_at - 4, 1)
         return
     fld = EF.canonical(c.cls, fld)
     values = [x.name for x in EF.fields(c) if x.kind == "value"]
