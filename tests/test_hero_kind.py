@@ -3707,15 +3707,19 @@ def test_a_lob_step_emits_ballistic_computer_and_lobbed_spawner(tmp_path):
     vals = {EF.named(v, "value").text for v in svs.values()}
     assert {"f32 5", "f32 1.2", f"int {HA.DAMAGE_TYPE['power']}"} <= vals
     assert all(HK.LOB_BASE in v.literals for v in svs.values())
-    assert fp.name in EF.named(by_name["State Power Ability"], "while_active").text
+    assert dist.name in EF.named(by_name["State Power Ability"], "while_active").text
+    moment = EF.named(by_name[f"{prefix} Moment 1"], "activates").text
+    for part in (fp, tp, bc, sp):
+        assert part.name in moment
 
 
 @needs_corpus
 @needs_install
 def test_a_hold_lob_step_wires_timer_lerp_and_fires_on_release(tmp_path):
     """Row 7 (#674): hold-to-aim ``lob`` clones Red's timer-progress lerp
-    operation, interpolates between ``min_distance`` and ``max_distance`` over
-    ``hold_time``, and fires the lob spawner on ``on_exit_activate``."""
+    operation and ground indicator decal, interpolates between ``min_distance``
+    and ``max_distance`` over ``hold_time``, and evaluates ``Dist Op`` ->
+    ``Target Pos`` -> ``Ballistic`` -> ``Spawner`` on ``on_exit_activate``."""
     from rsmm.engine import entity_fields as EF
     files = _solo(tmp_path, abilities={"special": {
         "clip": _SOLO_CLIP, "duration": 1.5, "hold": True, "loop": True,
@@ -3728,9 +3732,11 @@ def test_a_hold_lob_step_wires_timer_lerp_and_fires_on_release(tmp_path):
     prefix = "Kit Talent 1"
     dist_op = by_name[f"{prefix} Lob 1 Dist Op"]
     hold_tm = by_name[f"{prefix} Lob 1 Hold Timer"]
+    ind = by_name[f"{prefix} Lob 1 Indicator"]
     mn = by_name[f"{prefix} Lob 1 Min Dist"]
     mx = by_name[f"{prefix} Lob 1 Max Dist"]
     tp = by_name[f"{prefix} Lob 1 Target Pos"]
+    bc = by_name[f"{prefix} Lob 1 Ballistic"]
     sp = by_name[f"{prefix} Lob 1 Spawner"]
 
     assert EF.named(mn, "value").text == "f32 3"
@@ -3738,5 +3744,10 @@ def test_a_hold_lob_step_wires_timer_lerp_and_fires_on_release(tmp_path):
     assert EF.named(hold_tm, "duration").text == "f32 1"
     ops_text = EF.named(dist_op, "operations").text
     assert mn.name in ops_text and mx.name in ops_text and hold_tm.name in ops_text
+    assert dist_op.name in EF.named(ind, "obj_3").text
+    assert dist_op.name in EF.named(ind, "obj_4").text
     assert dist_op.name in EF.named(tp, "obj_4").text
-    assert sp.name in EF.named(by_name["State Special Ability"], "on_exit_activate").text
+    assert ind.name in EF.named(by_name["State Special Ability"], "while_active").text
+    on_exit = EF.named(by_name["State Special Ability"], "on_exit_activate").text
+    for part in (dist_op, tp, bc, sp):
+        assert part.name in on_exit

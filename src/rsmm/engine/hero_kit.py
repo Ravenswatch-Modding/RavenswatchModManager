@@ -423,6 +423,7 @@ _LOB_PITCH = -math.pi / 4  # 45 deg upward launch arc
 #: timer progress (0x0FD2825A) to interpolate lob distance from min to max.
 HOLD_LERP_FROM = "Heroes/Hero_Red/Hero_Red"
 HOLD_LERP_PART = "Skill Scondary Can Hold Dist Operation"
+HOLD_INDICATOR_PART = "Secondary Ability Can Hold Indicator Decal"
 _HITS = {"oCEntityCpntGpnTargetAttackSettings", "oCEntityCpntZoneAttackSettings",
          "oCEntityCpntEntitySpawnerSettings", "oCEntityCpntContinuousAttackSettings",
          "oCEntityAttackEntityCpntSettings"}
@@ -761,11 +762,12 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
             if "min_distance" in lob:
                 dist_op = f"{tag} Lob {made} Dist Op"
                 hold_tm = f"{tag} Lob {made} Hold Timer"
+                ind = f"{tag} Lob {made} Indicator"
                 mn = num(f"Lob {made} Min Dist", float(lob["min_distance"]))
                 mx = num(f"Lob {made} Max Dist", float(lob["max_distance"]))
                 steps += [
-                    {"clone": [HOLD_LERP_PART], "from": HOLD_LERP_FROM,
-                     "rename": {HOLD_LERP_PART: dist_op}},
+                    {"clone": [HOLD_LERP_PART, HOLD_INDICATOR_PART], "from": HOLD_LERP_FROM,
+                     "rename": {HOLD_LERP_PART: dist_op, HOLD_INDICATOR_PART: ind}},
                     {"clone": [timer.name], "rename": {timer.name: hold_tm}},
                     {"set": f"{hold_tm}.duration", "value": float(lob.get("hold_time", 1.0))},
                     {"set": f"{hold_tm}.count", "value": 1},
@@ -775,20 +777,24 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                     {"link": f"{dist_op}.operations[0]", "to": mn},
                     {"link": f"{dist_op}.operations[1]", "to": mx},
                     {"link": f"{dist_op}.operations[2]", "to": hold_tm},
+                    {"link": f"{ind}.obj_3[0]", "to": dist_op},
+                    {"link": f"{ind}.obj_4[2]", "to": dist_op},
                     {"link": f"{tp}.obj_4[2]", "to": dist_op},
                 ]
-                for p in (fp, tp, bc, mn, mx, hold_tm, dist_op):
+                for p in (mn, mx, hold_tm, dist_op, fp):
                     steps.append({"add_link": f"{trigger}.activates", "to": p})
-                steps.append({"add_link": f"{trigger}.on_exit_activate", "to": sp})
+                steps.append({"add_link": f"{trigger}.while_active", "to": ind})
+                for p in (dist_op, tp, bc, sp):
+                    steps.append({"add_link": f"{trigger}.on_exit_activate", "to": p})
             else:
                 dist = num(f"Lob {made} Distance", float(lob.get("distance", 8.0)))
                 steps.append({"link": f"{tp}.obj_4[2]", "to": dist})
                 trig_comp = next((c for c in g.components if c.name == trigger), None)
                 trig_slot = ("while_active" if trig_comp is not None and not trig_comp.is_event
                              else "activates")
-                for p in (fp, tp, bc, dist):
-                    steps.append({"add_link": f"{trigger}.{trig_slot}", "to": p})
-                steps.append({"add_link": f"{moments[t]}.activates", "to": sp})
+                steps.append({"add_link": f"{trigger}.{trig_slot}", "to": dist})
+                for p in (fp, tp, bc, sp):
+                    steps.append({"add_link": f"{moments[t]}.activates", "to": p})
             continue
         if "summon" in block:
             # An enemy as an ally, spawned where a shot would be (one, ahead).
