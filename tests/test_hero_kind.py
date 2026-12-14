@@ -934,6 +934,8 @@ def test_lob_step_validation_and_range_rejection():
     assert HK.timeline([{"lob": {}}]) == [(0.0, {"lob": {}})]
     assert HK.timeline([{"lob": {"distance": 10, "radius": 5, "damage": 120}}]) == [
         (0.0, {"lob": {"distance": 10, "radius": 5, "damage": 120}})]
+    assert HK.timeline([{"lob": {"min_distance": 3, "max_distance": 14, "hold_time": 1.0}}]) == [
+        (0.0, {"lob": {"min_distance": 3, "max_distance": 14, "hold_time": 1.0}})]
     for bad in (
         [{"lob": "rock"}],
         [{"lob": {"forward": 5}}],
@@ -946,6 +948,16 @@ def test_lob_step_validation_and_range_rejection():
         [{"lob": {"radius": 31}}],
         [{"lob": {"damage": -1}}],
         [{"lob": {"damage": 5001}}],
+        [{"lob": {"min_distance": 3}}],
+        [{"lob": {"max_distance": 14}}],
+        [{"lob": {"min_distance": 10, "max_distance": 10}}],
+        [{"lob": {"min_distance": 12, "max_distance": 6}}],
+        [{"lob": {"distance": 8, "min_distance": 3, "max_distance": 14}}],
+        [{"lob": {"hold_time": 1.0}}],
+        [{"lob": {"min_distance": 3, "max_distance": 14, "hold_time": 0.05}}],
+        [{"lob": {"min_distance": 3, "max_distance": 14, "hold_time": 11}}],
+        [{"lob": {"min_distance": 0.5, "max_distance": 14}}],
+        [{"lob": {"min_distance": 3, "max_distance": 31}}],
     ):
         with pytest.raises(HK.KitError):
             HK.timeline(bad)
@@ -3696,3 +3708,35 @@ def test_a_lob_step_emits_ballistic_computer_and_lobbed_spawner(tmp_path):
     assert {"f32 5", "f32 1.2", f"int {HA.DAMAGE_TYPE['power']}"} <= vals
     assert all(HK.LOB_BASE in v.literals for v in svs.values())
     assert fp.name in EF.named(by_name["State Power Ability"], "while_active").text
+
+
+@needs_corpus
+@needs_install
+def test_a_hold_lob_step_wires_timer_lerp_and_fires_on_release(tmp_path):
+    """Row 7 (#674): hold-to-aim ``lob`` clones Red's timer-progress lerp
+    operation, interpolates between ``min_distance`` and ``max_distance`` over
+    ``hold_time``, and fires the lob spawner on ``on_exit_activate``."""
+    from rsmm.engine import entity_fields as EF
+    files = _solo(tmp_path, abilities={"special": {
+        "clip": _SOLO_CLIP, "duration": 1.5, "hold": True, "loop": True,
+        "steps": [{"lob": {"min_distance": 3, "max_distance": 14, "hold_time": 1.0}}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Red" not in main_raw and b"Hero_Juliet" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1"
+    dist_op = by_name[f"{prefix} Lob 1 Dist Op"]
+    hold_tm = by_name[f"{prefix} Lob 1 Hold Timer"]
+    mn = by_name[f"{prefix} Lob 1 Min Dist"]
+    mx = by_name[f"{prefix} Lob 1 Max Dist"]
+    tp = by_name[f"{prefix} Lob 1 Target Pos"]
+    sp = by_name[f"{prefix} Lob 1 Spawner"]
+
+    assert EF.named(mn, "value").text == "f32 3"
+    assert EF.named(mx, "value").text == "f32 14"
+    assert EF.named(hold_tm, "duration").text == "f32 1"
+    ops_text = EF.named(dist_op, "operations").text
+    assert mn.name in ops_text and mx.name in ops_text and hold_tm.name in ops_text
+    assert dist_op.name in EF.named(tp, "obj_4").text
+    assert sp.name in EF.named(by_name["State Special Ability"], "on_exit_activate").text
