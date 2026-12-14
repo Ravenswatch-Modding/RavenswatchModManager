@@ -454,7 +454,10 @@ _TELEPORT_DONOR = "Heroes/Hero_SunWukong/Hero_SunWukong"
 _TELEPORT_RAYCAST_DONOR = "Heroes/Hero_Merlin/Hero_Merlin"
 _TELEPORT_DEST_DONOR = "Heroes/Hero_Piper/Hero_Piper"
 TELEPORT_KEYS = {"target", "distance"}
-MOVE_KEYS = {"speed", "duration"}
+MOVE_KEYS = {"speed", "duration", "direction"}
+#: `direction = "aim"`: the top-down LookAt that Hero_Common's dash uses for
+#: "Dash at cursor"; its target reads Hero_Common's Hero Controller.
+_MOVE_AIM_DONOR = "Dash Ability Initial Look At To Cursor"
 _MOVEMENT_STEPS = {"teleport", "move"}
 
 _HITS = {"oCEntityCpntGpnTargetAttackSettings", "oCEntityCpntZoneAttackSettings",
@@ -601,6 +604,8 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
                     raise KitError(f"step {n}: {kind} accepts {', '.join(sorted(keys))}")
                 if kind == "teleport" and spec.get("target", "forward") not in ("forward", "enemy"):
                     raise KitError(f"step {n}: teleport target is forward or enemy")
+                if kind == "move" and spec.get("direction", "facing") not in ("facing", "aim"):
+                    raise KitError(f"step {n}: move direction is facing or aim")
                 ranges = (("distance", 0.5, 30.0),) if kind == "teleport" else (
                     ("speed", 0.5, 30.0), ("duration", 0.05, 10.0))
                 for key, lo, hi in ranges:
@@ -770,7 +775,8 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
             move = block["move"]
             steps.extend(_hero_move_steps(f"{tag} Move {made}", moments[t],
                                          float(move.get("speed", 9.0)),
-                                         float(move.get("duration", 0.3)), timer.name, empty))
+                                         float(move.get("duration", 0.3)), timer.name, empty,
+                                         aim=move.get("direction") == "aim"))
             continue
         if "heal" in block:
             # A copy of one of the hero's own health gains (resource 2: health;
@@ -1276,12 +1282,19 @@ def _teleport_steps(prefix: str, moment: str, spec: dict, distance: str) -> list
 
 
 def _hero_move_steps(prefix: str, moment: str, speed: float, duration: float,
-                     timer_donor: str, empty: EG.Component) -> list[dict]:
+                     timer_donor: str, empty: EG.Component, aim: bool = False) -> list[dict]:
     move, speed_op, speed_value = f"{prefix} Move", f"{prefix} Speed Op", f"{prefix} Speed"
     state, timer, end = f"{prefix} State", f"{prefix} Timer", f"{prefix} End"
+    look = f"{prefix} Look At Aim"
     names = {"Skill Dash Deals Damage Move": move,
              "Skill Dash Deals Damage Move Speed Operation": speed_op,
              "Skill Dash Deals Damage Move Speed": speed_value}
+    # BasicMove runs along the hero's facing. With aim, a LookAt active
+    # beside it turns the hero to the cursor (or stick) first, since an
+    # earlier step such as an enemy teleport may have turned it elsewhere.
+    turn = ([{"clone": [_MOVE_AIM_DONOR], "from": "Hero_Common",
+              "rename": {_MOVE_AIM_DONOR: look}},
+             {"add_link": f"{state}.while_active", "to": look}] if aim else [])
     return [
         {"clone": list(names), "from": _HERO_MOVE_DONOR, "rename": names},
         {"set": f"{speed_value}.value", "value": speed},
@@ -1290,6 +1303,7 @@ def _hero_move_steps(prefix: str, moment: str, speed: float, duration: float,
         {"remove_link": f"{state}.while_active[0]"},
         {"remove_link": f"{state}.while_active[0]"},
         {"remove_link": f"{state}.while_active[0]"},
+        *turn,
         {"add_link": f"{state}.while_active", "to": move},
         _trigger_step(empty, end),
         {"add_link": f"{end}.on_enter_deactivate", "to": state},

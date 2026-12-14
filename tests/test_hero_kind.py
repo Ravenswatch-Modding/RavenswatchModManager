@@ -3903,11 +3903,13 @@ def test_hero_movement_step_validation():
 
     for step in ({"teleport": {"target": "cursor"}}, {"teleport": {"distance": True}},
                  {"teleport": {"distance": 31}}, {"move": {"speed": 0}},
-                 {"move": {"duration": 11}}, {"move": {"other": 1}}):
+                 {"move": {"duration": 11}}, {"move": {"other": 1}},
+                 {"move": {"direction": "cursor"}}):
         with pytest.raises(HK.KitError):
             HK.timeline([step])
     assert HK.timeline([{"teleport": {"target": "enemy", "distance": 12}}])
     assert HK.timeline([{"move": {"speed": 8, "duration": 0.5}}])
+    assert HK.timeline([{"move": {"direction": "aim"}}])
 
 
 @needs_corpus
@@ -3942,3 +3944,25 @@ def test_hero_movement_steps_emit_teleport_and_timed_move(tmp_path):
     assert EF.named(parts[f"{move} Timer"], "duration").text == "f32 0.5"
     assert f"{move} End" in EF.named(parts[f"{move} Timer"], "on_end").text
     assert f"{move} State" in EF.named(parts[f"{move} End"], "on_enter_deactivate").text
+    assert f"{move} Look At Aim" not in parts
+
+
+@needs_corpus
+@needs_install
+def test_hero_move_toward_aim_turns_with_dash_look_at(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"move": {"speed": 8, "duration": 0.5, "direction": "aim"}}]}})
+    raw = next(p for p in files
+               if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    parts = {c.name: c for c in EntityFile(raw, "Hero_Solo").graph().components}
+    move = "Kit Talent 1 Move 1"
+    look = parts[f"{move} Look At Aim"]
+
+    assert look.cls == "oCEntityCpntLookAtSettings"
+    assert "Hero Controller" in EF.named(look, "value_5").text
+    active = EF.named(parts[f"{move} State"], "while_active").text
+    assert look.name in active and f"{move} Move" in active
