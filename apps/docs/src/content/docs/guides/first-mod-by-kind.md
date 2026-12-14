@@ -1669,6 +1669,34 @@ power = { replace = true, steps = [
   buttons, replace `distance` with `min_distance`, `max_distance`, and optional
   `hold_time` (s, `0.1..10`, default `1.0`): a short tap lobs at `min_distance`,
   holding lerps out to `max_distance`, and releasing fires.
+- **`target_attack`**: a single-target attack that picks the nearest valid
+  enemy within `range` metres (`0.5..30`, default `10`) and deals `damage` %
+  (`0..5000`, default `100`) directly to that target without area spillover,
+  credited to the button's ability. Add `chain` (`1..20` jumps) to bounce from
+  target to target, with optional `chain_range` m (`0.5..30`, default `range`),
+  `chain_delay` s (`0..5`, default `0.15`), and `chain_damage` % (`0..5000`,
+  default `damage`); the chain ends cleanly once `chain` jumps finish or no
+  valid next target is in range.
+- **`teleport`** moves the hero to a nearby ground position. Use
+  `{ teleport = { distance = 6 } }` to aim ahead, or set
+  `target = "enemy"` to pick a nearby enemy within that distance.
+  `distance` is in metres (default 8, range 0.5–30).
+- **`move`** moves the hero along its facing for a short time. Use
+  `{ move = { speed = 8, duration = 0.5 } }`. Speed is in metres
+  per second (default 9, range 0.5–30) and duration is in seconds
+  (default 0.3, range 0.05–10). Add `direction = "aim"` to turn the hero
+  toward the cursor when the move starts, as the dash does with "Dash at
+  cursor"; the move then holds that line. Use it after a step that turns the
+  hero, such as
+  `teleport = { target = "enemy" }`. The default is `"facing"`.
+- **`beam`**: a continuous raycasted beam forward along aim (`range` m, `1..50`,
+  default `15`; `width` m, `0.2..10`, default `1.5`; `damage` %, `0..5000`,
+  default `25`; `duration` s, `0.05..30`, default `1.0`; `tick` s, `0.05..5`,
+  default `0.2`). A wall raycast terminates both the visual beam and its line
+  damage at obstacles/walls, and a ground raycast + end-position operation pins
+  the beam end to the ground height. Supports `forward` offset (`-30..30` m).
+- **`clamp`** on a zone with a positive `forward` distance places it on
+  the ground at the first wall or at the requested distance, whichever is closer.
 - **`spread`** on a fire step places a volley on nearby enemies, with
   remaining shots spread around the caster. Use `spread = { count = 3, radius = 4 }`.
   `count` is 1–6 and `radius` is the fallback spread radius in metres (0.5–30).
@@ -1676,7 +1704,7 @@ power = { replace = true, steps = [
   pathfinding, or `return_after = 0.5` to start steering back to its owner
   after half a second. Choose one of these or `homing`. The return time must
   be earlier than the projectile's lifetime.
-- **`forward`** (on `fire`, `hit`, and `zone`): how many metres ahead of the hero
+- **`forward`** (on `fire`, `hit`, `zone`, and `beam`): how many metres ahead of the hero
   the shot starts or the area/zone lands (`{ hit = { radius = 3 }, forward = 2.5 }`:
   where the axe comes down). Negative is behind.
 - **`heal`**: health, in the units of the hero's own heals.
@@ -1756,7 +1784,7 @@ travel_until = 0.35     # seconds; default 55% of the clip
 
 - `damage` in `hits` is a percentage of a normal hit (`100` deals 10 at base
   attack). `arc` is the total cone angle in degrees centered ahead of the hero
-  (`0` = full circle); `forward` is only on `steps` (`hit`, `zone`, and `fire`),
+  (`0` = full circle); `forward` is only on `steps` (`hit`, `zone`, `fire`, and `beam`),
   not `hits`.
 - `stun` (seconds), `knockback` and `stagger` are fields of the hit's damage
   record; `knockback` is -200..200, and below 0 it pulls enemies in. Four more
