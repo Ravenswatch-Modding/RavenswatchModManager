@@ -963,6 +963,40 @@ def test_lob_step_validation_and_range_rejection():
             HK.timeline(bad)
 
 
+def test_beam_step_validation_and_range_rejection():
+    from rsmm.engine import hero_kit as HK
+    assert HK.timeline([{"beam": {}}]) == [(0.0, {"beam": {}})]
+    assert HK.timeline([
+        {"beam": {"range": 12, "width": 2.0, "damage": 35, "duration": 1.5, "tick": 0.25},
+         "forward": 0.5}
+    ]) == [(0.0, {"beam": {"range": 12, "width": 2.0, "damage": 35, "duration": 1.5, "tick": 0.25},
+                  "forward": 0.5})]
+    for bad in (
+        [{"beam": "ice"}],
+        [{"beam": {"radius": 3}}],
+        [{"beam": {"range": True}}],
+        [{"beam": {"width": False}}],
+        [{"beam": {"damage": True}}],
+        [{"beam": {"duration": False}}],
+        [{"beam": {"tick": True}}],
+        [{"beam": {"range": 0.5}}],
+        [{"beam": {"range": 51}}],
+        [{"beam": {"width": 0.1}}],
+        [{"beam": {"width": 11}}],
+        [{"beam": {"damage": -1}}],
+        [{"beam": {"damage": 5001}}],
+        [{"beam": {"duration": 0.01}}],
+        [{"beam": {"duration": 31}}],
+        [{"beam": {"tick": 0.01}}],
+        [{"beam": {"tick": 6}}],
+        [{"beam": {}, "forward": True}],
+        [{"beam": {}, "forward": -31}],
+        [{"beam": {}, "forward": 31}],
+    ):
+        with pytest.raises(HK.KitError):
+            HK.timeline(bad)
+
+
 def test_target_attack_step_validation_and_range_rejection():
     from rsmm.engine import hero_kit as HK
     assert HK.timeline([{"target_attack": {}}]) == [(0.0, {"target_attack": {}})]
@@ -3794,6 +3828,71 @@ def test_a_hold_lob_step_wires_timer_lerp_and_fires_on_release(tmp_path):
 
 @needs_corpus
 @needs_install
+def test_a_beam_step_wires_raycasts_end_pos_op_traverser_and_fx(tmp_path):
+    """Row 26 (#674): ``beam`` wires a wall raycast, ground end raycast,
+    End Pos Op, Dir Op, in-line traverser (reading wall hit distance
+    0x1B5E390A), ZoneAttack + Damage, and beam FX under a timed beam state,
+    with zero donor hero strings leaked."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"wait": 0.15},
+                  {"beam": {"range": 14, "width": 2.0, "damage": 35,
+                            "duration": 1.2, "tick": 0.25}, "forward": 0.5}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Merlin" not in main_raw and b"Hero_Snow_Queen\\" not in main_raw
+    assert b"Hero_Snow_Queen_FX\\Ultimate1_Frost_Beam.vfx.ot" in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1 Beam 1"
+
+    start_nd = by_name[f"{prefix} Start"]
+    wall_rc = by_name[f"{prefix} Wall Raycast"]
+    end_rc = by_name[f"{prefix} End Raycast"]
+    end_pos_op = by_name[f"{prefix} End Pos Op"]
+    dir_op = by_name[f"{prefix} Dir Op"]
+    end_nd = by_name[f"{prefix} End"]
+    beam_trav = by_name[f"{prefix} Traverser"]
+    beam_atk = by_name[f"{prefix} Attack"]
+    beam_dmg = by_name[f"{prefix} Damage"]
+    beam_fx = by_name[f"{prefix} Fx"]
+    beam_state = by_name[f"{prefix} State"]
+    beam_tm = by_name[f"{prefix} Timer"]
+    beam_end = by_name[f"{prefix} End Event"]
+    range_val = by_name["Kit Talent 1 Beam 1 Range"]
+
+    assert EF.named(range_val, "value").text == "f32 14"
+    assert "f32 0.5" in EF.named(start_nd, "obj_4").text
+    assert start_nd.name in EF.named(wall_rc, "obj_2").text
+    assert start_nd.name in EF.named(wall_rc, "obj_3").text
+    assert range_val.name in EF.named(wall_rc, "obj_3").text
+    assert wall_rc.name in EF.named(end_rc, "obj_2").text
+    assert wall_rc.name in EF.named(end_rc, "obj_3").text
+    assert end_rc.name in EF.named(end_pos_op, "operations").text
+    assert start_nd.name in EF.named(dir_op, "operations").text
+    assert end_pos_op.name in EF.named(dir_op, "operations").text
+    assert end_pos_op.name in EF.named(end_nd, "obj_4").text
+    assert dir_op.name in EF.named(end_nd, "obj_4").text
+
+    assert EF.named(beam_atk, "hit_once").text == "False"
+    assert EF.named(beam_atk, "hit_interval").text == "f32 0.25"
+    assert EF.named(beam_dmg, "value_28").text == "f32 0.35"
+    assert EF.named(beam_dmg, "value_35").text == f"int {HA.DAMAGE_TYPE['power']}"
+    assert EF.named(beam_tm, "duration").text == "f32 1.2"
+    assert beam_state.name in EF.named(beam_end, "on_enter_deactivate").text
+
+    while_active = EF.named(beam_state, "while_active").text
+    for p in (start_nd, wall_rc, end_rc, end_pos_op, dir_op, end_nd, beam_trav,
+              beam_atk, beam_fx):
+        assert p.name in while_active
+    moment = EF.named(by_name["Kit Talent 1 Moment 1"], "activates").text
+    assert beam_state.name in moment and beam_tm.name in moment
+
+
+@needs_corpus
+@needs_install
 def test_a_target_attack_step_emits_single_target_computer_and_attack(tmp_path):
     """Row 18 (#674): ``target_attack`` clones Kintaro's target computer,
     traverser, and target attack with ``Max Targets = 1`` and Hero_Common's
@@ -3830,6 +3929,30 @@ def test_a_target_attack_step_emits_single_target_computer_and_attack(tmp_path):
     for part in (rad, mx, trv, tc, ta):
         assert part.name in moment_acts
     assert tc.name in EF.named(by_name["Kit Talent 1 Moment 1"], "on_exit_deactivate").text
+
+
+@needs_corpus
+@needs_install
+def test_zone_clamp_spawns_at_ground_raycast(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_kit as HK
+
+    with pytest.raises(HK.KitError, match="positive forward"):
+        HK.timeline([{"zone": {}, "clamp": True}])
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "steps": [{"zone": {}, "forward": 8, "clamp": True}]}})
+    parts = {part.name: part for part in _solo_main(files).components}
+    zone = "Kit Talent 1 Zone 1"
+    wall, ground = f"{zone} Wall Raycast", f"{zone} Ground Raycast"
+    socket = f"{zone} Ground Socket"
+    # Played 2026-12-14: a spawner fed straight from the raycast spawned at
+    # the hero. It must read a 3d node that holds the ground hit.
+    assert socket in EF.named(parts[zone], "position").text
+    assert ground not in EF.named(parts[zone], "position").text
+    assert ground in EF.named(parts[socket], "obj_4").text
+    assert wall in EF.named(parts[ground], "obj_2").text
+    assert "Zone 1 Range" in EF.named(parts[wall], "obj_3").text
+    assert wall in EF.named(parts["State Power Ability"], "activates").text
 
 
 @needs_corpus

@@ -940,6 +940,34 @@ class EntityFile:
             dur = struct.unpack_from("<f", p, dur_at)[0]
             struct.pack_into("<f", p, dur_at, dur * (old_rate / float(speed)))
 
+    def set_inline_width(self, comp: str, width: float) -> None:
+        """Set the literal width (m) on an ``oCEntityCpntGpnTraverserSettings``
+        component's ``oCEntityGpnInLineTraverserSettings`` shape."""
+        if width <= 0:
+            raise EntityEditError(f"{comp!r}: width must be > 0")
+        c = self.component(comp)
+        if c.cls != "oCEntityCpntGpnTraverserSettings":
+            raise EntityEditError(f"{comp!r} is a {c.cls}, not a traverser")
+        line = next((s for s in self.subtree({c.index - 1})
+                     if self._class(s) == "oCEntityGpnInLineTraverserSettings"), None)
+        if line is None:
+            raise EntityEditError(f"{comp!r} has no in-line traverser shape")
+        p = self.objects[line]
+        vp = _B + struct.pack("<I", self._class_index("oCEntityCpntValuePicker"))
+        un = _B + struct.pack("<I", self._class_index("oCEntityValueUnion"))
+        offs = []
+        i = p.find(vp)
+        while i >= 0:
+            offs.append(i)
+            i = p.find(vp, i + 1)
+        if len(offs) < 2:
+            raise EntityEditError(f"{comp!r}: in-line traverser lacks width/length pickers")
+        a = offs[-2]
+        u = p.find(un, a)
+        if u < 0 or p[a + 8] != 0 or struct.unpack_from("<I", p, u + 8)[0] != 0:
+            raise EntityEditError(f"{comp!r}: in-line width is not a literal decimal")
+        struct.pack_into("<f", p, u + 16, float(width))
+
     def _pointee(self, c: EG.Component, f: EF.Field, at: int) -> int:
         """The sub-object ``c``'s object field ``f`` points at."""
         owned, _ambiguous = self.pointers()
@@ -997,12 +1025,16 @@ class EntityFile:
         "oCEntityCpntValueOperationsSettings": 0x17AE7811,
         "oCEntityCpntGetValueSettings": 0x16ABF2EB,
         "oCEntityCpntTimerSettings": 0x1683197E,  # TIMER_ELAPSED: ability/talent cooldown UI
+        "oCEntityCpntCollisionRaycastSettings": 0x1B5E390A,  # hit distance along ray
     }
     #: A vec3 slot (union type 3) reading a get-value: Piper's rat reads its
     #: attack seed position this way (Hero_Piper_Rat_Pet, 2026-11-03).
     VEC3_ACCESSOR = {
         "oCEntityCpntGetValueSettings": 0x16ABF2EE,
         "oCDtEntityCpntHeroControllerSettings": 0x0FD283D3,
+        "oCEntityCpntCollisionRaycastSettings": 0x0FD28686,  # hit/end world position
+        "oCEntityCpnt3dNodeSettings": 0x13324D47,  # world position
+        "oCEntityCpntValueOperationsSettings": 0x17AE7814,
     }
     #: The same reads of an int node (Free Reroll, charges, the counts).
     INT_ACCESSOR = {
@@ -1128,6 +1160,7 @@ class EntityFile:
         "oCEntityCpntGetValueSettings": 0x16ABF2ED,
         # A tester's result (Hero_Red: 39 reads; 424 shipped entity files).
         "oCEntityCpntTesterSettings": 0x103B05AF,
+        "oCEntityCpntCollisionRaycastSettings": 0x0FD28685,  # raycast hit bool
     }
 
     def add_subobject(self, owner: str, list_field: str, donor: EntityFile, obj: int, *,
