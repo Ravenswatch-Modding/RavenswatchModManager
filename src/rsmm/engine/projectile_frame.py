@@ -48,7 +48,7 @@ _SAMPLES = "samples"
 PITCH, SIZE = math.pi / 2, 1.5
 FIELDS = {"model", "albedo", "mra", "normal", "scale", "lifetime", "trail", "impact",
           "pierce", "size", "pitch", "splash", "width", "gain", "gain_on", "homing",
-          "follow", "return_after"}
+          "follow", "return_after", "boomerang"}
 WIDTH_RANGE = (0.1, 20.0)
 
 
@@ -230,7 +230,8 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
           size: float = SIZE, pitch: float = PITCH, modifier_type: int | None = None,
           splash: float = 0.0, width: float | None = None, notify: str = "",
           notify_once: bool = False, homing: dict[str, float] | None = None,
-          follow: bool = False, return_after: float | None = None) -> bytes:
+          follow: bool = False, return_after: float | None = None,
+          boomerang: dict[str, float] | None = None) -> bytes:
     """The projectile entity ``stem`` (cooked bytes). ``read`` reads a shipped
     entity by reference; ``mesh``/``material`` are cooked 3D paths of the
     mod's own; ``trail``/``impact`` name ``.vfx.ot`` effects (an empty trail
@@ -243,8 +244,12 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
     if return_after is not None and (type(return_after) not in (int, float)
                                      or not 0.05 <= return_after < lifetime):
         raise ProjectileError("return_after is at least 0.05 s and below lifetime")
-    if sum((bool(homing), follow, return_after is not None)) > 1:
-        raise ProjectileError("choose one of homing, follow or return_after")
+    if boomerang is not None:
+        boomerang = parse_boomerang(boomerang)
+        if boomerang is not None and boomerang["after"] >= lifetime:
+            raise ProjectileError("boomerang.after is below lifetime")
+    if sum((bool(homing), follow, return_after is not None, bool(boomerang))) > 1:
+        raise ProjectileError("choose one of homing, follow, return_after or boomerang")
     raw_base, raw_model = read(BASE), read(MODEL)
     if raw_base is None or raw_model is None:
         raise ProjectileError("the shared projectile base is not readable (no install or mirror)")
@@ -298,6 +303,8 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
             _notify_owner(ef, base, read, notify, once=notify_once, seed=f"{stem}:notify")
         if homing:
             _homing(ef, base, read, homing, seed=f"{stem}:homing")
+        elif boomerang:
+            _boomerang(ef, base, read, boomerang, seed=f"{stem}:boomerang")
         elif follow or return_after is not None:
             _projectile_steering(ef, base, read, seed=f"{stem}:steering",
                                  follow=follow, return_after=return_after)
@@ -456,7 +463,96 @@ def _projectile_steering(ef: EntityFile, base: EntityFile, read, *, seed: str,
     ef.add_ref("Child State Alive", "on_exit_deactivate", state)
 
 
+#: Boomerang snap-return and catch-on-arrival (Row 33 #674): Kintaro's thrown
+#: axe snaps instantly to the direction toward its owner via Default Look At
+#: (`value_6 = True`) and despawns once Distance To Owner Operation drops to
+#: Retrieve Distance.
+BOOMERANG_FROM = "Heroes\\Hero_Kintaro\\Hero_Kintaro_Thrown_Axe.entity.ot"
+BOOMERANG_PARTS = ("Owner Listener", "Self Listener", "Distance To Owner Operation",
+                   "Retrieve Distance", "Axe Retrieved Tester", "Default Look At", "Move")
+BOOMERANG_DEFAULTS = {"speed": 15.0, "catch": 1.0}
+BOOMERANG_RANGES = {"after": (0.05, 60.0), "speed": (1.0, 100.0), "catch": (0.2, 5.0)}
+#: EntityListenerEntityCpntSettings vec3 accessor for direction-to-entity
+#: (as read from Owner Listener in Kintaro's Move Direction Selector during
+#: State Return; distinct from 0x16a2b3e8 world position).
+_OWNER_DIR_ACCESSOR = 0x16A2B3F0
 
-__all__ = ["BASE", "BASE_IMPACT", "FIELDS", "HOMING_DEFAULTS", "HOMING_RANGES", "MODEL",
-           "PITCH", "SIZE", "WIDTH_RANGE", "ProjectileError", "build", "parse_homing",
-           "parse_width"]
+
+def parse_boomerang(raw, what: str = "boomerang") -> dict[str, float] | None:
+    """Parse ``boomerang = <seconds> | { after, speed, catch }``."""
+    if raw is None or raw is False:
+        return None
+    if not isinstance(raw, bool) and isinstance(raw, (int, float)):
+        raw = {"after": raw}
+    if not isinstance(raw, dict) or set(raw) - set(BOOMERANG_RANGES) or "after" not in raw:
+        keys = ", ".join(BOOMERANG_RANGES)
+        raise ProjectileError(f"{what}: seconds or {{ {keys} }} (after required)")
+    out = dict(BOOMERANG_DEFAULTS)
+    for key, (lo, hi) in BOOMERANG_RANGES.items():
+        if key not in raw:
+            continue
+        v = raw[key]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+            raise ProjectileError(f"{what}.{key} is {lo:g}..{hi:g}")
+        out[key] = float(v)
+    return out
+
+
+def _boomerang(ef: EntityFile, base: EntityFile, read, spec: dict[str, float], *,
+               seed: str) -> None:
+    """Snap-return to owner after ``spec['after']`` s and despawn on catch."""
+    from . import talent_writer as TW
+
+    raw = read(BOOMERANG_FROM)
+    if raw is None:
+        raise ProjectileError(f"boomerang donor is missing: {BOOMERANG_FROM}")
+    donor = EntityFile(raw, "Hero_Kintaro_Thrown_Axe")
+    names = {part: f"Kit Return {part}" for part in BOOMERANG_PARTS}
+    ef.clone([donor.component(p).path for p in BOOMERANG_PARTS],
+             rename=names, group={"": "Kit Return"}, seed=seed, source=donor)
+    HF.fill_slot(ef, base, "Child State Alive")
+    HF.fill_slot(ef, base, "Basic Dynamic")
+    HF.fill_slot(ef, base, "Event Despawn")
+    ef.set_value("Basic Dynamic", "value_4", 40.0)
+    ef.set_value("Basic Dynamic", "value_5", 80.0)
+    ef.set_ref(names["Move"], "value_2", None)
+    ef.set_value(names["Move"], "value_2", float(spec["speed"]))
+    ef.set_value(names["Retrieve Distance"], "value", float(spec["catch"]))
+    ef.set_ref(names["Axe Retrieved Tester"], "on_true", "Event Despawn")
+
+    look_name, owner_name = names["Default Look At"], names["Owner Listener"]
+    ef.set_ref(look_name, "value_5", owner_name)
+    look = ef.component(look_name)
+    buf = ef.objects[look.index - 1]
+    owner_guid = ef.component(owner_name).guid
+    pos = bytes(buf).find(owner_guid)
+    if pos < 0:
+        raise ProjectileError("boomerang LookAt did not link Owner Listener")
+    path_len = struct.unpack_from("<I", buf, pos + 16)[0]
+    acc_at = pos + 16 + 4 + path_len + 4           # past MARK_END
+    struct.pack_into("<I", buf, acc_at, _OWNER_DIR_ACCESSOR)
+
+    w = TW.TalentWriter(ef, seed, "Kit Return")
+    state = "Kit Return State"
+    w.state(state, flags=TW.PERSISTENT)
+    for key in ("Default Look At", "Distance To Owner Operation", "Axe Retrieved Tester"):
+        ef.add_ref(state, "while_active", names[key])
+
+    timer = "Kit Return Timer"
+    lifetime = base.component("Lifetime Timer")
+    ef.clone([lifetime.path], rename={lifetime.name: timer}, group={lifetime.group: "Kit Return"},
+             seed=seed + ":timer", source=base)
+    ef.set_value(timer, "duration", float(spec["after"]))
+    ef.set_value(timer, "count", 1)
+    ef.set_ref(timer, "on_tick", None)
+    ef.set_ref(timer, "on_end", state)
+    ef.set_ref(timer, "state", None)
+
+    for part in (names["Move"], owner_name, names["Self Listener"], timer):
+        ef.add_ref("Child State Alive", "while_active", part)
+    ef.add_ref("Child State Alive", "on_exit_deactivate", state)
+
+
+__all__ = ["BASE", "BASE_IMPACT", "BOOMERANG_DEFAULTS", "BOOMERANG_RANGES", "FIELDS",
+           "HOMING_DEFAULTS", "HOMING_RANGES", "MODEL", "PITCH", "SIZE", "WIDTH_RANGE",
+           "ProjectileError", "build", "parse_boomerang", "parse_homing", "parse_width"]
