@@ -1669,6 +1669,13 @@ power = { replace = true, steps = [
   buttons, replace `distance` with `min_distance`, `max_distance`, and optional
   `hold_time` (s, `0.1..10`, default `1.0`): a short tap lobs at `min_distance`,
   holding lerps out to `max_distance`, and releasing fires.
+- **`spread`** on a fire step places a volley on nearby enemies, with
+  remaining shots spread around the caster. Use `spread = { count = 3, radius = 4 }`.
+  `count` is 1–6 and `radius` is the fallback spread radius in metres (0.5–30).
+- A hero-owned projectile can use `follow = true` to follow targets using
+  pathfinding, or `return_after = 0.5` to start steering back to its owner
+  after half a second. Choose one of these or `homing`. The return time must
+  be earlier than the projectile's lifetime.
 - **`forward`** (on `fire`, `hit`, and `zone`): how many metres ahead of the hero
   the shot starts or the area/zone lands (`{ hit = { radius = 3 }, forward = 2.5 }`:
   where the axe comes down). Negative is behind.

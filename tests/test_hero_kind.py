@@ -3751,3 +3751,56 @@ def test_a_hold_lob_step_wires_timer_lerp_and_fires_on_release(tmp_path):
     on_exit = EF.named(by_name["State Special Ability"], "on_exit_activate").text
     for part in (dist_op, tp, bc, sp):
         assert part.name in on_exit
+
+
+
+@needs_corpus
+@needs_install
+def test_enemy_spread_uses_targets_and_fallback_positions(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_kit as HK
+
+    with pytest.raises(HK.KitError, match="spread count"):
+        HK.timeline([{"fire": _SPIKE, "spread": {"count": 7}}])
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "steps": [{"fire": _SPIKE, "spread": {"count": 4, "radius": 6}}]}})
+    parts = {part.name: part for part in _solo_main(files).components}
+    shot = "Kit Talent 1 Shot 1"
+    prefix = f"{shot} Spread"
+    assert f"{prefix} Target Pos Selector" in EF.named(parts[shot], "position").text
+    selector = parts[f"{prefix} Target Pos Selector"]
+    entries = EF.named(selector, "entries").text
+    assert f"{prefix} Target Computer" in entries
+    assert f"{prefix} No Target Spread Pos" in entries
+    assert EF.named(parts[f"{prefix} Radius Value"], "value").text == "f32 6"
+    assert f"{prefix} Event Spawn Starfall" in EF.named(
+        parts[f"{prefix} No Target Spread Pos"], "ref_17").text
+
+
+
+@needs_corpus
+@needs_install
+def test_pathfinding_and_return_projectiles():
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import projectile_frame as PF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    kw = {"stem": "Hero_T_Steer", "mesh": "test.fbx", "material": "", "lifetime": 2}
+    read = CK._corpus_reader
+    follow = EntityFile(PF.build(read, **kw, follow=True), "Hero_T_Steer")
+    pathfinder = follow.component("Kit Steering Attack Pos Computer")
+    assert pathfinder.cls == "oCEntityCpntAttackPosComputerSettings"
+    assert "Kit Steering Follow Target Pos Selector" in EF.named(pathfinder, "value_3").text
+    assert "Kit Steering Pathfinding Profile" in EF.named(pathfinder, "ref_9").text
+
+    returning = EntityFile(PF.build(read, **kw, return_after=0.5), "Hero_T_Steer")
+    timer = returning.component("Kit Return Timer")
+    steering = returning.component("Kit Steering Recall Steering")
+    assert EF.named(timer, "duration").text == "f32 0.5"
+    assert "Kit Steering Active" in EF.named(timer, "on_end").text
+    assert "Kit Steering Owner Position Listener" in EF.named(steering, "value_7").text
+    with pytest.raises(PF.ProjectileError, match="return_after"):
+        PF.build(read, **kw, return_after=2)
+    with pytest.raises(PF.ProjectileError, match="choose one"):
+        PF.build(read, **kw, follow=True, return_after=0.5)

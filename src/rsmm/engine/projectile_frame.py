@@ -47,7 +47,8 @@ _SAMPLES = "samples"
 #: A shipped thrown prop's mesh pitch (Red's spike: pi/2 about X) and size.
 PITCH, SIZE = math.pi / 2, 1.5
 FIELDS = {"model", "albedo", "mra", "normal", "scale", "lifetime", "trail", "impact",
-          "pierce", "size", "pitch", "splash", "gain", "gain_on", "homing"}
+          "pierce", "size", "pitch", "splash", "gain", "gain_on", "homing",
+          "follow", "return_after"}
 
 
 class ProjectileError(ValueError):
@@ -217,7 +218,8 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
           trail: str = "", impact: str = "", pierce: bool = True,
           size: float = SIZE, pitch: float = PITCH, modifier_type: int | None = None,
           splash: float = 0.0, notify: str = "", notify_once: bool = False,
-          homing: dict[str, float] | None = None) -> bytes:
+          homing: dict[str, float] | None = None, follow: bool = False,
+          return_after: float | None = None) -> bytes:
     """The projectile entity ``stem`` (cooked bytes). ``read`` reads a shipped
     entity by reference; ``mesh``/``material`` are cooked 3D paths of the
     mod's own; ``trail``/``impact`` name ``.vfx.ot`` effects (an empty trail
@@ -225,6 +227,13 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
     its owner (the hero) is sent each time it lands on a character, or with
     ``notify_once`` only on its damage record's first hit. ``homing``: parsed
     range/turn/speed steering toward nearby enemies in flight."""
+    if not isinstance(follow, bool):
+        raise ProjectileError("follow is true or false")
+    if return_after is not None and (type(return_after) not in (int, float)
+                                     or not 0.05 <= return_after < lifetime):
+        raise ProjectileError("return_after is at least 0.05 s and below lifetime")
+    if sum((bool(homing), follow, return_after is not None)) > 1:
+        raise ProjectileError("choose one of homing, follow or return_after")
     raw_base, raw_model = read(BASE), read(MODEL)
     if raw_base is None or raw_model is None:
         raise ProjectileError("the shared projectile base is not readable (no install or mirror)")
@@ -275,6 +284,9 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
             _notify_owner(ef, base, read, notify, once=notify_once, seed=f"{stem}:notify")
         if homing:
             _homing(ef, base, read, homing, seed=f"{stem}:homing")
+        elif follow or return_after is not None:
+            _projectile_steering(ef, base, read, seed=f"{stem}:steering",
+                                 follow=follow, return_after=return_after)
     except (HF.FrameError, EntityEditError) as e:
         raise ProjectileError(f"projectile {stem}: {e}") from e
     return ef.to_bytes()
@@ -365,6 +377,53 @@ def _homing(ef: EntityFile, base: EntityFile, read, spec: dict[str, float], *, s
     ef.set_value("Move", "value_2", float(spec["speed"]))
     for p in HOMING_PARTS:
         ef.add_ref(hook, "activates", p)
+
+
+_FOLLOW_FROM = "Heroes\\Hero_Merlin\\Hero_Merlin_FrostOrb.entity.ot"
+_FOLLOW_PARTS = ("Owner Entity Listener", "Follow Traverser", "Follow Target Computer",
+                 "Follow Target Pos Selector", "Pathfinding Profile", "Attack Pos Computer",
+                 "Look At TopDown")
+_RETURN_FROM = "Heroes\\Hero_Melusine\\Hero_Melusine_Wisp.entity.ot"
+_RETURN_PARTS = ("Owner Position Listener", "Recall Pathfinding Profile", "Recall Steering")
+
+
+def _projectile_steering(ef: EntityFile, base: EntityFile, read, *, seed: str,
+                         follow: bool, return_after: float | None) -> None:
+    from . import talent_writer as TW
+
+    if follow:
+        ref, parts = _FOLLOW_FROM, _FOLLOW_PARTS
+    else:
+        ref, parts = _RETURN_FROM, _RETURN_PARTS
+    raw = read(ref)
+    if raw is None:
+        raise ProjectileError(f"steering donor is missing: {ref}")
+    donor = EntityFile(raw, ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot"))
+    names = {part: f"Kit Steering {part}" for part in parts}
+    ef.clone([donor.component(p).path for p in parts], rename=names, seed=seed, source=donor)
+    HF.fill_slot(ef, base, "Child State Alive")
+    w = TW.TalentWriter(ef, seed, "Kit Steering")
+    state = "Kit Steering Active"
+    w.state(state, flags=TW.PERSISTENT)
+    for name in names.values():
+        ef.add_ref(state, "while_active", name)
+    if follow:
+        ef.add_ref("Child State Alive", "while_active", state)
+        return
+
+    ef.set_value(names["Recall Pathfinding Profile"], "value_2", 0.5)
+    ef.set_value(names["Recall Steering"], "value_4", 5.0)
+    timer = "Kit Return Timer"
+    lifetime = base.component("Lifetime Timer")
+    ef.clone([lifetime.path], rename={lifetime.name: timer}, seed=seed + ":return", source=base)
+    ef.set_value(timer, "duration", return_after)
+    ef.set_value(timer, "count", 1)
+    ef.set_ref(timer, "on_tick", None)
+    ef.set_ref(timer, "on_end", state)
+    ef.set_ref(timer, "state", None)
+    ef.add_ref("Child State Alive", "while_active", timer)
+    ef.add_ref("Child State Alive", "on_exit_deactivate", state)
+
 
 
 __all__ = ["BASE", "BASE_IMPACT", "FIELDS", "HOMING_DEFAULTS", "HOMING_RANGES", "MODEL",
