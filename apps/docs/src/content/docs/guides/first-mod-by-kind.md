@@ -1677,6 +1677,14 @@ power = { replace = true, steps = [
   `chain_delay` s (`0..5`, default `0.15`), and `chain_damage` % (`0..5000`,
   default `damage`); the chain ends cleanly once `chain` jumps finish or no
   valid next target is in range.
+- **`teleport`** moves the hero to a nearby ground position. Use
+  `{ teleport = { distance = 6 } }` to aim ahead, or set
+  `target = "enemy"` to pick a nearby enemy within that distance.
+  `distance` is in metres (default 8, range 0.5–30).
+- **`move`** moves the hero along its facing for a short time. Use
+  `{ move = { speed = 8, duration = 0.5 } }`. Speed is in metres
+  per second (default 9, range 0.5–30) and duration is in seconds
+  (default 0.3, range 0.05–10).
 - **`forward`** (on `fire`, `hit`, and `zone`): how many metres ahead of the hero
   the shot starts or the area/zone lands (`{ hit = { radius = 3 }, forward = 2.5 }`:
   where the axe comes down). Negative is behind.

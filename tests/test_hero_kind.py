@@ -3896,3 +3896,49 @@ def test_a_chained_target_attack_wires_first_and_next_target_computers(tmp_path)
     assert tc.name in EF.named(rad_store, "entries").text
     assert next_tc.name in EF.named(rad_store, "entries").text
     assert f"{prefix} Start" in EF.named(by_name["State Special Ability"], "activates").text
+
+
+def test_hero_movement_step_validation():
+    from rsmm.engine import hero_kit as HK
+
+    for step in ({"teleport": {"target": "cursor"}}, {"teleport": {"distance": True}},
+                 {"teleport": {"distance": 31}}, {"move": {"speed": 0}},
+                 {"move": {"duration": 11}}, {"move": {"other": 1}}):
+        with pytest.raises(HK.KitError):
+            HK.timeline([step])
+    assert HK.timeline([{"teleport": {"target": "enemy", "distance": 12}}])
+    assert HK.timeline([{"move": {"speed": 8, "duration": 0.5}}])
+
+
+@needs_corpus
+@needs_install
+def test_hero_movement_steps_emit_teleport_and_timed_move(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"teleport": {"distance": 6}},
+                  {"wait": 0.1}, {"teleport": {"target": "enemy", "distance": 12}},
+                  {"wait": 0.1}, {"move": {"speed": 8, "duration": 0.5}}]}})
+    raw = next(p for p in files
+               if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    entity = EntityFile(raw, "Hero_Solo")
+    parts = {c.name: c for c in entity.graph().components}
+    first, second, move = ("Kit Talent 1 Teleport 1", "Kit Talent 1 Teleport 2",
+                           "Kit Talent 1 Move 3")
+
+    for name in (first, second):
+        assert parts[name].cls == "oCEntityCpntTeleportSettings"
+        assert f"{name} Ground" in EF.named(parts[name], "obj_2").text
+        assert f"{name} Profile" in EF.named(parts[name], "ref_5").text
+    valid = parts[f"{second} Valid"]
+    assert second in EF.named(valid, "on_true").text
+    target = parts[f"{second} Computer"].guid
+    assert any(target in entity.objects[i] for i in entity.subtree({valid.index - 1}))
+    assert EF.named(parts[f"{second} Search Range"], "value").text == "f32 12"
+    assert EF.named(parts[f"{move} Speed"], "value").text == "f32 8"
+    assert f"{move} Move" in EF.named(parts[f"{move} State"], "while_active").text
+    assert EF.named(parts[f"{move} Timer"], "duration").text == "f32 0.5"
+    assert f"{move} End" in EF.named(parts[f"{move} Timer"], "on_end").text
+    assert f"{move} State" in EF.named(parts[f"{move} End"], "on_enter_deactivate").text

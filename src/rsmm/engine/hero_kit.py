@@ -389,6 +389,7 @@ STEP_KEYS = {"fire": {"fire", "angles", "offsets", "speed", "ricochet", "ricoche
              "wait": {"wait"}, "repeat": {"repeat", "every", "steps"},
              "anim": {"anim"}, "hit": {"hit", "forward"}, "zone": {"zone", "forward"},
              "lob": {"lob"}, "target_attack": {"target_attack"}, "heal": {"heal"},
+             "teleport": {"teleport"}, "move": {"move"},
              "summon": {"summon", "lifetime", "burst", "burst_on_hit", "appear", "attack",
                         "attack_area", "attack_speed", "attack_debuffs", "attack_cooldown",
                         "attack_reach", "attack_range", "attack_targets", "look"}}
@@ -447,6 +448,15 @@ TARGET_ATTACK_KEYS = {"chain", *TARGET_ATTACK_RANGES}
 #: Traverser shape so chain_range is measured from the previous hit target.
 TARGET_CHAIN_FROM = "Heroes/Hero_Kintaro/Hero_Kintaro_Thrown_Axe"
 TARGET_CHAIN_WUKONG_FROM = "Heroes/Hero_SunWukong/Hero_SunWukong"
+
+_HERO_MOVE_DONOR = "Heroes/Hero_Geppetto/Hero_Geppetto"
+_TELEPORT_DONOR = "Heroes/Hero_SunWukong/Hero_SunWukong"
+_TELEPORT_RAYCAST_DONOR = "Heroes/Hero_Merlin/Hero_Merlin"
+_TELEPORT_DEST_DONOR = "Heroes/Hero_Piper/Hero_Piper"
+TELEPORT_KEYS = {"target", "distance"}
+MOVE_KEYS = {"speed", "duration"}
+_MOVEMENT_STEPS = {"teleport", "move"}
+
 _HITS = {"oCEntityCpntGpnTargetAttackSettings", "oCEntityCpntZoneAttackSettings",
          "oCEntityCpntEntitySpawnerSettings", "oCEntityCpntContinuousAttackSettings",
          "oCEntityAttackEntityCpntSettings"}
@@ -474,7 +484,8 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
         kind = next((k for k in STEP_KEYS if k in st), None)
         if kind is None or set(st) - STEP_KEYS[kind]:
             raise KitError(f"step {n} {st!r}: one of fire, hit, zone, lob, target_attack, "
-                           "heal, summon, wait, repeat, anim (with its own keys only)")
+                           "heal, summon, wait, repeat, anim, teleport, move "
+                           "(with its own keys only)")
         if kind == "wait":
             w = st["wait"]
             if isinstance(w, bool) or not isinstance(w, (int, float)) or not 0 <= w <= 30:
@@ -583,6 +594,22 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
                     if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))
                                           or not lo <= v <= hi):
                         raise KitError(f"step {n}: target_attack {k} is {lo:g}..{hi:g}")
+            if kind in _MOVEMENT_STEPS:
+                spec = st[kind]
+                keys = TELEPORT_KEYS if kind == "teleport" else MOVE_KEYS
+                if not isinstance(spec, dict) or set(spec) - keys:
+                    raise KitError(f"step {n}: {kind} accepts {', '.join(sorted(keys))}")
+                if kind == "teleport" and spec.get("target", "forward") not in ("forward", "enemy"):
+                    raise KitError(f"step {n}: teleport target is forward or enemy")
+                ranges = (("distance", 0.5, 30.0),) if kind == "teleport" else (
+                    ("speed", 0.5, 30.0), ("duration", 0.05, 10.0))
+                for key, lo, hi in ranges:
+                    if key not in spec:
+                        continue
+                    value = spec[key]
+                    if (isinstance(value, bool) or not isinstance(value, (int, float))
+                            or not lo <= value <= hi):
+                        raise KitError(f"step {n}: {kind} {key} is {lo:g}..{hi:g}")
             out.append((round(t, 4), st))
     return out
 
@@ -592,7 +619,8 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
     trigger = _trigger(slot, spec, g, alt)
     plan = timeline(spec.get("steps") or [])
     if not any("fire" in b or "hit" in b or "zone" in b or "lob" in b
-               or "target_attack" in b or "heal" in b or "summon" in b for _, b in plan):
+               or "target_attack" in b or "heal" in b or "summon" in b
+               or _MOVEMENT_STEPS.intersection(b) for _, b in plan):
         return _replace(trigger, g) if spec.get("replace") else []
     by = {c.guid: c for c in g.components}
 
@@ -713,7 +741,8 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
     moments: dict[float, str] = {0.0: trigger}
     for t, block in plan:
         if not ("fire" in block or "hit" in block or "zone" in block or "lob" in block
-                or "target_attack" in block or "heal" in block or "summon" in block):
+                or "target_attack" in block or "heal" in block or "summon" in block
+                or _MOVEMENT_STEPS.intersection(block)):
             continue
         if t not in moments:
             k = len(moments)
@@ -729,6 +758,20 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                       {"link": f"{tm}.state", "to": ""},
                       {"add_link": f"{trigger}.activates", "to": tm}]
             moments[t] = st
+        if "teleport" in block:
+            made += 1
+            teleport = block["teleport"]
+            distance = (num(f"Teleport {made} Distance", float(teleport.get("distance", 8.0)))
+                        if teleport.get("target", "forward") == "forward" else "")
+            steps.extend(_teleport_steps(f"{tag} Teleport {made}", moments[t], teleport, distance))
+            continue
+        if "move" in block:
+            made += 1
+            move = block["move"]
+            steps.extend(_hero_move_steps(f"{tag} Move {made}", moments[t],
+                                         float(move.get("speed", 9.0)),
+                                         float(move.get("duration", 0.3)), timer.name, empty))
+            continue
         if "heal" in block:
             # A copy of one of the hero's own health gains (resource 2: health;
             # 3 reads as a share of max health), its amount set.
@@ -1152,6 +1195,113 @@ def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str, *,
         out.append({"add_link": f"{ev_step}.activates", "to": p})
     out.append({"add_link": f"{moment}.activates", "to": ev_start})
     return out
+
+
+
+def _teleport_steps(prefix: str, moment: str, spec: dict, distance: str) -> list[dict]:
+    teleport = prefix
+    ground = f"{prefix} Ground"
+    profile = f"{prefix} Profile"
+    tp_donor = "Primary Ability Teleport To Target Destination"
+    profile_donor = "Ability Primary Pathfinding Profile"
+    out = [
+        {"clone": [tp_donor, profile_donor], "from": _TELEPORT_DONOR,
+         "rename": {tp_donor: teleport, profile_donor: profile}},
+        {"link": f"{teleport}.ref_5", "to": profile},
+    ]
+    if spec.get("target", "forward") == "forward":
+        start, wall = f"{prefix} Origin", f"{prefix} Wall"
+        wall_donor = "Secondary Primary Ability Wall Raycast"
+        ground_donor = "Defense Defense Ability Ground Raycast"
+        out += [
+            {"clone": ["Flock Teleportation 3d Node"], "from": "Hero_Common",
+             "rename": {"Flock Teleportation 3d Node": start}},
+            {"clone": [wall_donor, ground_donor], "from": _TELEPORT_RAYCAST_DONOR,
+             "rename": {wall_donor: wall, ground_donor: ground}},
+            {"link": f"{wall}.obj_2[0]", "to": start},
+            {"link": f"{wall}.obj_3[0]", "to": start},
+            {"link": f"{wall}.obj_3[2]", "to": distance},
+            {"set": f"{wall}.obj_2[4]", "value": 0.5},
+            {"set": f"{wall}.obj_3[4]", "value": 0.5},
+            {"link": f"{ground}.obj_2[1]", "to": wall},
+            {"link": f"{ground}.obj_3[1]", "to": wall},
+            {"link": f"{teleport}.obj_2[1]", "to": ground},
+            {"set": f"{teleport}.value_6", "value": 0.25},
+            {"set": f"{teleport}.bytes_7", "value": "01"},
+        ]
+        out.extend({"add_link": f"{moment}.activates", "to": n}
+                   for n in (start, wall, ground, teleport))
+        return out
+
+    traverser, computer = f"{prefix} Traverser", f"{prefix} Computer"
+    ground_donor = "Primary Ability Teleport Destination Raycast"
+    range_donor = "Primary Ability Max Target Distance"
+    trav_donor = "Primary Ability First Target Traverser"
+    computer_donor = "Primary Ability First Target Computer"
+    dest, height = f"{prefix} Destination", f"{prefix} Height"
+    dest_donor = "Skill Attack Ghost Notes Has Target Destination Operation"
+    height_donor = "Skill Attack Ghost Notes Target Y Offset"
+    state, valid = f"{prefix} State", f"{prefix} Valid"
+    out += [
+        {"clone": [ground_donor, range_donor, trav_donor, computer_donor],
+         "from": _TELEPORT_DONOR,
+         "rename": {ground_donor: ground, range_donor: f"{prefix} Search Range",
+                    trav_donor: traverser, computer_donor: computer}},
+        {"link": f"{computer}.ref_10", "to": ""},
+        {"link": f"{computer}.value_12", "to": ""},
+        {"set": f"{prefix} Search Range.value", "value": float(spec.get("distance", 8.0))},
+        {"clone": [dest_donor, height_donor], "from": _TELEPORT_DEST_DONOR,
+         "rename": {dest_donor: dest, height_donor: height}},
+        {"set": f"{height}.value", "value": 0.0},
+        {"swap_ref": dest, "from": _TELEPORT_DEST_DONOR,
+         "node": "Skill Attack Ghost Notes Target Computer", "to": computer},
+        {"link": f"{ground}.obj_2[1]", "to": dest},
+        {"link": f"{ground}.obj_3[1]", "to": dest},
+        {"link": f"{teleport}.obj_2[1]", "to": ground},
+        {"clone": ["Auto Aim And Target Valid Condition", "State Attack Auto Aim"],
+         "from": AUTO_AIM_FROM,
+         "rename": {"Auto Aim And Target Valid Condition": valid,
+                    "State Attack Auto Aim": state}},
+        {"swap_ref": valid, "from": AUTO_AIM_FROM,
+         "node": "Attack Auto Aim Target Computer", "to": computer},
+        {"link": f"{valid}.on_true", "to": teleport},
+        {"remove_link": f"{state}.while_active[0]"},
+        {"remove_link": f"{state}.while_active[0]"},
+        {"remove_link": f"{state}.while_active[0]"},
+        {"add_link": f"{moment}.while_active", "to": state},
+    ]
+    out.extend({"add_link": f"{state}.while_active", "to": n}
+               for n in (traverser, computer, dest, ground, valid))
+    return out
+
+
+def _hero_move_steps(prefix: str, moment: str, speed: float, duration: float,
+                     timer_donor: str, empty: EG.Component) -> list[dict]:
+    move, speed_op, speed_value = f"{prefix} Move", f"{prefix} Speed Op", f"{prefix} Speed"
+    state, timer, end = f"{prefix} State", f"{prefix} Timer", f"{prefix} End"
+    names = {"Skill Dash Deals Damage Move": move,
+             "Skill Dash Deals Damage Move Speed Operation": speed_op,
+             "Skill Dash Deals Damage Move Speed": speed_value}
+    return [
+        {"clone": list(names), "from": _HERO_MOVE_DONOR, "rename": names},
+        {"set": f"{speed_value}.value", "value": speed},
+        {"clone": ["State Attack Auto Aim"], "from": AUTO_AIM_FROM,
+         "rename": {"State Attack Auto Aim": state}},
+        {"remove_link": f"{state}.while_active[0]"},
+        {"remove_link": f"{state}.while_active[0]"},
+        {"remove_link": f"{state}.while_active[0]"},
+        {"add_link": f"{state}.while_active", "to": move},
+        _trigger_step(empty, end),
+        {"add_link": f"{end}.on_enter_deactivate", "to": state},
+        {"clone": [timer_donor], "rename": {timer_donor: timer}},
+        {"set": f"{timer}.duration", "value": duration},
+        {"set": f"{timer}.count", "value": 1},
+        {"link": f"{timer}.on_tick", "to": ""},
+        {"link": f"{timer}.on_end", "to": end},
+        {"link": f"{timer}.state", "to": ""},
+        {"add_link": f"{moment}.activates", "to": state},
+        {"add_link": f"{moment}.activates", "to": timer},
+    ]
 
 
 def _is_projectile(ent: str) -> bool:
