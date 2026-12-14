@@ -3751,3 +3751,42 @@ def test_a_hold_lob_step_wires_timer_lerp_and_fires_on_release(tmp_path):
     on_exit = EF.named(by_name["State Special Ability"], "on_exit_activate").text
     for part in (dist_op, tp, bc, sp):
         assert part.name in on_exit
+
+
+@needs_corpus
+@needs_install
+def test_path_hit_width_on_frame_projectile_and_fire_step(tmp_path):
+    """Row 25 (#674): ``width`` on ``frame.projectiles.<Id>`` fills
+    ``Projectile Attack Width`` (feeding ``GpnProjectileAttack.width``) and
+    ``width`` on a ``fire`` step emits a spawner value targeting it."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_kit as HK
+    (tmp_path / "art").mkdir(parents=True)
+    (tmp_path / "art" / "bean.glb").write_bytes(_tiny_glb())
+    files = _solo(tmp_path, projectiles={
+        "Wave": {"model": "art/bean.glb", "pierce": True, "width": 3.5},
+    }, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [
+            {"fire": "own:Wave", "width": 4.2},
+        ],
+    }})
+    wave = next(
+        p for p in files
+        if p.name == "Hero_Solo_Wave_Power.entity.ot.EntitySettingsResource.gen"
+    )
+    comps = {c.name: c for c in EG.parse(wave.read_bytes(), "Hero_Solo_Wave_Power").components}
+    assert EF.named(comps["Projectile Attack Width"], "value").text == "f32 3.5"
+    main = _solo_main(files)
+    svs = [c for c in main.components
+           if c.cls == "oCEntityCpntSpawnerValueSettings"
+           and any("Projectile Attack Width" in r.path for r in c.refs)]
+    assert len(svs) == 1
+    assert EF.named(svs[0], "value").text == "f32 4.2"
+    assert HK.PROJ_MODEL in svs[0].literals
+
+    with pytest.raises(ContentError, match="width"):
+        _solo(tmp_path / "bad", projectiles={
+            "Wave": {"model": "art/bean.glb", "width": 25.0},
+        })

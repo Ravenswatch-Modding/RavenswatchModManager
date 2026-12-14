@@ -2392,6 +2392,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             p_mat = p_material(AB.TEMPLATE_MAT, maps, tag, what) if maps else ""
             try:
                 homing = PF.parse_homing(spec.get("homing"), f"projectiles.{pid}.homing")
+                width = PF.parse_width(spec.get("width"), f"projectiles.{pid}.width")
             except PF.ProjectileError as e:
                 raise ContentError(f"hero {hid}: {e}") from e
             proj_args[str(pid)] = {
@@ -2400,6 +2401,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 "pierce": bool(spec.get("pierce", True)),
                 "size": float(spec.get("size", PF.SIZE)),
                 "splash": float(spec.get("splash", 0.0)),
+                "width": width,
                 "pitch": math.radians(float(spec["pitch"])) if "pitch" in spec else PF.PITCH,
                 "homing": homing}
             if gain:

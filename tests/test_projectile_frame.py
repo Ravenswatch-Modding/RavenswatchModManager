@@ -124,3 +124,30 @@ def test_parse_homing_validates_and_rejects_out_of_range():
     ):
         with pytest.raises(PF.ProjectileError):
             PF.parse_homing(bad)
+
+
+def test_parse_width_validates_and_rejects_out_of_range():
+    assert PF.parse_width(None) is None
+    assert PF.parse_width(3) == 3.0
+    assert PF.parse_width(0.1) == 0.1
+    assert PF.parse_width(20.0) == 20.0
+    for bad in ("wide", True, False, 0.0, -1.0, 20.5):
+        with pytest.raises(PF.ProjectileError):
+            PF.parse_width(bad)
+
+
+@needs_corpus
+def test_width_overrides_projectile_attack_width_slot():
+    """Row 25 (#674): ``width`` fills ``Projectile Attack Width`` on
+    ``Projectile_Model`` (feeding ``GpnProjectileAttack.width``); omitted,
+    the base's slot is not overridden."""
+    def width_val(raw):
+        ef = EntityFile(raw, "P")
+        c = next((x for x in ef.graph().components if x.name == "Projectile Attack Width"), None)
+        if c is None:
+            return None
+        return next(f.text for f in EF.fields(c) if f.name == "value")
+
+    kw = {"stem": "Hero_T_W", "mesh": _RED_MESH, "material": _RED_MAT}
+    assert width_val(PF.build(_read, **kw)) is None
+    assert width_val(PF.build(_read, width=3.5, **kw)) == "f32 3.5"

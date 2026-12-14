@@ -47,7 +47,8 @@ _SAMPLES = "samples"
 #: A shipped thrown prop's mesh pitch (Red's spike: pi/2 about X) and size.
 PITCH, SIZE = math.pi / 2, 1.5
 FIELDS = {"model", "albedo", "mra", "normal", "scale", "lifetime", "trail", "impact",
-          "pierce", "size", "pitch", "splash", "gain", "gain_on", "homing"}
+          "pierce", "size", "pitch", "splash", "width", "gain", "gain_on", "homing"}
+WIDTH_RANGE = (0.1, 20.0)
 
 
 class ProjectileError(ValueError):
@@ -213,11 +214,21 @@ def _trail_tuning(obj: bytearray, flag_at: int) -> None:
     struct.pack_into("<f", obj, at, 0.25)
 
 
+def parse_width(raw, what: str = "width") -> float | None:
+    """Validate path-hit sweep ``width`` (0.1..20 m) on a projectile."""
+    if raw is None:
+        return None
+    lo, hi = WIDTH_RANGE
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not lo <= raw <= hi:
+        raise ProjectileError(f"{what} is {lo:g}..{hi:g} m")
+    return float(raw)
+
+
 def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
           trail: str = "", impact: str = "", pierce: bool = True,
           size: float = SIZE, pitch: float = PITCH, modifier_type: int | None = None,
-          splash: float = 0.0, notify: str = "", notify_once: bool = False,
-          homing: dict[str, float] | None = None) -> bytes:
+          splash: float = 0.0, width: float | None = None, notify: str = "",
+          notify_once: bool = False, homing: dict[str, float] | None = None) -> bytes:
     """The projectile entity ``stem`` (cooked bytes). ``read`` reads a shipped
     entity by reference; ``mesh``/``material`` are cooked 3D paths of the
     mod's own; ``trail``/``impact`` name ``.vfx.ot`` effects (an empty trail
@@ -254,6 +265,9 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
             if bytes(p).count(old) != 1:
                 raise ProjectileError("the attack selector does not name the plain attack once")
             p[:] = bytes(p).replace(old, new)
+        width_val = parse_width(width, f"projectile {stem}.width")
+        if width_val is not None:
+            HF.fill_slot(ef, base, "Projectile Attack Width", value=width_val)
         if splash < 0:
             raise ProjectileError(f"projectile {stem}: splash is a radius in m (0: none)")
         if splash:
@@ -368,4 +382,5 @@ def _homing(ef: EntityFile, base: EntityFile, read, spec: dict[str, float], *, s
 
 
 __all__ = ["BASE", "BASE_IMPACT", "FIELDS", "HOMING_DEFAULTS", "HOMING_RANGES", "MODEL",
-           "PITCH", "SIZE", "ProjectileError", "build", "parse_homing"]
+           "PITCH", "SIZE", "WIDTH_RANGE", "ProjectileError", "build", "parse_homing",
+           "parse_width"]

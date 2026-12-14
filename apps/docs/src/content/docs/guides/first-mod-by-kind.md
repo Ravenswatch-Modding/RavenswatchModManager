@@ -1459,6 +1459,7 @@ give one value per index. A range can expand to at most 10,000 edits.
   | Counter | `start`, `on_full`, `max`, `events` |
   | Animation | `player`, `root_motion`, `speed` |
   | Damage-over-time owner | `ignite`, `bleed`, `poison`, `ignite_explosion`, `lightning_explode`, `lightning_bolt`, `rose_seed`, `rose_seed_2?`, `chilled` |
+  | Projectile attack | `hit_delay`, `width`, `damage`, `on_hit`, `on_gpn_collision`, `on_physic_collision`, `collision_damage` |
 
   - `clone = "<group>"` + `as = "<new group>"` copies a group under new part
     names (`suffix`, default `" " + as`). Use a clone map to name individual
@@ -1642,6 +1643,7 @@ power = { replace = true, steps = [
   `speed`, and `auto_aim = true` steers the initial shot toward the nearest
   enemy within 10 m (firing straight ahead when none is in range; cannot be
   combined with `angles`). Projectiles also take `damage` (%), `lifetime` (s), `size`,
+  `width` (path-hit sweep width in metres, `0.1..20`, via `GpnProjectileAttack`),
   `knockback` (-50..50; below 0 pulls enemies in), `stagger`, `explode`
   (radius), status effects `burn`, `poison`, `root` (seconds) and `curse`, `vulnerable` (`true`), set per shot on the
   generic projectile model (`vulnerable` sets `Projectile_Model`'s `Hero Is
@@ -1954,7 +1956,8 @@ Projectiles of the hero's own, `[content.frame.projectiles.<id>]`, are fired
 with `fire = "own:<id>"`: each is the engine's generic hero projectile (flight,
 hit, despawn) wearing your `model` (a static glb, +Y = flight) and `albedo` /
 `mra` / `normal`, with its own `scale`, `lifetime`, `pierce` (`false` stops at
-the first enemy hit; default `true`, passes through enemies), `size`, `pitch`,
+the first enemy hit; default `true`, passes through enemies), `size`, `width`
+(path-hit sweep width in metres, `0.1..20`), `pitch`,
 `trail` and `impact` effects (any shipped `.vfx.ot`), `splash = <m>` for
 area damage of that radius wherever it hits (the projectile base's own splash,
 as Piper's Big Shots), and `homing` (`homing = true` or
