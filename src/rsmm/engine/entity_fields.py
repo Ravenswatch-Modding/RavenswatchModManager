@@ -328,6 +328,14 @@ ALIASES: dict[str, dict[str, str]] = {
         "on_physic_collision": "ref_11", # State fired on physics/wall collision
         "collision_damage": "ref_12",    # Dt Damage applied on collision
     },
+    # 1 shipped continuous attack (Piper's Basic Attack Continuous Attack).
+    "oCDtEntityCpntContinuousAttackSettings": {
+        "controller": "ref_2",          # Dt Ability Controller
+        "delay": "value_3",             # s between ticks while held
+        "release_duration": "value_4",  # s before ending on release
+        "state": "ref_5",               # persistent State active while channelling
+        "on_tick": "ref_6",             # one-frame Event fired every `delay` s
+    },
 }
 _ALIAS_OF = {cls: {v: k for k, v in names.items()} for cls, names in ALIASES.items()}
 

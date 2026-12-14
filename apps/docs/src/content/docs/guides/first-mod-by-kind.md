@@ -1460,6 +1460,7 @@ give one value per index. A range can expand to at most 10,000 edits.
   | Animation | `player`, `root_motion`, `speed` |
   | Damage-over-time owner | `ignite`, `bleed`, `poison`, `ignite_explosion`, `lightning_explode`, `lightning_bolt`, `rose_seed`, `rose_seed_2?`, `chilled` |
   | Projectile attack | `hit_delay`, `width`, `damage`, `on_hit`, `on_gpn_collision`, `on_physic_collision`, `collision_damage` |
+  | Continuous attack | `controller`, `delay`, `release_duration`, `state`, `on_tick` |
 
   - `clone = "<group>"` + `as = "<new group>"` copies a group under new part
     names (`suffix`, default `" " + as`). Use a clone map to name individual
@@ -1913,6 +1914,13 @@ travel_until = 0.35     # seconds; default 55% of the clip
   it only for the first that many seconds.
 - `loop = true` loops `clip` for the button's whole `duration` instead of
   playing it once (not on a combo).
+- `channel` makes a button a continuous channelled attack
+  (`oCDtEntityCpntContinuousAttack`, as Piper's basic attack): `channel = true`
+  (default `0.2` s tick), `channel = 0.15` (tick interval in seconds, `0.05..10`),
+  or `channel = { interval = 0.15, release = 0.25 }`. The clip loops while held,
+  `steps` and `hits` fire every `interval` seconds on `Event <Slot> Ability Shoot`,
+  and releasing ends the state cleanly after `release` (default `interval + 0.05` s).
+  Cannot be combined with `combo`, `passive`, `strike`, or `hold`.
 - A `duration` longer than the clip keeps the button running after the clip
   ends, so later `hits` still apply their `status`. Without `duration` the
   button ends with its clip.

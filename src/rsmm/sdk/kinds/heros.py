@@ -2181,7 +2181,10 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         word = HA.slot_word(str(slot))
         if raw.get("steps"):
             _refuse_anim(hid, f"frame.abilities.{slot}.steps", raw["steps"])
-            hooks.append({"when": f"State {word} Ability", "steps": raw["steps"],
+            when = (f"Event {word} Ability Shoot"
+                    if raw.get("channel") not in (None, False)
+                    else f"State {word} Ability")
+            hooks.append({"when": when, "steps": raw["steps"],
                           "slot": str(slot)})
             button_steps[str(slot)] = raw["steps"]
         raw.pop("steps", None)
@@ -2234,7 +2237,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         if str(slot) in button_steps:
             from ...engine import hero_kit as _HK
             ab = abilities[-1]
-            length = (None if ab.template is not None else
+            length = (None if ab.template is not None or ab.channel is not None else
                       ab.duration if ab.duration is not None else HF.clip_length(ab.clip))
             late = [t for t, _b in _HK.timeline(button_steps[str(slot)])] if length else []
             if late and max(late) > length:
