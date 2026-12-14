@@ -10,6 +10,7 @@ ability:animatic_speed
 ability:append_operand
 ability:clone
 ability:event
+ability:inline_width
 ability:label_format
 ability:lend
 ability:level_linear
@@ -34,6 +35,7 @@ ability:set
 ability:set_effect
 ability:set_physics
 ability:sound_volume
+ability:state
 ability:swap_ref
 ability:switch_off
 ability:talent_number
