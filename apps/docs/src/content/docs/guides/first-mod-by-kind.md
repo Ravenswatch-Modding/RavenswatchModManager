@@ -1948,6 +1948,17 @@ travel_until = 0.35     # seconds; default 55% of the clip
   `release = "State Ultimate 2 Primary Out"` it would cast on release. Merlin
   is a paid DLC hero, though, so the build refuses to lend his buttons: the
   example shows the shape only. `release` hasn't been played in game yet.
+  A `lend` step also works in a `frame.entities` edit (a summon or a thrown
+  thing), not only in the hero's own `edits`; the entity gets its own empty
+  event to cut timeline links to. Use a source entity that inherits
+  `Character_Common` (such as `Enemies\NPC_Common\Ally_Model.entity.ot`),
+  or the build fails on links to parts it doesn't have.
+  `omit = ["vfx", "sfx"]` copies the button without its effects and sounds
+  (the timing stays), so you can add your own. It also works on a `lend`
+  step. It cuts only the button's own parts: an entity the button spawns
+  (Piper's Secondary zone and its ground circle, a projectile) keeps its own
+  look and sound. The animation can't be omitted because the clip runs the
+  button's timing and ends it; `clips` swaps it.
   The attack button's input value is inferred from shipped basic attacks. A lent button
   that waits for a second press or a release hasn't been played on the attack slot.
   Beowulf's Trait and first ultimate and Geppetto's Secondary also take the
