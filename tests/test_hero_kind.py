@@ -4370,3 +4370,246 @@ def test_frame_pets_link_hero_common_init_event(tmp_path):
     init_ev = parts["Child Event Initialize Hero Common"]
     assert init_ev.override is not None
     assert "Kit Pet In Run Tester" in EF.named(init_ev, "activates").text
+
+
+@needs_corpus
+@needs_install
+def test_frame_pets_ally_base_wires_autonomous_following_companion(tmp_path):
+    """Row 34 (#674): ``base = "ally"`` wires Bear-style autonomous following
+    and auto-fighting on ``Ally_Model`` without Piper's command button."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    files = _solo(
+        tmp_path,
+        abilities={"trait": {"clip": _SOLO_CLIP, "duration": 0.5}},
+        pets={
+            "entity": "Enemies/Wolves/Standard_Wolf_Dire",
+            "base": "ally",
+            "count": 2,
+        },
+    )
+    hero_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    hero_parts = {c.name for c in EntityFile(hero_raw, "Hero_Solo").graph().components}
+    assert "Kit Pet Spawner" in hero_parts
+    assert "Kit Pet Attack Order" not in hero_parts
+    assert "Kit Pet HUD" not in hero_parts
+
+    model_raw = next(p for p in files
+                     if p.name.endswith("_Model.entity.ot.EntitySettingsResource.gen")).read_bytes()
+    assert b"Hero_Kintaro_Bear" not in model_raw
+    parts = {c.name: c for c in EntityFile(model_raw, "Hero_Solo_Summon1_Model").graph().components}
+    assert "Event Behaviour Default Following" in EF.named(
+        parts["Spawning End Next Behaviour Tester"], "on_false").text
+    follow_active = EF.named(parts["Child Behaviour Following"], "while_active").text
+    assert "Kit Follow Scan Tester" in follow_active
+    assert "Following Entity Position Listener" not in follow_active
+    assert "Kit Follow Scan" in EF.named(
+        parts["Child Behaviour Following"], "on_exit_deactivate").text
+    assert "Kit Follow Scan" in EF.named(parts["Kit Follow Scan Tester"], "while_true").text
+    scan_active = EF.named(parts["Kit Follow Scan"], "while_active").text
+    for expected in ("Kit Follow Target Computer", "Kit Follow To Fight Tester"):
+        assert expected in scan_active
+    assert "Kit Follow Leashed Flag" in EF.named(
+        parts["State Following Seek Target Idle"], "on_enter_deactivate").text
+    default = EF.named(parts["Child Behaviour Default"], "while_active").text
+    assert "Following Entity Position Listener" in default and "Kit Search Centre" in default
+    assert "Child Behaviour Fighting" not in parts
+    assert "Kit Follow Traverser" in EF.named(parts["Kit Follow Target Computer"], "ref_3").text
+    assert "Kit Command Listener" not in parts
+    assert EF.named(parts["Fighting Max Leash Distance"], "value").text == "f32 15"
+    assert EF.named(parts["Fighting Target Detection Radius"], "value").text == "f32 8"
+    assert "Kit Move Speed" in EF.named(parts["Move Locomotion Max Speed Operation"], "a").text
+    tester = parts["Kit Follow To Fight Tester"]
+    assert not (tester.flags & EG.EVENT_FLAG)
+    ef_m = EntityFile(model_raw, "Hero_Solo_Summon1_Model")
+    f_test = EF.named(tester, "test")
+    tbuf = ef_m.objects[tester.index - 1]
+    import struct
+    at = len(tbuf) - len(tester.body) + f_test.offset
+    assert struct.unpack_from("<I", tbuf, at + 10)[0] == 1  # single condition only
+    sub_idx = struct.unpack_from("<I", tbuf, at + 14)[0]
+    sub = bytes(ef_m.objects[sub_idx])
+    tc_guid = parts["Kit Follow Target Computer"].guid
+    pos = sub.find(tc_guid)
+    assert pos >= 0
+    path_len = struct.unpack_from("<I", sub, pos + 16)[0]
+    assert struct.unpack_from("<I", sub, pos + 16 + 4 + path_len + 4)[0] == 0x0FA1B260
+    scan_t = parts["Kit Follow Scan Tester"]
+    sbuf = ef_m.objects[scan_t.index - 1]
+    sat = len(sbuf) - len(scan_t.body) + EF.named(scan_t, "test").offset
+    assert struct.unpack_from("<I", sbuf, sat + 10)[0] == 1
+    ssub = bytes(ef_m.objects[struct.unpack_from("<I", sbuf, sat + 14)[0]])
+    spos = ssub.find(parts["Kit Follow Leashed Flag"].guid)
+    assert spos >= 0
+    spath_len = struct.unpack_from("<I", ssub, spos + 16)[0]
+    assert struct.unpack_from("<I", ssub, spos + 16 + 4 + spath_len + 4)[0] == 0x0FD2833C
+    assert "Following Entity Position Listener" in EF.named(
+        parts["Fighting Current Leash Distance Selector"], "entries").text
+    leash_cond = parts["Fighting Leashed Condition"]
+    lbuf = ef_m.objects[leash_cond.index - 1]
+    lat = len(lbuf) - len(leash_cond.body) + EF.named(leash_cond, "test").offset
+    assert struct.unpack_from("<I", lbuf, lat + 10)[0] == 1  # owner distance only, no spawn pos
+    assert "Behaviour Following" in EF.named(parts["Fighting Exit Tester"], "on_true").text
+    assert "Behaviour Following" in EF.named(parts["Fighting Exit Tester"], "on_false").text
+    leashed = EF.named(parts["State Fighting Leashed"], "activates").text
+    assert "Kit Follow Leashed Flag" in leashed
+    assert "Behaviour Following" in leashed and "Behaviour Wandering" not in leashed
+
+
+@needs_corpus
+@needs_install
+def test_frame_pets_ally_base_button_wires_remote_command(tmp_path, monkeypatch):
+    """Row 34 (#674): ``base = "ally"`` with ``button = "trait"`` wires
+    Kintaro-style ``REMOTE_CONTROL_DESTINATION`` cursor commands on Trait."""
+    import struct
+
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_parts as P
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    read = CK._corpus_reader
+
+    def without_donor(ref):
+        assert "Hero_Kintaro" not in ref
+        return read(ref)
+
+    monkeypatch.setattr(CK, "_corpus_reader", without_donor)
+    files = _solo(
+        tmp_path,
+        abilities={"trait": {"clip": _SOLO_CLIP, "duration": 0.5}},
+        pets={
+            "entity": "Enemies/Wolves/Standard_Wolf_Dire",
+            "base": "ally",
+            "count": 2,
+            "button": "trait",
+        },
+    )
+    hero_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Kintaro" not in hero_raw
+    hero_parts = {c.name: c for c in EntityFile(hero_raw, "Hero_Solo").graph().components}
+    assert "Kit Pet Command Pos" in hero_parts
+    assert "Kit Pet Command Order" in hero_parts
+    assert "Kit Pet HUD" not in hero_parts
+    pos = hero_parts["Kit Pet Command Pos"]
+    assert struct.pack("<I", 0x17147B56) in pos.body
+    assert struct.pack("<I", 0x17147B58) in pos.body
+    assert "Entity Node" in EF.named(pos, "entries").text
+    order = P.decode(hero_parts["Kit Pet Command Order"])
+    assert order["event"] == "REMOTE_CONTROL_DESTINATION"
+    assert order["payload"].source.guid == pos.guid
+    assert not order["broadcast"]
+    hero = EntityFile(hero_raw, "Hero_Solo")
+    sender = hero_parts["Kit Pet Command Order"].index - 1
+    assert any(hero_parts["Kit Pet Spawner"].guid in hero.objects[i]
+               for i in hero.subtree({sender}) if i != sender)
+    model_raw = next(p for p in files
+                     if p.name.endswith("_Model.entity.ot.EntitySettingsResource.gen")).read_bytes()
+    assert b"Hero_Kintaro" not in model_raw
+    model = EntityFile(model_raw, "Hero_Solo_Summon1_Model")
+    parts = {c.name: c for c in model.graph().components}
+    assert "Child Behaviour Goto" not in parts
+    assert "Kit Command Listener" in EF.named(parts["Child Behaviour Default"], "while_active").text
+    assert P.decode(parts["Kit Command Listener"])["mode_191"] == 3
+    command = P.decode(parts["Kit Command Event"])
+    assert [r.path.split("\\")[-1] for r in command["on_enter_deactivate"]] == [
+        "Kit Follow Leashed Flag", "State Move UTurn", "State Attack Double Slash"]
+    assert [r.path.split("\\")[-1] for r in command["activates"]] == [
+        "Kit Command Spread Pos", "Kit Command Duration", "Kit Command Refresh",
+        "Kit Command Flag", "Behaviour Fighting"]
+    # The combo can outlast the travel timer. Start it on movement, then
+    # refresh on a new order only if the companion is already moving.
+    start = P.decode(parts["Kit Command Start"])
+    for key in ("on_enter_deactivate", "activates"):
+        assert [r.guid for r in start[key]] == [parts["Kit Command Timer"].guid]
+    movement = P.decode(parts["Kit Command Move"])
+    assert movement["activates"][-1].guid == parts["Kit Command Start"].guid
+    refresh = parts["Kit Command Refresh"]
+    assert P.decode(refresh)["on_true"].guid == parts["Kit Command Start"].guid
+    assert any(parts["Kit Command Move"].guid in model.objects[i]
+               for i in model.subtree({refresh.index - 1}) if i != refresh.index - 1)
+    timer = P.decode(parts["Kit Command Timer"])
+    assert timer["duration"].source.guid == parts["Kit Command Duration"].guid
+    assert timer["on_end_deactivate"].guid == parts["Kit Command Flag"].guid
+    for n in ("Custom Move Target Pos Selector", "Custom Move Look At Value Selector"):
+        assert parts[n].flags == 0x101
+        assert parts[n].refs[0].guid == parts["Kit Command Pos"].guid
+    variant = next(p for p in files
+                   if p.name == "Hero_Solo_Summon1.entity.ot.EntitySettingsResource.gen")
+    selector = EntityFile(variant.read_bytes(), "Hero_Solo_Summon1").component(
+        "Bhv Fighting State Selector")
+    assert selector.refs[0].path.endswith("State Fighting Leashed")
+    assert selector.refs[2].guid == parts["Kit Command Move"].guid
+    assert selector.refs[3].guid == parts["Kit Command Flag"].guid
+    assert any(r.path.endswith("State Attack Double Slash") for r in selector.refs[4:])
+    entry = EF.named(selector, "obj_3")
+    assert selector.body[entry.offset + entry.size - 5] == 1  # release on timer or leash
+
+
+@needs_corpus
+@needs_install
+def test_summon_step_without_follow_starts_directly_in_fighting(tmp_path):
+    """Non-following ``summon`` starts in ``Behaviour Fighting`` (uses
+    ``Ally_Model``'s ``Fighting Target Traverser`` instead of ``NPC_Common``'s
+    hero-flag ``Wandering Target Traverser``)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    files = _solo(
+        tmp_path,
+        abilities={"special": {
+            "clip": _SOLO_CLIP, "duration": 0.6,
+            "steps": [{"summon": "Enemies/Wolves/Standard_Wolf_Timber", "lifetime": 8,
+                       "attack": "Bite", "attack_range": 1.8, "burst_on_hit": True,
+                       "burst": "Heroes/Hero_Piper/Hero_Piper_Ghost_Note_Projectile"}],
+        }},
+    )
+    model_raw = next(p for p in files
+                     if p.name.endswith("_Model.entity.ot.EntitySettingsResource.gen")).read_bytes()
+    assert b"Hero_Kintaro_Bear" not in model_raw
+    parts = {c.name: c for c in EntityFile(model_raw, "Hero_Solo_Summon1_Model").graph().components}
+    assert "Event Behaviour Default Fighting" in EF.named(
+        parts["Spawning End Next Behaviour Tester"], "on_false").text
+    assert "Kit Follow Scan" not in parts and "Kit Command Listener" not in parts
+    assert EF.named(parts["Kit Life Timer"], "duration").text == "f32 8"
+    assert "Kit Burst Timer" in EF.named(parts["Event Attack Bite Active Impact"], "activates").text
+    assert "Kit Burst Spawner" in EF.named(parts["Child Behaviour Dying"], "activates").text
+    variant = next(p for p in files
+                   if p.name == "Hero_Solo_Summon1.entity.ot.EntitySettingsResource.gen")
+    wolf = EntityFile(variant.read_bytes(), "Hero_Solo_Summon1")
+    for key, distance in (("Max", "1.8"), ("Best", "1.2")):
+        part = wolf.component(f"Fighting Seek {key} Attack Distance")
+        assert EF.named(part, "value").text == f"f32 {distance}"
+    assert "Fighting Can Exit Condition" in parts
+    assert "Behaviour Fighting" in EF.named(parts["State Fighting Leashed"], "activates").text
+
+
+@needs_corpus
+@needs_install
+def test_summon_step_follow_wires_autonomous_following_companion(tmp_path):
+    """Row 34 (#674): ``summon`` with ``follow = true`` wires the same
+    autonomous following loop on a summoned ally."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    files = _solo(
+        tmp_path,
+        abilities={"special": {
+            "clip": _SOLO_CLIP, "duration": 0.6,
+            "steps": [{"summon": "Enemies/Wolves/Standard_Wolf_Timber",
+                       "lifetime": 12, "follow": True}],
+        }},
+    )
+    model_raw = next(p for p in files
+                     if p.name.endswith("_Model.entity.ot.EntitySettingsResource.gen")).read_bytes()
+    parts = {c.name: c for c in EntityFile(model_raw, "Hero_Solo_Summon1_Model").graph().components}
+    assert "Event Behaviour Default Following" in EF.named(
+        parts["Spawning End Next Behaviour Tester"], "on_false").text
+    assert "Kit Follow Scan Tester" in EF.named(
+        parts["Child Behaviour Following"], "while_active").text
+    assert "Kit Follow To Fight Tester" in EF.named(
+        parts["Kit Follow Scan"], "while_active").text
