@@ -1934,7 +1934,7 @@ travel_until = 0.35     # seconds; default 55% of the clip
   thing), not only in the hero's own `edits`; the entity gets its own empty
   event to cut timeline links to. Use a source entity that inherits
   `Character_Common` (such as `Enemies\NPC_Common\Ally_Model.entity.ot`),
-  or the build fails on links to parts it doesn't have. Not played in game yet.
+  or the build fails on links to parts it doesn't have.
   `omit = ["vfx", "sfx"]` copies the button without its effects and sounds
   (the timing stays), so you can add your own. It also works on a `lend`
   step. It cuts only the button's own parts: an entity the button spawns
