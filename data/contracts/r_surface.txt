@@ -202,6 +202,7 @@ R.engine.sig
 R.engine.va
 R.entity
 R.entity._fingerprint
+R.entity._hero_entity
 R.entity._hero_identity
 R.entity._hero_parts
 R.entity._hero_pick
@@ -209,6 +210,7 @@ R.entity._is_hero_object
 R.entity._is_live
 R.entity._is_local
 R.entity._local_candidate
+R.entity._parts
 R.entity._retired
 R.entity._scan
 R.entity._scan.AT_S
@@ -1054,6 +1056,12 @@ R.net.peers
 R.net.session_host
 R.net.session_state
 R.net.systems
+R.observe
+R.observe._auto
+R.observe.start
+R.observe.status
+R.observe.stop
+R.observe.take
 R.off
 R.on
 R.on_match
@@ -2046,8 +2054,10 @@ R.talent.upgrade_lowest
 R.talent.upgrade_random
 R.trace
 R.trace._poll
+R.trace.add
 R.trace.available
 R.trace.events
+R.trace.remove
 R.trace.start
 R.trace.stop
 R.trace.watching

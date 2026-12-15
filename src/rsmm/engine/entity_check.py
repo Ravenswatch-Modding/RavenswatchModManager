@@ -241,6 +241,7 @@ _SUBOBJECT_REF_CLASSES = frozenset({
     "oCEntityCpntValueOperationsSettings",
     "oCEntityCpntValueSelectorSettings",
     "oCEntityCpntTesterSettings",
+    "oCEntitySelectorToSpawnEntityCpntSettings",
 })
 
 

@@ -94,12 +94,13 @@ class TalentWriter(P.PartWriter):
     def _entry(self, cond: P.Num, value: P.Num) -> bytes:
         return self.obj(_ENTRY, P.num_bytes(cond, self.ci) + P.num_bytes(value, self.ci))
 
-    def _selector(self, name: str, entries: list[bytes], *, value_type: int = 0) -> P.Link:
+    def _selector(self, name: str, entries: list[bytes], *, value_type: int = 0,
+                  flags: int = 0x101) -> P.Link:
         # Written as a body: the selector's own first field is also called
         # `mode`, so its field values cannot sit in one table with the prefix's.
         body = (struct.pack("<II", value_type, len(entries)) + b"".join(entries)
                 + b"\x00\x00" + P.num_bytes(self._bool(False), self.ci))
-        return self.add(_SELECTOR, name, flags=0x101, group=self.group, body=body)
+        return self.add(_SELECTOR, name, flags=flags, group=self.group, body=body)
 
     # -- numbers --
 
@@ -242,7 +243,8 @@ class TalentWriter(P.PartWriter):
             "test": combiner, "ref_6": holds, "ref_7": _NONE}, flags=0x1)
 
     def reader(self, name: str, owner_resource: str, value: P.Link, *,
-               owners: tuple[int, ...] = (0,), walk_owners: bool = False) -> P.Link:
+               owners: tuple[int, ...] = (0,), walk_owners: bool = False,
+               flags: int = 0x1) -> P.Link:
         """In an entity the hero spawns: ``value`` read from the hero
         (``owner_resource``, ``Heroes\\Hero_X\\Hero_X.entity.ot``).
         With ``walk_owners=True``, each collector filters by ``owner_resource``
@@ -260,4 +262,4 @@ class TalentWriter(P.PartWriter):
         method = self.obj("EntityCpntMethodPicker", P.link_bytes(_NONE, self.ci) + b"\xff" * 4)
         return self._add(_GET, name, {"source": self.ids(_COLLECTORS, collectors),
                                       "template": template, "value": value,
-                                      "method": method}, flags=0x1, group="")
+                                      "method": method}, flags=flags, group="")
