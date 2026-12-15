@@ -1,6 +1,18 @@
 {
-  "generated": "2026-12-10",
+  "generated": "2026-12-11",
   "entries": [
+    {
+      "version": "",
+      "date": "2026-12-11",
+      "summary": "Frame heroes: copy named donor weapon parts, text slots on cards, button gauge cost, and fixes for lent talents and lent spawners.",
+      "highlights": [
+        "Frame hero buttons can spend a gauge with cost = { <Resource> = <amount> }.",
+        "frame.weapon.parts copies a donor hero's named weapon parts.",
+        "Frame hero cards take text slots, and a {N} placeholder with no slot is a build error.",
+        "Lent talents keep their bonuses, and a lent Beowulf Primary no longer burns on every cast."
+      ],
+      "cli_version": 60
+    },
     {
       "version": "",
       "date": "2026-12-10",
@@ -514,17 +526,6 @@
         "Skigim Input V.10"
       ],
       "loader_version": 54
-    },
-    {
-      "version": "5.9.31",
-      "date": "2026-11-09",
-      "summary": "Paid content stays paid, plus a tidier repo and docs.",
-      "highlights": [
-        "Paid DLC heroes can't be cloned or have their art borrowed, and the save editor no longer changes outfit or achievement locks.",
-        "Example mods moved to examples/; ExampleSeedPin now uses the SDK instead of raw addresses.",
-        "New contributing guide, security policy and bug report form."
-      ],
-      "loader_version": 53
     }
   ]
 }

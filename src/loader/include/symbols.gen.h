@@ -394,6 +394,8 @@ constexpr const char* HeroStoryUnlock_IsUnlocked_Pattern = "HeroStoryUnlock_IsUn
 // --- input ---
 constexpr std::uintptr_t InputActionMap_Add = 0x140471260ull;
 constexpr const char* InputActionMap_Add_Pattern = "InputActionMap_Add";
+constexpr std::uintptr_t InputAction_Update = 0x140681300ull;
+constexpr const char* InputAction_Update_Pattern = "InputAction_Update";
 constexpr std::uintptr_t Input_Poll = 0x14067e400ull;
 constexpr const char* Input_Poll_Pattern = "Input_Poll";
 constexpr std::uintptr_t g_CursorLockCentre = 0x141474d00ull;

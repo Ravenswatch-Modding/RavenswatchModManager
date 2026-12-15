@@ -104,6 +104,23 @@ struct InputLookState {
 // Fills `out` and returns true when armed.
 bool input_look_state(InputLookState* out);
 
+// Hold key `key` (a key record id, 1..262: keyboard, mouse, pad) for `seconds`
+// of game time, as if a person held it (R.input.press). Any thread; the game
+// thread applies it right after each Input_Poll, so everything that reads the
+// key table later in the frame (the hero's button testers among them) sees the
+// key go down, stay held and come up. The poll also updates the input actions
+// (menus) right after it reads the devices, so the press is written at the
+// first action update (InputAction_Update detour), before any action reads it,
+// and after the poll when no action ran. 0 seconds is a one-frame tap. Pressing
+// a key that is already held restarts its time. Returns false when the poll
+// detour is not live or the key is out of range.
+bool input_press(std::uint32_t key, float seconds);
+
+// Ask the game to close, as Alt+F4 does: posts WM_CLOSE to its window, so the
+// game runs its own shutdown (and finishes its save) instead of being killed.
+// False when no game window was found. Any thread. (`rsmm playtest --launch`.)
+bool game_close();
+
 // Unload: asks the game thread (next poll) to release - lock byte 0, cursor shown -
 // and waits up to 250 ms; falls back to clearing the byte from the caller.
 void input_look_shutdown();

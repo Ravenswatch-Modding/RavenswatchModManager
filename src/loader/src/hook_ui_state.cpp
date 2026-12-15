@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <unordered_map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -250,6 +251,41 @@ const UiClass* g_selection_cls = nullptr;
 std::uintptr_t g_drop_vft = 0;
 
 thread_local int t_depth = 0;     // runner nesting on this thread
+
+// ---- part trace --------------------------------------------------------------
+std::atomic<bool> g_trace_on{false};
+std::mutex g_trace_mu;                                     // guards the three below
+std::unordered_map<std::uintptr_t, bool> g_trace_watch;    // ptr -> active when last seen
+std::vector<UiTraceEvent> g_trace_buf;
+std::size_t g_trace_dropped = 0;
+constexpr std::size_t kTraceCap = 8192;   // ~7 minutes of a busy kit at 20 Hz drains
+
+// After a runner returns: queue a watched component's change of active bit.
+// `activated`: the ACTIVATE runner ran on it. A one-shot part (an event
+// state, an Fx, a sound) switches itself off again inside that same call, so
+// its bit reads off before and after; it still ran, so it is queued as a
+// pulse (on, then off, same stamp). Without this, hit effects, impacts and
+// sounds never showed in a trace however often they played.
+inline void trace_after(void* cpnt, bool activated) {
+    if (!cpnt || !g_trace_on.load(std::memory_order_acquire)) return;
+    const auto ptr = reinterpret_cast<std::uintptr_t>(cpnt);
+    std::lock_guard<std::mutex> lk(g_trace_mu);
+    const auto it = g_trace_watch.find(ptr);
+    if (it == g_trace_watch.end()) return;
+    std::uint8_t flags = 0;
+    const bool active = mem_load(ptr + kFlagsOff, &flags) && (flags & kActiveBit) != 0;
+    const auto now = static_cast<std::uint64_t>(GetTickCount64());
+    if (active == it->second) {
+        if (!activated || active) return;
+        if (g_trace_buf.size() + 2 > kTraceCap) { g_trace_dropped += 2; return; }
+        g_trace_buf.push_back({ptr, true, now});
+        g_trace_buf.push_back({ptr, false, now});
+        return;
+    }
+    it->second = active;
+    if (g_trace_buf.size() >= kTraceCap) { ++g_trace_dropped; return; }
+    g_trace_buf.push_back({ptr, active, now});
+}
 // Which flow is activating on this thread: "talent", "chest" or null.
 thread_local const char* t_flow = nullptr;
 
@@ -395,6 +431,7 @@ void hook_activate(void* cpnt) {
         g_real_activate(cpnt);
     }
     --t_depth;
+    trace_after(cpnt, true);
     if (cls) record(cpnt, cls);
     maybe_flush();
 }
@@ -410,6 +447,7 @@ void hook_deactivate(void* cpnt) {
     ++t_depth;
     g_real_deactivate(cpnt);
     --t_depth;
+    trace_after(cpnt, false);
     if (cls) record(cpnt, cls);
     maybe_flush();
 }
@@ -611,6 +649,39 @@ bool ui_kind_from_name(const char* name, UiKind* out) {
 }
 
 bool ui_state_armed() { return g_armed.load(std::memory_order_acquire); }
+
+bool ui_trace_watch(std::uintptr_t ptr, std::string* why) {
+    if (!ptr) { if (why) *why = "null component"; return false; }
+    if (!ui_state_arm(why)) return false;
+    std::uint8_t flags = 0;
+    if (!mem_load(ptr + kFlagsOff, &flags)) { if (why) *why = "component not readable"; return false; }
+    std::lock_guard<std::mutex> lk(g_trace_mu);
+    g_trace_watch[ptr] = (flags & kActiveBit) != 0;
+    g_trace_on.store(true, std::memory_order_release);
+    return true;
+}
+
+void ui_trace_unwatch(std::uintptr_t ptr) {
+    std::lock_guard<std::mutex> lk(g_trace_mu);
+    g_trace_watch.erase(ptr);
+}
+
+void ui_trace_clear() {
+    std::lock_guard<std::mutex> lk(g_trace_mu);
+    g_trace_on.store(false, std::memory_order_release);
+    g_trace_watch.clear();
+    g_trace_buf.clear();
+    g_trace_dropped = 0;
+}
+
+std::vector<UiTraceEvent> ui_trace_take(std::size_t* dropped) {
+    std::vector<UiTraceEvent> out;
+    std::lock_guard<std::mutex> lk(g_trace_mu);
+    out.swap(g_trace_buf);
+    if (dropped) *dropped = g_trace_dropped;
+    g_trace_dropped = 0;
+    return out;
+}
 
 bool ui_state_arm(std::string* why) {
     std::lock_guard<std::mutex> lk(g_arm_mu);

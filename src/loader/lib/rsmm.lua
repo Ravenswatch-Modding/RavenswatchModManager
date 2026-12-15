@@ -3157,6 +3157,43 @@ do
     if ok and type(x) == "table" then R.ui = x end
 end
 
+-- Lives in rsmm/agent.lua. The rsmm-agent mod's request loop: a coding agent
+-- drives a run through `rsmm agent call ...` (allowlisted R.* calls only).
+--
+--   R.agent.serve() -> true | false, why
+do
+    local ok, x = _submodule_fn("agent", { R = R, I = I, hero_folder = _hero_folder })
+    if ok and type(x) == "table" then R.agent = x end
+end
+
+-- Lives in rsmm/trace.lua. Which of the hero's parts switched on or off, and
+-- when, from the same component runners (the loader queues; the tick drains).
+--
+--   R.trace.start(pattern | {names} | nil[, {log = false}]) -> count | nil, why
+--   R.trace.events() / .stop() / .watching() / .available()
+do
+    local ok, x = _submodule_fn("trace", { R = R, I = I })
+    if ok and type(x) == "table" then
+        R.trace = x
+        R.on("tick", function() x._poll() end)
+    end
+end
+
+-- Lives in rsmm/observe.lua. A flight recorder for a hero: its parts, the
+-- enemies it hits (their parts), damage, bus events (modifiers decoded), stats
+-- and value parts, on one clock, appended to <game>/rsmm/observe/<name>.jsonl.
+-- The RSMM_OBSERVE loader flag records every run with no agent.
+--
+--   R.observe.start([{name, parts}]) -> name | nil, why
+--   R.observe.take([since_seq]) / .stop() / .status()
+do
+    local ok, x = _submodule_fn("observe", { R = R, I = I })
+    if ok and type(x) == "table" and R.trace then
+        R.observe = x
+        x._auto()
+    end
+end
+
 -- Lives in rsmm/ui_menus.lua. The game's book menu pages: a Settings entry that
 -- opens a page of categories and rows built from Lua data. Soft-fails to
 -- available() == false on a loader without I.ui_menus_*.
