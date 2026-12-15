@@ -557,6 +557,8 @@ def test_omit_drops_a_lent_buttons_effects_and_sounds_but_keeps_its_timing():
     assert lent.cut
     with pytest.raises(AT.TemplateError, match="omit"):
         AT.Template.parse("Red: Wolf Primary", {"omit": ["smell"]})
+    with pytest.raises(AT.TemplateError, match="clips"):
+        AT.Template.parse("Red: Wolf Primary", {"omit": ["anim"]})
 
 
 @needs_corpus

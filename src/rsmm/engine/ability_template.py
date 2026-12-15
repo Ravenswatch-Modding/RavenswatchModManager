@@ -77,11 +77,11 @@ _GET_VALUE = "oCEntityCpntGetValueSettings"
 _SPAWNER_VALUE = "oCEntityCpntSpawnerValueSettings"
 _ANIMATIC = "oCEntityCpntAnimaticSettings"
 _VALUE = "oCEntityCpntValueSettings"
-#: ``omit`` layers -> the donor part classes cut from a lend: its sounds, its
-#: effects, its animation clips. Timers, states and animatics (the timing)
-#: stay, so the button keeps its shape and loses only what the layer played.
-OMIT_LAYERS = {"sfx": "oCEntityCpntFModEventSettings", "vfx": "oCEntityCpntFxSettings",
-               "anim": "oCEntityCpntAnimClipSettings"}
+#: ``omit`` layers -> the donor part classes cut from a lend: its sounds and
+#: effects. Timers, states and animatics (the timing) stay, so the button
+#: keeps its shape and loses only what the layer played. The animation clip is
+#: not a layer because it runs the button's timeline and ends its state.
+OMIT_LAYERS = {"sfx": "oCEntityCpntFModEventSettings", "vfx": "oCEntityCpntFxSettings"}
 #: The donor controller's switches a lent button keeps (its kind of input:
 #: held repeats, interruptible, stops movement ...); text, icons and links stay
 #: the hero's.
@@ -103,7 +103,7 @@ class Template:
     button: str                   # its controller, short: "Wolf Primary" / "Alt Primary"
     clips: dict[str, str] = field(default_factory=dict)    # old clip (name or path) -> new
     values: dict[str, object] = field(default_factory=dict)  # copied Value part -> number
-    omit: tuple[str, ...] = ()    # OMIT_LAYERS cut from the copy: "sfx", "vfx", "anim"
+    omit: tuple[str, ...] = ()    # OMIT_LAYERS cut from the copy: "sfx", "vfx"
 
     @classmethod
     def parse(cls, spec: str, raw: dict) -> Template:
@@ -124,6 +124,10 @@ class Template:
 def parse_omit(omit) -> tuple[str, ...]:
     """A manifest's ``omit`` (a template button's or a ``lend`` step's)."""
     omit = omit or []
+    if isinstance(omit, (list, tuple)) and "anim" in omit:
+        raise TemplateError(
+            "omit can't drop \"anim\" because the clip runs the button's timeline and ends it; "
+            "use clips = { \"<its clip>\" = \"<new clip>\" } instead")
     if not isinstance(omit, (list, tuple)) or not set(omit) <= set(OMIT_LAYERS):
         raise TemplateError(f"omit is a list of {', '.join(OMIT_LAYERS)}, not {omit!r}")
     return tuple(omit)
