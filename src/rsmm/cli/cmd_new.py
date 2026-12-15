@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+import shutil
 import subprocess
 import sys
 
@@ -29,10 +31,6 @@ _KIND_FIELDS: dict[str, list[str]] = {
         '# tribe       = "Gnolls"              # optional: repoint tribe_ref',
         '# add_flags   = ["Elite"]             # optional: extend base tag list',
     ],
-    "hero": [
-        '# Reskinning an existing hero works today; a brand-new roster slot',
-        '# is blocked on the hero-library singleton + roster detour.',
-    ],
     "map": [],
     "boss": [
         'becomes = "Boss_Crab"   # the boss this arena fights instead',
@@ -43,7 +41,7 @@ _KIND_FIELDS: dict[str, list[str]] = {
 _KIND_BASE_HINT: dict[str, str] = {
     "item": "Armor_Per_Object",
     "enemy": "Gnoll_Shielded",
-    "hero": "Sun_Priest",
+    "hero": "Kintaro",
     "map": "Dark_Hills",
     "boss": "Boss_Marsh_Ghoul",
 }
@@ -71,10 +69,6 @@ _FOLDER_SEED: dict[str, list[str]] = {
     "enemy": [
         '# tribe     = "Gnolls"             # optional: repoint tribe_ref',
         '# add_flags = ["Elite"]            # optional: extend base tag list',
-    ],
-    "hero": [
-        "# Reskinning an existing hero works today; a brand-new roster slot is",
-        "# blocked on the hero-library singleton + roster detour.",
     ],
     "map": [],
     "boss": [
@@ -318,6 +312,42 @@ def _item_content_lines(mod_id: str, base: str | None, name: str | None,
     return lines, notes, f"{base_rarity}/{base_id}"
 
 
+def _editor(method: str, route: str, body: dict) -> dict:
+    """One request to the editor (the same routes `rsmm editor --call` serves)."""
+    from rsmm.cli.editor import app
+    ctx = app.Context(start="hero", mods=MODS_DIR)   # where main() made the mod
+    headers = {"X-RSMM-Token": ctx.token, "Content-Type": app.JSON}
+    r = app.handle(ctx, method, route, headers, json.dumps(body).encode("utf-8"))
+    out = json.loads(r.data or b"{}")
+    if not 200 <= r.status < 300:
+        raise ValueError(out.get("error") or f"{route} answered {r.status}")
+    return out
+
+
+def _scaffold_hero(mod_id: str, base: str, name: str | None, notes: list[str]) -> str | None:
+    """A hero written from scratch, as complete as a shipped one: ``base``'s body,
+    clips as its own, button and talent icons, 22 talents, 7 memoir pages
+    (the editor's "Rebuild it from scratch"). Its talents are stand-in stats
+    and its moves plain hits on the real clips: the place to start changing.
+    Returns why it failed, or None."""
+    rig = "Hero_" + base.removeprefix("Hero_")
+    hid = "".join(w[:1].upper() + w[1:] for w in re.split(r"[-_]", mod_id) if w)
+    hid = re.sub(r"[^A-Za-z0-9]", "", hid) or "Hero"
+    try:
+        made = _editor("POST", "/hero/api/recreate_hero", {"rig": rig, "mod": mod_id})
+        hero = {**made["hero"], "id": hid, "name": name or made["hero"].get("name") or hid,
+                "frame": made["frame"], "memoirs": made["memoirs"]}
+        _editor("POST", "/hero/api/save", {"mod": mod_id, "hero": hero})
+    except (ValueError, KeyError) as e:
+        return str(e)
+    notes.append(f"hero {hid} rebuilt from scratch on {rig}'s body; its talents are "
+                 "stand-in stats and its moves plain hits, to change")
+    notes += [f"left out: {n}" for n in made.get("notes", [])]
+    notes.append("not yet played in game: `rsmm apply`, then have the player go through "
+                 f"`rsmm checklist {mod_id}` before you change it")
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv[1:]
@@ -382,6 +412,14 @@ def main(argv: list[str] | None = None) -> int:
     # leaves no half-scaffolded directory behind.
     if kind == "item" and not opts["base"] and _interactive():
         opts["base"] = _pick_base()
+
+    if kind == "hero":
+        from rsmm.cli.editor import herobuilder as HB
+        bodies = sorted(r.removeprefix("Hero_") for r in HB.rigs())
+        if (opts["base"] or _KIND_BASE_HINT["hero"]).removeprefix("Hero_") not in bodies:
+            print(f"--base for a hero is the shipped hero whose body it takes: one of "
+                  f"{', '.join(bodies)} (a paid DLC hero can't be one)", file=sys.stderr)
+            return 2
 
     (target / "assets").mkdir(parents=True)
 
@@ -454,6 +492,8 @@ def main(argv: list[str] | None = None) -> int:
             f"# automatically. Edit {dirname}/{slug}/{kind}.toml, or add another",
             "# folder beside it. Nothing to declare here.",
         ]
+    elif kind == "hero":
+        pass                  # written below, once the mod folder exists
     elif kind:
         base = opts["base"] or _KIND_BASE_HINT.get(kind, "<vanilla id to clone>")
         manifest += [
@@ -523,13 +563,32 @@ def main(argv: list[str] | None = None) -> int:
         "(https://docs.rsmm.me/guides/translating-mods/).\n",
         encoding="utf-8",
     )
+    if kind == "hero":
+        # A mod without its hero is not one to keep: it would block running
+        # the same command again ("mod already exists"), so it goes (the
+        # folder is this run's own: an existing one was refused above).
+        try:
+            err = _scaffold_hero(mod_id, opts["base"] or _KIND_BASE_HINT["hero"],
+                                 opts["name"], notes)
+        except BaseException:
+            shutil.rmtree(target, ignore_errors=True)
+            raise
+        if err:
+            shutil.rmtree(target, ignore_errors=True)
+            print(f"{mod_id} was not created: its hero could not be written: {err}",
+                  file=sys.stderr)
+            return 1
     print(f"Created {target}" + (f" (kind={kind}, confidence={conf})" if kind else ""))
     for note in notes:
         print(f"  · {note}")
     if experimental:
         print(f"  ! kind {kind!r} is {conf!r}. Uncomment experimental = true "
               "in manifest.toml when you're ready to test it.")
-    if kind == "item" and resolved_base:
+    if kind == "hero":
+        print(f"Next: `rsmm checklist {mod_id}` for what it does now, change its "
+              f"buttons, talents and memoirs in manifest.toml (or `rsmm editor --tab "
+              f"hero`), then `rsmm lint {mod_id} --content` and `rsmm apply`.")
+    elif kind == "item" and resolved_base:
         print(f"Next: `rsmm items show {resolved_base}` to see every editable "
               f"field, then `rsmm lint {mod_id}` and `rsmm apply`.")
     else:

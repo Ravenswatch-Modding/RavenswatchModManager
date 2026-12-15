@@ -258,6 +258,18 @@ def class_source(name: str) -> cooked.CookedFile:
 
 @functools.cache
 def _class_sources() -> dict[str, str]:
+    """Class name -> the first shipped entity whose class table has it. A
+    whole-corpus sweep (~15 s), so it is kept on disk between processes."""
+    import sys
+
+    from . import corpus, corpus_cache
+    return corpus_cache.load_or_build(
+        "class_sources", corpus.root(), _class_sources_sweep,
+        code=(sys.modules[__name__], cooked, corpus))
+
+
+def _class_sources_sweep() -> dict[str, str]:
+    """:func:`_class_sources`, uncached."""
     from . import corpus
     out: dict[str, str] = {}
     for rel in corpus.rels("EntitySettings/", ".EntitySettingsResource.gen"):
@@ -308,14 +320,14 @@ class PartWriter:
 
     def add(self, cls: str, name: str, values: dict[str, object] | None = None, *,
             flags: int, group: str = "", override: Link | None = None,
-            body: bytes | None = None) -> Link:
+            body: bytes | None = None, mode: int = 1) -> Link:
         """Add a component; the link to it. ``values`` are its fields (after the
         common prefix); a class with no field layout takes its ``body`` after
         the prefix instead. ``override`` is the ancestor component it overrides."""
         if body is None:
-            body = encode(cls, {**_PREFIX, **(values or {})}, self.ci)
+            body = encode(cls, {**_PREFIX, "mode": mode, **(values or {})}, self.ci)
         else:
-            body = BASE_PREFIX + body
+            body = struct.pack("<BBIB", 0, 0, mode, 0) + body
         self.ef.objects.append(bytearray(
             header(self.ci(cls), name, group, self.guid(name), self.ci, flags=flags,
                    override=override) + body))

@@ -271,6 +271,25 @@ int lua_input_armed(lua_State* L) {
     return 1;
 }
 
+// rsmm._internal.input_press(key, seconds) -> bool
+//   Hold key record `key` for `seconds` of game time (hook_input.cpp). false
+//   when the poll detour is not live or the key is out of range.
+int lua_input_press(lua_State* L) {
+    const lua_Integer key = luaL_checkinteger(L, 1);
+    const lua_Number secs = luaL_optnumber(L, 2, 0.0);
+    const bool ok = key > 0 && key < 0x10000
+        && input_press(static_cast<std::uint32_t>(key), static_cast<float>(secs));
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
+// rsmm._internal.game_close() -> bool
+//   Post WM_CLOSE to the game's window (hook_input.cpp); false when none found.
+int lua_game_close(lua_State* L) {
+    lua_pushboolean(L, game_close());
+    return 1;
+}
+
 // rsmm._internal.input_wheel_totals() -> up, down
 //   Wheel notches counted since launch.
 int lua_input_wheel_totals(lua_State* L) {
@@ -1002,6 +1021,98 @@ bool lua_to_json(lua_State* L, int idx, nlohmann::json& out, int depth = 0) {
         out[key] = std::move(v);
     }
     return true;
+}
+
+// -- Agent channel (R.agent, `rsmm agent`) ---------------------------------
+// The CLI appends one JSON request per line to <game>/mods/_agent_in.jsonl;
+// the rsmm-agent mod takes them on its tick and appends one JSON answer per
+// line to _agent_out.jsonl. The file is renamed before it is read, so a line
+// the CLI appends meanwhile lands in a new file and waits for the next take.
+std::mutex g_agent_mu;
+
+// rsmm._internal.agent_take() -> { request, ... } (empty when none)
+//   A line that is not a JSON object comes back as { bad = "<line>" }.
+int lua_agent_take(lua_State* L) {
+    std::lock_guard<std::mutex> lk(g_agent_mu);
+    const auto dir = Loader::get().mods_dir();
+    const auto in = dir / "_agent_in.jsonl";
+    const auto taken = dir / "_agent_in.taken";
+    std::error_code ec;
+    lua_newtable(L);
+    if (!std::filesystem::exists(in, ec)) return 1;
+    std::filesystem::rename(in, taken, ec);
+    if (ec) return 1;                        // the CLI holds it open: next tick
+    std::ifstream f(taken, std::ios::binary);
+    std::string line;
+    int n = 0;
+    while (std::getline(f, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) continue;
+        auto j = nlohmann::json::parse(line, nullptr, false);
+        if (j.is_discarded() || !j.is_object()) j = nlohmann::json{{"bad", line}};
+        json_to_lua(L, j);
+        lua_rawseti(L, -2, ++n);
+    }
+    f.close();
+    std::filesystem::remove(taken, ec);
+    return 1;
+}
+
+// rsmm._internal.agent_put(table) -> bool   append one answer line
+int lua_agent_put(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    nlohmann::json j;
+    if (!lua_to_json(L, 1, j)) j = nlohmann::json{{"ok", false}, {"error", "answer is not JSON"}};
+    std::lock_guard<std::mutex> lk(g_agent_mu);
+    std::ofstream f(Loader::get().mods_dir() / "_agent_out.jsonl", std::ios::binary | std::ios::app);
+    if (f) f << j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) << "\n";
+    lua_pushboolean(L, f ? 1 : 0);
+    return 1;
+}
+
+// -- Observer log (R.observe, `rsmm observe`) --------------------------------
+// rsmm._internal.observe_append(name, { line, ... }) -> bool
+//   Appends each table as one JSON line to <game>/rsmm/observe/<name>.jsonl
+//   and flushes, so a session survives a crash of the game up to its last
+//   batch. `name` is limited to [A-Za-z0-9._-] so it cannot leave the folder.
+std::mutex g_observe_mu;
+
+int lua_observe_append(lua_State* L) {
+    const char* name = luaL_checkstring(L, 1);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    std::string safe(name);
+    if (safe.empty() || safe.size() > 96 || safe.find("..") != std::string::npos
+        || safe.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+                                  "0123456789._-") != std::string::npos) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    std::string out;
+    const lua_Integer n = luaL_len(L, 2);
+    for (lua_Integer i = 1; i <= n; ++i) {
+        lua_rawgeti(L, 2, i);
+        nlohmann::json j;
+        if (lua_istable(L, -1) && lua_to_json(L, -1, j))
+            out += j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
+        lua_pop(L, 1);
+    }
+    std::lock_guard<std::mutex> lk(g_observe_mu);
+    const auto dir = Loader::get().game_dir() / "rsmm" / "observe";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    std::ofstream f(dir / (safe + ".jsonl"), std::ios::binary | std::ios::app);
+    if (f) {
+        f << out;
+        f.flush();
+    }
+    lua_pushboolean(L, f ? 1 : 0);
+    return 1;
+}
+
+// rsmm._internal.flag(name) -> bool   whether a loader flag is on (read-only)
+int lua_flag(lua_State* L) {
+    lua_pushboolean(L, flag_enabled(luaL_checkstring(L, 1)) ? 1 : 0);
+    return 1;
 }
 
 // rsmm._internal.api_expose(name, version, table) -> bool
@@ -2066,6 +2177,58 @@ int lua_ui_state_arm(lua_State* L) {
     return 2;
 }
 
+// rsmm._internal.trace_watch(ptr) -> true, or false + why
+//   Report when component `ptr` switches on or off (R.trace). Arms the runners.
+int lua_trace_watch(lua_State* L) {
+    std::string why;
+    const auto ptr = static_cast<std::uintptr_t>(luaL_checkinteger(L, 1));
+    const bool ok = ui_trace_watch(ptr, &why);
+    lua_pushboolean(L, ok);
+    if (ok) lua_pushnil(L); else lua_pushstring(L, why.c_str());
+    return 2;
+}
+
+// rsmm._internal.trace_pulses() -> true: this loader queues a part the
+//   ACTIVATE runner ran but which ended inside the same call (an event, an
+//   Fx, a sound) as on + off. Older loaders lost those; R.observe records
+//   which kind of loader made a session so a report knows what absence means.
+int lua_trace_pulses(lua_State* L) {
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+// rsmm._internal.trace_unwatch(ptr)  stop watching one part: its entity died,
+//   and a part allocated at the same address must not report under its name
+int lua_trace_unwatch(lua_State* L) {
+    ui_trace_unwatch(static_cast<std::uintptr_t>(luaL_checkinteger(L, 1)));
+    return 0;
+}
+
+// rsmm._internal.trace_clear()  stop tracing; forget watches and queued changes
+int lua_trace_clear(lua_State*) {
+    ui_trace_clear();
+    return 0;
+}
+
+// rsmm._internal.trace_take() -> { {ptr, on, ms}, ... } oldest first, dropped
+int lua_trace_take(lua_State* L) {
+    std::size_t dropped = 0;
+    const auto evs = ui_trace_take(&dropped);
+    lua_createtable(L, static_cast<int>(evs.size()), 0);
+    for (std::size_t i = 0; i < evs.size(); ++i) {
+        lua_createtable(L, 0, 3);
+        lua_pushinteger(L, static_cast<lua_Integer>(evs[i].ptr));
+        lua_setfield(L, -2, "ptr");
+        lua_pushboolean(L, evs[i].on);
+        lua_setfield(L, -2, "on");
+        lua_pushinteger(L, static_cast<lua_Integer>(evs[i].ms));
+        lua_setfield(L, -2, "ms");
+        lua_rawseti(L, -2, static_cast<int>(i) + 1);
+    }
+    lua_pushinteger(L, static_cast<lua_Integer>(dropped));
+    return 2;
+}
+
 // rsmm._internal.ui_state_count(kind) -> open count, or nil + why ("not armed",
 //   or "unknown book mode" when the book's visibility cannot be read)
 //   kind: "menu" | "book" | "modal" | "loading" | "page" | "root" | "cinematic"
@@ -2773,6 +2936,8 @@ void register_api(lua_State* L, bool raw_allowed) {
         { "audio_targets",           lua_audio_targets },
         { "input_armed",             lua_input_armed },
         { "input_wheel_totals",      lua_input_wheel_totals },
+        { "input_press",             lua_input_press },
+        { "game_close",              lua_game_close },
         { "input_drag_state",        lua_input_drag_state },
         { "input_look_set",          lua_input_look_set },
         { "input_look_refresh",      lua_input_look_refresh },
@@ -2802,6 +2967,15 @@ void register_api(lua_State* L, bool raw_allowed) {
         { "decoded_path",            lua_decoded_path },
         { "hook_report",             lua_hook_report },
         { "ui_state_arm",            lua_ui_state_arm },
+        { "trace_watch",             lua_trace_watch },
+        { "trace_clear",             lua_trace_clear },
+        { "trace_unwatch",           lua_trace_unwatch },
+        { "trace_pulses",            lua_trace_pulses },
+        { "trace_take",              lua_trace_take },
+        { "agent_take",              lua_agent_take },
+        { "agent_put",               lua_agent_put },
+        { "observe_append",          lua_observe_append },
+        { "flag",                    lua_flag },
         { "ui_state_count",          lua_ui_state_count },
         { "ui_state_open",           lua_ui_state_open },
         { "ui_state_book",           lua_ui_state_book },
