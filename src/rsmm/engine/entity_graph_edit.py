@@ -1468,10 +1468,17 @@ class EntityFile:
     def prepend_selector_entry(self, comp: str, target: str, condition: str) -> None:
         """Insert a conditional branch first on ``oCEntityCpntSelectorSettings``
         ``comp``: pick ``target`` while ``condition`` is true."""
+        self.insert_selector_entry(comp, 0, target, condition)
+
+    def insert_selector_entry(self, comp: str, index: int, target: str, condition: str, *,
+                              source: EntityFile | None = None,
+                              reactive: bool | None = None) -> None:
+        """Insert a branch at a priority, optionally reading parts from a parent file."""
         c, f, at = self._field(comp, "bytes_1")
         if c.cls != "oCEntityCpntSelectorSettings" or f.size != 4:
             raise EntityEditError(f"{comp!r} is a {c.cls}, not a component selector")
-        cond = self.component(condition)
+        source = source or self
+        cond = source.component(condition)
         acc = self.BOOL_ACCESSOR.get(cond.cls)
         if acc is None:
             raise EntityEditError(f"{condition!r} is a {cond.cls}; selector condition needs a "
@@ -1479,7 +1486,7 @@ class EntityFile:
         from .entity_parts import PartWriter
         ci = PartWriter(self, "").ci
         vp = (_B + struct.pack("<I", ci("oCEntityCpntValuePicker")) + b"\x01\x00"
-              + self._picker(condition) + struct.pack("<I", acc)
+              + self._picker(condition, source=source) + struct.pack("<I", acc)
               + _B + struct.pack("<III?", ci("oCEntityValueUnion"), 2, 0, False) + _E + _E)
         p = self.objects[c.index - 1]
         count = struct.unpack_from("<I", p, at + f.offset)[0]
@@ -1490,13 +1497,20 @@ class EntityFile:
         # follows its siblings. A 0 on a controller selector kept the button
         # on the first stance it picked (RW Mod Studio, 2026-12-08).
         mode = b"\x01"
-        if count:
-            first = at + f.offset + 4
+        first = at + f.offset + 4
+        if not 0 <= index <= count:
+            raise EntityEditError(f"{comp!r} has {count} entries, cannot insert at {index}")
+        if reactive is not None:
+            mode = bytes([reactive])
+        elif count:
             end = cooked._find_section_end(bytes(p), first + len(_B))
             mode = bytes(p[end - len(_E) - 1:end - len(_E)])
         entry = (_B + struct.pack("<I", ci("oCEntityCpntSelectorEntrySettings"))
-                 + self._picker(target) + vp + mode + _E)
-        p[at + f.offset + 4:at + f.offset + 4] = entry
+                 + self._picker(target, source=source) + vp + mode + _E)
+        pos = first
+        for _ in range(index):
+            pos = cooked._find_section_end(bytes(p), pos + len(_B))
+        p[pos:pos] = entry
         struct.pack_into("<I", p, at + f.offset, count + 1)
 
     def add_ref(self, comp: str, field: str, target: str) -> None:
@@ -1793,11 +1807,15 @@ class EntityFile:
             return f.offset + r.offset, f.offset + r.offset + r.size
         raise EntityEditError(f"{f.name!r} is a {f.kind}, not a reference")
 
-    def _picker(self, target: str | None) -> bytes:
+    def _picker(self, target: str | None, *, source: EntityFile | None = None) -> bytes:
         names = [x.name for x in self.cf.classes]
         head = _B + struct.pack("<I", names.index("oCEntityCpntPicker"))
         if not target:
             return head + bytes(16) + _lstr("") + _E
+        return (source or self)._picker_for(head, target)
+
+    def _picker_for(self, head: bytes, target: str) -> bytes:
+        """Resolve in this scope, keeping the destination file's picker class index."""
         try:
             t = self.component(target)
         except EntityEditError:

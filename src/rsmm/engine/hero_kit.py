@@ -143,6 +143,11 @@ class Copy:
     #: The hero's spawners that spawn this copy (`lent_reads` points them at it).
     spawners: list[str] = field(default_factory=list)
 
+    @property
+    def burst(self) -> str | None:
+        """Resource spawned by the summon itself, outside the hero's ability graph."""
+        return self.end[1] if self.end else None
+
 
 @dataclass
 class _Ctx:
@@ -393,7 +398,7 @@ STEP_KEYS = {"fire": {"fire", "angles", "offsets", "speed", "ricochet", "ricoche
              "heal": {"heal"}, "teleport": {"teleport"}, "move": {"move"},
              "summon": {"summon", "lifetime", "burst", "burst_on_hit", "appear", "attack",
                         "attack_area", "attack_speed", "attack_debuffs", "attack_cooldown",
-                        "attack_reach", "attack_range", "attack_targets", "look"}}
+                        "attack_reach", "attack_range", "attack_targets", "look", "follow"}}
 
 #: A hit area is a shipped hero AOE spawned at that moment, its numbers set per
 #: spawn by spawner values (how Kintaro's bear spawns this very entity: Damage
@@ -1091,12 +1096,15 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
             continue
         if "summon" in block:
             # An enemy as an ally, spawned where a shot would be (one, ahead).
+            follow = block.get("follow", False)
+            if not isinstance(follow, bool):
+                raise KitError(f"kit {slot}: summon follow is true or false")
             ent = shot = _summon_for(block["summon"], ctx, slot,
                                      lifetime=block.get("lifetime"), burst=block.get("burst"),
                                      on_hit=bool(block.get("burst_on_hit")),
                                      appear=block.get("appear"), attack=block.get("attack"),
                                      tuning=_attack_tuning_of(block, slot),
-                                     look=block.get("look"))
+                                     look=block.get("look"), follow=follow)
             angles, offsets = [0], []
         else:
             ent = _entity_ref(block["fire"])
@@ -1899,11 +1907,27 @@ _PET_KEYS = {"entity", "count", "button", "talent", "when", "counter", "appear",
              "hold", "keep_ability", "attack_area", "attack_speed", "attack_debuffs",
              "attack_cooldown", "attack_reach", "attack_range", "attack_targets",
              "attack_combo", "attack_damage",
-             "count_talents", "count_card", "look", "name", "upgrade", "base"}
+             "count_talents", "count_card", "look", "name", "upgrade", "base", "follow"}
 #: `base`: "pet" follows the hero (Piper's rats); "ally" is a free summon
 #: on Ally_Model that rises out of the ground (Sun Wukong's clone).
 _PET_BASES = {"pet": "Heroes\\Hero_Pets\\Hero_Pet_Model.entity.ot",
               "ally": "Enemies\\NPC_Common\\Ally_Model.entity.ot"}
+
+
+def _command_spawners(spec: dict) -> list[str]:
+    """Only following allies take cursor commands. A talent can switch bases."""
+    ally = spec.get("base") == "ally"
+    if (spec.get("spawn", "start") != "start"
+            or spec.get("button", "none" if ally else "trait") == "none"):
+        return []
+    targets = []
+    if ally and spec.get("follow", True):
+        targets.append("Kit Pet Spawner")
+    upgrade = spec.get("upgrade")
+    if (upgrade and upgrade.get("base", spec.get("base")) == "ally"
+            and upgrade.get("follow", spec.get("follow", True))):
+        targets.append("Kit Pet Spawner Upgrade")
+    return targets
 
 
 def _pets(spec, g: EG.EntityGraph, alt: tuple[str, ...], ctx: _Ctx,
@@ -1930,17 +1954,26 @@ def _pets(spec, g: EG.EntityGraph, alt: tuple[str, ...], ctx: _Ctx,
     count = spec.get("count", 1)
     if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 4:
         raise KitError("kit pets count is 1..4 (each one is a creature in co-op)")
-    button = spec.get("button", "trait")
-    if button not in SLOTS:
-        raise KitError(f"kit pets button = {button!r}: one of {', '.join(SLOTS)}")
-    counter = spec.get("counter", button)
-    if counter != "none" and counter not in SLOTS:
-        raise KitError(f"kit pets counter = {counter!r}: \"none\" or one of {', '.join(SLOTS)}")
     # "start": at the start of a run (Piper's); "button": one per press of the
     # button, with its own cooldown (a bomber wolf, playtest 2026-11-04).
     spawn = spec.get("spawn", "start")
     if spawn not in ("start", "button"):
         raise KitError(f"kit pets spawn = {spawn!r}: \"start\" or \"button\"")
+    is_ally = spec.get("base", "pet") == "ally"
+    default_button = "none" if (is_ally and spawn == "start") else "trait"
+    button = spec.get("button", default_button)
+    if button != "none" and button not in SLOTS:
+        raise KitError(f"kit pets button = {button!r}: one of {', '.join(SLOTS)}")
+    if button == "none" and (not is_ally or spawn != "start"):
+        raise KitError('kit pets button = "none" needs base = "ally" and spawn = "start"')
+    counter = spec.get("counter", "none" if (button == "none" or is_ally) else button)
+    if counter != "none" and counter not in SLOTS:
+        raise KitError(f"kit pets counter = {counter!r}: \"none\" or one of {', '.join(SLOTS)}")
+    follow = spec.get("follow", is_ally)
+    if not isinstance(follow, bool):
+        raise KitError("kit pets follow is true or false")
+    if is_ally and not follow and button != "none" and spawn == "start":
+        raise KitError("kit pets: a move command needs follow = true")
     upgrade = spec.get("upgrade")
     if upgrade is not None:
         if not isinstance(upgrade, dict):
@@ -1958,6 +1991,7 @@ def _pets(spec, g: EG.EntityGraph, alt: tuple[str, ...], ctx: _Ctx,
     for b in (spec.get("base", "pet"), (upgrade or {}).get("base", "pet")):
         if b not in _PET_BASES:
             raise KitError(f"kit pets base = {b!r}: \"pet\" or \"ally\"")
+    commands = _command_spawners(spec)
     src = _entity_ref(spec["entity"])
     if _is_pet(src):
         # Already a pet (Piper's rat): her logic as shipped, in a copy of the
@@ -1979,7 +2013,8 @@ def _pets(spec, g: EG.EntityGraph, alt: tuple[str, ...], ctx: _Ctx,
                           lifetime=spec.get("lifetime"),
                           on_hit=bool(spec.get("burst_on_hit")), attack=spec.get("attack"),
                           tuning=_attack_tuning_of(spec, "pets"), look=spec.get("look"),
-                          name=spec.get("name"))
+                          name=spec.get("name"), follow=is_ally and follow,
+                          command="Kit Pet Spawner" in commands)
         if upgrade:
             base_spec = (
                 {k: v for k, v in spec.items() if not k.startswith("attack_")}
@@ -1987,6 +2022,10 @@ def _pets(spec, g: EG.EntityGraph, alt: tuple[str, ...], ctx: _Ctx,
                 else spec
             )
             up_spec = {**base_spec, **upgrade}
+            up_ally = up_spec.get("base", "pet") == "ally"
+            up_follow = up_spec.get("follow", up_ally)
+            if not isinstance(up_follow, bool):
+                raise KitError("kit pets upgrade follow is true or false")
             pet_up = _summon_for(up_spec["entity"], ctx, "pets",
                                  base=_PET_BASES[up_spec.get("base", "pet")],
                                  appear=up_spec.get("appear"), burst=up_spec.get("burst"),
@@ -1995,7 +2034,9 @@ def _pets(spec, g: EG.EntityGraph, alt: tuple[str, ...], ctx: _Ctx,
                                  attack=up_spec.get("attack"),
                                  tuning=_attack_tuning_of(up_spec, "pets"),
                                  look=dict(up_spec["look"]) if up_spec.get("look") else None,
-                                 name=up_spec.get("name"))
+                                 name=up_spec.get("name"),
+                                 follow=up_ally and up_follow,
+                                 command="Kit Pet Spawner Upgrade" in commands)
         else:
             pet_up = None
 
@@ -2030,7 +2071,7 @@ def _pets(spec, g: EG.EntityGraph, alt: tuple[str, ...], ctx: _Ctx,
     # too, and an enemy body there (no preview behaviour, as Piper's rats
     # have) fell through the floor. Hero_Common's "in a run" tester gates it,
     # as it gates the alt-form lock.
-    trigger = _trigger(button, {"when": spec.get("when")}, g, alt)
+    trigger = _trigger(button, {"when": spec.get("when")}, g, alt) if button != "none" else None
     start = trigger if spawn == "button" else talent
     if start is None:
         start = "Kit Pet Spawn"
@@ -2073,87 +2114,112 @@ def _pets(spec, g: EG.EntityGraph, alt: tuple[str, ...], ctx: _Ctx,
     # (The spread runs the spawner once per spot itself; switching the spawner
     # on as well spawned a second pet, playtest 2026-11-03.)
 
-    spawners = (["Kit Pet Spawner", "Kit Pet Spawner Upgrade"]
-                if (upgrade and pet_up) else "Kit Pet Spawner")
-    steps += [{"clone": list(_PIPER_ORDERS), "from": "Piper", "rename": dict(_PIPER_ORDERS)},
-              # Piper's orders go to what HER two pet spawners spawned (each
-              # sender's targets = Spawned Entity Collectors naming them); left
-              # so, every press reached nobody (corpus, 2026-11-03).
-              {"retarget_targets": "Kit Pet Attack Order.targets", "to": spawners},
-              {"retarget_targets": "Kit Pet Recall Order.targets", "to": spawners},
-              # Where the order sends them (a copied pet reads it): stored first.
-              {"add_link": f"{trigger}.activates", "to": "Kit Pet Centre"},
-              {"add_link": f"{trigger}.activates", "to": "Kit Pet Attack Order"}]
-    if talent is not None and not upgrade:
-        # The button keeps its ability (and its own end); what the slot block
-        # added to it (Pam's summon) runs only until the talent is picked:
-        # each press restarts a tester of the talent's state (off, then on: a
-        # tester tests when switched on), and only its false side runs them.
-        # Without the talent the order goes to no pet, which does nothing.
-        # (This once sat in the talent's On Exit Activate list, then named
-        # disables_while_active?, which never ran while the talent was owned.)
-        built = [s["to"] for s in earlier if s.get("add_link") == f"{trigger}.activates"]
-        gate, press = "Kit Pet Summon Gate", "Kit Pet Summon Press"
-        steps += [{"clone": ["Teleport Out From Deathdoor Or Regular Tester"],
-                   "from": "Hero_Common",
-                   "rename": {"Teleport Out From Deathdoor Or Regular Tester": gate}},
-                  {"link": f"{gate}.test", "to": str(talent)},
-                  {"link": f"{gate}.on_true", "to": ""},
-                  _trigger_step(_empty_event(g), press),
-                  {"link": f"{gate}.on_false", "to": press},
-                  {"add_link": f"{trigger}.on_enter_deactivate", "to": gate},
-                  {"add_link": f"{trigger}.activates", "to": gate}]
-        for b in built:
-            steps += [{"remove_link": f"{trigger}.activates", "to": b},
-                      {"add_link": f"{press}.activates", "to": b}]
-    elif spec.get("keep_ability"):
-        # Caller keeps the button's authored ability (clip, end timer, moving
-        # split) instead of stripping it for a bare Kit Pet Order Timer.
-        pass
-    else:
-        # `hold`: how long the button's state lasts (what it holds while
-        # active runs that long: a howl's upper/lower body split).
-        hold = spec.get("hold", 0.2)
-        if isinstance(hold, bool) or not isinstance(hold, (int, float)) or hold <= 0:
-            raise KitError(f"kit pets hold is seconds, got {hold!r}")
-        steps += _take_button(trigger, button, g, earlier, no_cooldown=spawn != "button",
-                              hold=float(hold))
-    combat, recall = _recall(g)
-    steps += recall
-    if spec.get("aggro"):
-        # Into the fight on its own: entering combat (the hero's "is in
-        # combat", whose hold is also what lets Piper's recall wait for a
-        # fight's end) sends the attack order around the hero, as a press of
-        # the button does. The pet's own wider detection (_summon_end) does
-        # the rest, as Piper's rats engage while following.
-        steps += [{"add_link": f"{combat}.activates", "to": "Kit Pet Centre"},
-                  {"add_link": f"{combat}.activates", "to": "Kit Pet Attack Order"}]
-        # And again every 1.5 s while the fight lasts: one order at its start
-        # left a pet spawned later, or done with its target, following and
-        # never fighting again (playtest 2026-11-04).
-        tmr = next((c for c in g.components if c.cls == "oCEntityCpntTimerSettings"
-                    and c.override is None), None)
-        empty = _empty_event(g)
-        if tmr is None:
-            raise KitError("kit pets aggro: this base has no timer to repeat with")
-        steps += [_trigger_step(empty, "Kit Pet Aggro"),
-                  {"add_link": "Kit Pet Aggro.activates", "to": "Kit Pet Centre"},
-                  {"add_link": "Kit Pet Aggro.activates", "to": "Kit Pet Attack Order"},
-                  {"clone": [tmr.name], "rename": {tmr.name: "Kit Pet Aggro Timer"}},
-                  {"set": "Kit Pet Aggro Timer.duration", "value": 1.5},
-                  {"set": "Kit Pet Aggro Timer.count", "value": 100000},
-                  {"link": "Kit Pet Aggro Timer.on_tick", "to": "Kit Pet Aggro"},
-                  {"link": "Kit Pet Aggro Timer.on_end", "to": ""},
-                  {"link": "Kit Pet Aggro Timer.state", "to": ""},
-                  {"add_link": f"{combat}.while_active", "to": "Kit Pet Aggro Timer"}]
+    if commands:
+        steps += [{"event": "Kit Pet Command"},
+                  {"add_link": f"{trigger}.activates", "to": "Kit Pet Command"}]
+    spawners = [] if is_ally else ["Kit Pet Spawner"]
+    if upgrade and pet_up and not up_ally:
+        spawners.append("Kit Pet Spawner Upgrade")
+    if spawners and trigger is not None:
+        steps += [{"clone": list(_PIPER_ORDERS), "from": "Piper", "rename": dict(_PIPER_ORDERS)},
+                  # Piper's orders go to what HER two pet spawners spawned (each
+                  # sender's targets = Spawned Entity Collectors naming them); left
+                  # so, every press reached nobody (corpus, 2026-11-03).
+                  {"retarget_targets": "Kit Pet Attack Order.targets", "to": spawners},
+                  {"retarget_targets": "Kit Pet Recall Order.targets", "to": spawners},
+                  # Where the order sends them (a copied pet reads it): stored first.
+                  {"add_link": f"{trigger}.activates", "to": "Kit Pet Centre"},
+                  {"add_link": f"{trigger}.activates", "to": "Kit Pet Attack Order"}]
+        if talent is not None and not upgrade:
+            # The button keeps its ability (and its own end); what the slot block
+            # added to it (Pam's summon) runs only until the talent is picked:
+            # each press restarts a tester of the talent's state (off, then on: a
+            # tester tests when switched on), and only its false side runs them.
+            # Without the talent the order goes to no pet, which does nothing.
+            # (This once sat in the talent's On Exit Activate list, then named
+            # disables_while_active?, which never ran while the talent was owned.)
+            built = [s["to"] for s in earlier if s.get("add_link") == f"{trigger}.activates"]
+            gate, press = "Kit Pet Summon Gate", "Kit Pet Summon Press"
+            steps += [{"clone": ["Teleport Out From Deathdoor Or Regular Tester"],
+                       "from": "Hero_Common",
+                       "rename": {"Teleport Out From Deathdoor Or Regular Tester": gate}},
+                      {"link": f"{gate}.test", "to": str(talent)},
+                      {"link": f"{gate}.on_true", "to": ""},
+                      _trigger_step(_empty_event(g), press),
+                      {"link": f"{gate}.on_false", "to": press},
+                      {"add_link": f"{trigger}.on_enter_deactivate", "to": gate},
+                      {"add_link": f"{trigger}.activates", "to": gate}]
+            for b in built:
+                steps += [{"remove_link": f"{trigger}.activates", "to": b},
+                          {"add_link": f"{press}.activates", "to": b}]
+        elif spec.get("keep_ability"):
+            # Caller keeps the button's authored ability (clip, end timer, moving
+            # split) instead of stripping it for a bare Kit Pet Order Timer.
+            pass
+        else:
+            # `hold`: how long the button's state lasts (what it holds while
+            # active runs that long: a howl's upper/lower body split).
+            hold = spec.get("hold", 0.2)
+            if isinstance(hold, bool) or not isinstance(hold, (int, float)) or hold <= 0:
+                raise KitError(f"kit pets hold is seconds, got {hold!r}")
+            steps += _take_button(trigger, button, g, earlier, no_cooldown=spawn != "button",
+                                  hold=float(hold))
+        combat, recall = _recall(g)
+        steps += recall
+        if spec.get("aggro"):
+            # Into the fight on its own: entering combat (the hero's "is in
+            # combat", whose hold is also what lets Piper's recall wait for a
+            # fight's end) sends the attack order around the hero, as a press of
+            # the button does. The pet's own wider detection (_summon_end) does
+            # the rest, as Piper's rats engage while following.
+            steps += [{"add_link": f"{combat}.activates", "to": "Kit Pet Centre"},
+                      {"add_link": f"{combat}.activates", "to": "Kit Pet Attack Order"}]
+            # And again every 1.5 s while the fight lasts: one order at its start
+            # left a pet spawned later, or done with its target, following and
+            # never fighting again (playtest 2026-11-04).
+            tmr = next((c for c in g.components if c.cls == "oCEntityCpntTimerSettings"
+                        and c.override is None), None)
+            empty = _empty_event(g)
+            if tmr is None:
+                raise KitError("kit pets aggro: this base has no timer to repeat with")
+            steps += [_trigger_step(empty, "Kit Pet Aggro"),
+                      {"add_link": "Kit Pet Aggro.activates", "to": "Kit Pet Centre"},
+                      {"add_link": "Kit Pet Aggro.activates", "to": "Kit Pet Attack Order"},
+                      {"clone": [tmr.name], "rename": {tmr.name: "Kit Pet Aggro Timer"}},
+                      {"set": "Kit Pet Aggro Timer.duration", "value": 1.5},
+                      {"set": "Kit Pet Aggro Timer.count", "value": 100000},
+                      {"link": "Kit Pet Aggro Timer.on_tick", "to": "Kit Pet Aggro"},
+                      {"link": "Kit Pet Aggro Timer.on_end", "to": ""},
+                      {"link": "Kit Pet Aggro Timer.state", "to": ""},
+                      {"add_link": f"{combat}.while_active", "to": "Kit Pet Aggro Timer"}]
+    elif button != "none":
+        if not spec.get("keep_ability"):
+            hold = spec.get("hold", 0.2)
+            if isinstance(hold, bool) or not isinstance(hold, (int, float)) or hold <= 0:
+                raise KitError(f"kit pets hold is seconds, got {hold!r}")
+            steps += _take_button(trigger, button, g, earlier,
+                                  no_cooldown=spawn != "button", hold=float(hold))
     if counter != "none":
         steps += _counter(g, start)
         # Count again on every order too (one may have died since).
-        steps.append({"add_link": f"{trigger}.activates", "to": "Kit Pet Recount"})
+        if trigger is not None:
+            steps.append({"add_link": f"{trigger}.activates", "to": "Kit Pet Recount"})
         # Over that button's icon (Piper's sits on her trait).
         word = SLOTS[counter][0].removesuffix(" 1").removesuffix(" 2")
         steps.append({"set": "Kit Pet HUD.obj_6[0]", "value": f"{word}_Layout_Top"})
     return steps
+
+
+def finish_orders(main: bytes, scope: str, kit: dict) -> bytes:
+    """Write the sender once both the regular and upgraded spawners exist."""
+    from . import companion
+    from .entity_graph_edit import EntityFile
+    spawners = _command_spawners(kit.get("pets") or {})
+    if not spawners:
+        return main
+    ef = EntityFile(main, scope)
+    companion.add_order(ef, "Kit Pet Command", spawners)
+    return ef.to_bytes()
 
 
 def _take_button(trigger: str, button: str, g: EG.EntityGraph,
@@ -2203,7 +2269,12 @@ def _take_button(trigger: str, button: str, g: EG.EntityGraph,
             # Condition" into three of these: true only while her talent "Skill
             # Trait Active" is held (manual transforming is a talent of hers),
             # so without it the trait stayed locked (corpus, 2026-11-03).
-            for fld, v in _TRAIT_UNLOCK.items():
+            switches = _TRAIT_UNLOCK.copy()
+            if no_cooldown:
+                # Orders have no recharge timer (value_16). Spending the
+                # last charge would leave Trait unusable after one press.
+                switches["value_11"] = False
+            for fld, v in switches.items():
                 steps.append({"set": f"{ctrl.name}.{fld}", "value": v})
     return steps
 
@@ -2313,7 +2384,7 @@ def _counter(g: EG.EntityGraph, start: str) -> list[dict]:
 def _summon_for(enemy, ctx: _Ctx, slot: str, base: str | None = None, *,
                 lifetime=None, burst=None, on_hit: bool = False, appear=None,
                 attack=None, tuning: tuple = _NO_TUNING, look=None,
-                name: str | None = None) -> str:
+                name: str | None = None, follow: bool = False, command: bool = False) -> str:
     """The ref to spawn for ``summon = <enemy>``: an ally copy of it in the
     hero's folder (its model layer and the variant, see ally_summon.build).
     One copy per enemy and end, however many blocks summon it.
@@ -2347,7 +2418,7 @@ def _summon_for(enemy, ctx: _Ctx, slot: str, base: str | None = None, *,
             raise KitError(f"kit {slot}: look has no {', '.join(sorted(unknown))}")
     looks = tuple(sorted((k, repr(v)) for k, v in (look or {}).items()))
     end = (lifetime, _entity_ref(burst) if burst else None, on_hit,
-           appear, attack, tuning, looks, name)
+           appear, attack, tuning, looks, name, follow, command)
     for c in ctx.copies:
         if (c.data is not None and c.source == src and c.base == (base or None)
                 and c.end == end):
@@ -2370,7 +2441,7 @@ def _summon_for(enemy, ctx: _Ctx, slot: str, base: str | None = None, *,
     except AS.SummonError as e:
         raise KitError(f"kit {slot}: summon {enemy}: {e}") from None
     out = _summon_end(out, model_ref, variant_ref, lifetime, end[1], slot,
-                      pet=base == AS.PET_MODEL, on_hit=on_hit)
+                      pet=base == AS.PET_MODEL, on_hit=on_hit, follow=follow, command=command)
     if appear:
         out = _appear(out, model_ref, str(appear), slot)
     if attack:
@@ -2832,7 +2903,8 @@ _LIFE_TIMER = ("Heroes/Hero_SunWukong/Hero_SunWukong_Ultimate_1_AI_Clone", "Life
 
 def _summon_end(out: dict[str, bytes], model_ref: str, variant_ref: str, lifetime,
                 burst: str | None, slot: str, pet: bool = False,
-                on_hit: bool = False) -> dict[str, bytes]:
+                on_hit: bool = False, follow: bool = False,
+                command: bool = False) -> dict[str, bytes]:
     """The summon's own end, built on its model copy: Character_Common's
     "Child Behaviour Dying" (entered however it dies) spawns ``burst`` where it
     stands; a life timer sends it into "Behaviour Dying" after ``lifetime`` s.
@@ -2985,6 +3057,8 @@ def _summon_end(out: dict[str, bytes], model_ref: str, variant_ref: str, lifetim
     steps = [{**st, "entity": m_stem} for st in steps]
     if pet:
         steps += _pet_speed(out, model_ref, variant_ref)
+    else:
+        steps += _ally_steps(out, model_ref, follow)
     files = {m_stem: out[model_ref], v_stem: out[variant_ref]}
 
     def read(ref: str):
@@ -2993,16 +3067,75 @@ def _summon_end(out: dict[str, bytes], model_ref: str, variant_ref: str, lifetim
         res = AE.apply(files, steps, main=v_stem, seed=f"{v_stem}:end", read=read)
     except AE.AbilityEditError as e:
         raise KitError(f"kit {slot}: summon end: {e}") from None
-    model = res.files[m_stem]
+    model, variant = res.files[m_stem], res.files[v_stem]
     if any(c.name == "Kit GPN Hero" for c in EG.parse(model).components):
         model = _target_while_alive(model, m_stem, slot)
+    if not pet:
+        from . import companion
+        try:
+            model, variant = companion.build(model, m_stem, variant, v_stem,
+                                             follow=follow, command=command)
+        except ValueError as e:
+            raise KitError(f"kit {slot}: ally: {e}") from e
     # The override and its sub-objects (its flag mask tester): every section
     # up to the next part.
     starts = sorted(c.index for c in EG.parse(model).components)
     k = next(c.index for c in EG.parse(model).components if c.name == wander)
     nxt = next((i for i in starts if i > k), None)
     model, _n = AS.flip_side(model, only=set(range(k, nxt if nxt is not None else 1 << 30)))
-    return {model_ref: model, variant_ref: res.files[v_stem]}
+    return {model_ref: model, variant_ref: variant}
+
+
+def _ally_steps(out: dict[str, bytes], model_ref: str, follow: bool) -> list[dict]:
+    """Override the NPC's inherited transitions before adding companion parts."""
+    stem = model_ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot")
+    names = {c.name for c in EG.parse(out[model_ref]).components}
+    npc = "Enemies/NPC_Common/NPC_Common"
+    npc_ref = "Enemies\\NPC_Common\\NPC_Common.entity.ot"
+    steps: list[dict] = []
+
+    def inherit(part: str) -> None:
+        if part not in names:
+            steps.append({"override": part, "from": npc})
+            names.add(part)
+
+    inherit("Spawning End Next Behaviour Tester")
+    inherit("State Fighting Leashed")
+    behaviour = "Following" if follow else "Fighting"
+    steps.append({"retarget": "Spawning End Next Behaviour Tester.on_false",
+                  "node": f"{npc_ref}|Event Behaviour Default {behaviour}"})
+    if follow:
+        for part in ("Child Behaviour Default", "Child Behaviour Following",
+                     "State Following Seek Target Idle", "Move Locomotion Max Speed Operation",
+                     "Fighting Start Attack Cooldown", "Fighting Exit Tester"):
+            inherit(part)
+        for part, value in (
+            ("Following Seek Min Distance", 0.0),
+            ("Following Seek Best Distance", 3.5),
+            ("Following Seek Max Distance", 5.0),
+            ("Following Target Detection Radius", 10000.0),
+            ("Fighting Target Detection Radius", 8.0),
+            ("Fighting Exit Delay", 0.0),
+            ("Fighting Exit Delay Bias", 0.25),
+            ("Fighting Max Leash Distance", 15.0),
+            ("Move Default Turning Speed Value", 20.0),
+            ("Move Locomotion Look At Max Rotation Speed Value", 25.1327),
+            ("Move Move To Static Steering", -0.5),
+        ):
+            inherit(part)
+            steps.append({"set": f"{part}.value", "value": value})
+        for key in ("duration", "random_deviation"):
+            steps.append({"set": f"Fighting Start Attack Cooldown.{key}", "value": 0.0})
+        for side in ("on_true", "on_false"):
+            steps.append({"retarget": f"Fighting Exit Tester.{side}",
+                          "node": f"{npc_ref}|Behaviour Following"})
+        steps += [{"remove_link": "State Fighting Leashed.activates[0]"},
+                  {"retarget": "State Fighting Leashed.activates[1]",
+                   "node": f"{npc_ref}|Behaviour Following"}]
+    else:
+        steps.append({"retarget": "State Fighting Leashed.activates[2]",
+                      "node": f"{npc_ref}|Behaviour Fighting"})
+    return [{**step, "entity": stem} for step in steps]
 
 
 #: What a summon's "Targetable" flag reads: Character_Common's own (inherited

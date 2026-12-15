@@ -839,9 +839,8 @@ def _locator(w: P.PartWriter) -> bytes:
                  P.link_bytes(_NONE, w.ci) + _NODE_LOCATOR_TAIL)
 
 
-def _locator_3d(w: P.PartWriter) -> bytes:
-    """The entity's own position, as every shipped traverser and detector
-    leaves it."""
+def _locator_3d(w: P.PartWriter, position: P.Num | None = None) -> bytes:
+    """A 3D locator at the entity or at a world position."""
     def num(n: P.Num) -> bytes:
         return P.num_bytes(n, w.ci)
     z4 = bytes(4)
@@ -849,7 +848,8 @@ def _locator_3d(w: P.PartWriter) -> bytes:
                       z4 + num(P.Num.f32(0)) * 3 + num(_vec3(0, 0, 0))
                       + z4 + num(P.Num.f32(0)) * 3 + num(_vec3(0, 0, 0))
                       + z4 + num(P.Num.f32(1)) * 3)
-    return w.obj("oCEntity3dLocatorSettings", _locator(w) + z4 + num(_vec3(0, 0, 0)) + z4
+    origin = struct.pack("<I", int(position is not None)) + num(position or _vec3(0, 0, 0))
+    return w.obj("oCEntity3dLocatorSettings", _locator(w) + origin + z4
                  + _locator(w) + num(_vec3(0, 0, 1)) + z4 + num(P.Num.f32(1)) + transform)
 
 

@@ -1719,16 +1719,18 @@ power = { replace = true, steps = [
   `{ summon = "Enemies/Wolves/Standard_Wolf_Timber" }` (also
   `Standard_Wolf_Dire`, `Elite_Wolf_Alpha`). The hero gets a copy of it on the
   allies' base (`Ally_Model`, as Sun Wukong's clone and Kintaro's bear) with
-  every attack turned on enemies. Experimental: it lives until it dies (no
-  timer yet), and its damage and health are the ally defaults, not scaled by
-  your hero.
-- **`pets`** (a kit key, not a block): creatures that follow the hero, the way
-  Piper's rats do:
-  `pets = { entity = "Enemies/Wolves/Standard_Wolf_Dire", count = 1, button = "trait" }`.
-  The enemy is copied onto the pet base (`Hero_Pet_Model`) with its attacks
-  turned on enemies; `count` (1..4) spawn around the hero at the start, the
-  select screen included. `button`'s ability is replaced by the attack order,
-  with no cooldown, and the pets come back when the fight ends. Experimental.
+  every attack turned on enemies. By default, the summon seeks enemies on
+  its own. Add `follow = true` to have it follow the hero between fights.
+  Set `lifetime` in seconds to limit how long it stays. For a Timber Wolf
+  that closes in before biting, set `attack = "Bite"` and `attack_range = 1.8`.
+- **`pets`** lets you start a run with one to four companions. For example,
+  `pets = { entity = "Enemies/Wolves/Standard_Wolf_Dire", base = "ally", count = 2, button = "trait" }`
+  gives you two Dire Wolves. They look for nearby enemies, fight, and return
+  when combat ends or they stray more than 15 m from you. Press Trait to send
+  them toward the cursor with a mouse or recall them with a controller.
+  Omit `button` to let them fight on their own and keep your usual Trait.
+  The default `base = "pet"` uses Piper's attack orders. Set `aggro = true`
+  to repeat those orders during combat.
 - **`anim`**: one of the base hero's own clips plays instead of the button's.
 - **`replace = true`** cuts the button's own hits and spawns, keeping its
   animation and flow.

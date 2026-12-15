@@ -517,6 +517,10 @@ def _emit_custom(mod_id: str, defn: ContentDef, out_dir: Path, base: str,
         # A copy preloads as itself plus everything its source does.
         art.append(f"EntitySettings|{c.ref}|oCEntitySettingsResource")
         borrow.append(c.source)
+        if c.burst:
+            from ...engine import entity_check as CK
+            if CK._corpus_reader(c.burst) is not None:
+                borrow.append(c.burst)
 
     def material(donor: str | None, maps: dict, tag: str, what: str) -> str:
         """Clone ``donor`` with the mod's maps (``{"albedo": path, ...}``)."""
@@ -861,6 +865,8 @@ def _emit_custom(mod_id: str, defn: ContentDef, out_dir: Path, base: str,
             except AE.AbilityEditError as e:
                 raise ContentError(f"hero {hid}: {e}") from e
             base_bytes = res.files
+            if kit:
+                base_bytes[b.stem] = HK.finish_orders(base_bytes[b.stem], b.stem, kit)
             for w in res.warnings:
                 print(f"warning: hero {hid}: {w}", file=sys.stderr)
             # An attack's own projectile is preloaded by the lines its build
@@ -2630,7 +2636,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                 res = AE.apply({scope: main}, steps, main=scope, seed=f"{mod_id}:{hid}:kit",
                                read=shipped, aliases=kit_aliases)
                 # the kit's own spawners too (a `hit` step's Kintaro AOE)
-                main = HK.lent_reads(res.files[scope], scope, hid=hid, folder=_SCRATCH_FOLDER,
+                main = HK.finish_orders(res.files[scope], scope, kit)
+                main = HK.lent_reads(main, scope, hid=hid, folder=_SCRATCH_FOLDER,
                                      copies=kit_copies, read=read, seed=f"{mod_id}:{hid}")
         except (HK.KitError, AE.AbilityEditError) as e:
             raise ContentError(f"hero {hid}: {e}") from e
@@ -2979,6 +2986,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                *(c.source for c in kit_copies if not c.shipped and c.source not in own),
                # the base a summon or pet copy is written on (Hero_Pet_Model)
                *(c.base for c in kit_copies if not c.shipped and c.base),
+               # A summon can be the only spawner that names its burst.
+               *(c.burst for c in kit_copies if c.burst and c.burst not in own),
                *(extra_targets - own),
                *own_mat_templates,
                *([_PF.MODEL, _PF.BASE] if own_projectiles else []),
