@@ -62,6 +62,28 @@ def test_notify_owner_and_no_damage():
 
 
 @needs_corpus
+def test_notify_broadcasts_from_its_own_copy():
+    out = _apply([{"event": "Event Boom"}, {"notify": "MY_EVENT", "to": "Event Boom"}])
+    sender = _fields(out, "Broadcast MY_EVENT Sender")
+    assert sender["event"] == "MY_EVENT" and sender["broadcast"] == "True"
+    assert "targets" not in sender
+    assert "Broadcast MY_EVENT Sender" in _fields(out, "Event Boom")["activates"]
+    assert b"AERIAL_CATCH" not in out      # (the orb names Aladdin's blades itself)
+
+
+@needs_corpus
+def test_a_flag_that_decides_a_field_is_stored_cannot_be_flipped():
+    # `targets` is stored only while `broadcast` is False: flipping the flag in
+    # place left it in the bytes and the game lost its hero (2026-12-12).
+    steps = [{"event": "Event Boom"}, {"notify_owner": "MY_EVENT", "to": "Event Boom"}]
+    with pytest.raises(Exception, match="decides whether targets"):
+        _apply([*steps, {"set": "Owner MY_EVENT Sender.broadcast", "value": True}])
+    out = _apply([*steps, {"set": "Owner MY_EVENT Sender.broadcast", "value": False},
+                          {"set": "Owner MY_EVENT Sender.mode", "value": 1}])
+    assert _fields(out, "Owner MY_EVENT Sender")["mode"] == "1"
+
+
+@needs_corpus
 @pytest.mark.parametrize("bad", [
     {"targets": "X"}, {"targets": "X", "radius": 2, "count": -1},
     {"targets": "X", "radius": 2, "bogus": 1}, {"notify_owner": "E"},

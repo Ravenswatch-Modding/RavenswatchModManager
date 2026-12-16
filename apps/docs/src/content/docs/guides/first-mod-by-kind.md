@@ -1459,6 +1459,8 @@ give one value per index. A range can expand to at most 10,000 edits.
   | Counter | `start`, `on_full`, `max`, `events` |
   | Animation | `player`, `root_motion`, `speed` |
   | Damage-over-time owner | `ignite`, `bleed`, `poison`, `ignite_explosion`, `lightning_explode`, `lightning_bolt`, `rose_seed`, `rose_seed_2?`, `chilled` |
+  | Projectile attack | `hit_delay`, `width`, `damage`, `on_hit`, `on_gpn_collision`, `on_physic_collision`, `collision_damage` |
+  | Continuous attack | `controller`, `delay`, `release_duration`, `state`, `on_tick` |
 
   - `clone = "<group>"` + `as = "<new group>"` copies a group under new part
     names (`suffix`, default `" " + as`). Use a clone map to name individual
@@ -1534,7 +1536,13 @@ give one value per index. A range can expand to at most 10,000 edits.
       needed another hero's shape patched in.
     - `notify_owner = "MY_EVENT"` + `to = "<state>"`: the owning hero receives
       named event MY_EVENT each time the state runs (a bomb telling its hero it
-      killed something, for a talent's listener).
+      killed something, for a talent's listener). It reaches the owner only:
+      on the hero itself it reaches no one.
+    - `notify = "MY_EVENT"` + `to = "<state>"`: broadcasts named event MY_EVENT
+      each time the state runs, so the hero's own `event = "MY_EVENT"` hook can
+      follow any of its states (played 2026-12-12: 41 sends, 41 heard). Every
+      entity listening for MY_EVENT hears it, so give it a name only your hero
+      uses. Untested: in co-op, a second player on the same hero hears it too.
     - `no_damage = "<damage part>"`: the part deals no damage, crit, stagger or
       push; its debuff list stays, so a zero-damage contact can still plant a
       debuff.
@@ -1633,7 +1641,12 @@ power = { replace = true, steps = [
 
 - **`fire`**: any shipped projectile or attack, an enemy's included. `angles`
   fan it (degrees, 0 = facing), `offsets` set shots side by side (metres),
-  `speed`. Projectiles also take `damage` (%), `lifetime` (s), `size`,
+  `speed`, `auto_aim = true` steers the initial shot toward the nearest
+  enemy within 10 m (firing straight ahead when none is in range; cannot be
+  combined with `angles`), and `select = [{ when = "<state>", entity = "<entity>" }, ...]`
+  picks the first matching conditional entity to spawn via `oCEntitySelectorToSpawnEntityCpnt`,
+  falling back to `fire` when none holds (`when` can name any state, tester, or bool value on the hero). Projectiles also take `damage` (%), `lifetime` (s), `size`,
+  `width` (path-hit sweep width in metres, `0.1..20`, via `GpnProjectileAttack`),
   `knockback` (-50..50; below 0 pulls enemies in), `stagger`, `explode`
   (radius), status effects `burn`, `poison`, `root` (seconds) and `curse`, `vulnerable` (`true`), set per shot on the
   generic projectile model (`vulnerable` sets `Projectile_Model`'s `Hero Is
@@ -1645,24 +1658,79 @@ power = { replace = true, steps = [
   `reads` sets those numbers (`{ "Skill Seeking Available" = true }`), each
   defaulting to the original hero's.
 - **`hit`**: an area attack at that moment (`radius` m, `damage` %, `delay` s).
-- **`forward`** (on `fire` and `hit`): how many metres ahead of the hero the
-  shot starts or the area lands (`{ hit = { radius = 3 }, forward = 2.5 }`:
+  On a frame hero its damage counts as the button's (in a talent action, as
+  the action's `on` ability's), so per-ability talents and the damage meter
+  see it there. In `frame.hooks` it counts as SPECIAL, as the shipped area it
+  copies does.
+- **`zone`**: a lasting ground zone spawned at that moment (`radius` m,
+  default `5`; `damage` %, default `25`). It stays at its cast point when the
+  hero moves away, ticks damage credited to the hero, and despawns when it
+  expires. Like `hit`, its damage counts as the button's (or action's `on`)
+  ability.
+- **`lob`**: a ballistic lobbed projectile launched in an arc toward a point
+  ahead of the hero (`distance` m, `1..30`, default `8`; `radius` m, default `4`;
+  `damage` %, default `100`). It computes launch speed via a ballistic computer
+  and explodes on landing, credited to the button's ability. For `hold = true`
+  buttons, replace `distance` with `min_distance`, `max_distance`, and optional
+  `hold_time` (s, `0.1..10`, default `1.0`): a short tap lobs at `min_distance`,
+  holding lerps out to `max_distance`, and releasing fires.
+- **`target_attack`**: a single-target attack that picks the nearest valid
+  enemy within `range` metres (`0.5..30`, default `10`) and deals `damage` %
+  (`0..5000`, default `100`) directly to that target without area spillover,
+  credited to the button's ability. Add `chain` (`1..20` jumps) to bounce from
+  target to target, with optional `chain_range` m (`0.5..30`, default `range`),
+  `chain_delay` s (`0..5`, default `0.15`), and `chain_damage` % (`0..5000`,
+  default `damage`); the chain ends cleanly once `chain` jumps finish or no
+  valid next target is in range.
+- **`teleport`** moves the hero to a nearby ground position. Use
+  `{ teleport = { distance = 6 } }` to aim ahead, or set
+  `target = "enemy"` to pick a nearby enemy within that distance.
+  `distance` is in metres (default 8, range 0.5–30).
+- **`move`** moves the hero along its facing for a short time. Use
+  `{ move = { speed = 8, duration = 0.5 } }`. Speed is in metres
+  per second (default 9, range 0.5–30) and duration is in seconds
+  (default 0.3, range 0.05–10). Add `direction = "aim"` to turn the hero
+  toward the cursor when the move starts, as the dash does with "Dash at
+  cursor"; the move then holds that line. Use it after a step that turns the
+  hero, such as
+  `teleport = { target = "enemy" }`. The default is `"facing"`.
+- **`beam`**: a continuous raycasted beam forward along aim (`range` m, `1..50`,
+  default `15`; `width` m, `0.2..10`, default `1.5`; `damage` %, `0..5000`,
+  default `25`; `duration` s, `0.05..30`, default `1.0`; `tick` s, `0.05..5`,
+  default `0.2`). A wall raycast terminates both the visual beam and its line
+  damage at obstacles/walls, and a ground raycast + end-position operation pins
+  the beam end to the ground height. Supports `forward` offset (`-30..30` m).
+- **`clamp`** on a zone with a positive `forward` distance places it on
+  the ground at the first wall or at the requested distance, whichever is closer.
+- **`spread`** on a fire step places a volley on nearby enemies, with
+  remaining shots spread around the caster. Use `spread = { count = 3, radius = 4 }`.
+  `count` is 1–6 and `radius` is the fallback spread radius in metres (0.5–30).
+- A hero-owned projectile can use `follow = true` to follow targets using
+  pathfinding, `return_after = 0.5` to curve back to its owner via steering
+  after half a second, or `boomerang = 0.5` (or
+  `boomerang = { after = 0.5, speed = 15, catch = 1.0 }`) to snap straight back
+  toward its owner and despawn on catch. Choose one of these or `homing`. The
+  return time must be earlier than the projectile's lifetime.
+- **`forward`** (on `fire`, `hit`, `zone`, and `beam`): how many metres ahead of the hero
+  the shot starts or the area/zone lands (`{ hit = { radius = 3 }, forward = 2.5 }`:
   where the axe comes down). Negative is behind.
 - **`heal`**: health, in the units of the hero's own heals.
 - **`summon`**: an enemy that fights for you, spawned ahead of the hero:
   `{ summon = "Enemies/Wolves/Standard_Wolf_Timber" }` (also
   `Standard_Wolf_Dire`, `Elite_Wolf_Alpha`). The hero gets a copy of it on the
   allies' base (`Ally_Model`, as Sun Wukong's clone and Kintaro's bear) with
-  every attack turned on enemies. Experimental: it lives until it dies (no
-  timer yet), and its damage and health are the ally defaults, not scaled by
-  your hero.
-- **`pets`** (a kit key, not a block): creatures that follow the hero, the way
-  Piper's rats do:
-  `pets = { entity = "Enemies/Wolves/Standard_Wolf_Dire", count = 1, button = "trait" }`.
-  The enemy is copied onto the pet base (`Hero_Pet_Model`) with its attacks
-  turned on enemies; `count` (1..4) spawn around the hero at the start, the
-  select screen included. `button`'s ability is replaced by the attack order,
-  with no cooldown, and the pets come back when the fight ends. Experimental.
+  every attack turned on enemies. By default, the summon seeks enemies on
+  its own. Add `follow = true` to have it follow the hero between fights.
+  Set `lifetime` in seconds to limit how long it stays. For a Timber Wolf
+  that closes in before biting, set `attack = "Bite"` and `attack_range = 1.8`.
+- **`pets`** lets you start a run with one to four companions. For example,
+  `pets = { entity = "Enemies/Wolves/Standard_Wolf_Dire", base = "ally", count = 2, button = "trait" }`
+  gives you two Dire Wolves. They look for nearby enemies, fight, and return
+  when combat ends or they stray more than 15 m from you. Press Trait to send
+  them toward the cursor with a mouse or recall them with a controller.
+  Omit `button` to let them fight on their own and keep your usual Trait.
+  The default `base = "pet"` uses Piper's attack orders. Set `aggro = true`
+  to repeat those orders during combat.
 - **`anim`**: one of the base hero's own clips plays instead of the button's.
 - **`replace = true`** cuts the button's own hits and spawns, keeping its
   animation and flow.
@@ -1725,8 +1793,8 @@ travel_until = 0.35     # seconds; default 55% of the clip
 
 - `damage` in `hits` is a percentage of a normal hit (`100` deals 10 at base
   attack). `arc` is the total cone angle in degrees centered ahead of the hero
-  (`0` = full circle); `forward` is only on `steps` (`hit` and `fire`), not
-  `hits`.
+  (`0` = full circle); `forward` is only on `steps` (`hit`, `zone`, `fire`, and `beam`),
+  not `hits`.
 - `stun` (seconds), `knockback` and `stagger` are fields of the hit's damage
   record; `knockback` is -200..200, and below 0 it pulls enemies in. Four more
   keys shape the push, each written when you give it (0 included) and left at
@@ -1766,8 +1834,35 @@ travel_until = 0.35     # seconds; default 55% of the clip
   ```
 
   The gauge shows on the hero's life bar, drawn like Carmilla's blood gauge,
-  and starts empty each run. A critical hit gives no extra. Built from the
-  game's data; not yet tried in game.
+  and starts empty each run. A critical hit gives no extra. The gain was
+  played 2026-12-12 (one per enemy hit, stopping at `max`); the bar itself
+  still draws empty (#608).
+
+  `gain_on` pays the gain at another moment of the hit, one of the `outputs`
+  below: `gain_on = "first_hit"` pays once each time the button is used,
+  however many enemies the hit reaches; `gain_on = "kill"` pays for each kill.
+  
+- Every hit has an event of its own that runs each time it lands on an enemy,
+  `Event <Button> Ability Hit <N> Character Impact` (`Event Power Ability Hit
+  1 Character Impact` for the power's first hit). `outputs` adds events for
+  other moments: `kill` (it killed a character), `kill_or_destroy` (props
+  too), `damage_dealt` (it dealt more than 0), `first_hit` (once each time
+  the button is used, on the first enemy the hit lands on, however many it
+  hits), `blocked`, `no_effect` (the target was invincible or intangible)
+  and `non_character` (it hit a prop). Each is named `Event
+  <Button> Ability Hit <N> <Output>`, in words: `Kill`, `Kill Or Destroy`,
+  `Damage Dealt`, `First Hit`, `Blocked`, `No Effect`, `Non Character Impact`.
+  `frame.hooks` starts steps on any of them. `kill` and `first_hit` were
+  played 2026-12-12; the others are built from the game's data, not yet tried:
+
+  ```toml
+  [content.frame.abilities.attack]
+  hits = [ { at = 0.2, radius = 3, damage = 100, outputs = ["kill"] } ]
+
+  [[content.frame.hooks]]
+  when  = "Event Attack Ability Hit 1 Kill"        # a blast where it killed
+  steps = [ { hit = { radius = 4, damage = 100 } } ]
+  ```
 - `cost` makes a single-state button spend that gauge: `cost = { <Resource> =
   <amount> }`, above 0 and at most the gauge's `max`. The button starts only
   while the gauge holds at least the amount, and taking it away is part of the
@@ -1835,6 +1930,17 @@ travel_until = 0.35     # seconds; default 55% of the clip
   `release = "State Ultimate 2 Primary Out"` it would cast on release. Merlin
   is a paid DLC hero, though, so the build refuses to lend his buttons: the
   example shows the shape only. `release` hasn't been played in game yet.
+  A `lend` step also works in a `frame.entities` edit (a summon or a thrown
+  thing), not only in the hero's own `edits`; the entity gets its own empty
+  event to cut timeline links to. Use a source entity that inherits
+  `Character_Common` (such as `Enemies\NPC_Common\Ally_Model.entity.ot`),
+  or the build fails on links to parts it doesn't have.
+  `omit = ["vfx", "sfx"]` copies the button without its effects and sounds
+  (the timing stays), so you can add your own. It also works on a `lend`
+  step. It cuts only the button's own parts: an entity the button spawns
+  (Piper's Secondary zone and its ground circle, a projectile) keeps its own
+  look and sound. The animation can't be omitted because the clip runs the
+  button's timing and ends it; `clips` swaps it.
   The attack button's input value is inferred from shipped basic attacks. A lent button
   that waits for a second press or a release hasn't been played on the attack slot.
   Beowulf's Trait and first ultimate and Geppetto's Secondary also take the
@@ -1858,6 +1964,13 @@ travel_until = 0.35     # seconds; default 55% of the clip
   it only for the first that many seconds.
 - `loop = true` loops `clip` for the button's whole `duration` instead of
   playing it once (not on a combo).
+- `channel` makes a button a continuous channelled attack
+  (`oCDtEntityCpntContinuousAttack`, as Piper's basic attack): `channel = true`
+  (default `0.2` s tick), `channel = 0.15` (tick interval in seconds, `0.05..10`),
+  or `channel = { interval = 0.15, release = 0.25 }`. The clip loops while held,
+  `steps` and `hits` fire every `interval` seconds on `Event <Slot> Ability Shoot`,
+  and releasing ends the state cleanly after `release` (default `interval + 0.05` s).
+  Cannot be combined with `combo`, `passive`, `strike`, or `hold`.
 - A `duration` longer than the clip keeps the button running after the clip
   ends, so later `hits` still apply their `status`. Without `duration` the
   button ends with its clip.
@@ -1903,11 +2016,20 @@ Projectiles of the hero's own, `[content.frame.projectiles.<id>]`, are fired
 with `fire = "own:<id>"`: each is the engine's generic hero projectile (flight,
 hit, despawn) wearing your `model` (a static glb, +Y = flight) and `albedo` /
 `mra` / `normal`, with its own `scale`, `lifetime`, `pierce` (`false` stops at
-the first enemy hit; default `true`, passes through enemies), `size`, `pitch`,
-`trail` and `impact` effects (any shipped `.vfx.ot`), and `splash = <m>` for
+the first enemy hit; default `true`, passes through enemies), `size`, `width`
+(path-hit sweep width in metres, `0.1..20`), `pitch`,
+`trail` and `impact` effects (any shipped `.vfx.ot`), `splash = <m>` for
 area damage of that radius wherever it hits (the projectile base's own splash,
-as Piper's Big Shots). Speed, damage, size, explode, knockback and
-statuses are set per shot in the `fire` step:
+as Piper's Big Shots), and `homing` (`homing = true` or
+`homing = { range = 15, turn = 360, speed = 15 }`) to steer in flight toward
+nearby enemies (`range` 1–50 m, `turn` 10–1440 deg/s, `speed` 1–100 m/s; pair
+with `pierce = false` to stop on the first hit). `gain = { <resource> = <amount> }` fills one of the
+hero's `frame.resources` each time the projectile lands on an enemy: the
+projectile sends its hero a named event, `RSMM_<HERO>_<ID>_HIT`, and the hero
+pays the gain when it hears it (played 2026-12-12: one gain per enemy hit).
+Add `gain_on = "first_hit"` to pay once per shot instead, however many
+enemies a piercing shot passes through. Speed, damage, size,
+explode, knockback and statuses are set per shot in the `fire` step:
 
 ```toml
 [content.frame.projectiles.Bean]
@@ -2091,6 +2213,23 @@ icon          = "Heroes\\Red\\Ability_Wolf_Special.png"
 icon_disabled = "Heroes\\Red\\Ability_WOLF_Special_Disabled.png"   # when its name is not "<icon>_Disabled"
 ```
 
+A button, or one of its hits, can also change the whole screen and slow the
+game down. On the button they start when it is pressed; on a hit, when the hit
+goes off, even if it strikes nobody:
+
+```toml
+[content.frame.abilities.power]
+clip   = "anim:Slam"
+screen = "level_up"           # the level-up screen look, on press
+hits   = [ { at = 0.5, radius = 4, slow_motion = { scale = 0.2, hold = 0.3, ramp = 0.6 } } ]
+```
+
+`screen` is one of the screen looks the game ships: `level_up`, `hit`, `good`,
+`bad`, `revive`, `divine_revive`, `heal` or `skill`. `slow_motion` runs the
+game at `scale` (0.02 to 1) for `hold` seconds, then speeds back up to normal
+over `ramp` seconds (defaults 0.1 and 0.5). It slows the whole game, like a
+hero's death does, not only the hero.
+
 To animate a number of a part over time, copy one of the game's value anims,
 give it your own keys with a `curve` step, point the number at it and start it
 from a state. Each key is `[time, number]`, with time from 0 to 1 of the
@@ -2152,6 +2291,17 @@ non-empty list, the same steps a button takes:
 ```toml
 [[content.frame.hooks]]
 when  = "Event Dismounted Basic Attack Active Finisher"
+steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
+```
+
+A hook takes `event` in place of `when` to hang on a named event the hero
+hears, such as `ENEMY_DEAD_AROUND`. rsmm writes a listener and a state of the
+hero's own for it. The hero hears the event only when something sends it with
+a target or a broadcast; unplayed:
+
+```toml
+[[content.frame.hooks]]
+event = "ENEMY_DEAD_AROUND"
 steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
 ```
 

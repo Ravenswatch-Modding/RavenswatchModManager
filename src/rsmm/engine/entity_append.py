@@ -470,7 +470,8 @@ _ACCESSOR_SOURCES = ("Character_Common/Character_Common", "Heroes/Hero_Common/He
 #: The summon bases, read only for a (class, type) the sources above never
 #: read: counting them in would move some heroes' existing picks (a listener's
 #: type-0 accessor did).
-_SUMMON_ACCESSOR_SOURCES = ("Enemies/NPC_Common/Ally_Model", "Heroes/Hero_Pets/Hero_Pet_Model")
+_SUMMON_ACCESSOR_SOURCES = ("Enemies/NPC_Common/Ally_Model", "Heroes/Hero_Pets/Hero_Pet_Model",
+                           "Heroes/Hero_Melusine/Hero_Melusine_Wisp")
 
 
 @cache

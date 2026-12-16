@@ -3179,6 +3179,21 @@ do
     end
 end
 
+-- Lives in rsmm/observe.lua. A flight recorder for a hero: its parts, the
+-- enemies it hits (their parts), damage, bus events (modifiers decoded), stats
+-- and value parts, on one clock, appended to <game>/rsmm/observe/<name>.jsonl.
+-- The RSMM_OBSERVE loader flag records every run with no agent.
+--
+--   R.observe.start([{name, parts}]) -> name | nil, why
+--   R.observe.take([since_seq]) / .stop() / .status()
+do
+    local ok, x = _submodule_fn("observe", { R = R, I = I })
+    if ok and type(x) == "table" and R.trace then
+        R.observe = x
+        x._auto()
+    end
+end
+
 -- Lives in rsmm/ui_menus.lua. The game's book menu pages: a Settings entry that
 -- opens a page of categories and rows built from Lua data. Soft-fails to
 -- available() == false on a loader without I.ui_menus_*.
