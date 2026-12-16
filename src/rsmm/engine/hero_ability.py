@@ -177,6 +177,8 @@ class Hit:
     gain: dict = field(default_factory=dict)  # resource -> amount per enemy hit (#542)
     screen: str = ""          # SCREENS key: a shipped full-screen look on impact
     slow_motion: tuple | None = None   # (scale, hold s, ramp s): the game slows on impact
+    outputs: tuple = ()       # HIT_OUTPUTS keys: each an "Event <pre> <Label>" to hook
+    gain_on: str = ""         # a HIT_OUTPUTS key `gain` pays on; "" = each enemy hit
 
 
 #: A range indicator: Kintaro's ultimate target ring (a ground decal, the
@@ -261,6 +263,10 @@ class Ability:
     #: Held: the button ends as soon as it is let go (``duration`` is then the
     #: longest it can be held; ``loop`` keeps its clip going meanwhile).
     hold: bool = False
+    #: Channelled (Row 32 #674): Piper's ContinuousAttack holds the state and
+    #: fires its tick event every ``interval`` s while held, ending cleanly
+    #: ``release`` s after release.
+    channel: dict[str, float] | None = None
     #: A lent button (``template``): the copied state its button's release
     #: starts ("State Ultimate 2 Primary Out" casts Cataclysm on release).
     release: str = ""
@@ -392,6 +398,10 @@ class Ability:
         if cost and (combo or passive or slot not in HR.COST_HOOKS):
             raise AbilityError(f"ability {slot}: cost is for a single-state button "
                                "(not a combo, a passive or the dash)")
+        channel = parse_channel(raw.get("channel"), f"ability {slot}.channel")
+        if channel and (combo or passive or strike or raw.get("hold")):
+            raise AbilityError(f"ability {slot}: channel is for a single-state button "
+                               "(not a combo, passive, strike, or hold)")
         return cls(slot, str(raw.get("clip", "")),
                    float(raw.get("cooldown", 0.0 if passive else
                                  -1.0 if slot == "dash" else 1.0)),
@@ -404,9 +414,45 @@ class Ability:
                     else float(intang)),
                    dict(strike) if strike else None,
                    passive=passive, loop=bool(raw.get("loop")), charges=charges,
-                   buffs=[dict(b) for b in buffs], hold=bool(raw.get("hold")), cost=cost,
+                   buffs=[dict(b) for b in buffs], hold=bool(raw.get("hold")),
+                   channel=channel, cost=cost,
                    screen=parse_screen(raw.get("screen"), f"ability {slot}"),
                    slow_motion=parse_slow_motion(raw.get("slow_motion"), f"ability {slot}"))
+
+
+CHANNEL_DEFAULTS = {"interval": 0.2}
+CHANNEL_RANGES = {"interval": (0.05, 10.0), "release": (0.0, 10.0)}
+CONTINUOUS_DONOR = ("Heroes\\Hero_Piper\\Hero_Piper.entity.ot", "Hero_Piper")
+CONTINUOUS_PARTS = (
+    "Basic Attack Continuous Attack",
+    "Basic Attack Delay Operation Default",
+    "Basic Attack Release Duration Operation",
+    "Basic Attack Default Delay",
+)
+
+
+def parse_channel(raw, what: str = "channel") -> dict[str, float] | None:
+    """Parse ``channel = true | <interval> | { interval, release }``."""
+    if raw is None or raw is False:
+        return None
+    if raw is True:
+        return dict(CHANNEL_DEFAULTS)
+    lo, hi = CHANNEL_RANGES["interval"]
+    if not isinstance(raw, bool) and isinstance(raw, (int, float)):
+        if not lo <= raw <= hi:
+            raise AbilityError(f"{what}: interval is {lo:g}..{hi:g} seconds")
+        return {"interval": float(raw)}
+    if not isinstance(raw, dict) or set(raw) - set(CHANNEL_RANGES):
+        raise AbilityError(f"{what}: true, false, seconds, or {{ interval, release }}")
+    out = dict(CHANNEL_DEFAULTS)
+    for k, (k_lo, k_hi) in CHANNEL_RANGES.items():
+        if k not in raw:
+            continue
+        v = raw[k]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not k_lo <= v <= k_hi:
+            raise AbilityError(f"{what}.{k} is {k_lo:g}..{k_hi:g} seconds")
+        out[k] = float(v)
+    return out
 
 
 BUFF_KEYS = {"stat", "value", "seconds"}
@@ -416,7 +462,8 @@ ABILITY_KEYS = frozenset({"clip", "cooldown", "duration", "hits", "bank", "name_
                           "desc_key", "indicator", "sound", "variant", "combo",
                           "icon", "icon_disabled", "root_motion", "moving",
                           "intangible", "strike", "passive", "loop", "charges",
-                          "buffs", "hold", "cost", "screen", "slow_motion"})
+                          "buffs", "hold", "channel", "cost", "screen",
+                          "slow_motion"})
 
 #: The Hero Controller's per-button input signal, read through these
 #: accessors (its accessor table, FUN_14039f0f0: one bool each, 0x20 apart at
@@ -537,7 +584,7 @@ def set_charges(ef: EntityFile, hero_common: EntityFile, slot: str, n: int) -> N
 #: knobs: its card, icons, cooldown (default: the donor button's) and the
 #: copied state letting the button go starts (``release``).
 TEMPLATE_KEYS = {"template", "clips", "values", "cooldown", "bank", "name_key", "desc_key",
-                 "icon", "icon_disabled", "release"}
+                 "icon", "icon_disabled", "release", "omit"}
 
 
 def _parse_template(cls, slot: str, raw: dict) -> Ability:
@@ -622,11 +669,15 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
         if hit.arc:
             _cone(ef, pre, group, seed=f"{seed}:hit{i}:cone", degrees=hit.arc)
         _impact(ef, pre, group, seed=f"{seed}:hit{i}:impact", vfx=hit.impact or IMPACT_FX)
+        for out in dict.fromkeys(hit.outputs + ((hit.gain_on,) if hit.gain_on else ())):
+            _output(ef, pre, out, seed=f"{seed}:hit{i}:{out}")
         if hit.gain:
             from . import hero_resource as HR
+            on = (f"Event {pre} {HIT_OUTPUTS[hit.gain_on][1]}" if hit.gain_on
+                  else f"Event {pre} Character Impact")
             for res, amount in sorted(hit.gain.items()):
                 try:
-                    HR.gain(ef, res, f"Event {pre} Character Impact", amount)
+                    HR.gain(ef, res, on, amount)
                 except HR.ResourceError as e:
                     raise AbilityError(f"{pre}: {e}") from e
         ef.set_value(f"{pre} Damage", "value_28", hit.damage / 100.0)
@@ -648,8 +699,20 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
 
 _HIT_KEYS = {"at", "radius", "damage", "status", "status_duration", "status_amount",
              "status_damage", "bleed", "fx",
-             "shake", "sound", "arc", "impact", "gain", "screen", "slow_motion",
+             "shake", "sound", "arc", "impact", "gain", "gain_on", "outputs",
+             "screen", "slow_motion",
              *HIT_FIELDS, *HIT_PUSH}
+#: What a hit sends on (#679): each a damage record field the engine runs as
+#: the hit lands, linked to a one-frame event of the hit's own,
+#: "Event <pre> <Label>", which `frame.hooks` (`when`) hangs steps on. The
+#: impact itself ("Event <pre> Character Impact", ref_32) is always built.
+HIT_OUTPUTS = {"kill": ("ref_33", "Kill"),               # a character it killed
+               "kill_or_destroy": ("ref_14", "Kill Or Destroy"),  # props too
+               "damage_dealt": ("ref_13", "Damage Dealt"),        # dealt more than 0
+               "first_hit": ("ref_41", "First Hit"),     # once per use, however many it hits
+               "blocked": ("ref_43", "Blocked"),
+               "no_effect": ("ref_29", "No Effect"),     # invincible / intangible target
+               "non_character": ("ref_34", "Non Character Impact")}
 #: What every hit plays on each enemy it hits: 53 of 62 shipped ability damage
 #: records link ``ref_32`` to an "Event On ... Character Impact" (an Fx on the
 #: enemy + a light camera shake + a sound); a hit copied from the explosion
@@ -659,6 +722,7 @@ _HIT_KEYS = {"at", "radius", "damage", "status", "status_duration", "status_amou
 IMPACT_DONOR = ("Event On Basic Ability Character Impact", "Basic Ability Fx Character Impact",
                 "Basic Ability Damage", "Basic Ability FMod Event Character Impact")
 IMPACT_FX = "Settings\\FX\\Common_FX\\Basic_Impact_01.vfx.ot"
+_IMPACT_SHAKE = "Camera Shake Vertical Short Light"   # on the donor impact event
 _DONOR_IMPACT_FX = "Settings\\Heroes\\Hero_Geppetto_FX\\Geppetto_Impact_01.vfx.ot"
 #: A hit with an ``arc`` reaches only a cone ahead of the hero: the shape of
 #: Geppetto's basic attack (his traverser's InCone sub-object, which owns
@@ -934,6 +998,17 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
         extra["gain"] = {str(k): float(v) for k, v in gain.items()}
         extra["screen"] = parse_screen(h.get("screen"), f"{what}: hits[{n}]")
         extra["slow_motion"] = parse_slow_motion(h.get("slow_motion"), f"{what}: hits[{n}]")
+        outs = h.get("outputs") or []
+        if not isinstance(outs, list) or not all(o in HIT_OUTPUTS for o in outs) \
+                or len(set(outs)) != len(outs):
+            raise AbilityError(f"{what}: hits[{n}].outputs = {outs!r}: a list of "
+                               f"{', '.join(HIT_OUTPUTS)}")
+        extra["outputs"] = tuple(outs)
+        gain_on = h.get("gain_on", "")
+        if gain_on and (gain_on not in HIT_OUTPUTS or not gain):
+            raise AbilityError(f"{what}: hits[{n}].gain_on = {gain_on!r}: with a `gain`, one "
+                               f"of {', '.join(HIT_OUTPUTS)} (`first_hit`: once per use)")
+        extra["gain_on"] = gain_on
         out.append(Hit(float(h["at"]), float(h.get("radius", 3.0)),
                        float(h.get("damage", 100.0)), status=status,
                        status_duration=None if dur is None else float(dur),
@@ -972,7 +1047,26 @@ def indicator(ef: EntityFile, spec: dict, *, tag: str, group: str, seed: str) ->
     if spec.get("color"):
         r, g, b, a = [*spec["color"], 1.0][:4]
         ef.set_value(m, "value_7", (float(r), float(g), float(b), float(a)))
+        # The ring's colour is its material's u_color (Kintaro's teal), which
+        # value_7 does not override: a red ring drew green (playtest
+        # 2026-12-12). It wears a recoloured copy, which the hero kind writes
+        # (indicator_materials) under this name.
+        ef.set_value(m, "value_15", indicator_material(ef.name, (r, g, b)))
     return m
+
+
+#: The material of INDICATOR_DONOR's ring, and the folder its copies go in.
+INDICATOR_MATERIAL = "Materials\\Kintaro_Ulti_Line_Limit.mat.ot"
+
+
+def indicator_material(scope: str, rgb) -> str:
+    """The name of ``scope``'s ring material recoloured to ``rgb``."""
+    tag = "".join(f"{max(0, min(255, round(float(x) * 255))):02x}" for x in rgb[:3])
+    return f"Materials\\{scope}_Indicator_{tag}.mat.ot"
+
+
+#: indicator_material's names, as they appear in a built entity.
+INDICATOR_MATERIAL_RE = rb"Materials\\([A-Za-z0-9_]+)_Indicator_([0-9a-f]{6})\.mat\.ot"
 
 
 def statuses(ef: EntityFile, todo: list[Hit], *, tag: str, switch: str, seed: str) -> None:
@@ -1101,6 +1195,22 @@ def _impact(ef: EntityFile, pre: str, group: str, *, seed: str, vfx: str) -> Non
                          refs={donor.component(damage).guid: f"{pre} Damage"})
     set_fx(ef, f"{pre} Fx Character Impact", vfx, old=_DONOR_IMPACT_FX)
     ef.set_ref(f"{pre} Damage", "ref_32", f"Event {pre} Character Impact")
+
+
+def _output(ef: EntityFile, pre: str, out: str, *, seed: str) -> None:
+    """Hit ``pre`` runs "Event <pre> <Label>" when its HIT_OUTPUTS ``out``
+    happens: an empty copy of the impact event, on the damage record's field."""
+    fld, label = HIT_OUTPUTS[out]
+    event, fx, _damage, sound = IMPACT_DONOR
+    donor = _cone_donor()
+    e = donor.component(event)
+    name = f"Event {pre} {label}"
+    ef.clone([e.path], rename={event: name}, group={e.group: ef.component(f"{pre} Damage").group},
+             seed=seed, source=donor)
+    # bare: the donor's spark, sound and light shake are the impact's look
+    for target in (fx, sound, _IMPACT_SHAKE):
+        _drop_ref(ef, name, "activates", target)
+    ef.set_ref(f"{pre} Damage", fld, name)
 
 
 def _drop_ref(ef: EntityFile, comp: str, field: str, target: str) -> None:
@@ -1749,11 +1859,12 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
     # ponytail: a warning for one release, then an AbilityError (mods built
     # before 2026-12 may hold such a hit).
     late = [h.at for h in ab.hits if h.at >= length]
-    if late and not (ab.loop or ab.hold or ab.strike):
+    if late and not (ab.loop or ab.hold or ab.strike or ab.channel):
         logging.getLogger("rsmm.hero").warning(
             f"ability {ab.slot}: a hit at {max(late):g} s comes after the button ends "
             f"({length:.2f} s) and never lands; set `duration` past it or hit sooner")
-    anim_len = clip_len if (ab.loop and clip_len) else length
+    loop_clip = ab.loop or bool(ab.channel)
+    anim_len = clip_len if (loop_clip and clip_len) else length
     try:
         # The clip and the aim, laid out as the base's own dash.
         ef.clone([f"Ability Dash\\{n}" for n in _CLIP], seed=f"{seed}:{ab.slot}:clip",
@@ -1764,7 +1875,7 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
                  group={hero_common.component(look).group: group}, source=hero_common)
         HF._set_clips(ef, f"{tag} Anim", [ab.clip])
         HF._set_duration(ef, f"{tag} Anim", anim_len)
-        if ab.loop:
+        if loop_clip:
             ac = ef.component(f"{tag} Anim")
             b6 = next((x for x in EF.fields(ac) if x.name == "bytes_6"), None)
             if b6 is not None:
@@ -1772,7 +1883,7 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
                 ap[len(ap) - len(ac.body) + b6.offset] = 1
             ef.set_ref(f"{tag} Clip", "ref_3", None)
             ef.set_ref(f"{tag} Clip", "ref_4", f"{tag} Anim")
-            ef.set_value(f"{tag} Clip", "value_6", float(length))
+            ef.set_value(f"{tag} Clip", "value_6", 0.0 if ab.channel else float(length))
             ef.set_value(f"{tag} Clip", "value_9", 1.0)
         # Its root motion: copied from the base's empty dash slot it is 0, and
         # a clip that travels (a lunge, a leap) played in place.
@@ -1791,8 +1902,8 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
             ef.set_ref(f"{tag} Anim", HF.ROOT_MOTION, OWN_ROOT_MOTION)
         snd = (own_sound(ef, ab.sound, name=f"{tag} Sound", group=group,
                          seed=f"{seed}:{ab.slot}:sound") if ab.sound else "")
-        own_timeline(ef, f"{tag} Anim", anim_len + 60.0 if ab.loop else length,
-                     sound="" if (ab.moving or ab.loop) else snd,
+        own_timeline(ef, f"{tag} Anim", anim_len + 60.0 if loop_clip else length,
+                     sound="" if (ab.moving or loop_clip) else snd,
                      not_before=max((h.at for h in ab.hits), default=0.0) + 0.05)
         w = TW.TalentWriter(ef, f"{seed}:{ab.slot}", group)
         state = f"State {tag}"
@@ -1805,7 +1916,7 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
         # cursor every frame, so Jack whipped round mid-swing and his hits and
         # shots followed the mouse (audit 2026-11-16). A button that moves or
         # loops keeps tracking: steering through it is the point.
-        track = ab.moving or ab.loop
+        track = ab.moving or loop_clip
         state_link = w.state(state, while_active=[TW.link_to(ef, f"{tag} Clip Selector"),
                                                   *([aim] if track else [])],
                              activates=[] if track else [aim], flags=TW.PERSISTENT)
@@ -1834,8 +1945,30 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
                 ef, hero_common, w, ab, tag=tag, group=group, state=state,
                 hit_timers=timers, seed=seed)
             timers = [window_timer]                 # the hits are the strike's
-        _timer(w, f"{tag} End Timer", length, on_end=rush_end,
-               ends=_NONE if ab.has("no_end_state", "bare") else state_link)
+        if ab.channel:
+            shoot_event = f"Event {tag} Shoot"
+            w.state(shoot_event, flags=TW.EVENT)
+            c_raw = _corpus_read(CONTINUOUS_DONOR[0])
+            if c_raw is None:
+                raise AbilityError("Piper (the continuous-attack donor) is not in the game files")
+            piper = EntityFile(c_raw, CONTINUOUS_DONOR[1])
+            c_names = {
+                "Basic Attack Continuous Attack": f"{tag} Continuous Attack",
+                "Basic Attack Delay Operation Default": f"{tag} Delay Operation",
+                "Basic Attack Release Duration Operation": f"{tag} Release Duration Operation",
+                "Basic Attack Default Delay": f"{tag} Delay",
+            }
+            ef.clone([piper.component(p).path for p in CONTINUOUS_PARTS],
+                     rename=c_names, group={"Ability Basic": group},
+                     seed=f"{seed}:{ab.slot}:channel", source=piper)
+            ef.set_value(f"{tag} Delay", "value", float(ab.channel["interval"]))
+            if "release" in ab.channel:
+                ef.set_value(f"{tag} Release Duration Operation", "a", 0.0)
+                ef.set_value(f"{tag} Release Duration Operation", "b",
+                             float(ab.channel["release"]))
+        else:
+            _timer(w, f"{tag} End Timer", length, on_end=rush_end,
+                   ends=_NONE if ab.has("no_end_state", "bare") else state_link)
         if ab.hold:
             add_release(ef, w, ab, tag=tag, state=state, state_link=state_link)
         statuses(ef, ab.hits, tag=tag, switch=f"State {tag} Strike" if ab.strike else state,
@@ -1852,11 +1985,15 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
             if snd:
                 _as_event(ef, snd)
                 ef.add_ref(state, "activates", snd)
-        elif ab.loop and snd:
+        elif loop_clip and snd:
             _as_event(ef, snd)
             ef.add_ref(state, "activates", snd)
-        for t in [*timers, f"{tag} End Timer"]:
-            ef.add_ref(state, "activates", t)
+        if ab.channel:
+            for t in timers:
+                ef.add_ref(f"Event {tag} Shoot", "activates", t)
+        else:
+            for t in [*timers, f"{tag} End Timer"]:
+                ef.add_ref(state, "activates", t)
         # Hand the body to the ability: shipped ability states (Geppetto's
         # basic attack and power, Hero_Common's own dash; 76 in the 13 heroes)
         # activate the shared move-inertia tester on entry (unconfirmed as the
@@ -1870,17 +2007,29 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
         if mi is not None:
             ef.add_external_ref(state, "activates", mi.guid,
                                 f"[{HF.kind_label(mi.cls)}] {hero_common.name}\\{mi.path}")
-        if ab.loop:
+        if ab.channel:
+            ef.set_ref(f"{tag} Clip", "ref_11", None)
+        elif ab.loop:
             ef.set_ref(f"{tag} Clip", "ref_11", state)
         else:
             _clip_ends(ef, f"{tag} Clip", state, length, clip_len)
         # The button: the base's controller slot, pointed at this state.
         ctl = CONTROLLERS[ab.slot]
         HF.fill_slot(ef, hero_common, ctl, seed=seed)
-        ef.set_ref(ctl, "ref_2", state)
+        if ab.channel:
+            ca = f"{tag} Continuous Attack"
+            ef.set_ref(ctl, "ref_2", ca)
+            ef.set_ref(ca, "ref_2", ctl)
+            ef.set_ref(ca, "ref_5", state)
+            ef.set_ref(ca, "ref_6", f"Event {tag} Shoot")
+        else:
+            ef.set_ref(ctl, "ref_2", state)
         _bisect_state(ef, hero_common, ab, ctl=ctl, state=state, tag=tag, group=group,
-                      timers=[*timers, f"{tag} End Timer"], seed=seed)
+                      timers=timers if ab.channel else [*timers, f"{tag} End Timer"], seed=seed)
         _button(ef, ab, ctl)
+        if ab.channel:
+            ef.set_value(ctl, "value_6", -1.0)
+            ef.set_value(ctl, "value_32", False)
         if ab.moving:
             for fld in MOVING_SWITCHES:
                 ef.set_value(ctl, fld, False)
