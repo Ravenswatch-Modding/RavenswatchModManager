@@ -60,6 +60,16 @@ One step per table::
     sound_volume = "Dash FMod Event"      a sound's volume (1 = as shipped)
     value = 0.5
 
+    curve = "Grow Anim"                   a number over time: a value-anim
+    keys = [[0, 0], [0.2, 1.3], [1, 1]]   part's keys, [time, number], time
+    seconds = 0.5                         0..1 of its length (``seconds``,
+                                          optional); straight lines between.
+                                          Copy one to shape (``clone``, e.g.
+                                          Hero_Common's "Level Up Render
+                                          Setting Intensity Value Anim"),
+                                          ``link`` a number to it and start it
+                                          from a state (``add_link``)
+
     swap_ref = "Wolf FX Spawner"          re-point every link in the part (and
     node = "Old Hit FX"                   its sub-objects) from ``node`` to
     to = "New Hit FX"                     ``to``, any kind; ``from`` reads
@@ -179,6 +189,11 @@ reports the building block's own step number)::
                                           enemies with it (activate it yourself,
                                           when the hit should land)
 
+    listen = "ENEMY_DEAD_AROUND"          a listener that switches the state in `to`
+    to = "Event On Enemy Dead Around"     on each time the named event reaches this
+                                          entity (the state must exist; `event`
+                                          makes an empty one)
+
     notify_owner = "MY_MOD_EVENT"         the owning hero receives named event
     to = "Event On Bomb Bleed Kill"       MY_MOD_EVENT every time the state runs
                                           (a talent's ``on = ...`` listener on the
@@ -210,14 +225,16 @@ MAX_NUMBERED_EDITS = 10_000
 
 _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "round", "add_subobject",
         "replace_subobject", "switch_off", "override", "retarget", "retarget_targets", "event",
-        "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip", "sound_volume",
-        "add_selector", "unlink_reads", "add_physics", "set_physics", "remove_physics",
-        "add_effect", "set_effect", "lend",
+        "state", "listen", "append_operand", "add_cinebloc", "animatic_speed", "animatic_clip",
+        "sound_volume", "inline_width",
+        "add_selector", "set_spawn_entry", "add_spawn_entry", "unlink_reads", "add_physics",
+        "set_physics", "remove_physics",
+        "add_effect", "set_effect", "lend", "curve",
         "swap_ref", "scale_by_talent", "talent_number", "talent_text", "owner_read",
         "scale_with_level",
         "level_linear", "add_status", "read", "label_format",
         # building blocks (expanded by _expand before the loop)
-        "targets", "notify_owner", "no_damage")
+        "targets", "notify_owner", "notify", "no_damage")
 #: Every key a step may carry; anything else is a typo that would otherwise be
 #: ignored silently (a `rename` the old clone did not read left its copies
 #: under the default suffix, and the next step found nothing).
@@ -226,7 +243,7 @@ _KEYS = {*_OPS, "value", "to", "entity", "as", "as_new", "suffix", "from", "rena
          "values", "tag", "flag", "factor", "base", "status", "switch", "duration", "amount",
          "status_damage",
          "accessor", "text", "inputs", "count", "radius", "hit", "parent", "preset",
-         "start", "int", "bank"}
+         "start", "int", "bank", "omit", "index", "prepend", "keys", "seconds"}
 
 #: `targets`: Kintaro's quest lightning carries the whole pick-targets set,
 #: linked among itself (computer -> traverser -> radius, computer -> max
@@ -239,6 +256,13 @@ _TARGETS_PARTS = ("Target Computer", "Traverser", "Radius", "Max Targets")
 #: Geppetto's dummy's sender: an event sent to the entity's owner (the hero).
 _NOTIFY_FROM = "Heroes/Hero_Geppetto/Hero_Geppetto_Dummy"
 _NOTIFY_DONOR = "Owner DUMMY_DESTROYED Event Sender"
+#: Aladdin's quest sender broadcasts (mode 0, no targets). A sender with no
+#: target reached no one in modes 0-2; this one reached the hero's own
+#: listener on every send (41 of 41, in game 2026-12-12). Broadcast only works
+#: from a donor that already has it: the flag decides whether `targets` is
+#: stored, so it cannot be flipped on a copy.
+_BROADCAST_FROM = "Hero_Aladdin"
+_BROADCAST_DONOR = "AERIAL_CATCH_QUEST_COMPLETE Event Sender"
 #: A damage part made harmless: base damage, its multiplier, crit (off, 0, 0),
 #: stagger, push (-1: none) and the three hit-reaction switches. Measured on
 #: Blood Wolf's orb contact detector and spread seed (Pam, in game 2026-11).
@@ -279,15 +303,19 @@ def _expand(step: dict, n: int) -> list[dict]:
             out += [{"add_link": f"{step['to']}.activates", "to": f"{name} {p}"}
                     for p in ("Radius", "Max Targets", "Traverser", "Target Computer")]
         return [{**on, **s} for s in out]
-    if "notify_owner" in step:
-        event = step["notify_owner"]
-        if set(step) - {"notify_owner", "to", "entity"} or not isinstance(event, str) \
+    for key, frm, donor, label in (
+            ("notify_owner", _NOTIFY_FROM, _NOTIFY_DONOR, "Owner {} Sender"),
+            ("notify", _BROADCAST_FROM, _BROADCAST_DONOR, "Broadcast {} Sender")):
+        if key not in step:
+            continue
+        event = step[key]
+        if set(step) - {key, "to", "entity"} or not isinstance(event, str) \
                 or not event.strip() or not step.get("to"):
-            raise AbilityEditError(f"ability step {n}: notify_owner = '<EVENT>', "
+            raise AbilityEditError(f"ability step {n}: {key} = '<EVENT>', "
                                    "to = <state that sends it>")
-        part = f"Owner {event} Sender"
+        part = label.format(event)
         return [{**on, **s} for s in (
-            {"clone": [_NOTIFY_DONOR], "from": _NOTIFY_FROM, "rename": {_NOTIFY_DONOR: part}},
+            {"clone": [donor], "from": frm, "rename": {donor: part}},
             {"set": f"{part}.event", "value": event},
             {"add_link": f"{step['to']}.activates", "to": part})]
     if "no_damage" in step:
@@ -302,14 +330,43 @@ class AbilityEditError(ValueError):
 
 
 def _read(ef: EntityFile, step: dict) -> None:
-    """``read = "Part.value_N"``, ``to``, ``accessor``: the slot reads ``to``."""
+    """``read = "Part.value_N"`` or ``"Part.obj_field[k]"``, ``to``, ``accessor``:
+    the slot reads ``to``."""
     from . import entity_fields as EF
     part, _, fld = str(step["read"]).rpartition(".")
     acc = step.get("accessor")
     if not part or not step.get("to") or not isinstance(acc, int) or isinstance(acc, bool):
         raise AbilityEditError("read = 'Part.value_N', to = <part>, accessor = <int>")
-    fld = EF.canonical(ef.component(part).cls, fld)
-    values = [x.name for x in EF.fields(ef.component(part)) if x.kind == "value"]
+    c = ef.component(part)
+    if "[" in fld and fld.endswith("]"):
+        base, _, raw_idx = fld[:-1].partition("[")
+        try:
+            k = int(raw_idx)
+        except ValueError as e:
+            raise AbilityEditError(f"read: invalid slot index in {fld!r}") from e
+        base = EF.canonical(c.cls, base)
+        f = next((x for x in EF.fields(c) if x.name == base and x.kind in ("obj", "obj[]")), None)
+        if f is None:
+            raise AbilityEditError(f"read: {part!r} has no object field {base!r}")
+        vps = ef._value_pickers(c)
+        in_field = [t for t in vps if f.offset <= t.offset < f.offset + f.size]
+        if not 0 <= k < len(in_field):
+            raise AbilityEditError(
+                f"read: {part!r}.{base} has {len(in_field)} value slot(s), no index {k}")
+        ef.source_value(part, vps.index(in_field[k]), str(step["to"]), accessor=acc)
+        if base == "position" and k == 0:
+            c2 = ef.component(part)
+            f2 = next(x for x in EF.fields(c2) if x.name == base and x.kind in ("obj", "obj[]"))
+            in_field2 = [t for t in ef._value_pickers(c2)
+                         if f2.offset <= t.offset < f2.offset + f2.size]
+            p = ef.objects[c2.index - 1]
+            vp_at = len(p) - len(c2.body) + in_field2[0].offset
+            if (vp_at >= 8 and p[vp_at - 8:vp_at - 4] == b"\x22\x22\xbb\xaa"
+                    and p[vp_at - 4:vp_at] == b"\x00\x00\x00\x00"):
+                struct.pack_into("<I", p, vp_at - 4, 1)
+        return
+    fld = EF.canonical(c.cls, fld)
+    values = [x.name for x in EF.fields(c) if x.kind == "value"]
     if fld not in values:
         raise AbilityEditError(f"read: {part!r} has no value field {fld!r} ({', '.join(values)})")
     ef.source_value(part, values.index(fld), str(step["to"]), accessor=acc)
@@ -577,7 +634,7 @@ def _effect(ef: EntityFile, op: str, step: dict, seed: str, own_cache: bool) -> 
         HA.set_fx(ef, part, vfx, old=old)
 
 
-def _lend(ef: EntityFile, step: dict, seed: str, read) -> None:
+def _lend(ef: EntityFile, step: dict, seed: str, read, child: bool = False) -> None:
     """A shipped hero's part and everything it reaches, copied into a hero
     written from scratch as a button's template is (ability_template.lend),
     started by nothing: a later step links it."""
@@ -586,9 +643,15 @@ def _lend(ef: EntityFile, step: dict, seed: str, read) -> None:
     if not step.get("from"):
         raise AbilityEditError("lend needs from = <the shipped hero> (Piper)")
     if not any(c.name == HF.KIT_EVENT for c in ef.graph().components):
-        raise AbilityEditError("lend is for a hero made with frame and no base")
-    tpl = AT.Template(str(step["from"]).removeprefix("Hero_"), str(step["lend"]))
+        if not child:
+            raise AbilityEditError("lend is for a hero made with frame and no base, "
+                                   "or one of its frame.entities")
+        # a frame.entities child (a summon): its own empty event, as a hero's
+        from . import talent_writer as TW
+        TW.TalentWriter(ef, f"{seed}:kit-event", "Kit").state(HF.KIT_EVENT, flags=TW.EVENT)
     try:
+        tpl = AT.Template(str(step["from"]).removeprefix("Hero_"), str(step["lend"]),
+                          omit=AT.parse_omit(step.get("omit")))
         AT.lend(ef, HF.common(read, "Hero_Common"), read, tpl, slot_ctl="",
                 seed=seed, sink=HF.KIT_EVENT, part=True)
     except AT.TemplateError as e:
@@ -619,7 +682,7 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
           refs: dict[str, str] | None = None,
           clip_lengths: dict[str, float] | None = None,
           own_cache: bool = False, lend_seed: str | None = None,
-          check: bool = True) -> Result:
+          check: bool = True, child: bool = False) -> Result:
     """Apply ``steps`` to ``files`` (entity stem -> bytes, the base family).
     ``aliases`` (alias GUID -> entity ref) lets an override reach an ancestor
     the entity inherits by alias (a hero written from scratch reaches
@@ -632,7 +695,9 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
     lends under the hero's own), so parts a template button or an earlier
     lend of the same donor copied are reused. ``check=False`` skips the
     whole-file check (:func:`entity_check.check`) for a caller that edits
-    the files again and checks the finished bytes itself."""
+    the files again and checks the finished bytes itself. ``child``: the files
+    are a frame hero's own entity (``frame.entities``), where ``lend`` may
+    add the empty event it needs."""
     read = read or CK._corpus_reader
     edits: dict[str, EntityFile] = {}
     #: (step, stem, part, {GUID: label}): links an override copied from a
@@ -687,6 +752,22 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                 from . import talent_writer as TW
                 TW.TalentWriter(ef, f"{seed}:{n}", "Kit").state(str(step["event"]),
                                                                  flags=TW.EVENT)
+            elif op == "state":
+                from . import talent_writer as TW
+                TW.TalentWriter(ef, f"{seed}:{n}", "Kit").state(str(step["state"]),
+                                                                 flags=TW.PERSISTENT)
+            elif op == "listen":
+                # A listener for named event `listen` that switches state `to`
+                # on, in a file that has that state.
+                from . import talent_writer as TW
+                if not step.get("to"):
+                    raise AbilityEditError("listen needs to = <state>")
+                try:
+                    fires = TW.link_to(ef, str(step["to"]))
+                except EntityEditError as e:
+                    raise AbilityEditError(f"listen: no state {step['to']!r} here") from e
+                TW.TalentWriter(ef, f"{seed}:{n}", "Kit").named_listener(
+                    f"{step['listen']} Event Listener", str(step["listen"]), fires)
             elif op == "override":
                 if links := _override(ef, step, f"{seed}:{n}", read, aliases):
                     loose.append((n, ef.name, str(step["override"]), links))
@@ -712,12 +793,31 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
                 if c.cls != "oCEntityCpntFModEventSettings":
                     raise AbilityEditError(f"{c.name!r} is a {c.cls}, not a sound (FMod event)")
                 ef.set_value(c.name, "volume", float(step["value"]))
+            elif op == "curve":
+                _curve(ef, str(step["curve"]), step.get("keys"), step.get("seconds"))
+            elif op == "inline_width":
+                if "value" not in step:
+                    raise AbilityEditError("inline_width needs value = <metres>")
+                ef.set_inline_width(str(step["inline_width"]), float(step["value"]))
             elif op == "add_selector":
                 if not step.get("to") or not step.get("condition"):
                     raise AbilityEditError(
                         "add_selector needs to = <part> and condition = <state or value>")
                 ef.prepend_selector_entry(
                     str(step["add_selector"]), str(step["to"]), str(step["condition"]))
+            elif op == "set_spawn_entry":
+                if "value" not in step:
+                    raise AbilityEditError("set_spawn_entry needs value = <entity path>")
+                ef.set_spawn_entry(
+                    str(step[op]), int(step.get("index", 0)), str(step["value"]),
+                    condition=str(step["condition"]) if step.get("condition") else None)
+            elif op == "add_spawn_entry":
+                if "value" not in step:
+                    raise AbilityEditError("add_spawn_entry needs value = <entity path>")
+                ef.add_spawn_entry(
+                    str(step[op]), str(step["value"]),
+                    condition=str(step["condition"]) if step.get("condition") else None,
+                    prepend=bool(step.get("prepend", False)))
             elif op == "unlink_reads":
                 from . import hero_ability as HA
                 HA._unlink_value_reads(ef, str(step["unlink_reads"]))
@@ -753,7 +853,7 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
             elif op in ("add_physics", "set_physics", "remove_physics"):
                 _physics(ef, op, step)
             elif op == "lend":
-                _lend(ef, step, lend_seed or f"{seed}:{n}", read)
+                _lend(ef, step, lend_seed or f"{seed}:{n}", read, child)
             elif op in ("add_effect", "set_effect"):
                 _effect(ef, op, step, f"{seed}:{n}", own_cache)
             elif op == "add_status":
@@ -933,6 +1033,52 @@ def _clone(ef: EntityFile, step: dict, seed: str, read) -> None:
     ef.clone(names, rename={x: str(rename.get(x, x + suffix)) for x in names},
              group=regroup, seed=seed,
              source=None if src is ef else src, clear_override=as_new)
+
+
+#: A value anim's number curve (bytes_1): a 16-byte head whose u32 at +8 is 2
+#: for a plain number (0: a colour or vector, 141 of 378 hero ones) and at +12
+#: the key count; per key time, number, in and out handles as (time, number)
+#: points and 5 bytes (01 00 00 00 00 on most); a 14-byte tail. Times run 0..1
+#: of the anim's length (value_4, seconds): Hit Vignetting's 1 -> 0 over 1 s is
+#: keys (0, 1) and (1, 0), handles 0.2 either side, flat.
+_CURVE_HEAD, _CURVE_KEY, _CURVE_TAIL = 16, 29, 14
+
+
+def _curve(ef: EntityFile, part: str, keys, seconds) -> None:
+    c = ef.component(part)
+    if c.cls != "oCEntityCpntValueAnimSettings":
+        raise AbilityEditError(f"curve: {part!r} is a {c.cls}, not a value anim")
+    if not isinstance(keys, list) or len(keys) < 2 or not all(
+            isinstance(k, list) and len(k) == 2 and all(
+                isinstance(x, (int, float)) and not isinstance(x, bool) for x in k)
+            for k in keys):
+        raise AbilityEditError("curve needs keys = [[time, number], ...] (at least two)")
+    ts = [float(k[0]) for k in keys]
+    if ts != sorted(ts) or len(set(ts)) != len(ts) or ts[0] < 0 or ts[-1] > 1:
+        raise AbilityEditError("curve: key times rise from 0 to 1 (a share of its length)")
+    c, f, at = ef._field(part, "bytes_1")
+    payload = ef.objects[c.index - 1]
+    span = slice(at + f.offset, at + f.offset + f.size)
+    old = bytes(payload[span])
+    kind, n = struct.unpack_from("<II", old, 8)
+    if kind != 2 or len(old) != _CURVE_HEAD + n * _CURVE_KEY + _CURVE_TAIL:
+        raise AbilityEditError(f"curve: {part!r} animates no plain number")
+    out = bytearray(old[:_CURVE_HEAD])
+    struct.pack_into("<I", out, 12, len(keys))
+    pts = [(float(t), float(v)) for t, v in keys]
+    for i, (t, v) in enumerate(pts):
+        # Straight lines: each handle a third of the way to its neighbour.
+        pt, pv = pts[i - 1] if i else (t - 0.1, v)
+        nt, nv = pts[i + 1] if i + 1 < len(pts) else (t + 0.1, v)
+        out += struct.pack("<6f", t, v, t + (pt - t) / 3, v + (pv - v) / 3,
+                           t + (nt - t) / 3, v + (nv - v) / 3) + b"\x01\x00\x00\x00\x00"
+    out += old[-_CURVE_TAIL:]
+    payload[span] = out                  # its length follows the key count
+    if seconds is not None:
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) \
+                or not 0 < seconds <= 600:
+            raise AbilityEditError("curve: seconds is its length, above 0")
+        ef.set_value(part, "value_4", float(seconds))
 
 
 def _animatic_clip(ef: EntityFile, part: str, clip: str, *,

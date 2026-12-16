@@ -36,6 +36,7 @@ local CALLS = {
     "events.seen", "events.count", "events.list",
     "ui.open", "ui.any", "ui.page", "ui.book", "ui.is_open",
     "trace.start", "trace.stop", "trace.events", "trace.watching",
+    "observe.start", "observe.stop", "observe.take", "observe.status",
     "input.press", "input.actions",
     "damage.enable", "damage.reset", "damage.total",
     "spawn.named", "spawn.why",

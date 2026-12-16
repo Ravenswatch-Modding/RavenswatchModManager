@@ -1536,19 +1536,18 @@ function R.entity.part(name)
     return I.read_f32(out + EV_VAL_OFF)
 end
 
---- Every part of the hero entity as `{ ptr = <component>, name = <string|nil> }`,
---- or nil + why. Internal: R.trace names the parts it watches with it. Reads
---- only (page-guarded), so it is safe off the main thread.
-function R.entity._hero_parts()
-    local h = R.entity.hero(); if not h then return nil, "no hero (start a run)" end
-    local ent = I.read_u64(h + 0x08)
+--- Every named part of the oCEntity `ent` as `{ ptr = <component>, name =
+--- <string|nil> }`, or nil + why. Internal: R.trace and R.observe name the parts
+--- they watch with it. Reads only (page-guarded), so it is safe off the main
+--- thread.
+function R.entity._parts(ent)
     if not ent or not _ptr_plausible(ent) or R.rtti.name(ent) ~= "oCEntity" then
-        return nil, "no hero entity"
+        return nil, "not an entity"
     end
     local arr = I.read_u64(ent + ENTITY_CPNT_ARRAY_OFF)
     local n = I.read_u32(ent + ENTITY_CPNT_COUNT_OFF)
     if not arr or not _ptr_plausible(arr) or not n or n == 0 or n > PART_SCAN_MAX then
-        return nil, "the hero's parts are unreadable"
+        return nil, "the entity's parts are unreadable"
     end
     local out = {}
     for i = 0, n - 1 do
@@ -1556,6 +1555,23 @@ function R.entity._hero_parts()
         if c and _ptr_plausible(c) then out[#out + 1] = { ptr = c, name = _part_name(c) } end
     end
     return out
+end
+
+--- The hero's oCEntity, or nil + why.
+function R.entity._hero_entity()
+    local h = R.entity.hero(); if not h then return nil, "no hero (start a run)" end
+    local ent = I.read_u64(h + 0x08)
+    if not ent or not _ptr_plausible(ent) or R.rtti.name(ent) ~= "oCEntity" then
+        return nil, "no hero entity"
+    end
+    return ent
+end
+
+--- Every part of the hero entity (see R.entity._parts), or nil + why.
+function R.entity._hero_parts()
+    local ent, why = R.entity._hero_entity()
+    if not ent then return nil, why end
+    return R.entity._parts(ent)
 end
 
 -- Values the rest of rsmm.lua still reads as plain locals. Adding one here

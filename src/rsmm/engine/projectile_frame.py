@@ -33,6 +33,7 @@ import struct
 
 from . import cooked
 from . import entity_fields as EF
+from . import entity_graph as EG
 from . import entity_parts as P
 from . import hero_frame as HF
 from .entity_graph_edit import EntityEditError, EntityFile
@@ -46,7 +47,9 @@ _SAMPLES = "samples"
 #: A shipped thrown prop's mesh pitch (Red's spike: pi/2 about X) and size.
 PITCH, SIZE = math.pi / 2, 1.5
 FIELDS = {"model", "albedo", "mra", "normal", "scale", "lifetime", "trail", "impact",
-          "pierce", "size", "pitch", "splash"}
+          "pierce", "size", "pitch", "splash", "width", "gain", "gain_on", "homing",
+          "follow", "return_after", "boomerang"}
+WIDTH_RANGE = (0.1, 20.0)
 
 
 class ProjectileError(ValueError):
@@ -212,14 +215,41 @@ def _trail_tuning(obj: bytearray, flag_at: int) -> None:
     struct.pack_into("<f", obj, at, 0.25)
 
 
+def parse_width(raw, what: str = "width") -> float | None:
+    """Validate path-hit sweep ``width`` (0.1..20 m) on a projectile."""
+    if raw is None:
+        return None
+    lo, hi = WIDTH_RANGE
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not lo <= raw <= hi:
+        raise ProjectileError(f"{what} is {lo:g}..{hi:g} m")
+    return float(raw)
+
+
 def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
           trail: str = "", impact: str = "", pierce: bool = True,
           size: float = SIZE, pitch: float = PITCH, modifier_type: int | None = None,
-          splash: float = 0.0) -> bytes:
+          splash: float = 0.0, width: float | None = None, notify: str = "",
+          notify_once: bool = False, homing: dict[str, float] | None = None,
+          follow: bool = False, return_after: float | None = None,
+          boomerang: dict[str, float] | None = None) -> bytes:
     """The projectile entity ``stem`` (cooked bytes). ``read`` reads a shipped
     entity by reference; ``mesh``/``material`` are cooked 3D paths of the
     mod's own; ``trail``/``impact`` name ``.vfx.ot`` effects (an empty trail
-    flies bare; an empty impact keeps the base's)."""
+    flies bare; an empty impact keeps the base's). ``notify``: a named event
+    its owner (the hero) is sent each time it lands on a character, or with
+    ``notify_once`` only on its damage record's first hit. ``homing``: parsed
+    range/turn/speed steering toward nearby enemies in flight."""
+    if not isinstance(follow, bool):
+        raise ProjectileError("follow is true or false")
+    if return_after is not None and (type(return_after) not in (int, float)
+                                     or not 0.05 <= return_after < lifetime):
+        raise ProjectileError("return_after is at least 0.05 s and below lifetime")
+    if boomerang is not None:
+        boomerang = parse_boomerang(boomerang)
+        if boomerang is not None and boomerang["after"] >= lifetime:
+            raise ProjectileError("boomerang.after is below lifetime")
+    if sum((bool(homing), follow, return_after is not None, bool(boomerang))) > 1:
+        raise ProjectileError("choose one of homing, follow, return_after or boomerang")
     raw_base, raw_model = read(BASE), read(MODEL)
     if raw_base is None or raw_model is None:
         raise ProjectileError("the shared projectile base is not readable (no install or mirror)")
@@ -249,6 +279,9 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
             if bytes(p).count(old) != 1:
                 raise ProjectileError("the attack selector does not name the plain attack once")
             p[:] = bytes(p).replace(old, new)
+        width_val = parse_width(width, f"projectile {stem}.width")
+        if width_val is not None:
+            HF.fill_slot(ef, base, "Projectile Attack Width", value=width_val)
         if splash < 0:
             raise ProjectileError(f"projectile {stem}: splash is a radius in m (0: none)")
         if splash:
@@ -266,10 +299,260 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
                 pp, at, _sz = _value_field(ef, "Alive Fx Default", name)
                 if struct.unpack_from("<I", pp, at + 17)[0] == 2:     # bool union
                     pp[at + 25] = 0
+        if notify:
+            _notify_owner(ef, base, read, notify, once=notify_once, seed=f"{stem}:notify")
+        if homing:
+            _homing(ef, base, read, homing, seed=f"{stem}:homing")
+        elif boomerang:
+            _boomerang(ef, base, read, boomerang, seed=f"{stem}:boomerang")
+        elif follow or return_after is not None:
+            _projectile_steering(ef, base, read, seed=f"{stem}:steering",
+                                 follow=follow, return_after=return_after)
     except (HF.FrameError, EntityEditError) as e:
         raise ProjectileError(f"projectile {stem}: {e}") from e
     return ef.to_bytes()
 
 
-__all__ = ["BASE", "BASE_IMPACT", "FIELDS", "MODEL", "PITCH", "SIZE", "ProjectileError",
-           "build"]
+#: The base's empty hook, run by its damage record on every landing on a
+#: character (Projectile_Model "Event On Impact Character" activates it).
+IMPACT_HOOK = "Child Event On Impact Character"
+#: Geppetto's dummy's sender: a named event sent to the entity's owner (the
+#: same donor as ability_edit's ``notify_owner``).
+NOTIFY_FROM = "Heroes\\Hero_Geppetto\\Hero_Geppetto_Dummy.entity.ot"
+NOTIFY_DONOR = "Owner DUMMY_DESTROYED Event Sender"
+
+
+#: ``once``: every landing switches on this lasting state, which runs the
+#: sender. Switching on a state already on does nothing, so only a shot's
+#: first landing sends; the state goes with the shot. The damage record's
+#: first-hit output (ref_41) is no guard here: a projectile's record fired it
+#: on every landing (8 Beans x 2 enemies = 16 gains, in game 2026-12-12).
+ONCE = "Owner Notify Once"
+
+
+def _notify_owner(ef: EntityFile, base: EntityFile, read, event: str, *, once: bool,
+                  seed: str) -> None:
+    """Each landing on a character sends named event ``event`` to the owner
+    (``once``: only the damage record's first hit)."""
+    raw = read(NOTIFY_FROM)
+    if raw is None:
+        raise ProjectileError("Geppetto's dummy (the owner sender) is not readable")
+    donor = EntityFile(raw, "Hero_Geppetto_Dummy")
+    hook = HF.fill_slot(ef, base, IMPACT_HOOK)
+    if once:
+        src = base.component("Event On Post Impact")       # an empty state
+        ef.clone([src.path], rename={src.name: ONCE}, group={src.group: "Owner Notify"},
+                 seed=f"{seed}:once", source=base)
+        ef.set_flags(ONCE, ef.component(ONCE).flags & ~EG.EVENT_FLAG)    # lasting
+        ef.add_ref(hook, "activates", ONCE)
+        hook = ONCE
+    part = f"Owner {event} Sender"
+    src = donor.component(NOTIFY_DONOR)
+    ef.clone([src.path], rename={NOTIFY_DONOR: part}, group={src.group: "Owner Notify"},
+             seed=seed, source=donor)
+    ef.set_value(part, "event", event)
+    ef.add_ref(hook, "activates", part)
+
+
+#: Homing steering in flight (Row 22 #674): Carmilla's bat projectile pairs a
+#: GpnTargetComputer (traversing enemies within Target Radius) with a LookAt3d
+#: and BasicMove, activated on the base's Child State Alive hook.
+HOMING_FROM = "Heroes\\Hero_Carmilla\\Hero_Carmilla_Bat_Projectile.entity.ot"
+HOMING_PARTS = ("Target Radius", "Target Traverser", "Target Computer",
+                "Target Look At Dir Selector", "Target Look At", "Move")
+HOMING_DEFAULTS = {"range": 15.0, "turn": 360.0, "speed": 15.0}
+HOMING_RANGES = {"range": (1.0, 50.0), "turn": (10.0, 1440.0), "speed": (1.0, 100.0)}
+
+
+def parse_homing(raw, what: str = "homing") -> dict[str, float] | None:
+    """Parse ``homing = true | { range, turn, speed }`` into float settings."""
+    if raw is None or raw is False:
+        return None
+    if raw is True:
+        return dict(HOMING_DEFAULTS)
+    if not isinstance(raw, dict) or set(raw) - set(HOMING_DEFAULTS):
+        keys = ", ".join(HOMING_DEFAULTS)
+        raise ProjectileError(f"{what}: true, false, or {{ {keys} }}")
+    out = dict(HOMING_DEFAULTS)
+    for key, (lo, hi) in HOMING_RANGES.items():
+        if key not in raw:
+            continue
+        v = raw[key]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+            raise ProjectileError(f"{what}.{key} is {lo:g}..{hi:g}")
+        out[key] = float(v)
+    return out
+
+
+def _homing(ef: EntityFile, base: EntityFile, read, spec: dict[str, float], *, seed: str) -> None:
+    """Attach in-flight enemy-tracking steering to ``ef`` on ``Child State Alive``."""
+    raw = read(HOMING_FROM)
+    if raw is None:
+        raise ProjectileError("Carmilla's bat projectile (homing donor) is not readable")
+    donor = EntityFile(raw, "Hero_Carmilla_Bat_Projectile")
+    hook = HF.fill_slot(ef, base, "Child State Alive")
+    ef.clone([donor.component(p).path for p in HOMING_PARTS],
+             group={"": "Homing"}, seed=seed, source=donor)
+    ef.set_value("Target Radius", "value", float(spec["range"]))
+    ef.set_value("Target Look At", "value_7", math.radians(float(spec["turn"])))
+    ef.set_value("Move", "value_2", float(spec["speed"]))
+    for p in HOMING_PARTS:
+        ef.add_ref(hook, "activates", p)
+
+
+_FOLLOW_FROM = "Heroes\\Hero_Merlin\\Hero_Merlin_FrostOrb.entity.ot"
+_FOLLOW_PARTS = ("Owner Entity Listener", "Follow Traverser", "Follow Target Computer",
+                 "Follow Target Pos Selector", "Pathfinding Profile", "Attack Pos Computer",
+                 "Look At TopDown", "Basic Move")
+_RETURN_FROM = "Heroes\\Hero_Melusine\\Hero_Melusine_Wisp.entity.ot"
+_RETURN_PARTS = ("Owner Position Listener", "Recall Pathfinding Profile",
+                 "Recall Steering", "Look At")
+
+
+def _projectile_steering(ef: EntityFile, base: EntityFile, read, *, seed: str,
+                         follow: bool, return_after: float | None) -> None:
+    from . import talent_writer as TW
+
+    if follow:
+        ref, parts = _FOLLOW_FROM, _FOLLOW_PARTS
+    else:
+        ref, parts = _RETURN_FROM, _RETURN_PARTS
+    raw = read(ref)
+    if raw is None:
+        raise ProjectileError(f"steering donor is missing: {ref}")
+    donor = EntityFile(raw, ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot"))
+    names = {part: f"Kit Steering {part}" for part in parts}
+    ef.clone([donor.component(p).path for p in parts], rename=names, seed=seed, source=donor)
+    HF.fill_slot(ef, base, "Child State Alive")
+    HF.fill_slot(ef, base, "Basic Dynamic")
+    w = TW.TalentWriter(ef, seed, "Kit Steering")
+    state = "Kit Steering Active"
+    w.state(state, flags=TW.PERSISTENT)
+    if follow:
+        for name in names.values():
+            ef.add_ref(state, "while_active", name)
+        ef.set_value("Basic Dynamic", "value_4", 40.0)
+        ef.set_value("Basic Dynamic", "value_5", 80.0)
+        ef.set_value(names["Basic Move"], "value_2", 8.0)
+        ef.add_ref("Child State Alive", "while_active", state)
+        return
+
+    ef.set_value("Basic Dynamic", "value_4", 40.0)
+    ef.set_value("Basic Dynamic", "value_5", 120.0)
+    out_move = "Kit Steering Move"
+    ef.clone([donor.component("Move").path], rename={"Move": out_move},
+             seed=seed + ":move", source=donor)
+    ef.set_value(out_move, "value_2", 15.0)
+    ef.add_ref("Child State Alive", "while_active", out_move)
+    ef.add_ref("Child State Alive", "while_active", names["Owner Position Listener"])
+    for key in ("Recall Pathfinding Profile", "Recall Steering", "Look At"):
+        ef.add_ref(state, "while_active", names[key])
+    ef.set_ref(names["Look At"], "value_5", names["Recall Steering"])
+    ef.set_value(names["Look At"], "value_8", 12.0)
+    ef.set_value(names["Recall Pathfinding Profile"], "value_2", 0.5)
+    ef.set_value(names["Recall Steering"], "value_4", 15.0)
+    timer = "Kit Return Timer"
+    lifetime = base.component("Lifetime Timer")
+    ef.clone([lifetime.path], rename={lifetime.name: timer}, seed=seed + ":return", source=base)
+    ef.set_value(timer, "duration", return_after)
+    ef.set_value(timer, "count", 1)
+    ef.set_ref(timer, "on_tick", None)
+    ef.set_ref(timer, "on_end", state)
+    ef.set_ref(timer, "state", None)
+    ef.add_ref("Child State Alive", "while_active", timer)
+    ef.add_ref("Child State Alive", "on_exit_deactivate", state)
+
+
+#: Boomerang snap-return and catch-on-arrival (Row 33 #674): Kintaro's thrown
+#: axe snaps instantly to the direction toward its owner via Default Look At
+#: (`value_6 = True`) and despawns once Distance To Owner Operation drops to
+#: Retrieve Distance.
+BOOMERANG_FROM = "Heroes\\Hero_Kintaro\\Hero_Kintaro_Thrown_Axe.entity.ot"
+BOOMERANG_PARTS = ("Owner Listener", "Self Listener", "Distance To Owner Operation",
+                   "Retrieve Distance", "Axe Retrieved Tester", "Default Look At", "Move")
+BOOMERANG_DEFAULTS = {"speed": 15.0, "catch": 1.0}
+BOOMERANG_RANGES = {"after": (0.05, 60.0), "speed": (1.0, 100.0), "catch": (0.2, 5.0)}
+#: EntityListenerEntityCpntSettings vec3 accessor for direction-to-entity
+#: (as read from Owner Listener in Kintaro's Move Direction Selector during
+#: State Return; distinct from 0x16a2b3e8 world position).
+_OWNER_DIR_ACCESSOR = 0x16A2B3F0
+
+
+def parse_boomerang(raw, what: str = "boomerang") -> dict[str, float] | None:
+    """Parse ``boomerang = <seconds> | { after, speed, catch }``."""
+    if raw is None or raw is False:
+        return None
+    if not isinstance(raw, bool) and isinstance(raw, (int, float)):
+        raw = {"after": raw}
+    if not isinstance(raw, dict) or set(raw) - set(BOOMERANG_RANGES) or "after" not in raw:
+        keys = ", ".join(BOOMERANG_RANGES)
+        raise ProjectileError(f"{what}: seconds or {{ {keys} }} (after required)")
+    out = dict(BOOMERANG_DEFAULTS)
+    for key, (lo, hi) in BOOMERANG_RANGES.items():
+        if key not in raw:
+            continue
+        v = raw[key]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+            raise ProjectileError(f"{what}.{key} is {lo:g}..{hi:g}")
+        out[key] = float(v)
+    return out
+
+
+def _boomerang(ef: EntityFile, base: EntityFile, read, spec: dict[str, float], *,
+               seed: str) -> None:
+    """Snap-return to owner after ``spec['after']`` s and despawn on catch."""
+    from . import talent_writer as TW
+
+    raw = read(BOOMERANG_FROM)
+    if raw is None:
+        raise ProjectileError(f"boomerang donor is missing: {BOOMERANG_FROM}")
+    donor = EntityFile(raw, "Hero_Kintaro_Thrown_Axe")
+    names = {part: f"Kit Return {part}" for part in BOOMERANG_PARTS}
+    ef.clone([donor.component(p).path for p in BOOMERANG_PARTS],
+             rename=names, group={"": "Kit Return"}, seed=seed, source=donor)
+    HF.fill_slot(ef, base, "Child State Alive")
+    HF.fill_slot(ef, base, "Basic Dynamic")
+    HF.fill_slot(ef, base, "Event Despawn")
+    ef.set_value("Basic Dynamic", "value_4", 40.0)
+    ef.set_value("Basic Dynamic", "value_5", 80.0)
+    ef.set_ref(names["Move"], "value_2", None)
+    ef.set_value(names["Move"], "value_2", float(spec["speed"]))
+    ef.set_value(names["Retrieve Distance"], "value", float(spec["catch"]))
+    ef.set_ref(names["Axe Retrieved Tester"], "on_true", "Event Despawn")
+
+    look_name, owner_name = names["Default Look At"], names["Owner Listener"]
+    ef.set_ref(look_name, "value_5", owner_name)
+    look = ef.component(look_name)
+    buf = ef.objects[look.index - 1]
+    owner_guid = ef.component(owner_name).guid
+    pos = bytes(buf).find(owner_guid)
+    if pos < 0:
+        raise ProjectileError("boomerang LookAt did not link Owner Listener")
+    path_len = struct.unpack_from("<I", buf, pos + 16)[0]
+    acc_at = pos + 16 + 4 + path_len + 4           # past MARK_END
+    struct.pack_into("<I", buf, acc_at, _OWNER_DIR_ACCESSOR)
+
+    w = TW.TalentWriter(ef, seed, "Kit Return")
+    state = "Kit Return State"
+    w.state(state, flags=TW.PERSISTENT)
+    for key in ("Default Look At", "Distance To Owner Operation", "Axe Retrieved Tester"):
+        ef.add_ref(state, "while_active", names[key])
+
+    timer = "Kit Return Timer"
+    lifetime = base.component("Lifetime Timer")
+    ef.clone([lifetime.path], rename={lifetime.name: timer}, group={lifetime.group: "Kit Return"},
+             seed=seed + ":timer", source=base)
+    ef.set_value(timer, "duration", float(spec["after"]))
+    ef.set_value(timer, "count", 1)
+    ef.set_ref(timer, "on_tick", None)
+    ef.set_ref(timer, "on_end", state)
+    ef.set_ref(timer, "state", None)
+
+    for part in (names["Move"], owner_name, names["Self Listener"], timer):
+        ef.add_ref("Child State Alive", "while_active", part)
+    ef.add_ref("Child State Alive", "on_exit_deactivate", state)
+
+
+__all__ = ["BASE", "BASE_IMPACT", "BOOMERANG_DEFAULTS", "BOOMERANG_RANGES", "FIELDS",
+           "HOMING_DEFAULTS", "HOMING_RANGES", "MODEL", "PITCH", "SIZE", "WIDTH_RANGE",
+           "ProjectileError", "build", "parse_boomerang", "parse_homing", "parse_width"]

@@ -47,6 +47,16 @@ LOADER_FLAGS: list[dict[str, Any]] = [
         "safe": True,
     },
     {
+        "name": "RSMM_OBSERVE",
+        "label": "Record hero sessions",
+        "description": "Record every run to <game>/rsmm/observe/: the hero's "
+                       "parts, the enemies it hits, damage, modifiers, stats. "
+                       "`rsmm observe report` explains why a button did or did "
+                       "not work; `rsmm observe compare` diffs two sessions. "
+                       "About 1 MB a minute of play.",
+        "safe": True,
+    },
+    {
         "name": "RSMM_ENABLE_SKILL_HOOK",
         "label": "Skill hook (read-only)",
         "description": "Log the herodef skill vector at load. Experimental; "
