@@ -2092,9 +2092,10 @@ def test_a_scratch_button_without_an_icon_wears_the_rigs(tmp_path):
 
 @needs_corpus
 @needs_install
-def test_a_scratch_heros_side_offsets_go_through_values_too(tmp_path):
-    """`offsets` (parallel shots) re-point the aim's X-offset value per shot, as
-    `angles` do the yaw: the node's inline numbers are ignored by the game."""
+def test_a_scratch_heros_side_offsets_set_each_shots_own_x(tmp_path):
+    """`offsets` (parallel shots) set the inline X of each shot's own aim node.
+    Kit Aim is a node that turns with the hero and holds X and Z as numbers
+    (no X-offset value to re-point), so the shots stay side by side."""
     from rsmm.engine import entity_fields as EF
     from rsmm.engine.entity_graph_edit import EntityFile
     files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
@@ -2112,9 +2113,9 @@ def test_a_scratch_heros_side_offsets_go_through_values_too(tmp_path):
     for c in ef.graph().components:
         if c.name.endswith(" Aim") and " Shot " in c.name:
             f = next(x for x in EF.fields(c) if x.name == "obj_4")
-            side = next(seg for seg in f.text.split("<- ")[1:] if "Side" in seg)
-            v = ef.component(side.strip().rsplit("\\", 1)[-1])
-            sides.append(next(x.text for x in EF.fields(v) if x.name == "value"))
+            literals, *reads = f.text.split("  <- ")
+            assert not any("X Offset" in r or "Side" in r for r in reads)
+            sides.append(literals.split("  ")[3])            # the node's X
     assert sorted(sides) == ["f32 -1", "f32 1"]
 
 
