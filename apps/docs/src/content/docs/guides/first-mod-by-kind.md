@@ -2215,7 +2215,7 @@ icon_disabled = "Heroes\\Red\\Ability_WOLF_Special_Disabled.png"   # when its na
 
 A button, or one of its hits, can also change the whole screen and slow the
 game down. On the button they start when it is pressed; on a hit, when the hit
-lands:
+goes off, even if it strikes nobody:
 
 ```toml
 [content.frame.abilities.power]
