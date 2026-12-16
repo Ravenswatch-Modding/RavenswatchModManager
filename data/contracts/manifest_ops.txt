@@ -10,6 +10,7 @@ ability:animatic_clip
 ability:animatic_speed
 ability:append_operand
 ability:clone
+ability:curve
 ability:event
 ability:inline_width
 ability:label_format
