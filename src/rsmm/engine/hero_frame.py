@@ -1152,7 +1152,9 @@ KIT_DONORS: list[dict] = [
     # node has inline yaw and shots through it all flew the same way). Piper's
     # Attack Shoot 3d Node Random lends that layout: entity-facing, inline X/Z
     # translation (literals 3 and 5), shared Y offset (ref 2), and Y angle
-    # (ref 3), which is re-pointed at Kit Aim Y Angle (and zeroed on forward).
+    # (ref 3), which is re-pointed at Kit Aim Y Angle. Its X then reads a value
+    # too, as her Attack Shoot 3d Node 01 does, so `offsets` re-point it per
+    # shot (hero_kit.expand) the way `angles` do the yaw.
     {"clone": ["Attack Shoot 3d Node Random"], "from": "Heroes/Hero_Piper/Hero_Piper",
      "rename": {"Attack Shoot 3d Node Random": "Kit Aim"}},
     {"clone": ["AP Basic Value"], "from": "Heroes/Hero_Common/Hero_Common",
@@ -1162,6 +1164,11 @@ KIT_DONORS: list[dict] = [
     # offset (Piper's node defaults to 0.5 m).
     {"link": "Kit Aim.obj_4[3]", "to": "Kit Aim Y Angle"},
     {"set": "Kit Aim.obj_4[5]", "value": 0.0},
+    {"clone": ["AP Basic Value"], "from": "Heroes/Hero_Common/Hero_Common",
+     "rename": {"AP Basic Value": "Kit Aim X Offset"}},
+    {"set": "Kit Aim X Offset.value", "value": 0.0},
+    # After the yaw's link: a number slot that reads a part adds a link slot.
+    {"read": "Kit Aim.obj_4[3]", "to": "Kit Aim X Offset", "accessor": 0x0FD2C964},
     # The shared base's own attack spawner (Update 5's melody zone): every
     # field Kintaro's Ultimate 2 projectile spawner has, except the template,
     # aim and values each shot re-sets; no hero's spawner is copied.
