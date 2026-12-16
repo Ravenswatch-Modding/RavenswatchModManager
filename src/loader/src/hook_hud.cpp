@@ -58,7 +58,8 @@ engine::GameUi_SetVisible_fn g_set_visible = nullptr;
 W g_img_base = 0, g_img_size = 0;
 
 bool g_installed = false;
-std::string g_why = "not installed";
+constexpr const char* kNotYet = "not installed";
+std::string g_why = kNotYet;
 
 template <class T>
 T rd(W base, W off, T dflt = T{}) {
@@ -328,7 +329,13 @@ bool build_label(Rec& rec, W layer, W parent) {
     const float scale = rd<float>(src, kLabelScale, 1.0f);
     if (scale > 0.1f && scale < 10.0f) st(label, kLabelScale, scale);
     // Own gauge: beside it on the main layer. Game gauge: at 0,0 in the gauge's parent.
-    const int lx = rec.live.borrowed ? 0 : rec.x + rec.w + 8;
+    // A label on its own (w == 0, R.ui.hud.gauge{ bar = false }): at x,y, in its own colour.
+    const bool alone = !rec.live.borrowed && rec.w == 0;
+    if (alone && rec.own_color) {
+        const float c[4] = {rec.r, rec.g, rec.b, rec.a};
+        mem_copy_to(label + kWinColor, c, sizeof c);
+    }
+    const int lx = rec.live.borrowed ? 0 : alone ? rec.x : rec.x + rec.w + 8;
     const int ly = rec.live.borrowed ? 0 : rec.y;
     const int lh = rec.h > 24 ? rec.h : 24;
     g_add_child(vp(parent), vp(label));
@@ -336,6 +343,7 @@ bool build_label(Rec& rec, W layer, W parent) {
     st(label, kWinX, std::int32_t(lx)); st(label, kWinY, std::int32_t(ly));
     st(label, kWinBaseX, std::int32_t(lx)); st(label, kWinBaseY, std::int32_t(ly));
     g_set_visible(vp(label), false, false);
+    if (alone) L.log("[ui-hud] built label " + hex(label) + " at " + std::to_string(lx) + "," + std::to_string(ly));
     rec.live.label = label;
     rec.live.label_parent = parent;
     rec.live.label_vis = 0;
@@ -355,21 +363,7 @@ void hide_live(Live& lv) {
     }
 }
 
-void apply_rec(Rec& rec, W desktop, W layer) {
-    Live& lv = rec.live;
-    if (rec.removed) {
-        // shortcut: removed widgets stay parented and hidden until the desktop goes away; detach and destroy once UiWindow_RemoveChild/UiWindow_Destroy are proven safe on gauges.
-        hide_live(lv);
-        return;
-    }
-    if (!rec.widget.empty()) {
-        if (!lv.gauge || lv.desktop != desktop || rd<W>(lv.gauge, 0) != g_gauge_vft
-            || ocstr(lv.gauge + kWinName) != rec.widget) {
-            if (!attach_gauge(rec, desktop)) return;
-        }
-    } else if (!lv.gauge || lv.desktop != desktop || !is_direct_child(layer, lv.gauge)) {
-        if (!g_gauge_new || !build_gauge(rec, desktop, layer)) return;
-    }
+void apply_bar(Rec& rec, Live& lv) {
     const float fill = rec.fill;
     st(lv.gauge, kGaugeFill, fill);
     st(lv.gauge, kGaugeDelayed, fill);
@@ -387,6 +381,26 @@ void apply_rec(Rec& rec, W desktop, W layer) {
         g_set_visible(vp(lv.gauge), rec.visible, false);
         lv.applied_vis = want;
     }
+}
+
+void apply_rec(Rec& rec, W desktop, W layer) {
+    Live& lv = rec.live;
+    if (rec.removed) {
+        // shortcut: removed widgets stay parented and hidden until the desktop goes away; detach and destroy once UiWindow_RemoveChild/UiWindow_Destroy are proven safe on gauges.
+        hide_live(lv);
+        return;
+    }
+    if (rec.widget.empty() && rec.w == 0) {
+        // a label on its own: no bar
+    } else if (!rec.widget.empty()) {
+        if (!lv.gauge || lv.desktop != desktop || rd<W>(lv.gauge, 0) != g_gauge_vft
+            || ocstr(lv.gauge + kWinName) != rec.widget) {
+            if (!attach_gauge(rec, desktop)) return;
+        }
+    } else if (!lv.gauge || lv.desktop != desktop || !is_direct_child(layer, lv.gauge)) {
+        if (!g_gauge_new || !build_gauge(rec, desktop, layer)) return;
+    }
+    if (lv.gauge) apply_bar(rec, lv);
 
     if (rec.has_text) {
         const W parent = lv.borrowed ? rd<W>(lv.gauge, kWinParent) : layer;
@@ -523,9 +537,13 @@ bool hud_available(std::string* why) {
 
 int hud_gauge_new(int x, int y, int w, int h, float r, float g, float b, float a,
                   const std::string* widget, std::string* why) {
-    if (!hud_available(why)) return 0;
-    if (!widget && (w <= 0 || h <= 0)) {
-        if (why) *why = "w and h must be greater than 0";
+    // Mods' init.lua runs before the hooks arm (seen 2026-12-12: init 2 s
+    // ahead of "[ui-hud] armed"); its gauges and labels wait for them. Only a
+    // HUD that failed or was switched off refuses.
+    const bool pending = !g_installed && g_why == kNotYet;
+    if (!pending && !hud_available(why)) return 0;
+    if (!widget && !(w == 0 && h == 0) && (w <= 0 || h <= 0)) {
+        if (why) *why = "w and h must be greater than 0 (both 0: text alone)";
         return 0;
     }
     std::lock_guard<std::mutex> lk(g_mu);
