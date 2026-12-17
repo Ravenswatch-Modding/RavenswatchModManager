@@ -39,7 +39,7 @@ local CALLS = {
     "observe.start", "observe.stop", "observe.take", "observe.status",
     "input.press", "input.actions",
     "plan.play", "plan.status", "plan.stop",
-    "damage.enable", "damage.reset", "damage.total",
+    "damage.enable", "damage.reset", "damage.total", "damage.engine_totals",
     "spawn.named", "spawn.ring", "spawn.why",
 }
 local ALLOWED = {}

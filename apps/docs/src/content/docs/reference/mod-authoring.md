@@ -518,6 +518,11 @@ expect = "damage.total"       # a check on a call's result: above, below or equa
 above = 0
 
 [[step]]
+expect = "damage.engine_totals"  # a call that answers a table:
+field = "dealt"               # check one key of it
+above = 0
+
+[[step]]
 hero = "Kintaro"              # a check: from the lobby, pick this hero (name or lobby id)
 
 [[step]]
@@ -550,14 +555,20 @@ A failed `until`, `hero` or `clear` stops the script, because the steps after
 it depend on that state. Any other failed check is reported, and the script
 goes on.
 
+`damage.total` is the agent's own damage meter. With `--observe` it reads 0:
+the recorder's damage meter, in another Lua state, takes the game's damage
+hooks first, and a second meter gets nothing from them. Check
+`damage.engine_totals` with `field = "dealt"` instead. That is the game's own
+total for your hero, the figure the end-of-run screen shows.
+
 #### Presses the game plays for you
 
 Each `press` step is a round trip: the CLI writes a request, the game answers,
 and an agent driving by hand also looks at a screenshot before the next press.
 That takes seconds, and the game does not wait. For anything timed, such as a
 held attack with a dash in the middle, or a press as soon as a hit lands,
-send a `plan`. The loader plays it frame by frame (`R.plan`), and the step
-passes when the whole plan played:
+send a `plan`. The loader plays it on the game's main thread, about every
+50 ms (`R.plan`), and the step passes when the whole plan played:
 
 ```toml
 [[step]]
@@ -578,8 +589,10 @@ a time. `until_part` reads the trace, so start one first (a `trace` step) or
 record with `--observe`. A timed-out `until_part` fails the plan unless it
 has `optional = true`. With `rsmm agent`: `rsmm agent call plan.play
 '[{"press": "BasicAttack", "hold": 1}]'`, then `plan.status` for the state
-and a log line per step with its time, and `plan.stop`. Not yet checked in
-game.
+and a log line per step with its time, and `plan.stop`. Checked in game
+(2026-12-17, Piper on the test arena): a plan of four presses, waits and
+cooldown resets played in 8.6 s, each reset went through, and the presses
+dealt damage. `until_part` is not yet checked in game.
 
 #### A test chapter
 
@@ -597,8 +610,9 @@ While it is enabled, chapter 1 of every run is a test chapter:
 - A pen: invisible walls 40 m from the middle on each side, so a dash or a
   knockback never carries the hero away from the dummies.
 - Range marks painted on the ground around the middle: a red ring at 3 m,
-  yellow at 8 m, blue at 15 m, and a dark line along the walls. They show in
-  `rsmm agent look` screenshots.
+  yellow at 8 m, blue at 15 m, and a dark line along the walls. Not seen in
+  game yet: in a 2026-12-17 screenshot the start tile's stone floor covered
+  the middle and no ring showed.
 - A ten-hour day, so night and the boss never come (`R.daynight`).
 - Rings of training dummies around the hero from the start of each run: 6 at
   3 m, 6 at 8 m, 8 at 15 m. Every swing direction meets the 3 m ring, so a
@@ -648,13 +662,16 @@ wait = 2                      # the dummy loads on the main thread first
 
 `spawn.ring` and `spawn.named` answering ok means the spawns were queued;
 `spawn.why` says why one did not happen. Checked in game (2026-12-11): the
-dummy spawns, stands still, never attacks and takes damage. Not yet checked
-in game: the test chapter itself (that the hero spawns on it, in the
-middle), the walls, the painted marks, the rings and the long day.
+dummy spawns, stands still, never attacks and takes damage. Checked in game
+(2026-12-17, two runs with Piper): the hero spawns on the test chapter's start
+tile near (0, 0), all 20 dummies of the rings appear around it, and the day
+timer is set to ten hours. Not yet checked in game: the walls, the painted
+marks (not seen, see above) and a whole ten-hour day.
 
 A step may have a `name` for the report. When an `until` step times out, the
 script stops, since the steps after it need that state. Any other failed check
-is reported and the script goes on. Untested in game.
+is reported and the script goes on. The arena's `playtest.toml` passed every
+step in game on 2026-12-17, run with `--no-install --observe` from the lobby.
 
 A mod can use the trace itself: `R.trace.start(pattern)` watches the hero's
 parts whose name matches, and `R.trace.events()` returns `{ t, on, name }`

@@ -83,7 +83,8 @@ def test_arena_writes_the_dummy(tmp_path, monkeypatch):
     assert A.DUMMY_ENTITY.endswith("\\" + dummy["id"] + ".entity.ot")
     assert A.DUMMY_ENTITY.replace("\\", "\\\\") in lua and "R.spawn.named" in lua
     assert any(s.get("press") == "ThirdAction" and s.get("device") == "pad" for s in steps)
-    assert any(s.get("expect") == "damage.total" for s in steps)
+    assert any(s.get("expect") == "damage.engine_totals" and s.get("field") == "dealt"
+               for s in steps)
 
 
 def test_arena_makes_chapter_one_the_test_chapter(tmp_path, monkeypatch):

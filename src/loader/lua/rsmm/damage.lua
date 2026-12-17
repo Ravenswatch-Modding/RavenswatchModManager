@@ -106,7 +106,9 @@ local DMG = {
     HERO_ISLOCAL_OFF = 0x1dc8,   -- 1 = this machine's player (0x1db0 before the patch 2026-11-17 (2a88a3bd5647), 0x1d88 before Update 6)
     HERO_MIRROR_OFF  = 0x1dc0,   -- HUD HP mirror; LOCAL player only (0x1da8 before the patch 2026-11-17 (2a88a3bd5647), 0x1d80 before Update 6)
     HERO_STATS_OFF   = 0x1df0,   -- per-run stats record (end-screen source; 0x1dd8 before the patch 2026-11-17 (2a88a3bd5647), 0x1db0 before Update 6)
-    STATS_TOTAL_OFF  = 0xa8,     -- u32 total damage — LOCAL hero only
+    -- f32 total damage — LOCAL hero only. Not a u32: read as one it gave
+    -- 1141835368 for 572.1 (2026-12-17, the sum of the 22 hits observe saw).
+    STATS_TOTAL_OFF  = 0xa8,
     STATS_BEST_OFF   = 0xcc,     -- f32 biggest single hit
     -- oCDtProcessedDamage
     PD_VALUE_OFF     = 0x10,     -- -> hit-value object
@@ -1977,7 +1979,7 @@ function R.damage.engine_totals()
     local rec = I.read_u64(hero + DMG.HERO_STATS_OFF)
     if not _ptr_plausible(rec) then return nil end
     return {
-        dealt = I.read_u32(rec + DMG.STATS_TOTAL_OFF),
+        dealt = I.read_f32(rec + DMG.STATS_TOTAL_OFF),
         best  = I.read_f32(rec + DMG.STATS_BEST_OFF),
     }
 end

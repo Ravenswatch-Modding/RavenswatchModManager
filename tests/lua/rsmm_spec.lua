@@ -12602,9 +12602,11 @@ do
         return out
     end
     R.input.actions = function()
+        -- AlternativeInput shares PrimaryAbility's pad button, as in the game.
         return { { action = "Menu::Validate", key = 40, pad = 0 },
                  { action = "Explo::BasicAttack", key = 85, pad = 200 },
-                 { action = "Explo::PrimaryAbility", key = 17, pad = 0 } }
+                 { action = "Explo::PrimaryAbility", key = 17, pad = 201 },
+                 { action = "Explo::AlternativeInput", key = 18, pad = 201 } }
     end
     local PROP = 0x9800
 
@@ -12614,6 +12616,7 @@ do
     edge_log[#edge_log + 1] = { seq = 6, key = 17, down = false, ours = true, t = 1.2 }
     edge_log[#edge_log + 1] = { seq = 7, key = 200, down = true, ours = false, t = 1.5 }
     edge_log[#edge_log + 1] = { seq = 8, key = 40, down = true, ours = false, t = 1.6 }
+    edge_log[#edge_log + 1] = { seq = 9, key = 201, down = true, ours = true, t = 1.7 }
     check(name == "spec_session" and R.observe.start() == "spec_session", "start names the session; a second start keeps it")
     check(watched[0x10], "the hero's parts are traced")
     hit_cb({ kind = "dealt", amount = 50, target = FOE, damage_kind = "power", is_local = true })
@@ -12666,7 +12669,9 @@ do
     check(edges_on == false, "stop turns the key edge log off")
     local ins = {}
     for _, r in ipairs(written) do if r.type == "input" then ins[#ins + 1] = r end end
-    check(#ins == 3, "only edges after the start, of keys bound to a hero action, are recorded")
+    check(#ins == 4, "only edges after the start, of keys bound to a hero action, are recorded")
+    check(ins[4].action == "PrimaryAbility" and ins[4].device == "pad",
+          "a pad button two actions share is the first action's (the hero button)")
     check(ins[1].action == "PrimaryAbility" and ins[1].down == true and ins[1].by == "agent"
           and ins[1].device == "key" and ins[1].t == 1.0, "a press names its action, device, presser and time")
     check(ins[2].down == false and ins[3].action == "BasicAttack" and ins[3].device == "pad"
@@ -13332,10 +13337,38 @@ do
     I.mem_find_start, I.mem_find_poll, I.mem_find = saved[1], saved[2], saved[3]
 end
 
--- R.plan: a timed list of presses played on the tick, so an agent's whole
--- plan keeps its timing instead of one press per agent round trip.
+-- R.damage.engine_totals: the hero's run stats record keeps the total as an
+-- f32 (seen in game 2026-12-17: 572.1 = the sum of the hits observe recorded;
+-- read as a u32 it was 1141835368).
+do
+    local HERO, REC = 0x10000000, 0x20000000
+    local saved = { R.entity.hero, I.read_u64, I.read_u32, I.read_f32 }
+    R.entity.hero = function() return HERO end
+    I.read_u64 = function(a) if a == HERO + 0x1df0 then return REC end return saved[2](a) end
+    I.read_u32 = function(a) if a == REC + 0xa8 then return 0x440f0668 end return saved[3](a) end
+    I.read_f32 = function(a)
+        if a == REC + 0xa8 then return 572.1 elseif a == REC + 0xcc then return 9.5 end
+        return saved[4](a)
+    end
+    local t = R.damage.engine_totals()
+    check(t and math.abs(t.dealt - 572.1) < 1e-3 and t.best == 9.5,
+          "engine_totals reads the run's damage total as an f32")
+    R.entity.hero, I.read_u64, I.read_u32, I.read_f32 = saved[1], saved[2], saved[3], saved[4]
+end
+
+-- R.plan: a timed list of presses played on the main thread's beat, so an
+-- agent's whole plan keeps its timing instead of one press per agent round trip.
 do
     check(type(R.plan) == "table" and type(R.plan.play) == "function", "R.plan is loaded")
+    do  -- driven by the main-thread beat, never by the background "tick"
+        local real_poll, polls = R.plan._poll, 0
+        R.plan._poll = function() polls = polls + 1 end
+        fire("tick")
+        check(polls == 0, "R.plan does not advance on the background tick")
+        fire("rsmm:main_tick", {})
+        check(polls == 1, "R.plan advances on rsmm:main_tick (the main thread)")
+        R.plan._poll = real_poll
+    end
     local real_now, clock = I.now, 5000
     I.now = function() return clock end
     local real_press, real_reset = R.input.press, R.ability and R.ability.reset_cooldown

@@ -33,13 +33,18 @@ action key:
     above = 0                             # or below = N, equals = V
 
     [[step]]
+    expect = "damage.engine_totals"       # a call that answers a table:
+    field = "dealt"                       # check this key of it
+    above = 0
+
+    [[step]]
     hero = "Jack"                         # CHECK: from the lobby (PlayPage), pick
                                           # this hero: a name or a lobby hero id
 
     [[step]]
     plan = [                              # CHECK: the game plays these presses
-      { press = "BasicAttack", hold = 1.5, device = "pad" },   # frame by frame
-      { wait = 0.3 },                     # (R.plan): their timing is kept, not
+      { press = "BasicAttack", hold = 1.5, device = "pad" },   # itself, ~50 ms
+      { wait = 0.3 },                     # steps (R.plan): their timing is kept, not
       { press = "DashAbility", device = "pad" },  # an agent round trip apart
       { until_part = "Hit", timeout = 2 },# a traced part switched on
       { reset_cooldown = true },
@@ -403,6 +408,8 @@ def _basic(s, call, check, sleep, clock, seen: int) -> int:
     elif "expect" in s:
         ans = call(s["expect"], list(s.get("args", [])))
         v = ans.get("result")
+        if "field" in s:
+            v = v.get(s["field"]) if isinstance(v, dict) else None
         if not ans.get("ok"):
             check(s, False, ans.get("error"))
         elif "equals" in s:

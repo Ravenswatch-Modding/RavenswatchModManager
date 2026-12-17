@@ -44,6 +44,15 @@ def test_checks_pass_and_fail_per_step():
     assert res[-1]["detail"] == "no hero"
 
 
+def test_expect_field_checks_one_key_of_a_table():
+    call, _ = _game(**{"damage.engine_totals": {"ok": True, "result": {"dealt": 78, "best": 9.0}}})
+    res = run([{"expect": "damage.engine_totals", "field": "dealt", "above": 0},
+               {"expect": "damage.engine_totals", "field": "missing", "above": 0},
+               {"expect": "damage.total", "field": "dealt", "above": 0}],
+              call, sleep=lambda _: None)
+    assert [(r["ok"], r["detail"]) for r in res] == [(True, 78), (False, None), (False, None)]
+
+
 def test_part_needs_on_before_off():
     call, _ = _game(**{"trace.events": {"ok": True, "result": EVENTS[::-1]}})
     res = run([{"trace": "x"}, {"part": "Kit Fire", "off": True}], call, sleep=lambda _: None)

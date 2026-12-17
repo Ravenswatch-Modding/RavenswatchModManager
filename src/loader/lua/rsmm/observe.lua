@@ -299,13 +299,16 @@ end
 -- agent's, kept for the keys bound to a hero action (Explo::). Read from the
 -- native log, so a press made from another mod's Lua state (the agent's, a
 -- plan's) is recorded too.
+-- The first action bound to a key keeps it: the game binds one pad button to
+-- PrimaryAbility and to AlternativeInput (seen 2026-12-17, pad 101), and the
+-- hero buttons come first in R.input.actions().
 local function input_keys()
     local map = {}
     for _, a in ipairs(R.input and R.input.actions and R.input.actions() or {}) do
         local short = a.action:match("^Explo::(.+)$")
         if short then
-            if a.key and a.key ~= 0 then map[a.key] = { short, "key" } end
-            if a.pad and a.pad ~= 0 then map[a.pad] = { short, "pad" } end
+            if a.key and a.key ~= 0 and not map[a.key] then map[a.key] = { short, "key" } end
+            if a.pad and a.pad ~= 0 and not map[a.pad] then map[a.pad] = { short, "pad" } end
         end
     end
     return map

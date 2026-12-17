@@ -306,8 +306,12 @@ plan = [
   {{ wait = 2 }},
 ]
 
+# The game's own total for this hero (the end-of-run figure), not R.damage's
+# meter: under --observe the recorder's Lua state owns the damage hooks, and
+# the agent's meter, in another state, then counts nothing.
 [[step]]
-expect = "damage.total"
+expect = "damage.engine_totals"
+field = "dealt"
 above = 0
 name = "the dummies took damage"
 

@@ -3189,7 +3189,7 @@ do
     local ok, x = _submodule_fn("trace", { R = R, I = I })
     if ok and type(x) == "table" then
         R.trace = x
-        R.on("tick", function() x._poll() end)
+        R.on("rsmm:main_tick", function() x._poll() end)
     end
 end
 
@@ -3208,16 +3208,22 @@ do
     end
 end
 
--- Lives in rsmm/plan.lua. A timed list of presses the loader plays frame by
--- frame, so an agent sends a whole plan instead of pressing at agent speed.
+-- Lives in rsmm/plan.lua. A timed list of presses the loader plays on the
+-- game's main thread, so an agent sends a whole plan instead of pressing at
+-- agent speed.
 --
 --   R.plan.play(steps[, {name}]) -> name | nil, why
 --   R.plan.status() / .stop()
+--
+-- Played on "rsmm:main_tick" (the input poll's 20 Hz beat on the main thread),
+-- not "tick": "tick" comes from the loader's background thread every 500 ms,
+-- and a reset_cooldown step dispatches an engine event, which must happen on
+-- the main thread (seen 2026-12-17: a plan's CLEAR_CD went out from "tick").
 do
     local ok, x = _submodule_fn("plan", { R = R, I = I })
     if ok and type(x) == "table" then
         R.plan = x
-        R.on("tick", function() x._poll() end)
+        R.on("rsmm:main_tick", function() x._poll() end)
     end
 end
 

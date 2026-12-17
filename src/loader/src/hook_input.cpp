@@ -505,6 +505,10 @@ Press g_press[kPressSlots];             // game thread only
 int g_npress = 0;
 std::uint32_t g_release[kPressSlots];   // game thread only: keys to let go next poll
 int g_nrelease = 0;
+// Keys a press of ours let go this poll, for the edge log: the release list is
+// emptied before the edges are read, and the up edge shows on this poll.
+std::uint32_t g_let_go[kPressSlots];    // game thread only
+int g_nlet_go = 0;
 
 std::uint8_t* key_record(std::uint32_t key) {
     return reinterpret_cast<std::uint8_t*>(g_key_table + key * kRecStride);
@@ -540,7 +544,9 @@ void press_on_poll(const void* frame_time) {
     for (int i = 0; i < g_nrelease; ++i) {
         std::uint8_t* rec = key_record(g_release[i]);
         if (*rec & kHeld) *rec = static_cast<std::uint8_t>((*rec & ~(kHeld | kPressed)) | kReleased);
+        g_let_go[i] = g_release[i];
     }
+    g_nlet_go = g_nrelease;
     g_nrelease = 0;
     for (int i = 0; i < g_npress;) {
         Press& p = g_press[i];
@@ -582,6 +588,7 @@ std::uint32_t g_edge_seq = 0;             // last seq written
 bool held_by_us(std::uint32_t key) {
     for (int i = 0; i < g_npress; ++i) if (g_press[i].key == key) return true;
     for (int i = 0; i < g_nrelease; ++i) if (g_release[i] == key) return true;
+    for (int i = 0; i < g_nlet_go; ++i) if (g_let_go[i] == key) return true;
     return false;
 }
 
@@ -644,6 +651,7 @@ void detour_poll(void* mgr, const void* frame_time) {
         press_on_poll(frame_time);
     }
     edges_on_poll();
+    g_nlet_go = 0;                        // this poll's releases only
     // Mod keybinds: registration on the first polls, then presses (hook_keybinds.cpp).
     keybinds_on_poll();
     hud_on_main_poll();

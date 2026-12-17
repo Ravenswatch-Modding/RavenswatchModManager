@@ -1,4 +1,4 @@
--- R.plan — play a timed list of presses inside the game, frame by frame.
+-- R.plan — play a timed list of presses inside the game, on its main thread.
 --
 --     R.plan.play({
 --         { press = "BasicAttack", hold = 1.5, device = "pad" },
@@ -14,9 +14,11 @@
 --
 -- WHY. An agent that looks, decides and presses through `rsmm agent` takes
 -- seconds per press; the game does not wait. So the agent sends the whole plan
--- at once and the loader plays it on the tick: timings are kept to a frame,
--- and the agent reads what happened afterwards (status here, the observe
--- session for what each press did).
+-- at once and the loader plays it on the main thread's 20 Hz beat
+-- ("rsmm:main_tick"): timings are kept to about 50 ms, and the agent reads
+-- what happened afterwards (status here, the observe session for what each
+-- press did). The main thread matters: reset_cooldown dispatches an engine
+-- event, which must never go out from the background "tick".
 --
 -- STEPS run in order, each with exactly one action:
 --   press = action, hold = s (0..30, default 0 = a tap), device = "pad"|"key"
@@ -187,7 +189,7 @@ local function _done(p)
     return false
 end
 
---- Advance the playing plan; called on the tick.
+--- Advance the playing plan; called on "rsmm:main_tick" (main thread).
 function M._poll()
     local p = _plan
     if not p then return end
