@@ -1641,6 +1641,216 @@ def test_a_scratch_heros_quest_and_proc_talents(tmp_path):
     assert "Event On Power Echo Proc Hit" not in field(own_hit, "activates")
 
 
+def _heard_hero(tmp_path, abilities, by, hook_steps=None):
+    """A hero whose proc, quest and hook all listen to ``by``: {file stem:
+    {part name: part}} of its entities."""
+    from rsmm.engine import entity_graph as EG
+    shot = {"fire": "Heroes/Hero_Red/Hero_Red_Projectile_Spike"}
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": abilities,
+        "hooks": [{"on": "hit", "by": by, "steps": hook_steps or [shot]}],
+        "talents": [
+            {"name": "Power Echo", "proc": {"on": "hit", "by": by,
+                                            "hits": [{"at": 0.1, "radius": 2}]}},
+            {"name": "Power Hunger", "quest": {"count": "kill", "by": by, "times": 3, "reward": {
+                "add_stats": [{"stat": "Max health", "values": 0.1}]}}}]}}), tmp_path / "assets")
+    out = {}
+    for p in files:
+        if p.name.endswith(".EntitySettingsResource.gen"):
+            stem = p.name.split(".")[0]
+            out[stem] = {c.name: c for c in EG.parse(p.read_bytes(), stem).components}
+    return out
+
+
+def _spawns(hero, spawner):
+    return next(x for x in hero[spawner].literals if x.endswith(".entity.ot"))
+
+
+_STEPS_CLIP = {"clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+               "duration": 0.9}
+
+
+@needs_corpus
+@needs_install
+def test_a_lent_shot_that_tells_its_hits_keeps_every_value_set_on_it(tmp_path):
+    """Romeo's spawner lists its stun value instead of the value naming the
+    spawner. The copy that tells its hits has GUIDs of its own, so that value
+    must move to it as well."""
+    from rsmm.engine import entity_fields as EF
+    ents = _heard_hero(tmp_path, {"ultimate": {"template": "Romeo: Ultimate 2"}}, "ultimate")
+    hero = ents["Hero_Solo"]
+    copy = _spawns(hero, "Ultimate Power 2 Projectile Spawner")
+    parts = ents[copy.rsplit("\\", 1)[-1].split(".")[0]]
+    for value, part in (("Damage Multiplier", "Damage Multiplier Default"),
+                        ("Stun", "Stun Duration Value")):
+        c = hero[f"Ultimate Power 2 Projectile {value} Spawner Value"]
+        assert copy in c.literals
+        # a part that overrides its parent's is named by the parent's GUID
+        t = parts[part].override or parts[part]
+        assert t.guid in {r.guid for r in c.refs}, EF.named(c, "target_value").text
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("step, spawner", [
+    ({"fire": "Heroes/Hero_Red/Hero_Red_Projectile_Spike"}, "Kit Talent 1 Shot 1"),
+    ({"lob": {"distance": 5}}, "Kit Talent 1 Lob 1 Spawner"),
+    ({"hit": {"radius": 4}}, "Kit Talent 1 Hit 1"),
+    ({"zone": {"radius": 4}}, "Kit Talent 1 Zone 1"),
+], ids=["fire", "lob", "hit", "zone"])
+def test_what_a_button_spawns_is_heard_by_procs_quests_and_hooks(tmp_path, step, spawner):
+    """A projectile's record is in its own file, so its hits and kills reach
+    the hero as a named event of the button that fired it."""
+    from rsmm.engine import entity_fields as EF
+    ents = _heard_hero(tmp_path, {"power": {**_STEPS_CLIP, "steps": [step]}}, "power")
+    hero = ents["Hero_Solo"]
+    shot = ents[_spawns(hero, spawner).rsplit("\\", 1)[-1].removesuffix(".entity.ot")]
+    for event, hears in (("HIT", ("Event On Power Echo Proc Hit", "Event On Hook 1 Hit")),
+                         ("KILL", ("Event On Power Hunger Quest Kill",))):
+        name = f"RSMM_SOLO_BUTTON_POWER_{event}"
+        sender = f"Owner {name} Sender"
+        assert EF.named(shot[sender], "event").text == name
+        hooks = [c for c in shot.values() if c.cls.endswith("StateSettings")
+                 and sender in EF.named(c, "activates").text]
+        assert hooks
+        assert EF.named(hero[f"{name} Event Listener"], "event").text == name
+        for state in hears:
+            assert state in EF.named(hero[f"Event On {name}"], "activates").text
+    # the hook's own shot is no button's: the shipped one, telling no one
+    assert _spawns(hero, "Kit Talent 2 Shot 1") == \
+        "Heroes\\Hero_Red\\Hero_Red_Projectile_Spike.entity.ot"
+
+
+@needs_corpus
+@needs_install
+def test_a_lent_projectile_tells_the_button_it_counts_as(tmp_path):
+    """Piper fires one projectile from her attack and her power; it reads which
+    from a part, so each button's report tests that part as the shot lands."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.hero_ability import DAMAGE_TYPE
+    ents = _heard_hero(tmp_path, {"attack": {"template": "Piper: Basic Attack"},
+                                  "power": {"template": "Piper: Primary"}}, ["attack", "power"])
+    hero = ents["Hero_Solo"]
+    refs = {_spawns(hero, f"Attack Shoot Projectile Spawner 0{n}") for n in range(1, 6)}
+    assert len(refs) == 1
+    shot = ents[refs.pop().rsplit("\\", 1)[-1].removesuffix(".entity.ot")]
+    for button in ("attack", "power"):
+        for event, hook in (("hit", "Child Event On Impact Character"),
+                            ("kill", "Event On Character Killed")):
+            tester = f"{button.title()} {event.title()} Report Tester 1"
+            assert tester in EF.named(shot[hook], "activates").text
+            assert f"Owner RSMM_SOLO_BUTTON_{button.upper()}_{event.upper()} Sender" in \
+                EF.named(shot[tester], "on_true").text
+    # what it did before is kept beside the report
+    assert "Character Kill Message Selector" in EF.named(
+        shot["Event On Character Killed"], "activates").text
+
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import hit_report as HI
+    from rsmm.engine.entity_graph_edit import EntityFile
+    read = CK._corpus_reader
+    raw = read("Heroes\\Hero_Piper\\Hero_Piper_Projectile.entity.ot")
+    built = HI.write(raw, "Shot", read, {"power": {"hit": "X"}}, by_ability=True)
+    ef = EntityFile(built, "Shot")
+    tests = [bytes(o) for i, o in enumerate(ef.objects)
+             if i and ef._class(i) == "oCEntityCpntIntTestSettings"]
+    assert len(tests) == 1
+    assert b"Modifier Type Selector" in tests[0] and tests[0].endswith(bytes(4))
+    assert int(DAMAGE_TYPE["power"]).to_bytes(4, "little") in tests[0][-40:]
+
+
+@needs_corpus
+@needs_install
+def test_buttons_that_share_a_silent_record_are_both_told(tmp_path):
+    """Melusine's attack and power share a wisp whose records have no kill state:
+    the one written for the first button serves the second."""
+    from rsmm.engine import entity_fields as EF
+    ents = _heard_hero(tmp_path, {"attack": {"template": "Melusine: Basic Attack"},
+                                  "power": {"template": "Melusine: Primary"}},
+                       ["attack", "power"])
+    senders = {EF.named(c, "event").text for stem, parts in ents.items() if stem != "Hero_Solo"
+               for n, c in parts.items() if n.startswith("Owner RSMM_SOLO_BUTTON_")}
+    assert senders == {f"RSMM_SOLO_BUTTON_{b}_{e}" for b in ("ATTACK", "POWER")
+                       for e in ("HIT", "KILL")}
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("cleared, event", [("ref_33", "kill"), ("ref_32", "hit")])
+def test_a_projectile_with_one_empty_slot_still_tells_both_events(cleared, event):
+    """An edit can empty a shot's kill slot and leave its hit slot working. The
+    quest on its kills must not wait for an event nothing sends."""
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_frame as HF
+    from rsmm.engine import hit_report as HI
+    from rsmm.engine import projectile_frame as PF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    read = CK._corpus_reader
+    ef = EntityFile(read("Heroes\\Hero_Red\\Hero_Red_Projectile_Spike.entity.ot"), "Spike")
+    base = EntityFile(read(PF.BASE), "Projectile_Model")
+    shots = ("Damage", "Splash Damage")
+    for part in shots:
+        HF.fill_slot(ef, base, part)
+        ef.set_ref(part, cleared, None)
+    reports = {"power": {"hit": "X_HIT", "kill": "X_KILL"}}
+    built = EntityFile(HI.write(ef.to_bytes(), "Shot", read, reports, by_ability=False), "Shot")
+    state = f"Event On Projectile {event.title()} Report"
+    for part in shots:
+        assert state in EF.named(built.component(part), cleared).text
+    assert f"Owner X_{event.upper()} Sender" in EF.named(built.component(state), "activates").text
+    # the hit on neutral things it flies through stays unheard
+    assert not any(c.name == "Neutral Projectile Through Damage"
+                   for c in built.graph().components)
+
+    # with both slots empty nothing can send it, and the build says so
+    other = {"ref_32": "ref_33", "ref_33": "ref_32"}[cleared]
+    for part in shots:
+        ef.set_ref(part, other, None)
+    with pytest.raises(HI.HitReportError, match="power listens for its"):
+        HI.write(ef.to_bytes(), "Shot", read, reports, by_ability=False)
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("step", [
+    {"beam": {"range": 8, "damage": 10}},
+    {"target_attack": {"range": 8, "damage": 10}},
+], ids=["beam", "target_attack"])
+def test_a_hooks_own_damage_never_sets_it_off_again(tmp_path, step):
+    """The hero's own records a hook's steps write count as no ability (-1), so
+    a hook on every button's hits does not hear them."""
+    from rsmm.engine import entity_fields as EF
+    hero = _heard_hero(tmp_path, {"power": {**_STEPS_CLIP, "hits": [{"at": 0.3}]}},
+                       "power", [step])["Hero_Solo"]
+    mine = [c for n, c in hero.items() if n.startswith("Kit Talent 1")
+            and c.cls == "oCDtEntityCpntDamageSettings"]
+    assert mine
+    for c in mine:
+        assert EF.named(c, "value_35").text == "int -1"
+        assert "Hook 1" not in EF.named(c, "ref_32").text
+
+
+@needs_corpus
+@needs_install
+def test_hits_of_a_spawned_character_are_refused_and_bad_hooks_named(tmp_path):
+    """A summon's records include the damage it takes, so a button that only
+    summons has nothing to hear, and the build says so."""
+    with pytest.raises(ContentError, match="no damage record of trait to hear"):
+        _heard_hero(tmp_path, {"trait": {"template": "Geppetto: Trait"}}, "trait")
+    base = {"rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot"}
+    steps = [{"fire": "Heroes/Hero_Red/Hero_Red_Projectile_Spike"}]
+    for hook, said in (({"on": "crit", "steps": steps}, r"hooks\[0\].on is one of hit, kill"),
+                       ({"on": "hit", "by": "jump", "steps": steps}, r"hooks\[0\].by is one of"),
+                       ({"when": "State X", "by": "power", "steps": steps}, "one name")):
+        with pytest.raises(ContentError, match=said):
+            heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
+                "frame": {**base, "hooks": [hook]}}), tmp_path / "b")
+
+
 @needs_corpus
 @needs_install
 def test_a_scratch_hero_only_rank_locks_talents_with_an_explicit_rank(tmp_path):
@@ -2783,6 +2993,175 @@ def _solo_main(files):
     from rsmm.engine import entity_graph as EG
     main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
     return EG.parse(main.read_bytes(), "Hero_Solo")
+
+
+@needs_corpus
+@needs_install
+def test_timerless_frame_channel_fires(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    main = _solo_main(_solo(tmp_path, abilities={"attack": {
+        "clip": _SOLO_CLIP, "cooldown": 1, "channel": 0.2, "steps": [{"fire": _SPIKE}]}}))
+    shoot = next(c for c in main.components if c.name == "Event Attack Ability Shoot")
+    assert "Kit Talent 1 Shot 1" in EF.named(shoot, "activates").text
+
+
+@needs_corpus
+@needs_install
+def test_timerless_frame_event_hits(tmp_path):
+    main = _solo_main(_solo(tmp_path, hooks=[{
+        "event": "TEST", "steps": [{"hit": {"radius": 3, "damage": 100}}]}]))
+    event = next(c for c in main.components if c.name == "Event On TEST")
+    assert any("Kit Talent 1 Hit 1" in r.path for r in event.refs)
+
+
+@needs_corpus
+@needs_install
+def test_timerless_frame_pet_starts(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_kit as HK
+    main = _solo_main(_solo(tmp_path, pets={
+        "entity": "Enemies/Wolves/Standard_Wolf_Dire", "base": "ally"}))
+    timer = next(c for c in main.components if c.name == "Kit Pet Start Timer")
+    assert "Kit Pet Spawn" in EF.named(timer, "on_end").text
+    assert all(HK._LIFE_TIMER[0].split("/")[-1] not in r.path for r in timer.refs)
+
+
+@needs_corpus
+@needs_install
+def test_frame_own_timer_is_cloned(tmp_path, monkeypatch):
+    from rsmm.engine import hero_kit as HK
+    expand = HK.expand
+    clones = []
+
+    def record(*args, **kwargs):
+        steps = expand(*args, **kwargs)
+        clones.extend(s for s in steps
+                      if "Kit Talent 1 Moment 1 Timer" in s.get("rename", {}).values())
+        return steps
+
+    monkeypatch.setattr(HK, "expand", record)
+    _solo(tmp_path, abilities={"power": {"clip": _SOLO_CLIP, "duration": 1,
+                                        "steps": [{"wait": 0.1}, {"fire": _SPIKE}]}})
+    assert clones == [{"clone": ["Power Ability End Timer"],
+                       "rename": {"Power Ability End Timer": "Kit Talent 1 Moment 1 Timer"}}]
+
+
+@needs_corpus
+@needs_install
+def test_channel_release_stops_beams_moves_and_waits(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    main = _solo_main(_solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "channel": 0.2, "hits": [{"at": 0, "radius": 3}],
+        "steps": [{"repeat": 2, "every": 0.2, "steps": [
+            {"wait": 0.1}, {"beam": {"duration": 1}}, {"move": {"speed": 9}}]},
+            {"fire": _SPIKE}]}}))
+    parts = {c.name: c for c in main.components}
+    stops = EF.named(parts["State Power Ability"], "on_exit_deactivate").text
+    for n in (1, 2):
+        assert f"Kit Talent 1 Moment {n} Timer" in stops
+        for part in ("State", "Timer"):
+            assert f"Kit Talent 1 Beam {2 * n - 1} {part}" in stops
+            assert f"Kit Talent 1 Move {2 * n} {part}" in stops
+    assert "Kit Talent 1 Moment 3 Timer" in stops
+    assert "Shot" not in stops and "Hit" not in stops
+    assert "Power Ability Hit 1" in EF.named(parts["Event Power Ability Shoot"], "activates").text
+
+
+_RANGED_LOB = {"lob": {"min_distance": 3, "max_distance": 14}}
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("frame", [
+    {"abilities": {"special": {"clip": _SOLO_CLIP, "steps": [_RANGED_LOB]}}},
+    {"talents": [{"name": "Echo", "actions": [{"on": "attack", "steps": [_RANGED_LOB]}]}]},
+    {"talents": [{"name": "Echo", "proc": {"on": "hit", "by": "attack", "steps": [_RANGED_LOB]}}]},
+])
+def test_ranged_lob_needs_a_held_button(tmp_path, frame):
+    with pytest.raises(ContentError, match="lob needs hold = true or a fixed distance"):
+        _solo(tmp_path, **frame)
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("steps", [
+    [_RANGED_LOB, _RANGED_LOB],
+    [{"repeat": 2, "steps": [_RANGED_LOB]}],
+])
+def test_ranged_lob_only_once_per_button(tmp_path, steps):
+    with pytest.raises(ContentError, match="only one ranged lob"):
+        _solo(tmp_path, abilities={"special": {"clip": _SOLO_CLIP, "hold": True, "steps": steps}})
+
+
+@needs_corpus
+@needs_install
+def test_ranged_lob_wait_delays_aim_but_throw_stays_on_exit(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    main = _solo_main(_solo(tmp_path, abilities={"special": {
+        "clip": _SOLO_CLIP, "duration": 1.5, "hold": True,
+        "steps": [{"wait": 0.3}, _RANGED_LOB]}}))
+    parts = {c.name: c for c in main.components}
+    state = parts["State Special Ability"]
+    timer = "Kit Talent 1 Lob 1 Hold Timer"
+    assert timer not in EF.named(state, "activates").text
+    assert timer in EF.named(parts["Kit Talent 1 Moment 1"], "activates").text
+    assert "Kit Talent 1 Lob 1 Spawner" in EF.named(state, "on_exit_activate").text
+
+
+@pytest.mark.parametrize("key,value", [("screen", "level_up"), ("slow_motion", {"scale": 0.2})])
+@pytest.mark.parametrize("button,reason", [
+    ({"passive": True}, "passive has no press"),
+    ({"combo": [{"clip": _SOLO_CLIP, "hits": [{"radius": 3}]}] * 2},
+     "on a hit inside a combo step"),
+])
+def test_button_effects_refused_without_press(key, value, button, reason):
+    from rsmm.engine import hero_ability as HA
+    with pytest.raises(HA.AbilityError, match=reason) as exc:
+        HA.Ability.parse("attack", {**button, key: value})
+    assert key in str(exc.value)
+
+
+@needs_corpus
+@needs_install
+def test_combo_hit_plays_button_effects(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    step = {"clip": _SOLO_CLIP, "duration": 2, "hit_at": 0.2, "hits": [
+        {"radius": 3, "screen": "level_up", "slow_motion": {"scale": 0.2}}]}
+    main = _solo_main(_solo(tmp_path, abilities={"attack": {"combo": [step, step]}}))
+    event = next(c for c in main.components if c.name == "Event Attack Ability Step 1 Hit 1")
+    plays = EF.named(event, "activates").text
+    assert "Level Up Render Settings Cinematic" in plays
+    assert "Attack Ability Step 1 Hit 1 Slow Motion" in plays
+
+
+@needs_corpus
+def test_clone_kit_accepts_ranged_lob_without_hold():
+    from rsmm.engine import hero_kit as HK
+    kit = {"power": {"steps": [_RANGED_LOB]}}
+    steps = HK.expand(kit, corpus.read(_RED), "Hero_Red")
+    assert any(s.get("to") == "Kit Power Lob 1 Spawner"
+               and s.get("add_link", "").endswith(".on_exit_activate") for s in steps)
+
+
+@needs_corpus
+@needs_install
+def test_free_hook_accepts_ranged_lob_without_hold(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    main = _solo_main(_solo(tmp_path, abilities={"special": {"clip": _SOLO_CLIP}},
+                            hooks=[{"when": "State Special Ability", "steps": [_RANGED_LOB]}]))
+    state = next(c for c in main.components if c.name == "State Special Ability")
+    assert "Kit Talent 1 Lob 1 Hold Timer" in EF.named(state, "activates").text
+
+
+@needs_corpus
+@needs_install
+def test_ordinary_button_does_not_stop_kit_steps_on_exit(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    main = _solo_main(_solo(tmp_path, abilities={"special": {
+        "clip": _SOLO_CLIP, "duration": 1,
+        "steps": [{"wait": 0.1}, {"move": {"speed": 9}}, {"beam": {"duration": 1}}]}}))
+    state = next(c for c in main.components if c.name == "State Special Ability")
+    assert "Kit Talent" not in EF.named(state, "on_exit_deactivate").text
 
 
 @needs_corpus

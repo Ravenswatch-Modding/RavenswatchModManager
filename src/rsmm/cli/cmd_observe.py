@@ -31,7 +31,6 @@ import argparse
 import dataclasses
 import hashlib
 import json
-import re
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -100,11 +99,6 @@ def _header(path: Path) -> dict:
     return r if isinstance(r, dict) and r.get("type") == "header" else {}
 
 
-def _template_stem(name: str) -> str:
-    """``Heroes\\Hero_X\\Hero_X_Default.entity.ot`` -> ``Hero_X_Default``."""
-    return re.split(r"[\\/]", name)[-1].split(".", 1)[0]
-
-
 def _mod_dir(records: list[dict], mod: str | None) -> Path:
     """The mod whose hero was played: --mod, else the session's mod whose built
     hero (``Hero_<id>``) the header's hero template is, or one of its skins
@@ -122,23 +116,19 @@ def _mod_dir(records: list[dict], mod: str | None) -> Path:
     for m in head.get("mods", []):
         d = root / str(m.get("id"))
         try:
-            heroes[d] = OR.hero_file(d)
-        except (FileNotFoundError, OSError):
+            heroes.update((f, d) for f in OR.hero_files(d))
+        except OSError:
             continue
     if not heroes:
         raise FileNotFoundError("no mod of this session has a built hero; pass --mod ID")
     played = head.get("hero_template")
     if played:
-        stem = _template_stem(played)
-        found = [(len(_template_stem(f.name)), d) for d, f in heroes.items()
-                 if stem == _template_stem(f.name) or stem.startswith(_template_stem(f.name) + "_")]
-        if not found:
-            raise FileNotFoundError(f"the session played {stem}, which no enabled mod of it "
-                                    f"builds ({', '.join(d.name for d in heroes)}); pass --mod ID")
-        return max(found)[1]
+        return heroes[OR.match_hero(list(heroes), played)]
+    if len(set(heroes.values())) == 1:
+        return next(iter(heroes.values()))
     seen = {r.get("name") for r in records if r.get("type") == "part"}
     scores = []
-    for d, f in heroes.items():
+    for f, d in heroes.items():
         try:
             names = {c.name for c in EG.parse(f.read_bytes()).components}
         except (OSError, ValueError):
@@ -206,7 +196,8 @@ def build_report(game: Path, path: Path, mod: str | None = None, repin: bool = F
                                   old["hero_sha256"], old["mod"])
     else:
         md = _mod_dir(records, mod)
-        hf = OR.hero_file(md)
+        head = next((r for r in records if r.get("type") == "header"), {})
+        hf = OR.hero_file(md, head.get("hero_template"))
         raw = hf.read_bytes()
         exp = [dataclasses.asdict(b) for b in OR.expectations(raw)]
         hero, sha, mod_id = str(hf), hashlib.sha256(raw).hexdigest(), md.name
@@ -234,7 +225,7 @@ def set_flag(game: Path, on: bool) -> None:
     leaves that one, which other mods may need."""
     from rsmm.engine import loader_flags as LF
     fp = game / LF.FLAGS_FILE
-    flags = [f for f in LF.read_flags(fp) if f != FLAG]
+    flags = [f for f in LF.read_all_flags(fp) if f != FLAG]
     added = on and CAPTURE not in flags
     LF.write_flags(fp, flags + ([FLAG, CAPTURE] if on else []))
     print(f"{FLAG} {'on' if on else 'off'}"

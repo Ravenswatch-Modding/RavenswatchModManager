@@ -161,17 +161,23 @@ def needs_hero_capture(lua: str) -> bool:
                for line in lua.splitlines())
 
 
-def read_flags(flags_path: Path) -> list[str]:
-    """Read the enabled-flag list, tolerating a missing/garbage file."""
+def read_all_flags(flags_path: Path) -> list[str]:
+    """Every flag name in the file, also ones this table does not know (a newer
+    loader's, or a hand-written one). Anything that rewrites the file starts
+    from these: the loader honours them, so dropping one changes the game.
+    Tolerates a missing/garbage file."""
     if not flags_path.exists():
         return []
     try:
         data = json.loads(flags_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    if not isinstance(data, list):
-        return []
-    return [x for x in data if isinstance(x, str) and x in KNOWN_FLAG_NAMES]
+    return [x for x in data if isinstance(x, str)] if isinstance(data, list) else []
+
+
+def read_flags(flags_path: Path) -> list[str]:
+    """The enabled flags this table knows, tolerating a missing/garbage file."""
+    return [x for x in read_all_flags(flags_path) if x in KNOWN_FLAG_NAMES]
 
 
 def write_flags(flags_path: Path, names: list[str]) -> None:
@@ -193,18 +199,10 @@ def sync_mod_flags(flags_path: Path, requested: set[str],
     else in the file is the player's. Returns ``(the file's new list, what is
     now switched on for mods)``; the caller keeps the second for next time.
     Flags a mod asks for that are not safe are ignored (lint reports them)."""
-    current = set(read_flags(flags_path))
-    raw = set()
-    if flags_path.exists():
-        try:
-            data = json.loads(flags_path.read_text(encoding="utf-8"))
-            raw = {x for x in data if isinstance(x, str)} if isinstance(data, list) else set()
-        except (OSError, ValueError):
-            raw = set()
+    raw = set(read_all_flags(flags_path))
     wanted = {f for f in requested if f in SAFE_FLAG_NAMES}
-    # The player's flags: everything not put there for a mod, including names
-    # this table does not know (a newer loader's, or a hand-written one).
-    player = (raw | current) - set(previously_added)
+    # The player's flags: everything not put there for a mod.
+    player = raw - set(previously_added)
     new = sorted(player | wanted)
     added = wanted - player
     if set(new) != raw:

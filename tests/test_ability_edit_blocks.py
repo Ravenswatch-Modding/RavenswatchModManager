@@ -72,6 +72,33 @@ def test_notify_broadcasts_from_its_own_copy():
 
 
 @needs_corpus
+@pytest.mark.parametrize("key, sender", [("notify", "Broadcast ONE Sender"),
+                                         ("notify_owner", "Owner ONE Sender")])
+@pytest.mark.parametrize("separate", [False, True])
+def test_two_states_share_a_sender(key, sender, separate):
+    first = [{"event": "Event A"}, {key: "ONE", "to": "Event A"}]
+    second = [{"event": "Event B"}, {key: "ONE", "to": "Event B"}]
+    if separate:
+        out = AE.apply({"O": _apply(first)}, second, main="O", seed="next").files["O"]
+    else:
+        out = _apply(first + second)
+    assert sum(c.name == sender for c in EG.parse(out).components) == 1
+    assert _fields(out, sender)["event"] == "ONE"
+    for state in ("Event A", "Event B"):
+        assert sender in _fields(out, state)["activates"]
+
+
+@needs_corpus
+def test_notify_refuses_a_name_taken_by_another_part_or_event():
+    part = "Broadcast ONE Sender"
+    send = {"notify": "ONE", "to": "Event Initialize"}
+    with pytest.raises(AE.AbilityEditError, match="2 components named 'Broadcast ONE Sender'"):
+        _apply([{"event": part}, send])
+    with pytest.raises(AE.AbilityEditError, match="2 components named 'Broadcast ONE Sender'"):
+        _apply([send, {"set": f"{part}.event", "value": "TWO"}, send])
+
+
+@needs_corpus
 def test_a_flag_that_decides_a_field_is_stored_cannot_be_flipped():
     # `targets` is stored only while `broadcast` is False: flipping the flag in
     # place left it in the bytes and the game lost its hero (2026-12-12).

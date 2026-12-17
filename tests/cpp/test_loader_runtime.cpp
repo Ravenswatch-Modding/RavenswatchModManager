@@ -18,7 +18,9 @@ extern "C" {
 #include "fn_call.h"
 #include "fn_resolver.h"
 #include "health.h"
+#include "hook_hud.h"
 #include "hook_lua.h"
+#include "hook_ui_state.h"
 #include "loader.h"
 #include "mem_safe.h"
 #include "script_lua.h"
@@ -308,6 +310,48 @@ void test_hook_lua() {
     lua_close(LA);
 }
 
+// Exercise the runner's trace store without installing game detours.
+void test_trace_owners() {
+    auto* a = luaL_newstate();
+    auto* b = luaL_newstate();
+    rsmm::UiTraces traces;
+    std::uint8_t part[0x65] = {};
+    const auto ptr = reinterpret_cast<std::uintptr_t>(part);
+    traces.watch(a, ptr, false);
+    traces.watch(b, ptr, false);
+    part[0x64] = 0x08;
+    traces.after(ptr, true);
+    std::size_t dropped = 0;
+    auto first = traces.take(a, &dropped);
+    auto second = traces.take(b, &dropped);
+    CHECK(first.size() == 1 && second.size() == 1 && first[0].on && second[0].on
+          && first[0].ms == second[0].ms, "both owners receive the same activation");
+    traces.unwatch(a, ptr);
+    part[0x64] = 0;
+    traces.after(ptr, false);
+    CHECK(traces.take(a, &dropped).empty(), "unwatch stops only the caller's events");
+    traces.clear(a);
+    CHECK(traces.watching() && traces.take(b, &dropped).size() == 1,
+          "clear preserves the other owner's watch and queue");
+    for (int i = 0; i < 4096; ++i) traces.after(ptr, true);
+    traces.watch(a, ptr, false);
+    traces.after(ptr, true);
+    CHECK(traces.take(a, &dropped).size() == 2 && dropped == 0,
+          "a full queue cannot drop another owner's pulse");
+    CHECK(traces.take(b, &dropped).size() == 8192 && dropped == 2,
+          "the full queue counts both dropped edges");
+    traces.after(ptr, true);
+    traces.clear(a);
+    traces.unwatch(b, ptr);
+    CHECK(!traces.watching() && traces.take(a, &dropped).empty(),
+          "the last unwatch disarms tracing and a cleared owner has no backlog");
+    CHECK(traces.take(b, &dropped).size() == 2 && dropped == 0,
+          "unwatch preserves queued changes and take resets drops");
+    traces.clear(b);
+    lua_close(b);
+    lua_close(a);
+}
+
 // ---------------------------------------------------------------------------
 // 5. script_lua sandbox, ownership, cross-page poke, atomic_write, L6 race
 // ---------------------------------------------------------------------------
@@ -322,6 +366,22 @@ void test_script_lua_and_loader(const fs::path& tmp_root) {
     rsmm::Loader::get().init(game_dir);
     CHECK(rsmm::Loader::get().load_asset_map(asset_map), "load_asset_map");
     rsmm::health::init(mods_dir, "test-sess");
+
+    std::string why;
+    _putenv_s("RSMM_DISABLE_UI_HUD", "1");
+    CHECK(rsmm::hud_gauge_new(0, 0, 10, 10, 1, 1, 1, 1, nullptr, &why) == 0
+          && why == "disabled by RSMM_DISABLE_UI_HUD", "disabled HUD refuses pending gauges");
+    _putenv_s("RSMM_DISABLE_UI_HUD", "");
+    const int gauge = rsmm::hud_gauge_new(0, 0, 10, 10, 1, 1, 1, 1, nullptr, &why);
+    CHECK(gauge != 0, "pending gauges are accepted before HUD installation");
+    rsmm::hud_gauge_remove(gauge);
+
+    // Use the real SDK so require("rsmm") exercises its public view.
+    const auto loader = fs::path(__FILE__).parent_path().parent_path().parent_path() / "src/loader";
+    const auto sdk = game_dir / "rsmm/lib";
+    fs::create_directories(sdk);
+    fs::copy(loader / "lib", sdk, fs::copy_options::recursive);
+    fs::copy(loader / "lua/rsmm", sdk / "rsmm", fs::copy_options::recursive);
 
     // Mod A: verifies L1, L2, L3, L4, L10 (containment) with RSMM_ALLOW_RAW_NATIVE unset.
     const fs::path mod_a = mods_dir / "mod_a";
@@ -350,6 +410,11 @@ assert(rsmm._internal.poke == nil, "L1: _internal.poke must be nil by default")
 assert(rsmm._internal.read_u64 == nil, "L1: _internal.read_u64 must be nil by default")
 assert(rsmm._internal.write_u64 == nil, "L1: _internal.write_u64 must be nil by default")
 assert(rsmm._internal.watch_set == nil, "L1: _internal.watch_set must be nil by default")
+local public = require("rsmm")._internal
+for _, key in ipairs({"observe_append", "observe_enabled", "flag"}) do
+    assert(rsmm._internal[key] == nil, "global leaked " .. key)
+    assert(public == nil or public[key] == nil, "SDK leaked " .. key)
+end
 
 -- L3: cross-mod quarantine and mods_menu_set rejected
 assert(rsmm._internal.health_disable("mod_b", "evil") == false,
@@ -427,13 +492,18 @@ assert(rsmm._internal.health_disable(nil, "self-check") == true,
             char script_buf[512];
             std::snprintf(script_buf, sizeof(script_buf),
                 "assert(rsmm.hook ~= nil, 'L1: raw native opt-in exposes hook')\n"
+                "local I = require('rsmm')._internal\n"
+                "assert(I == rsmm._internal and type(I.observe_append) == 'function')\n"
+                "assert(I.observe_enabled() == true and I.flag == nil)\n"
                 "assert(rsmm._internal.poke(%llu, 0x1122334455667788, 8) == true, 'L10: cross-page poke')\n",
                 static_cast<unsigned long long>(straddle));
             write_text(mod_raw / "init.lua", script_buf);
             _putenv_s("RSMM_ALLOW_RAW_NATIVE", "1");
+            _putenv_s("RSMM_OBSERVE", "1");
             CHECK(rsmm::script_run_mod_init("mod_raw", mod_raw),
                   "L1/L10: raw-enabled mod_raw cross-page poke succeeded");
             _putenv_s("RSMM_ALLOW_RAW_NATIVE", "");
+            _putenv_s("RSMM_OBSERVE", "");
 
             std::uint64_t written = 0;
             std::memcpy(&written, pages + 0x1000 - 4, 8);
@@ -477,6 +547,7 @@ int main() {
     test_fn_call();
     test_fn_resolver(tmp_root);
     test_hook_lua();
+    test_trace_owners();
     test_script_lua_and_loader(tmp_root);
 
     MH_Uninitialize();

@@ -130,48 +130,62 @@ end
 
 local function forget_enemy(e)
     if e.ptrs then R.trace.remove(e.ptrs) end
-    e.ptrs, e.watched = nil, false
+    S.enemies[e.ptr] = nil
+    for i, entry in ipairs(S.order) do
+        if entry == e then table.remove(S.order, i); break end
+    end
 end
 
--- The label of entity `ent`: "hero", or "enemy N" registered on first sight
--- (its parts then watched, the oldest watched enemy dropped past MAX_ENEMIES).
--- A thing hit that is not an enemy (`is_enemy` false: a barrel, a bottle) is
--- "prop N" instead, counted on its own.
+-- Label non-enemy hits (barrels, bottles) as props, with their own count.
+-- Keep only a label and settings name for an evicted enemy. Its parts and
+-- dispatcher are no longer ours, and the address may come back in another fight.
 local function label_of(ent, is_enemy)
     if not S or type(ent) ~= "number" or ent == 0 then return nil end
     if ent == S.hero_ent then return "hero" end
     local e = S.enemies[ent]
     if e then return e.label end
     if R.rtti.name(ent) ~= "oCEntity" then return nil end
-    local label
-    if is_enemy == false then
-        S.prop_n = S.prop_n + 1
-        label = "prop " .. S.prop_n
+    local name = settings_name(ent)
+    local old = S.evicted[ent]
+    S.evicted[ent] = nil
+    local parts = enemy_parts(ent)
+    e = { ptr = ent, name = name }
+    if old and name and old.name == name then
+        e.label = old.label
     else
-        S.enemy_n = S.enemy_n + 1
-        label = "enemy " .. S.enemy_n
+        if is_enemy == false then
+            S.prop_n = S.prop_n + 1
+            e.label = "prop " .. S.prop_n
+        else
+            S.enemy_n = S.enemy_n + 1
+            e.label = "enemy " .. S.enemy_n
+        end
+        add({ type = "enemy", label = e.label, ptr = string.format("0x%x", ent),
+              name = name, parts = #parts })
     end
-    e = { label = label, ptr = ent }
+    -- Make room. Things with no watchable parts (a fence, a jar) go first, or a
+    -- few of them would push out the enemies being watched.
+    if #S.order >= MAX_ENEMIES then
+        local first = S.order[1]
+        for _, o in ipairs(S.order) do
+            if not o.ptrs then first = o; break end
+        end
+        if not first.killed then
+            S.evicted[first.ptr] = { label = first.label, name = first.name }
+        end
+        forget_enemy(first)
+    end
     S.enemies[ent] = e
     S.order[#S.order + 1] = e
-    local parts = enemy_parts(ent)
-    add({ type = "enemy", label = e.label, ptr = string.format("0x%x", ent),
-          name = settings_name(ent), parts = #parts })
-    local watched = 0
-    for _, o in ipairs(S.order) do if o.watched then watched = watched + 1 end end
-    if watched >= MAX_ENEMIES then
-        for _, o in ipairs(S.order) do if o.watched then forget_enemy(o); break end end
-    end
-    if #parts > 0 and R.trace.add(parts, e.label .. ": ") then
+    if #parts > 0 and (R.trace.add(parts, e.label .. ": ") or 0) > 0 then
         e.ptrs = {}
         for _, p in ipairs(parts) do e.ptrs[#e.ptrs + 1] = p.ptr end
-        e.watched = true
     end
     return e.label
 end
 
 -- A bus event's dispatcher is a sub-object of its entity, a little above it.
--- Matched against the entities this session knows; nothing is dereferenced.
+-- Only current enemies participate. Nothing is dereferenced.
 local function entity_of_dispatcher(disp)
     disp = tonumber(disp)
     if not S or not disp then return nil end
@@ -194,9 +208,13 @@ local function on_hit(h)
           by = h.label, local_hero = h.is_local, killed = h.killed or nil,
           enemy = h.is_enemy, target = target and label_of(target, h.is_enemy) or nil })
     local e = target and S.enemies[target]
-    if h.killed and e then
+    if h.killed and e and not e.killed then
         -- Keep watching a moment: its dying state is part of the story.
-        R.schedule.after(3, function() if S then forget_enemy(e) end end)
+        e.killed = true
+        local session = S
+        R.schedule.after(3, function()
+            if S == session and S.enemies[target] == e then forget_enemy(e) end
+        end)
     end
 end
 
@@ -378,7 +396,7 @@ function M.start(opts)
     if not ent then return nil, why end
     S = { name = opts.name or (os.date("!%Y-%m-%d_%H%M%S") .. "_"
                                .. string.format("%03d", math.floor(now() * 1000) % 1000)),
-          seq = 0, mem = {}, out = {}, hero_ent = ent, enemies = {}, order = {},
+          seq = 0, mem = {}, out = {}, hero_ent = ent, enemies = {}, order = {}, evicted = {},
           enemy_n = 0, prop_n = 0, stats = {}, values = {}, value_names = {}, trace_seen = 0,
           handles = {}, rate = {}, dropped = {}, value_at = 0 }
     local mods = {}
@@ -419,7 +437,7 @@ function M.start(opts)
     end
     if R.damage and not damage_hooked then
         damage_hooked = true
-        R.damage.on(on_hit)
+        R.damage.on(on_hit, { discarded = true })
     end
     if R.damage then pcall(R.damage.enable) end
     S.events_sub = R.on_match(".", on_event)
@@ -478,7 +496,7 @@ end
 -- RSMM_OBSERVE: in the loader's own state only (one recorder, not one per mod
 -- state), a session per run.
 function M._auto()
-    if not (I.flag and I.flag("RSMM_OBSERVE")) then return end
+    if not (I.observe_enabled and I.observe_enabled()) then return end
     if not (I.mods_menu_owner and I.mods_menu_owner()) then return end
     R.log("[rsmm.observe] RSMM_OBSERVE is on: every run is recorded to <game>/rsmm/observe/")
     local waiting = nil

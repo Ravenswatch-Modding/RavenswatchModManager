@@ -1439,18 +1439,49 @@ def _descends(skel, i: int, ancestor: int) -> bool:
     return False
 
 
-def _refuse_anim(hid: str, where: str, steps) -> None:
+def _check_frame_steps(hid: str, where: str, steps, *, hold: bool | None = False) -> None:
     """A kit `anim` step swaps a clone's slot clip. A hero written from scratch
     sets its button's clip with `clip`, so an `anim` step would be dropped."""
     from ...engine import hero_kit as HK
     try:
-        has_anim = any("anim" in b for _t, b in HK.timeline(steps))
+        plan = HK.timeline(steps)
     except HK.KitError as e:
         raise ContentError(f"hero {hid}: {where}: {e}") from e
-    if has_anim:
+    if any("anim" in b for _t, b in plan):
         raise ContentError(f"hero {hid}: {where}: an `anim` step does nothing on a hero "
                            "written from scratch; set the button's animation with "
                            "frame.abilities.<slot>.clip (or clip = \"anim:<name>\")")
+    # A free hook can name any state, so we don't know its button.
+    if hold is not None:
+        ranged = sum("min_distance" in b.get("lob", {}) for _, b in plan)
+        if ranged and not hold:
+            raise ContentError(f"hero {hid}: {where}: a ranged lob needs hold = true "
+                               "or a fixed distance")
+        if ranged > 1:
+            raise ContentError(f"hero {hid}: {where}: only one ranged lob per button, "
+                               "since all would fire on release")
+
+
+def _hook_name(hid: str, n: int, h: dict) -> str:
+    """What free hook ``n`` hangs on: its state, its named event, or for
+    ``on`` the state of its own that a hit or a kill switches on."""
+    from ...engine import talent_quest as TQ
+    key = next((k for k in ("on", "event") if k in h), "when")
+    name = h.get(key)
+    if (not isinstance(name, str) or not name.strip()
+            or not isinstance(h.get("steps"), list) or not h["steps"]
+            or set(h) - {key, "steps", *(["by"] if key == "on" else [])}):
+        raise ContentError(f"hero {hid}: frame.hooks[{n}] is {{ when = <state>, "
+                           "steps = [...] }, { event = <named event>, "
+                           "steps = [...] } or { on = \"hit\" | \"kill\", by = <button>, "
+                           "steps = [...] } (one name and a non-empty list)")
+    if key != "on":
+        return name
+    try:
+        TQ.parse_source(h, f"frame.hooks[{n}]")
+    except TQ.QuestError as e:
+        raise ContentError(f"hero {hid}: {e}") from e
+    return f"Event Hook {n + 1}"
 
 
 def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
@@ -2043,6 +2074,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             if t.get("quest") is not None:
                 fx_spec["quest"] = TQ.parse_quest(t["quest"], f"frame.talents[{n}].quest")
             if t.get("proc") is not None:
+                if isinstance(t["proc"], dict) and t["proc"].get("steps"):
+                    _check_frame_steps(hid, f"frame.talents[{n}].proc.steps", t["proc"]["steps"])
                 fx_spec["proc"] = TQ.parse_proc(t["proc"], f"frame.talents[{n}].proc")
         except TQ.QuestError as e:
             raise ContentError(f"hero {hid}: {e}") from e
@@ -2055,7 +2088,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             effects[name] = fx_spec
         for na, act in enumerate(t.get("actions") or [], 1):
             if isinstance(act, dict) and act.get("steps"):
-                _refuse_anim(hid, f"frame.talents[{n}].actions[{na - 1}].steps", act["steps"])
+                _check_frame_steps(hid, f"frame.talents[{n}].actions[{na - 1}].steps",
+                                   act["steps"])
                 # A talent action's kit timeline, on its own action state.
                 from ...engine import talent_add_stat as TA
                 hooks.append({"when": TA.action_state_name(name, na), "steps": act["steps"],
@@ -2186,12 +2220,15 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         raw = dict(raw)
         word = HA.slot_word(str(slot))
         if raw.get("steps"):
-            _refuse_anim(hid, f"frame.abilities.{slot}.steps", raw["steps"])
-            when = (f"Event {word} Ability Shoot"
-                    if raw.get("channel") not in (None, False)
-                    else f"State {word} Ability")
-            hooks.append({"when": when, "steps": raw["steps"],
-                          "slot": str(slot)})
+            _check_frame_steps(hid, f"frame.abilities.{slot}.steps", raw["steps"],
+                               hold=raw.get("hold") is True)
+            state = f"State {word} Ability"
+            hook = {"when": state, "steps": raw["steps"], "slot": str(slot)}
+            if raw.get("channel") not in (None, False):
+                from ...engine import hero_kit as HK
+                hook["when"] = f"Event {word} Ability Shoot"
+                hook[HK._CHANNEL_STATE] = state
+            hooks.append(hook)
             button_steps[str(slot)] = raw["steps"]
         raw.pop("steps", None)
         if raw.get("add_stats"):
@@ -2545,18 +2582,21 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     if free is not None:
         if not isinstance(free, list) or not free or not all(isinstance(h, dict) for h in free):
             raise ContentError(f"hero {hid}: frame.hooks is a list of "
-                               "{ when = <state>, steps = [...] } or "
-                               "{ event = <named event>, steps = [...] }")
+                               "{ when = <state>, steps = [...] }, "
+                               "{ event = <named event>, steps = [...] } or "
+                               "{ on = \"hit\" | \"kill\", by = <button>, steps = [...] }")
         for n, h in enumerate(free):
-            name = h.get("event") if "event" in h else h.get("when")
-            if (not isinstance(name, str) or not name.strip()
-                    or not isinstance(h.get("steps"), list) or not h["steps"]
-                    or set(h) - {("event" if "event" in h else "when"), "steps"}):
-                raise ContentError(f"hero {hid}: frame.hooks[{n}] is {{ when = <state>, "
-                                   "steps = [...] }} or { event = <named event>, "
-                                   "steps = [...] } (one name and a non-empty list)")
-            _refuse_anim(hid, f"frame.hooks[{n}].steps", h["steps"])
-            if "event" in h:
+            name = _hook_name(hid, n, h)
+            _check_frame_steps(hid, f"frame.hooks[{n}].steps", h["steps"], hold=None)
+            if "on" in h:
+                # A hit or a kill of the named buttons, heard as a proc's is.
+                # Its steps count as no button's, so they can't set it off.
+                from ...engine import talent_quest as TQ
+                on, by = TQ.parse_source(h, f"frame.hooks[{n}]")
+                event_steps.append({"event": name})
+                sources.append((f"Hook {n + 1}", on, by, name))
+                hooks.append({"when": name, "steps": h["steps"]})
+            elif "event" in h:
                 # The hero hears the named event through a listener of its own
                 # that switches a new state of its own on; the steps hang on it.
                 # Hooks on the same event share one state and one listener.
@@ -2593,12 +2633,22 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     # hero builder's kit, given donors of its own, run on its own states.
     kit_copies: list = []
     kit_resources: set[str] = set()
+    # The buttons whose spawned hits a quest, a proc or a hook hears, and the
+    # named event each tells the hero by (engine/hit_report.py).
+    from ...engine import hit_report as HI
+    reports: dict[str, dict[str, str]] = {}
+    for _label, heard, by, _fires in sources:
+        for b in by:
+            if b != "bleed":
+                reports.setdefault(b, {})[heard] = HI.event_name(hid, b, heard)
+    reporting: set[str] = set()
     # A lent button's spawned entity that reads its donor's own parts fires
     # as a copy of the hero's own (hero_kit.lent_reads).
     from ...engine import hero_kit as HK
     try:
         main = HK.lent_reads(main, scope, hid=hid, folder=_SCRATCH_FOLDER,
-                              copies=kit_copies, read=read, seed=f"{mod_id}:{hid}")
+                              copies=kit_copies, read=read, seed=f"{mod_id}:{hid}",
+                              reports=reports, reporting=reporting)
     except HK.KitError as e:
         raise ContentError(f"hero {hid}: {e}") from e
     if hooks or pets is not None or event_steps:
@@ -2632,7 +2682,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             res = None
             if hooks or pets is not None:
                 steps = HK.expand(kit, main, scope, hid=hid, copies=kit_copies,
-                                  own=own_projectiles, folder=_SCRATCH_FOLDER)
+                                  own=own_projectiles, folder=_SCRATCH_FOLDER,
+                                  reports=reports, reporting=reporting)
                 res = AE.apply({scope: main}, steps, main=scope, seed=f"{mod_id}:{hid}:kit",
                                read=shipped, aliases=kit_aliases)
                 # the kit's own spawners too (a `hit` step's Kintaro AOE)
@@ -2663,9 +2714,10 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         # Bleed's is an override of Character_Common's: edit steps, run first.
         from ...engine import talent_quest as TQ
         try:
-            edits = TQ.source_steps(main, scope, sources) + list(edits or [])
+            edits = TQ.source_steps(main, scope, sources,
+                                    {b: reports[b] for b in reporting}) + list(edits or [])
         except TQ.QuestError as e:
-            raise ContentError(f"hero {hid}: talents: {e}") from e
+            raise ContentError(f"hero {hid}: {e}") from e
     if edits is not None:
         from ...engine import ability_edit as AE
         from ...engine import hero_kit as HK

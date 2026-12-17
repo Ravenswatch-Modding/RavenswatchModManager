@@ -1087,7 +1087,7 @@ int lua_agent_put(lua_State* L) {
 }
 
 // -- Observer log (R.observe, `rsmm observe`) --------------------------------
-// rsmm._internal.observe_append(name, { line, ... }) -> bool
+// SDK only: observe_append(name, { line, ... }) -> bool
 //   Appends each table as one JSON line to <game>/rsmm/observe/<name>.jsonl
 //   and flushes, so a session survives a crash of the game up to its last
 //   batch. `name` is limited to [A-Za-z0-9._-] so it cannot leave the folder.
@@ -1125,9 +1125,8 @@ int lua_observe_append(lua_State* L) {
     return 1;
 }
 
-// rsmm._internal.flag(name) -> bool   whether a loader flag is on (read-only)
-int lua_flag(lua_State* L) {
-    lua_pushboolean(L, flag_enabled(luaL_checkstring(L, 1)) ? 1 : 0);
+int lua_observe_enabled(lua_State* L) {
+    lua_pushboolean(L, flag_enabled("RSMM_OBSERVE"));
     return 1;
 }
 
@@ -2193,12 +2192,26 @@ int lua_ui_state_arm(lua_State* L) {
     return 2;
 }
 
+// Coroutines share their mod's watches and queue.
+lua_State* trace_owner(lua_State* L) {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
+    auto* owner = lua_tothread(L, -1);
+    lua_pop(L, 1);
+    return owner;
+}
+
+void close_state(lua_State* L) {
+    // Finalizers can still watch parts during lua_close. Only the key is used.
+    lua_close(L);
+    ui_trace_clear(L);
+}
+
 // rsmm._internal.trace_watch(ptr) -> true, or false + why
 //   Report when component `ptr` switches on or off (R.trace). Arms the runners.
 int lua_trace_watch(lua_State* L) {
     std::string why;
     const auto ptr = static_cast<std::uintptr_t>(luaL_checkinteger(L, 1));
-    const bool ok = ui_trace_watch(ptr, &why);
+    const bool ok = ui_trace_watch(trace_owner(L), ptr, &why);
     lua_pushboolean(L, ok);
     if (ok) lua_pushnil(L); else lua_pushstring(L, why.c_str());
     return 2;
@@ -2216,20 +2229,20 @@ int lua_trace_pulses(lua_State* L) {
 // rsmm._internal.trace_unwatch(ptr)  stop watching one part: its entity died,
 //   and a part allocated at the same address must not report under its name
 int lua_trace_unwatch(lua_State* L) {
-    ui_trace_unwatch(static_cast<std::uintptr_t>(luaL_checkinteger(L, 1)));
+    ui_trace_unwatch(trace_owner(L), static_cast<std::uintptr_t>(luaL_checkinteger(L, 1)));
     return 0;
 }
 
 // rsmm._internal.trace_clear()  stop tracing; forget watches and queued changes
-int lua_trace_clear(lua_State*) {
-    ui_trace_clear();
+int lua_trace_clear(lua_State* L) {
+    ui_trace_clear(trace_owner(L));
     return 0;
 }
 
 // rsmm._internal.trace_take() -> { {ptr, on, ms}, ... } oldest first, dropped
 int lua_trace_take(lua_State* L) {
     std::size_t dropped = 0;
-    const auto evs = ui_trace_take(&dropped);
+    const auto evs = ui_trace_take(trace_owner(L), &dropped);
     lua_createtable(L, static_cast<int>(evs.size()), 0);
     for (std::size_t i = 0; i < evs.size(); ++i) {
         lua_createtable(L, 0, 3);
@@ -2891,6 +2904,8 @@ const luaL_Reg kRawPublicLib[] = {
 };
 
 const luaL_Reg kRawInternalLib[] = {
+    { "observe_append",          lua_observe_append },
+    { "observe_enabled",         lua_observe_enabled },
     { "resolve",                 lua_resolve },
     { "call",                    lua_call_native },
     { "module_base",             lua_module_base },
@@ -2994,8 +3009,6 @@ void register_api(lua_State* L, bool raw_allowed) {
         { "trace_take",              lua_trace_take },
         { "agent_take",              lua_agent_take },
         { "agent_put",               lua_agent_put },
-        { "observe_append",          lua_observe_append },
-        { "flag",                    lua_flag },
         { "ui_state_count",          lua_ui_state_count },
         { "ui_state_open",           lua_ui_state_open },
         { "ui_state_book",           lua_ui_state_book },
@@ -3219,7 +3232,7 @@ bool script_run_mod_init(const std::string& mod_id,
                                       std::memory_order_relaxed);
         }
         clear_mod_handler_errors(mod_id);
-        lua_close(L);
+        close_state(L);
         g_scripts.erase(mod_id);
         // Persist WHY it failed. Only the boot canary used to write here, so a
         // mod that failed cleanly (rather than taking the game down) left no
@@ -3274,7 +3287,7 @@ bool script_run_builtin_init() {
             g_handler_count.fetch_sub(it->second.handlers, std::memory_order_relaxed);
         }
         clear_mod_handler_errors(id);
-        lua_close(L);
+        close_state(L);
         g_scripts.erase(id);
         return false;
     }
@@ -3441,7 +3454,7 @@ void script_reload_changed() {
                 g_handler_count.fetch_sub(it->second.handlers,
                                           std::memory_order_relaxed);
                 clear_mod_handler_errors(id);
-                lua_close(it->second.L);
+                close_state(it->second.L);
                 g_scripts.erase(it);
             }
         }
@@ -3639,7 +3652,7 @@ void script_shutdown_all() {
     std::lock_guard<std::recursive_mutex> g(g_mu);
     hook_lua_shutdown();
     for (auto& [_, s] : g_scripts) {
-        if (s.L) lua_close(s.L);
+        if (s.L) close_state(s.L);
     }
     g_handler_count.store(0, std::memory_order_relaxed);
     g_event_err_streak.clear();   // keyed by mod id; every state is gone

@@ -271,7 +271,7 @@ _NO_DAMAGE = (("value_2", 0.0), ("value_4", 0.0), ("value_26", False), ("value_2
               ("value_39", False), ("value_40", False))
 
 
-def _expand(step: dict, n: int) -> list[dict]:
+def _expand(step: dict, n: int, member) -> list[dict]:
     """A building-block step as the plain steps it stands for (any other step
     as itself). ``entity`` carries over to every step it expands into."""
     if not isinstance(step, dict):
@@ -314,10 +314,16 @@ def _expand(step: dict, n: int) -> list[dict]:
             raise AbilityEditError(f"ability step {n}: {key} = '<EVENT>', "
                                    "to = <state that sends it>")
         part = label.format(event)
-        return [{**on, **s} for s in (
-            {"clone": [donor], "from": frm, "rename": {donor: part}},
-            {"set": f"{part}.event", "value": event},
-            {"add_link": f"{step['to']}.activates", "to": part})]
+        link = {**on, "add_link": f"{step['to']}.activates", "to": part}
+        # A previous apply may already have written this sender.
+        hits = [c for c in member(step).graph().components if c.name == part]
+        if len(hits) == 1 and hits[0].cls == "oCEntityCpntNamedEventSenderSettings":
+            from . import entity_fields as EF
+            fields = {f.name: f.text for f in EF.fields(hits[0])}
+            if fields.get("event") == event and fields.get("broadcast") == str(key == "notify"):
+                return [link]
+        return [{**on, "clone": [donor], "from": frm, "rename": {donor: part}},
+                {**on, "set": f"{part}.event", "value": event}, link]
     if "no_damage" in step:
         if set(step) - {"no_damage", "entity"} or not isinstance(step["no_damage"], str):
             raise AbilityEditError(f"ability step {n}: no_damage = '<damage part>'")
@@ -716,8 +722,9 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
 
     # A building block keeps its own step number (its errors and its one
     # clone's seed), so the steps after it number as they did before.
-    flat = [(n, s) for n, st in enumerate(expand_numbered_steps(steps), 1)
-            for s in _expand(st, n)]
+    # Expand each block after earlier steps have written their senders.
+    flat = ((n, s) for n, st in enumerate(expand_numbered_steps(steps), 1)
+            for s in _expand(st, n, member))
     for n, step in flat:
         if not isinstance(step, dict):
             raise AbilityEditError(f"ability step {n} is not a table")
