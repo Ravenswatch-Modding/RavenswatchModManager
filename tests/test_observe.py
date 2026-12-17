@@ -4,6 +4,8 @@ from __future__ import annotations
 import dataclasses
 import json
 
+import pytest
+
 from rsmm.cli import cmd_observe as CO
 from rsmm.cli import observe_report as OR
 
@@ -145,6 +147,19 @@ def test_on_sets_hero_capture_too_and_off_leaves_it(tmp_path):
         "RSMM_ENABLE_HERO_CAPTURE", "RSMM_ENABLE_UI_HOOK"]
 
 
+def test_the_switch_keeps_flags_this_cli_does_not_know(tmp_path):
+    """The loader takes any name in the file, so `on` and `off` must not drop
+    the ones missing from the CLI's own table."""
+    flags = tmp_path / "rsmm_loader_flags.json"
+    flags.write_text('["RSMM_CUSTOM_DEBUG", "RSMM_DISABLE_UI_HUD"]', encoding="utf-8")
+    CO.set_flag(tmp_path, True)
+    assert json.loads(flags.read_text(encoding="utf-8")) == [
+        "RSMM_CUSTOM_DEBUG", "RSMM_DISABLE_UI_HUD", "RSMM_ENABLE_HERO_CAPTURE", "RSMM_OBSERVE"]
+    CO.set_flag(tmp_path, False)
+    assert json.loads(flags.read_text(encoding="utf-8")) == [
+        "RSMM_CUSTOM_DEBUG", "RSMM_DISABLE_UI_HUD", "RSMM_ENABLE_HERO_CAPTURE"]
+
+
 def test_trace_times_are_moved_onto_the_recorder_clock(tmp_path):
     """Part changes carry uptime stamps; they land on the recorder's clock,
     within the gap to the next record written."""
@@ -254,7 +269,8 @@ def test_the_report_picks_the_mod_whose_hero_was_played(tmp_path, monkeypatch):
     for mod, parts in (("stale", "Old Part"), ("played", "Kit Hit|Fury Current")):
         d = tmp_path / mod / "assets" / "EntitySettings" / "Heroes" / mod
         d.mkdir(parents=True)
-        (d / f"Hero_{mod}.entity.ot.EntitySettingsResource.gen").write_text(parts)
+        (d / f"Hero_{mod}.entity.ot.EntitySettingsResource.gen").write_text(
+            f"{parts}|{OR._CONTROLLER}")
     monkeypatch.setenv("RSMM_MODS_DIR", str(tmp_path))
     monkeypatch.setattr(EG, "parse", lambda raw, *a: SimpleNamespace(components=[
         SimpleNamespace(name=n) for n in raw.decode().split("|")]))
@@ -270,7 +286,8 @@ def _hero_mods(tmp_path, monkeypatch, mods):
     for mod, hero, parts in mods:
         d = tmp_path / mod / "assets" / "EntitySettings" / "Heroes" / hero
         d.mkdir(parents=True)
-        (d / f"{hero}.entity.ot.EntitySettingsResource.gen").write_text(parts)
+        (d / f"{hero}.entity.ot.EntitySettingsResource.gen").write_text(
+            f"{parts}|{OR._CONTROLLER}")
     monkeypatch.setenv("RSMM_MODS_DIR", str(tmp_path))
     monkeypatch.setattr(EG, "parse", lambda raw, *a: SimpleNamespace(components=[
         SimpleNamespace(name=n) for n in raw.decode().split("|")]))
@@ -373,3 +390,134 @@ def test_health_moving_while_held_does_not_prove_a_buff():
     v = _verdicts(OR.report([b], r))
     assert v[("D", "stats while held")] is False
     assert v[("D", "Attack power modifier reached the hero")] is False
+
+
+def test_a_piercing_shot_can_hit_before_it_ends():
+    fire = OR.Button("F", "Fire", looks=[OR.Look("Shot", "spawn")])
+    power = OR.Button("P", "Power", hits=[OR.Hit("Swing", None, kind="power")])
+    rec = [_part(1.0, "Fire", True), _part(1.1, "Fire", False),
+           {"type": "event", "t": 2.0, "name": "PROJECTILE_DESTROYED"}]
+    check = ("F", "its projectiles hit")
+    hit = {"type": "hit", "t": 1.2, "kind": "dealt", "damage": "power", "local_hero": True}
+    rows = OR.report([fire, power], [*rec, hit])
+    assert _verdicts(rows)[check] is None
+    assert "cannot be tied to the shot" in OR.render(rows)
+    swing = [*rec, hit, _part(1.1, "Power", True)]
+    assert _verdicts(OR.report([fire, power], swing))[check] is False
+    for irrelevant in (dict(hit, local_hero=False), dict(hit, t=0.9), dict(hit, t=2.3)):
+        assert _verdicts(OR.report([fire], [*rec, irrelevant]))[check] is False
+    assert _verdicts(OR.report([fire], rec))[check] is False
+
+
+def test_a_channel_tracks_the_held_state_and_follows_the_shoot_event(tmp_path):
+    from rsmm.sdk.content import ContentDef
+    from rsmm.sdk.kinds import heros
+
+    if not heros.shipped_heroes():
+        pytest.skip("no hero corpus")
+    frame = {"rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+             "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+             "abilities": {"power": {
+                 "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+                 "channel": 0.3, "hits": [{"at": 0.0, "radius": 3.5, "damage": 40}],
+                 "steps": [{"beam": {"damage": 35}}]}}}
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": frame}), tmp_path)
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    buttons = OR.expectations(main.read_bytes())
+    b = next(b for b in buttons if b.controller == "Primary Ability Controller")
+    assert b.state == "State Power Ability"
+    assert any(x.part == "Kit Talent 1 Beam 1 Fx" for x in b.looks)
+    assert any(h.damage == "Kit Talent 1 Beam 1 Damage" for h in b.hits)
+
+
+def test_pipers_basic_attack_follows_the_continuous_attack():
+    from rsmm.engine import enemy_pools as EP
+    from rsmm.sdk.kinds import heros
+
+    if not heros.shipped_heroes():
+        pytest.skip("no hero corpus")
+    rel = "EntitySettings/Heroes/Hero_Piper/Hero_Piper.entity.ot.EntitySettingsResource.gen"
+    raw = EP.corpus_read(rel)
+    b = next(b for b in OR.expectations(raw) if b.controller == "Basic Attack Controller")
+    assert b.state == "State Basic Attack"
+    assert any(x.kind == "spawn" and "Shoot Projectile" in x.part for x in b.looks)
+
+
+def test_the_template_picks_one_hero_in_a_mod_even_with_mod_given(tmp_path, monkeypatch):
+    _hero_mods(tmp_path, monkeypatch, [("short", "Hero_Second", "X"),
+                                       ("pair", "Hero_One", "Y"),
+                                       ("pair", "Hero_Second_Long", "Z")])
+    pair = tmp_path / "pair"
+    played = "Heroes\\Hero_Second_Long\\Hero_Second_Long_Default.entity.ot"
+    head = {"type": "header", "hero_template": played, "mods": [{"id": "short"}, {"id": "pair"}]}
+    path = tmp_path / "s.jsonl"
+    path.write_text(json.dumps(head), encoding="utf-8")
+    monkeypatch.setattr(OR, "expectations", lambda raw: [])
+    for mod in (None, "pair"):
+        rep = CO.build_report(tmp_path, path, mod)
+        assert rep["mod"] == "pair"
+        assert rep["hero_file"].endswith("Hero_Second_Long.entity.ot.EntitySettingsResource.gen")
+    assert OR.hero_file(pair, "Hero_One.entity.ot").name.startswith("Hero_One.")
+    for template in (None, "Hero_Ones_Default.entity.ot"):
+        with pytest.raises(FileNotFoundError, match="Hero_One.*Hero_Second_Long"):
+            OR.hero_file(pair, template)
+
+
+def test_a_heros_own_entities_are_not_heroes(tmp_path, monkeypatch):
+    """A session that names no template still finds a mod's one hero beside the
+    shots, summons and named entities built for it."""
+    _hero_mods(tmp_path, monkeypatch, [("solo", "Hero_Solo", "X")])
+    main = OR.hero_file(tmp_path / "solo")
+    for child in ("Kit1", "Lent1", "Summon1", "Bolt", "Default", "FX"):
+        (main.parent / f"Hero_Solo_{child}.entity.ot.EntitySettingsResource.gen").write_text("X")
+    assert OR.hero_files(tmp_path / "solo") == [main]
+    path = tmp_path / "s.jsonl"
+    path.write_text(json.dumps({"type": "header", "mods": [{"id": "solo"}]}), encoding="utf-8")
+    monkeypatch.setattr(OR, "expectations", lambda raw: [])
+    for mod in (None, "solo"):
+        assert CO.build_report(tmp_path, path, mod)["hero_file"].endswith(main.name)
+
+
+def test_only_confirmed_damage_over_time_needs_a_tick():
+    special = _buttons()[1]
+    check = (special.controller, "damage over time after it")
+    for key in (384688232, 440415869, 384688224, 384688226):  # Weak, Marked, Rooted, Vulnerable
+        special.hits[0].statuses = [OR.Status("Mod", key, 5.0)]
+        assert check not in _verdicts(OR.report([special], _session(False)))
+    special.hits[0].statuses = [OR.Status("Custom", 0x12345678, 5.0)]
+    rows = OR.report([special], _session(True))
+    assert _verdicts(rows)[check] is None
+    assert "cannot confirm damage over time for 0x12345678" in OR.render(rows)
+
+
+@pytest.mark.parametrize("key", [BLEED, 390057386, 384688228])  # Poison, Ignite
+def test_ticks_must_come_from_the_local_hero_on_the_affected_enemy(key):
+    special = _buttons()[1]
+    special.hits[0].statuses = [OR.Status("Mod", key, 5.0)]
+    check = (special.controller, "damage over time after it")
+    rec = _session(False)
+    rec.append({"type": "event", "t": 3.31, "name": "ADD_MODIFIER", "entity": "enemy 1",
+                "key": f"0x{key:08x}"})
+    tick = {"type": "hit", "t": 4.3, "kind": "dealt", "damage": "other", "amount": 30,
+            "target": "enemy 1", "local_hero": True}
+    rec += [dict(tick, local_hero=False), dict(tick, target="enemy 2")]
+    assert _verdicts(OR.report([special], rec))[check] is False
+    rows = OR.report([special], [*rec, tick])
+    assert _verdicts(rows)[check] is True
+    assert "1 tick(s), 30 total" in OR.render(rows)
+
+
+def test_ticks_count_while_a_channel_is_still_held():
+    """A 5 s channel applies Bleed as it starts, and its last tick lands at 3 s."""
+    channel = OR.Button("C", "Channel", hits=[
+        OR.Hit("Pulse", None, kind="special", statuses=[OR.Status("Mod", BLEED, 2.5)])])
+    check = ("C", "damage over time after it")
+    tick = {"type": "hit", "t": 4.0, "kind": "dealt", "damage": "other", "amount": 30,
+            "target": "enemy 1", "local_hero": True}
+    rec = [_part(1.0, "Channel", True),
+           {"type": "event", "t": 1.2, "name": "ADD_MODIFIER", "entity": "enemy 1",
+            "key": f"0x{BLEED:08x}"}]
+    let_go = _part(6.0, "Channel", False)
+    assert _verdicts(OR.report([channel], [*rec, tick, let_go]))[check] is True
+    for other in (dict(tick, t=1.1), dict(tick, local_hero=False), dict(tick, target="enemy 2")):
+        assert _verdicts(OR.report([channel], [*rec, other, let_go]))[check] is False

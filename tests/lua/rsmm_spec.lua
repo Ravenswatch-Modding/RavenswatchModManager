@@ -9784,10 +9784,17 @@ do
     deal(7.0, true, false)
     check(last and last.killed == false, "and any other hit as not killed")
     local dealt = Rq.damage.board()[1].dealt
+    local asked
+    Rq.damage.on(function(h) asked = h end, { discarded = true })
+    last = nil
     deal(9.0, false, false)
-    check(last and last.kind == "discarded" and last.amount == 9.0
+    check(last == nil, "an ordinary subscriber never sees a discarded hit")
+    check(asked and asked.kind == "discarded" and asked.amount == 9.0
           and Rq.damage.board()[1].dealt == dealt,
-          "a subscriber sees a discarded hit as kind 'discarded'; the board does not count it")
+          "one that asked sees it as kind 'discarded'; the board does not count it")
+    deal(7.0, true, false)
+    check(last and last.kind == "dealt" and asked.kind == "dealt",
+          "and both see the next hit that counts")
 
     Rq.damage.disable(); Rq.damage.reset()
     rsmm.log = saved_log
@@ -12613,6 +12620,65 @@ do
     check(R.observe.stop() == "spec_session" and R.observe.status() == nil, "stop ends the session")
     check(written[1].type == "header" and written[#written].text == "session ended", "everything reached the file, in order")
     check(#R.observe.take() == 0, "nothing is kept after stop")
+
+    -- Who is watched. Every entity at 0x100000 and up is a target; the ones at
+    -- 0x900000 and up are scenery with no hit-reaction parts.
+    local names, after, saved_after = {}, {}, R.schedule.after
+    R.schedule.after = function(_, fn) after[#after + 1] = fn end
+    R.rtti.name = function(p) return (p == HERO_E or p >= 0x100000) and "oCEntity" or "other" end
+    R.interact.name = function(e) return names[e] or "Enemies\\Wolf.entity.ot" end
+    R.entity._parts = function(ent)
+        if ent >= 0x900000 then return { { ptr = ent + 1, name = "Mesh" } } end
+        return { { ptr = ent + 1, name = "Stun State" } }
+    end
+    local function foe(n) return 0x100000 + n * 0x10000 end
+    local function strike(ent, killed)
+        hit_cb({ kind = "dealt", amount = 1, target = ent, is_local = true, killed = killed })
+        local all = R.observe.take()
+        for i = #all, 1, -1 do if all[i].type == "hit" then return all[i].target end end
+    end
+    R.observe.start({ name = "spec_enemies" })
+    for n = 1, 16 do strike(foe(n)) end
+    check(watched[foe(1) + 1] and watched[foe(16) + 1], "16 enemies are watched at once")
+    check(strike(foe(17)) == "enemy 17" and not watched[foe(1) + 1] and watched[foe(17) + 1],
+          "the 17th takes the oldest one's place")
+    check(strike(foe(1)) == "enemy 1" and watched[foe(1) + 1],
+          "an evicted enemy that returns keeps its label and is watched again")
+    for n = 1, 20 do strike(0x900000 + n * 0x10000) end
+    local kept = 0
+    for n = 1, 17 do if watched[foe(n) + 1] then kept = kept + 1 end end
+    check(kept == 15, "scenery takes one place at most, not the watched enemies'")
+
+    check(strike(foe(17), true) == "enemy 17" and watched[foe(17) + 1], "a killed enemy is watched a moment longer")
+    after[1]()
+    check(not watched[foe(17) + 1], "then it is forgotten")
+    local reborn = strike(foe(17))
+    check(reborn ~= "enemy 17" and watched[foe(17) + 1], "an entity at its address later is a new enemy")
+    after[1]()
+    check(watched[foe(17) + 1], "a late cleanup leaves the new one alone")
+    names[foe(2)] = "Enemies\\Ogre.entity.ot"
+    check(strike(foe(2)) ~= "enemy 2", "another kind of enemy at an evicted one's address gets its own label")
+
+    strike(foe(17), true)
+    R.observe.stop()
+    R.observe.start({ name = "spec_next" })
+    check(strike(foe(17)) == "enemy 1", "labels start over in a new session")
+    after[#after]()
+    check(watched[foe(17) + 1], "a cleanup from the last session leaves this one alone")
+    R.observe.stop()
+    R.schedule.after = saved_after
+
+    -- The recorder starts itself only when RSMM_OBSERVE is on.
+    local saved_on, saved_en, saved_owner, hooked = R.on, I.observe_enabled, I.mods_menu_owner, 0
+    R.on = function() hooked = hooked + 1 end
+    I.mods_menu_owner = function() return true end
+    I.observe_enabled = function() return false end
+    R.observe._auto()
+    check(hooked == 0, "the recorder stays off without its flag")
+    I.observe_enabled = function() return true end
+    R.observe._auto()
+    check(hooked > 0, "and waits for a hero with it")
+    R.on, I.observe_enabled, I.mods_menu_owner = saved_on, saved_en, saved_owner
     I.trace_watch, I.trace_take, I.trace_clear, I.trace_unwatch, I.observe_append = saved[1], saved[2], saved[3], saved[4], saved[5]
     R.entity._hero_entity, R.entity._parts, R.rtti.name, R.damage = saved[6], saved[7], saved[8], saved[9]
     R.interact.name = saved[10]

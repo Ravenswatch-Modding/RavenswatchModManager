@@ -254,10 +254,8 @@ thread_local int t_depth = 0;     // runner nesting on this thread
 
 // ---- part trace --------------------------------------------------------------
 std::atomic<bool> g_trace_on{false};
-std::mutex g_trace_mu;                                     // guards the three below
-std::unordered_map<std::uintptr_t, bool> g_trace_watch;    // ptr -> active when last seen
-std::vector<UiTraceEvent> g_trace_buf;
-std::size_t g_trace_dropped = 0;
+std::mutex g_trace_mu;
+UiTraces g_traces;
 constexpr std::size_t kTraceCap = 8192;   // ~7 minutes of a busy kit at 20 Hz drains
 
 // After a runner returns: queue a watched component's change of active bit.
@@ -270,21 +268,7 @@ inline void trace_after(void* cpnt, bool activated) {
     if (!cpnt || !g_trace_on.load(std::memory_order_acquire)) return;
     const auto ptr = reinterpret_cast<std::uintptr_t>(cpnt);
     std::lock_guard<std::mutex> lk(g_trace_mu);
-    const auto it = g_trace_watch.find(ptr);
-    if (it == g_trace_watch.end()) return;
-    std::uint8_t flags = 0;
-    const bool active = mem_load(ptr + kFlagsOff, &flags) && (flags & kActiveBit) != 0;
-    const auto now = static_cast<std::uint64_t>(GetTickCount64());
-    if (active == it->second) {
-        if (!activated || active) return;
-        if (g_trace_buf.size() + 2 > kTraceCap) { g_trace_dropped += 2; return; }
-        g_trace_buf.push_back({ptr, true, now});
-        g_trace_buf.push_back({ptr, false, now});
-        return;
-    }
-    it->second = active;
-    if (g_trace_buf.size() >= kTraceCap) { ++g_trace_dropped; return; }
-    g_trace_buf.push_back({ptr, active, now});
+    g_traces.after(ptr, activated);
 }
 // Which flow is activating on this thread: "talent", "chest" or null.
 thread_local const char* t_flow = nullptr;
@@ -650,37 +634,83 @@ bool ui_kind_from_name(const char* name, UiKind* out) {
 
 bool ui_state_armed() { return g_armed.load(std::memory_order_acquire); }
 
-bool ui_trace_watch(std::uintptr_t ptr, std::string* why) {
+void UiTraces::watch(lua_State* owner, std::uintptr_t ptr, bool active) {
+    traces[owner].watch[ptr] = active;
+}
+
+void UiTraces::unwatch(lua_State* owner, std::uintptr_t ptr) {
+    auto it = traces.find(owner);
+    if (it != traces.end()) it->second.watch.erase(ptr);
+}
+
+bool UiTraces::watching() const {
+    for (const auto& entry : traces) if (!entry.second.watch.empty()) return true;
+    return false;
+}
+
+void UiTraces::after(std::uintptr_t ptr, bool activated) {
+    bool sampled = false, active = false;
+    std::uint64_t now = 0;
+    for (auto& [owner, trace] : traces) {
+        const auto it = trace.watch.find(ptr);
+        if (it == trace.watch.end()) continue;
+        // Read once so every watcher sees the same change and timestamp.
+        if (!sampled) {
+            std::uint8_t flags = 0;
+            active = mem_load(ptr + kFlagsOff, &flags) && (flags & kActiveBit) != 0;
+            now = GetTickCount64();
+            sampled = true;
+        }
+        if (active == it->second) {
+            if (!activated || active) continue;
+            if (trace.buf.size() + 2 > kTraceCap) { trace.dropped += 2; continue; }
+            trace.buf.push_back({ptr, true, now});
+            trace.buf.push_back({ptr, false, now});
+            continue;
+        }
+        it->second = active;
+        if (trace.buf.size() >= kTraceCap) { ++trace.dropped; continue; }
+        trace.buf.push_back({ptr, active, now});
+    }
+}
+
+std::vector<UiTraceEvent> UiTraces::take(lua_State* owner, std::size_t* dropped) {
+    std::vector<UiTraceEvent> out;
+    auto it = traces.find(owner);
+    if (dropped) *dropped = it == traces.end() ? 0 : it->second.dropped;
+    if (it != traces.end()) {
+        out.swap(it->second.buf);
+        it->second.dropped = 0;
+    }
+    return out;
+}
+
+bool ui_trace_watch(lua_State* owner, std::uintptr_t ptr, std::string* why) {
     if (!ptr) { if (why) *why = "null component"; return false; }
     if (!ui_state_arm(why)) return false;
     std::uint8_t flags = 0;
     if (!mem_load(ptr + kFlagsOff, &flags)) { if (why) *why = "component not readable"; return false; }
     std::lock_guard<std::mutex> lk(g_trace_mu);
-    g_trace_watch[ptr] = (flags & kActiveBit) != 0;
+    g_traces.watch(owner, ptr, (flags & kActiveBit) != 0);
     g_trace_on.store(true, std::memory_order_release);
     return true;
 }
 
-void ui_trace_unwatch(std::uintptr_t ptr) {
+void ui_trace_unwatch(lua_State* owner, std::uintptr_t ptr) {
     std::lock_guard<std::mutex> lk(g_trace_mu);
-    g_trace_watch.erase(ptr);
+    g_traces.unwatch(owner, ptr);
+    g_trace_on.store(g_traces.watching(), std::memory_order_release);
 }
 
-void ui_trace_clear() {
+void ui_trace_clear(lua_State* owner) {
     std::lock_guard<std::mutex> lk(g_trace_mu);
-    g_trace_on.store(false, std::memory_order_release);
-    g_trace_watch.clear();
-    g_trace_buf.clear();
-    g_trace_dropped = 0;
+    g_traces.clear(owner);
+    g_trace_on.store(g_traces.watching(), std::memory_order_release);
 }
 
-std::vector<UiTraceEvent> ui_trace_take(std::size_t* dropped) {
-    std::vector<UiTraceEvent> out;
+std::vector<UiTraceEvent> ui_trace_take(lua_State* owner, std::size_t* dropped) {
     std::lock_guard<std::mutex> lk(g_trace_mu);
-    out.swap(g_trace_buf);
-    if (dropped) *dropped = g_trace_dropped;
-    g_trace_dropped = 0;
-    return out;
+    return g_traces.take(owner, dropped);
 }
 
 bool ui_state_arm(std::string* why) {
