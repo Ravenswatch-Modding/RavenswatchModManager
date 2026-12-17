@@ -42,7 +42,7 @@ TALENT_KEYS = ("name", "title", "description", "icon", "starter", "show_counter"
                "add_stats", "actions", "quest", "proc")
 ULTIMATE_KEYS = ("title", "description", "icon", "add_stats", "actions")
 #: A talent bonus (hero_frame.talent_effects -> talent_add_stat.add_stat).
-ADD_STAT_KEYS = ("stat", "values", "percent", "during", "after", "on", "seconds",
+ADD_STAT_KEYS = ("stat", "values", "percent", "when", "during", "after", "on", "seconds",
                  "cooldown", "next")
 ACTION_KEYS = ("on", "hits", "steps")
 ANIMATION_KEYS = ("source", "clip", "template", "strict")
@@ -618,6 +618,7 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
                 check_steps(st.get("steps"), f"{where}[{n}].steps")
 
     def check_stats(stats, where: str) -> None:
+        from rsmm.engine import condition
         if stats is None:
             return
         if not isinstance(stats, list):
@@ -629,6 +630,11 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
                 continue
             if extra := sorted(set(e) - set(ADD_STAT_KEYS)):
                 say(f"{where}[{n}]: no {', '.join(extra)}")
+            if "when" in e:
+                try:
+                    condition.parse(e["when"])
+                except condition.ConditionError as err:
+                    say(f"{where}[{n}]: {err}")
             if not _stat_ok(e["stat"]):
                 say(f"{where}[{n}]: no stat {e['stat']!r}")
             vals = e.get("values")

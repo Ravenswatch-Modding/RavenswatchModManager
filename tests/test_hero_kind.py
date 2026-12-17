@@ -1528,6 +1528,32 @@ def test_a_scratch_heros_ui_art_is_its_own(tmp_path):
 
 @needs_corpus
 @needs_install
+@pytest.mark.parametrize("frame", [True, False], ids=["frame", "clone"])
+def test_hero_talents_pass_when_to_add_stat(tmp_path, frame):
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import talent_add_stat as TA
+
+    stat = {"stat": "Crit chance basic", "values": 0.1, "when": {"during": "POWER"}}
+    if frame:
+        fields = {"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "abilities": {"power": {
+                "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+                "duration": 0.9, "hits": [{"at": 0.3}]}},
+            "talents": [{"name": "Power Edge", "description": "• +{0}", "add_stats": [stat]}]}}
+    else:
+        fields = {"base": "Kintaro", "talents": {"Passive Move Speed": {"add_stats": [stat]}}}
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields=fields), tmp_path / "assets")
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    graph = EG.parse(main.read_bytes(), "Hero_Solo")
+    selector = next(c for c in graph.components
+                    if c.name.endswith(" During POWER Condition Selector"))
+    assert selector.refs[0].guid == TA.ability_state(graph, "POWER").guid
+
+
+@needs_corpus
+@needs_install
 def test_a_scratch_heros_talents_take_effects(tmp_path):
     """A from-scratch talent takes a rarity stat (card {0}) and an action
     (area hits each time its event fires while owned)."""
