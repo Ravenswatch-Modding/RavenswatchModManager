@@ -1439,18 +1439,39 @@ def _descends(skel, i: int, ancestor: int) -> bool:
     return False
 
 
-def _refuse_anim(hid: str, where: str, steps) -> None:
+def _check_frame_steps(hid: str, where: str, steps, *, hold: bool | None = False) -> None:
     """A kit `anim` step swaps a clone's slot clip. A hero written from scratch
     sets its button's clip with `clip`, so an `anim` step would be dropped."""
     from ...engine import hero_kit as HK
     try:
-        has_anim = any("anim" in b for _t, b in HK.timeline(steps))
+        plan = HK.timeline(steps)
     except HK.KitError as e:
         raise ContentError(f"hero {hid}: {where}: {e}") from e
-    if has_anim:
+    if any("anim" in b for _t, b in plan):
         raise ContentError(f"hero {hid}: {where}: an `anim` step does nothing on a hero "
                            "written from scratch; set the button's animation with "
                            "frame.abilities.<slot>.clip (or clip = \"anim:<name>\")")
+    # A free hook can name any state, so we don't know its button.
+    if hold is not None:
+        ranged = sum("min_distance" in b.get("lob", {}) for _, b in plan)
+        if ranged and not hold:
+            raise ContentError(f"hero {hid}: {where}: a ranged lob needs hold = true "
+                               "or a fixed distance")
+        if ranged > 1:
+            raise ContentError(f"hero {hid}: {where}: only one ranged lob per button, "
+                               "since all would fire on release")
+
+
+def _hook_name(hid: str, n: int, h: dict) -> str:
+    key = "event" if "event" in h else "when"
+    name = h.get(key)
+    if (not isinstance(name, str) or not name.strip()
+            or not isinstance(h.get("steps"), list) or not h["steps"]
+            or set(h) - {key, "steps"}):
+        raise ContentError(f"hero {hid}: frame.hooks[{n}] is {{ when = <state>, "
+                           "steps = [...] }} or { event = <named event>, "
+                           "steps = [...] } (one name and a non-empty list)")
+    return name
 
 
 def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
@@ -2043,6 +2064,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             if t.get("quest") is not None:
                 fx_spec["quest"] = TQ.parse_quest(t["quest"], f"frame.talents[{n}].quest")
             if t.get("proc") is not None:
+                if isinstance(t["proc"], dict) and t["proc"].get("steps"):
+                    _check_frame_steps(hid, f"frame.talents[{n}].proc.steps", t["proc"]["steps"])
                 fx_spec["proc"] = TQ.parse_proc(t["proc"], f"frame.talents[{n}].proc")
         except TQ.QuestError as e:
             raise ContentError(f"hero {hid}: {e}") from e
@@ -2055,7 +2078,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             effects[name] = fx_spec
         for na, act in enumerate(t.get("actions") or [], 1):
             if isinstance(act, dict) and act.get("steps"):
-                _refuse_anim(hid, f"frame.talents[{n}].actions[{na - 1}].steps", act["steps"])
+                _check_frame_steps(hid, f"frame.talents[{n}].actions[{na - 1}].steps",
+                                   act["steps"])
                 # A talent action's kit timeline, on its own action state.
                 from ...engine import talent_add_stat as TA
                 hooks.append({"when": TA.action_state_name(name, na), "steps": act["steps"],
@@ -2186,12 +2210,15 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         raw = dict(raw)
         word = HA.slot_word(str(slot))
         if raw.get("steps"):
-            _refuse_anim(hid, f"frame.abilities.{slot}.steps", raw["steps"])
-            when = (f"Event {word} Ability Shoot"
-                    if raw.get("channel") not in (None, False)
-                    else f"State {word} Ability")
-            hooks.append({"when": when, "steps": raw["steps"],
-                          "slot": str(slot)})
+            _check_frame_steps(hid, f"frame.abilities.{slot}.steps", raw["steps"],
+                               hold=raw.get("hold") is True)
+            state = f"State {word} Ability"
+            hook = {"when": state, "steps": raw["steps"], "slot": str(slot)}
+            if raw.get("channel") not in (None, False):
+                from ...engine import hero_kit as HK
+                hook["when"] = f"Event {word} Ability Shoot"
+                hook[HK._CHANNEL_STATE] = state
+            hooks.append(hook)
             button_steps[str(slot)] = raw["steps"]
         raw.pop("steps", None)
         if raw.get("add_stats"):
@@ -2548,14 +2575,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                                "{ when = <state>, steps = [...] } or "
                                "{ event = <named event>, steps = [...] }")
         for n, h in enumerate(free):
-            name = h.get("event") if "event" in h else h.get("when")
-            if (not isinstance(name, str) or not name.strip()
-                    or not isinstance(h.get("steps"), list) or not h["steps"]
-                    or set(h) - {("event" if "event" in h else "when"), "steps"}):
-                raise ContentError(f"hero {hid}: frame.hooks[{n}] is {{ when = <state>, "
-                                   "steps = [...] }} or { event = <named event>, "
-                                   "steps = [...] } (one name and a non-empty list)")
-            _refuse_anim(hid, f"frame.hooks[{n}].steps", h["steps"])
+            name = _hook_name(hid, n, h)
+            _check_frame_steps(hid, f"frame.hooks[{n}].steps", h["steps"], hold=None)
             if "event" in h:
                 # The hero hears the named event through a listener of its own
                 # that switches a new state of its own on; the steps hang on it.

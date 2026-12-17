@@ -312,6 +312,11 @@ class Ability:
             raise AbilityError(f"ability {slot}: sound is \"<Folder\\Entity.entity.ot> | "
                                "<its FMod event part>\"")
         combo = raw.get("combo") or []
+        for key in ("screen", "slow_motion"):
+            if key in raw and passive:
+                raise AbilityError(f"ability {slot}: a passive has no press to play {key}")
+            if key in raw and combo:
+                raise AbilityError(f"ability {slot}: put {key} on a hit inside a combo step")
         if combo:
             if slot != "attack":
                 raise AbilityError(f"ability {slot}: combo is for the basic attack")
@@ -1993,6 +1998,10 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
                 ef.add_ref(f"Event {tag} Shoot", "activates", t)
         else:
             for t in [*timers, f"{tag} End Timer"]:
+                if ab.hold:
+                    # Let go early and the timer runs on: without this it cut
+                    # the next hold short (playtest 2026-12-17).
+                    ef.add_ref(state, "on_enter_deactivate", t)
                 ef.add_ref(state, "activates", t)
         # Hand the body to the ability: shipped ability states (Geppetto's
         # basic attack and power, Hero_Common's own dash; 76 in the 13 heroes)

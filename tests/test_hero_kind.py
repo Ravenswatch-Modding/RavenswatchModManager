@@ -2787,6 +2787,175 @@ def _solo_main(files):
 
 @needs_corpus
 @needs_install
+def test_timerless_frame_channel_fires(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    main = _solo_main(_solo(tmp_path, abilities={"attack": {
+        "clip": _SOLO_CLIP, "cooldown": 1, "channel": 0.2, "steps": [{"fire": _SPIKE}]}}))
+    shoot = next(c for c in main.components if c.name == "Event Attack Ability Shoot")
+    assert "Kit Talent 1 Shot 1" in EF.named(shoot, "activates").text
+
+
+@needs_corpus
+@needs_install
+def test_timerless_frame_event_hits(tmp_path):
+    main = _solo_main(_solo(tmp_path, hooks=[{
+        "event": "TEST", "steps": [{"hit": {"radius": 3, "damage": 100}}]}]))
+    event = next(c for c in main.components if c.name == "Event On TEST")
+    assert any("Kit Talent 1 Hit 1" in r.path for r in event.refs)
+
+
+@needs_corpus
+@needs_install
+def test_timerless_frame_pet_starts(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_kit as HK
+    main = _solo_main(_solo(tmp_path, pets={
+        "entity": "Enemies/Wolves/Standard_Wolf_Dire", "base": "ally"}))
+    timer = next(c for c in main.components if c.name == "Kit Pet Start Timer")
+    assert "Kit Pet Spawn" in EF.named(timer, "on_end").text
+    assert all(HK._LIFE_TIMER[0].split("/")[-1] not in r.path for r in timer.refs)
+
+
+@needs_corpus
+@needs_install
+def test_frame_own_timer_is_cloned(tmp_path, monkeypatch):
+    from rsmm.engine import hero_kit as HK
+    expand = HK.expand
+    clones = []
+
+    def record(*args, **kwargs):
+        steps = expand(*args, **kwargs)
+        clones.extend(s for s in steps
+                      if "Kit Talent 1 Moment 1 Timer" in s.get("rename", {}).values())
+        return steps
+
+    monkeypatch.setattr(HK, "expand", record)
+    _solo(tmp_path, abilities={"power": {"clip": _SOLO_CLIP, "duration": 1,
+                                        "steps": [{"wait": 0.1}, {"fire": _SPIKE}]}})
+    assert clones == [{"clone": ["Power Ability End Timer"],
+                       "rename": {"Power Ability End Timer": "Kit Talent 1 Moment 1 Timer"}}]
+
+
+@needs_corpus
+@needs_install
+def test_channel_release_stops_beams_moves_and_waits(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    main = _solo_main(_solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "channel": 0.2, "hits": [{"at": 0, "radius": 3}],
+        "steps": [{"repeat": 2, "every": 0.2, "steps": [
+            {"wait": 0.1}, {"beam": {"duration": 1}}, {"move": {"speed": 9}}]},
+            {"fire": _SPIKE}]}}))
+    parts = {c.name: c for c in main.components}
+    stops = EF.named(parts["State Power Ability"], "on_exit_deactivate").text
+    for n in (1, 2):
+        assert f"Kit Talent 1 Moment {n} Timer" in stops
+        for part in ("State", "Timer"):
+            assert f"Kit Talent 1 Beam {2 * n - 1} {part}" in stops
+            assert f"Kit Talent 1 Move {2 * n} {part}" in stops
+    assert "Kit Talent 1 Moment 3 Timer" in stops
+    assert "Shot" not in stops and "Hit" not in stops
+    assert "Power Ability Hit 1" in EF.named(parts["Event Power Ability Shoot"], "activates").text
+
+
+_RANGED_LOB = {"lob": {"min_distance": 3, "max_distance": 14}}
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("frame", [
+    {"abilities": {"special": {"clip": _SOLO_CLIP, "steps": [_RANGED_LOB]}}},
+    {"talents": [{"name": "Echo", "actions": [{"on": "attack", "steps": [_RANGED_LOB]}]}]},
+    {"talents": [{"name": "Echo", "proc": {"on": "hit", "by": "attack", "steps": [_RANGED_LOB]}}]},
+])
+def test_ranged_lob_needs_a_held_button(tmp_path, frame):
+    with pytest.raises(ContentError, match="lob needs hold = true or a fixed distance"):
+        _solo(tmp_path, **frame)
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("steps", [
+    [_RANGED_LOB, _RANGED_LOB],
+    [{"repeat": 2, "steps": [_RANGED_LOB]}],
+])
+def test_ranged_lob_only_once_per_button(tmp_path, steps):
+    with pytest.raises(ContentError, match="only one ranged lob"):
+        _solo(tmp_path, abilities={"special": {"clip": _SOLO_CLIP, "hold": True, "steps": steps}})
+
+
+@needs_corpus
+@needs_install
+def test_ranged_lob_wait_delays_aim_but_throw_stays_on_exit(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    main = _solo_main(_solo(tmp_path, abilities={"special": {
+        "clip": _SOLO_CLIP, "duration": 1.5, "hold": True,
+        "steps": [{"wait": 0.3}, _RANGED_LOB]}}))
+    parts = {c.name: c for c in main.components}
+    state = parts["State Special Ability"]
+    timer = "Kit Talent 1 Lob 1 Hold Timer"
+    assert timer not in EF.named(state, "activates").text
+    assert timer in EF.named(parts["Kit Talent 1 Moment 1"], "activates").text
+    assert "Kit Talent 1 Lob 1 Spawner" in EF.named(state, "on_exit_activate").text
+
+
+@pytest.mark.parametrize("key,value", [("screen", "level_up"), ("slow_motion", {"scale": 0.2})])
+@pytest.mark.parametrize("button,reason", [
+    ({"passive": True}, "passive has no press"),
+    ({"combo": [{"clip": _SOLO_CLIP, "hits": [{"radius": 3}]}] * 2},
+     "on a hit inside a combo step"),
+])
+def test_button_effects_refused_without_press(key, value, button, reason):
+    from rsmm.engine import hero_ability as HA
+    with pytest.raises(HA.AbilityError, match=reason) as exc:
+        HA.Ability.parse("attack", {**button, key: value})
+    assert key in str(exc.value)
+
+
+@needs_corpus
+@needs_install
+def test_combo_hit_plays_button_effects(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    step = {"clip": _SOLO_CLIP, "duration": 2, "hit_at": 0.2, "hits": [
+        {"radius": 3, "screen": "level_up", "slow_motion": {"scale": 0.2}}]}
+    main = _solo_main(_solo(tmp_path, abilities={"attack": {"combo": [step, step]}}))
+    event = next(c for c in main.components if c.name == "Event Attack Ability Step 1 Hit 1")
+    plays = EF.named(event, "activates").text
+    assert "Level Up Render Settings Cinematic" in plays
+    assert "Attack Ability Step 1 Hit 1 Slow Motion" in plays
+
+
+@needs_corpus
+def test_clone_kit_accepts_ranged_lob_without_hold():
+    from rsmm.engine import hero_kit as HK
+    kit = {"power": {"steps": [_RANGED_LOB]}}
+    steps = HK.expand(kit, corpus.read(_RED), "Hero_Red")
+    assert any(s.get("to") == "Kit Power Lob 1 Spawner"
+               and s.get("add_link", "").endswith(".on_exit_activate") for s in steps)
+
+
+@needs_corpus
+@needs_install
+def test_free_hook_accepts_ranged_lob_without_hold(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    main = _solo_main(_solo(tmp_path, abilities={"special": {"clip": _SOLO_CLIP}},
+                            hooks=[{"when": "State Special Ability", "steps": [_RANGED_LOB]}]))
+    state = next(c for c in main.components if c.name == "State Special Ability")
+    assert "Kit Talent 1 Lob 1 Hold Timer" in EF.named(state, "activates").text
+
+
+@needs_corpus
+@needs_install
+def test_ordinary_button_does_not_stop_kit_steps_on_exit(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    main = _solo_main(_solo(tmp_path, abilities={"special": {
+        "clip": _SOLO_CLIP, "duration": 1,
+        "steps": [{"wait": 0.1}, {"move": {"speed": 9}}, {"beam": {"duration": 1}}]}}))
+    state = next(c for c in main.components if c.name == "State Special Ability")
+    assert "Kit Talent" not in EF.named(state, "on_exit_deactivate").text
+
+
+@needs_corpus
+@needs_install
 def test_a_scratch_button_set_to_none_is_cut_from_the_shared_base(tmp_path):
     """`frame.abilities.dash = "none"`: the hero's dash controller points at no
     state, as the base's empty slots do. Left out, Hero_Common's dash stays."""

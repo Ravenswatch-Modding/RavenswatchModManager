@@ -487,16 +487,29 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
         _with_spawner_values(fam, parts)
         if len(parts) == before:
             break
-    if tpl.omit:
+    layers = {c.guid: c.cls for _, c in parts if c.cls in OMIT_LAYERS.values()}
+    cls_out = {OMIT_LAYERS[k] for k in tpl.omit}
+    if cls_out:
         # an omitted part is never copied; every link to it then resolves to
         # nothing and is cut below, as a link to a part the hero lacks is
-        cls_out = {OMIT_LAYERS[k] for k in tpl.omit}
         parts = [(s_, c) for s_, c in parts if c.guid == entry.guid or c.cls not in cls_out]
     bases = _Bases.load(read, hc)
     tseed = f"{seed}:template:{tpl.hero}"
     mine = {c.guid for c in ef.graph().components}
-    # parts another button of the same donor already lent: reused, not copied
-    fresh = [(s_, c) for s_, c in parts if _mint(tseed, c.guid) not in mine]
+    fresh = []
+    for scope_, c in parts:
+        if _mint(tseed, c.guid) not in mine:
+            fresh.append((scope_, c))
+            continue
+        # A shared part keeps the first lend's links. Only the donor still
+        # shows which effects and sounds that lend cut.
+        for pk in deep_picks(fam.files[scope_], c, fam.kids[scope_]):
+            if pk.guid not in layers:
+                continue
+            present = _mint(tseed, pk.guid) in mine
+            if present != (layers[pk.guid] not in cls_out):
+                raise TemplateError(f"template {tpl.hero}: {tpl.button} shares {c.name!r} "
+                                    "with another lend. Give both the same omit list.")
     taken = {c.name for c in ef.graph().components}
     n_before = len(ef.objects)
     for scope_ in dict.fromkeys(s_ for s_, _ in fresh):

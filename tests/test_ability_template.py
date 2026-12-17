@@ -561,6 +561,36 @@ def test_omit_drops_a_lent_buttons_effects_and_sounds_but_keeps_its_timing():
         AT.Template.parse("Red: Wolf Primary", {"omit": ["anim"]})
 
 
+def _lend_wolf_twice(first, second):
+    from rsmm.engine import ability_template as AT
+    spec = "Red: Wolf Primary"
+    ef, hc, power = _lend(spec, "Primary Ability Controller", omit=first)
+    slot = "Secondary Ability Controller"
+    HF.fill_slot(ef, hc, slot, seed="t")
+    special = AT.lend(ef, hc, _read, AT.Template.parse(spec, {"omit": second}),
+                      slot_ctl=slot, seed="t", sink=HF.KIT_EVENT)
+    ef.set_ref(slot, "ref_2", special.entry)
+    return ef, power, special
+
+
+@needs_corpus
+@pytest.mark.parametrize("first, second", [([], ["vfx", "sfx"]), (["vfx", "sfx"], [])])
+def test_a_shared_button_refuses_different_omit_lists(first, second):
+    from rsmm.engine import ability_template as AT
+    with pytest.raises(AT.TemplateError, match="Red: Wolf Primary.*same omit"):
+        _lend_wolf_twice(first, second)
+
+
+@needs_corpus
+@pytest.mark.parametrize("omit", [[], ["vfx"], ["vfx", "sfx"]])
+def test_a_shared_button_reuses_parts_with_the_same_omit(omit):
+    ef, power, special = _lend_wolf_twice(omit, omit)
+    assert power.entry == special.entry
+    assert power.parts == special.parts
+    assert sum(c.name == power.entry for c in ef.graph().components) == 1
+    ef.to_bytes()
+
+
 @needs_corpus
 def test_lend_adds_its_event_only_to_a_frame_entity():
     """A file with no kit event is a clone hero's unless the caller says it is

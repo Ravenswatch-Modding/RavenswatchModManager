@@ -1673,7 +1673,10 @@ power = { replace = true, steps = [
   and explodes on landing, credited to the button's ability. For `hold = true`
   buttons, replace `distance` with `min_distance`, `max_distance`, and optional
   `hold_time` (s, `0.1..10`, default `1.0`): a short tap lobs at `min_distance`,
-  holding lerps out to `max_distance`, and releasing fires.
+  holding increases the range to `max_distance`, and releasing fires. A `wait`
+  before the lob delays the start of aiming. Use only one ranged lob per
+  button, counting repeats. Use a fixed `distance` for other buttons and
+  talent actions.
 - **`target_attack`**: a single-target attack that picks the nearest valid
   enemy within `range` metres (`0.5..30`, default `10`) and deals `damage` %
   (`0..5000`, default `100`) directly to that target without area spillover,
@@ -1969,7 +1972,9 @@ travel_until = 0.35     # seconds; default 55% of the clip
   (default `0.2` s tick), `channel = 0.15` (tick interval in seconds, `0.05..10`),
   or `channel = { interval = 0.15, release = 0.25 }`. The clip loops while held,
   `steps` and `hits` fire every `interval` seconds on `Event <Slot> Ability Shoot`,
-  and releasing ends the state cleanly after `release` (default `interval + 0.05` s).
+  and letting go ends the state after `release` (default `interval + 0.05` s).
+  When the state ends, any running beam or move stops, and steps still
+  waiting to start are cancelled.
   Cannot be combined with `combo`, `passive`, `strike`, or `hold`.
 - A `duration` longer than the clip keeps the button running after the clip
   ends, so later `hits` still apply their `status`. Without `duration` the
@@ -2213,9 +2218,10 @@ icon          = "Heroes\\Red\\Ability_Wolf_Special.png"
 icon_disabled = "Heroes\\Red\\Ability_WOLF_Special_Disabled.png"   # when its name is not "<icon>_Disabled"
 ```
 
-A button, or one of its hits, can also change the whole screen and slow the
-game down. On the button they start when it is pressed; on a hit, when the hit
-goes off, even if it strikes nobody:
+Set `screen` or `slow_motion` on a button to play the effect on press, or on
+a hit to play it when the hit goes off, even if it strikes nobody. For a
+combo, put these keys on a hit inside a combo step. A passive has no press
+to trigger either effect.
 
 ```toml
 [content.frame.abilities.power]

@@ -166,6 +166,10 @@ def _read(ref: str):
     return _OWN.get(ref) or CK._corpus_reader(ref)
 
 
+# Only the frame builder can supply this key. Manifest keys are strings.
+_CHANNEL_STATE = object()
+
+
 def expand(kit: dict, main: bytes, name: str, *, hid: str = "Kit",
            copies: list[Copy] | None = None,
            own: dict[str, bytes] | None = None, folder: str | None = None) -> list[dict]:
@@ -222,7 +226,7 @@ def _expand(kit: dict, main: bytes, name: str, *, hid: str,
         if not isinstance(hooks, list) or not all(isinstance(h, dict) for h in hooks):
             raise KitError("kit talents is a list of { when = <state>, steps = [...] }")
         for n, h in enumerate(hooks, 1):
-            if not h.get("when") or set(h) - {"steps", "when", "counts_as"}:
+            if not h.get("when") or set(h) - {"steps", "when", "counts_as", _CHANNEL_STATE}:
                 raise KitError(f"kit talents[{n}]: {{ when = <state>, steps = [...] }} "
                                "(when is required; replace is for slots only)")
             steps += _moves(f"talent {n}", h, g, alt, ctx)
@@ -431,6 +435,8 @@ _LOB_PITCH = -math.pi / 4  # 45 deg upward launch arc
 HOLD_LERP_FROM = "Heroes/Hero_Red/Hero_Red"
 HOLD_LERP_PART = "Skill Scondary Can Hold Dist Operation"
 HOLD_INDICATOR_PART = "Secondary Ability Can Hold Indicator Decal"
+#: Two entries: a linked number while a condition holds, else a plain number.
+HOLD_SELECTOR_PART = "Secondary Ability Impulse Velocity Selector"
 #: Raycast beam (Row 26 #674): Merlin's wall and ground raycasts paired
 #: with Snow Queen's beam effect, End Pos Op / Dir Op / Ending Position /
 #: InLineTraverser (hit distance 0x1B5E390A) and Hero_Common's ZoneAttack.
@@ -683,6 +689,19 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
     return out
 
 
+def _timer_donor(g: EG.EntityGraph) -> str | None:
+    return next((c.name for c in g.components if c.cls == "oCEntityCpntTimerSettings"
+                 and c.override is None), None)
+
+
+def _clone_timer(donor: str | None, name: str) -> dict:
+    if donor is not None:
+        return {"clone": [donor], "rename": {donor: name}}
+    # A frame can have no timers. Each caller replaces the life timer's on_end.
+    source, timer = _LIFE_TIMER
+    return {"clone": [timer], "from": source, "rename": {timer: name}}
+
+
 def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
            ctx: _Ctx) -> list[dict]:
     trigger = _trigger(slot, spec, g, alt)
@@ -719,8 +738,13 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
     number = pick(lambda c: c.cls == "oCEntityCpntValueSettings" and c.override is None
                   and any(f.name == "value" and f.text.startswith("f32")
                           for f in EF.fields(c)), "plain number")
-    timer = pick(lambda c: c.cls == "oCEntityCpntTimerSettings" and c.override is None,
-                 "timer")
+    timer = _timer_donor(g)
+    channel = spec.get(_CHANNEL_STATE)
+
+    def stop_on_release(*parts: str) -> None:
+        if channel:
+            steps.extend({"add_link": f"{channel}.on_exit_deactivate", "to": p} for p in parts)
+
     # A donor must be a part of its own, never an override: a clone keeps
     # the override mark, so every copy of Scarlet's "Event Initialize Starting
     # Modifiers" (an override of Character_Common's) replaced that one part
@@ -817,7 +841,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
             k = len(moments)
             st, tm = f"{tag} Moment {k}", f"{tag} Moment {k} Timer"
             steps += [_trigger_step(empty, st),
-                      {"clone": [timer.name], "rename": {timer.name: tm}},
+                      _clone_timer(timer, tm),
                       # `set` works whether the copied timer's duration is a
                       # number or a link (the link becomes this number).
                       {"set": f"{tm}.duration", "value": t},
@@ -826,6 +850,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                       {"link": f"{tm}.on_end", "to": ""},
                       {"link": f"{tm}.state", "to": ""},
                       {"add_link": f"{trigger}.activates", "to": tm}]
+            stop_on_release(tm)
             moments[t] = st
         if "teleport" in block:
             made += 1
@@ -838,10 +863,12 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
         if "move" in block:
             made += 1
             move = block["move"]
-            steps.extend(_hero_move_steps(f"{tag} Move {made}", moments[t],
+            prefix = f"{tag} Move {made}"
+            steps.extend(_hero_move_steps(prefix, moments[t],
                                          float(move.get("speed", 9.0)),
-                                         float(move.get("duration", 0.3)), timer.name, empty,
+                                         float(move.get("duration", 0.3)), timer, empty,
                                          aim=move.get("direction") == "aim"))
+            stop_on_release(f"{prefix} State", f"{prefix} Timer")
             continue
         if "heal" in block:
             # A copy of one of the hero's own health gains (resource 2: health;
@@ -948,7 +975,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 steps += [
                     {"clone": [HOLD_LERP_PART, HOLD_INDICATOR_PART], "from": HOLD_LERP_FROM,
                      "rename": {HOLD_LERP_PART: dist_op, HOLD_INDICATOR_PART: ind}},
-                    {"clone": [timer.name], "rename": {timer.name: hold_tm}},
+                    _clone_timer(timer, hold_tm),
                     {"set": f"{hold_tm}.duration", "value": float(lob.get("hold_time", 1.0))},
                     {"set": f"{hold_tm}.count", "value": 1},
                     {"link": f"{hold_tm}.on_tick", "to": ""},
@@ -957,14 +984,36 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                     {"link": f"{dist_op}.operations[0]", "to": mn},
                     {"link": f"{dist_op}.operations[1]", "to": mx},
                     {"link": f"{dist_op}.operations[2]", "to": hold_tm},
-                    {"link": f"{ind}.obj_3[0]", "to": dist_op},
-                    {"link": f"{ind}.obj_4[2]", "to": dist_op},
-                    {"link": f"{tp}.obj_4[2]", "to": dist_op},
+                    # A timer still running from the last press starts over.
+                    {"add_link": f"{trigger}.on_enter_deactivate", "to": hold_tm},
                 ]
-                for p in (mn, mx, hold_tm, dist_op, fp):
-                    steps.append({"add_link": f"{trigger}.activates", "to": p})
+                dist = [dist_op]
+                if moments[t] != trigger:
+                    # The hold timer reads as finished until the wait is over,
+                    # so a tap threw at max_distance (playtest 2026-12-17):
+                    # min_distance stands until aiming starts.
+                    aim, pick_dist = f"{tag} Lob {made} Aiming", f"{tag} Lob {made} Aim Dist"
+                    wait_tm = f"{moments[t]} Timer"
+                    steps += [
+                        {"state": aim},
+                        {"clone": [HOLD_SELECTOR_PART], "from": HOLD_LERP_FROM,
+                         "rename": {HOLD_SELECTOR_PART: pick_dist}},
+                        {"link": f"{pick_dist}.entries[0][0]", "to": aim},
+                        {"link": f"{pick_dist}.entries[0][1]", "to": dist_op},
+                        {"set": f"{pick_dist}.entries[1][1]", "value": float(lob["min_distance"])},
+                        {"add_link": f"{trigger}.on_enter_deactivate", "to": aim},
+                        {"add_link": f"{trigger}.on_enter_deactivate", "to": wait_tm},
+                        {"add_link": f"{trigger}.on_exit_deactivate", "to": wait_tm},
+                        {"add_link": f"{moments[t]}.activates", "to": aim},
+                    ]
+                    dist.append(pick_dist)
+                steps += [{"link": f, "to": dist[-1]} for f in (
+                    f"{ind}.obj_3[0]", f"{ind}.obj_4[2]", f"{tp}.obj_4[2]")]
+                for p in (mn, mx, hold_tm, *dist, fp):
+                    start = moments[t] if p == hold_tm else trigger
+                    steps.append({"add_link": f"{start}.activates", "to": p})
                 steps.append({"add_link": f"{trigger}.while_active", "to": ind})
-                for p in (dist_op, tp, bc, sp):
+                for p in (*dist, tp, bc, sp):
                     steps.append({"add_link": f"{trigger}.on_exit_activate", "to": p})
             else:
                 dist = num(f"Lob {made} Distance", float(lob.get("distance", 8.0)))
@@ -1072,7 +1121,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 {"state": beam_state},
                 _trigger_step(empty, beam_end),
                 {"add_link": f"{beam_end}.on_enter_deactivate", "to": beam_state},
-                {"clone": [timer.name], "rename": {timer.name: beam_tm}},
+                _clone_timer(timer, beam_tm),
                 {"set": f"{beam_tm}.duration", "value": float(beam.get("duration", 1.0))},
                 {"set": f"{beam_tm}.count", "value": 1},
                 {"link": f"{beam_tm}.on_tick", "to": ""},
@@ -1086,13 +1135,14 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 {"add_link": f"{moments[t]}.activates", "to": beam_state},
                 {"add_link": f"{moments[t]}.activates", "to": beam_tm},
             ]
+            stop_on_release(beam_state, beam_tm)
             continue
         if "target_attack" in block:
             made += 1
             ability = spec.get("counts_as") or (slot if slot in SLOTS else "")
             steps += _target_attack_steps(block["target_attack"], f"{tag} Target {made}",
                                           moments[t], ability, empty=empty,
-                                          timer_name=timer.name)
+                                          timer_name=timer)
             continue
         if "summon" in block:
             # An enemy as an ally, spawned where a shot would be (one, ahead).
@@ -1297,7 +1347,7 @@ def _enemy_spread(spawner: str, moment: str, spread: dict, empty) -> list[dict]:
 
 
 def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str, *,
-                         empty=None, timer_name: str = "") -> list[dict]:
+                         empty=None, timer_name: str | None = None) -> list[dict]:
     """Emit ability steps for ``target_attack`` (Row 18 single target, plus
     Row 19 target-to-target chain when ``chain >= 1``)."""
     from .hero_ability import DAMAGE_TYPE
@@ -1404,7 +1454,7 @@ def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str, *,
          "rename": {"Ellipse Or Target Tester": next_gate}},
         {"clone": ["Ellipse Or Target Tester"], "from": TARGET_CHAIN_FROM,
          "rename": {"Ellipse Or Target Tester": hit_gate}},
-        {"clone": [timer_name], "rename": {timer_name: chain_tm}},
+        _clone_timer(timer_name, chain_tm),
         _trigger_step(empty, ev_start),
         _trigger_step(empty, ev_first_hit),
         _trigger_step(empty, ev_chain_hit),
@@ -1586,7 +1636,7 @@ def _teleport_steps(prefix: str, moment: str, spec: dict, distance: str,
 
 
 def _hero_move_steps(prefix: str, moment: str, speed: float, duration: float,
-                     timer_donor: str, empty: EG.Component, aim: bool = False) -> list[dict]:
+                     timer_donor: str | None, empty: EG.Component, aim: bool = False) -> list[dict]:
     move, speed_op, speed_value = f"{prefix} Move", f"{prefix} Speed Op", f"{prefix} Speed"
     state, timer, end = f"{prefix} State", f"{prefix} Timer", f"{prefix} End"
     look = f"{prefix} Look At Aim"
@@ -1611,7 +1661,7 @@ def _hero_move_steps(prefix: str, moment: str, speed: float, duration: float,
         {"add_link": f"{state}.while_active", "to": move},
         _trigger_step(empty, end),
         {"add_link": f"{end}.on_enter_deactivate", "to": state},
-        {"clone": [timer_donor], "rename": {timer_donor: timer}},
+        _clone_timer(timer_donor, timer),
         {"set": f"{timer}.duration", "value": duration},
         {"set": f"{timer}.count", "value": 1},
         {"link": f"{timer}.on_tick", "to": ""},
@@ -2083,14 +2133,11 @@ def _pets(spec, g: EG.EntityGraph, alt: tuple[str, ...], ctx: _Ctx,
         # was still false then and never passed, so nothing ever reached the
         # spawner (probe + Ghidra, 2026-11-03: activation queues the spawner,
         # FUN_14072e460, and SpawnOne was never called for it).
-        timer = next((c for c in g.components if c.cls == "oCEntityCpntTimerSettings"
-                  and c.override is None), None)
-        if timer is None:
-            raise KitError("kit pets: this base has no timer to delay the spawn with")
+        timer = _timer_donor(g)
         steps += [_trigger_step(empty, start),
                   {"clone": ["Activate Hero Controller Tester"], "from": "Hero_Common",
                    "rename": {"Activate Hero Controller Tester": "Kit Pet In Run Tester"}},
-                  {"clone": [timer.name], "rename": {timer.name: "Kit Pet Start Timer"}},
+                  _clone_timer(timer, "Kit Pet Start Timer"),
                   {"set": "Kit Pet Start Timer.duration", "value": 3.0},
                   {"link": "Kit Pet Start Timer.on_tick", "to": ""},
                   {"link": "Kit Pet Start Timer.on_end", "to": start},
@@ -2177,15 +2224,12 @@ def _pets(spec, g: EG.EntityGraph, alt: tuple[str, ...], ctx: _Ctx,
             # And again every 1.5 s while the fight lasts: one order at its start
             # left a pet spawned later, or done with its target, following and
             # never fighting again (playtest 2026-11-04).
-            tmr = next((c for c in g.components if c.cls == "oCEntityCpntTimerSettings"
-                        and c.override is None), None)
+            timer = _timer_donor(g)
             empty = _empty_event(g)
-            if tmr is None:
-                raise KitError("kit pets aggro: this base has no timer to repeat with")
             steps += [_trigger_step(empty, "Kit Pet Aggro"),
                       {"add_link": "Kit Pet Aggro.activates", "to": "Kit Pet Centre"},
                       {"add_link": "Kit Pet Aggro.activates", "to": "Kit Pet Attack Order"},
-                      {"clone": [tmr.name], "rename": {tmr.name: "Kit Pet Aggro Timer"}},
+                      _clone_timer(timer, "Kit Pet Aggro Timer"),
                       {"set": "Kit Pet Aggro Timer.duration", "value": 1.5},
                       {"set": "Kit Pet Aggro Timer.count", "value": 100000},
                       {"link": "Kit Pet Aggro Timer.on_tick", "to": "Kit Pet Aggro"},
@@ -2245,15 +2289,12 @@ def _take_button(trigger: str, button: str, g: EG.EntityGraph,
     # whose end event deactivates it; Piper: her trait clip). A state that never
     # ends keeps its ability in use, so the button stayed locked after the
     # first press. A short timer ends it instead.
-    timer = next((c for c in g.components if c.cls == "oCEntityCpntTimerSettings"
-                  and c.override is None), None)
+    timer = _timer_donor(g)
     empty = _empty_event(g)
-    if timer is None:
-        raise KitError(f"kit pets: this base has no timer to end the {button} order with")
     end, tm = f"{tag} End", f"{tag} Timer"
     steps += [_trigger_step(empty, end),
               {"add_link": f"{end}.on_enter_deactivate", "to": trigger},
-              {"clone": [timer.name], "rename": {timer.name: tm}},
+              _clone_timer(timer, tm),
               {"set": f"{tm}.duration", "value": hold},
               {"link": f"{tm}.on_tick", "to": ""},
               {"link": f"{tm}.on_end", "to": end},
@@ -2364,15 +2405,12 @@ def _counter(g: EG.EntityGraph, start: str) -> list[dict]:
     # The listener counts when it is switched on, and the pets come a few
     # frames after the spawn starts: Piper switches hers off and on again
     # after every spawn. So does this, 0.5 s after the start.
-    timer = next((c for c in g.components if c.cls == "oCEntityCpntTimerSettings"
-                  and c.override is None), None)
+    timer = _timer_donor(g)
     empty = _empty_event(g)
-    if timer is None:
-        raise KitError("kit pets: this base has no timer to count them with")
     steps += [_trigger_step(empty, "Kit Pet Recount"),
               {"add_link": "Kit Pet Recount.on_enter_deactivate", "to": "Kit Pet Alive Listener"},
               {"add_link": "Kit Pet Recount.activates", "to": "Kit Pet Alive Listener"},
-              {"clone": [timer.name], "rename": {timer.name: "Kit Pet Recount Timer"}},
+              _clone_timer(timer, "Kit Pet Recount Timer"),
               {"set": "Kit Pet Recount Timer.duration", "value": 0.5},
               {"link": "Kit Pet Recount Timer.on_tick", "to": ""},
               {"link": "Kit Pet Recount Timer.on_end", "to": "Kit Pet Recount"},
