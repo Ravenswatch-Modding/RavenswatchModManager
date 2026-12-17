@@ -40,6 +40,7 @@ import functools
 import struct
 from dataclasses import dataclass
 
+from . import condition
 from . import entity_fields as EF
 from . import entity_graph as EG
 from . import entity_graph_edit as GE
@@ -560,7 +561,7 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
              seconds: float | None = None, cooldown: float | None = None,
              next_ability: str | None = None, on: str | None = None,
              state_name: str | None = None,
-             requires: str | None = None) -> tuple[bytes, AddedStat]:
+             requires: str | None = None, when: dict | None = None) -> tuple[bytes, AddedStat]:
     """Return ``raw`` (the hero entity holding ``talent``) with the stat bonus added.
 
     Every part is written (``talent_writer``); nothing is read from another
@@ -569,9 +570,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     selector keyed on the controller, so a talent with no decimal number of
     its own (or a rebuilt one) takes a stat too.
 
-    ``during`` (an ability, e.g. ``"DEFENSE"``) makes the bonus apply only while
-    that ability is in use: the modifier's amount reads "ability state active ->
-    the per-rarity number, else 0".
+    Every condition in ``when`` must hold for the bonus to apply, even inside
+    an ``after`` or ``on`` window. Without a window, ``during="DEFENSE"`` is
+    shorthand for ``when={"during": "DEFENSE"}`` (only while DEFENSE is in use).
 
     ``after`` (an ability) with ``seconds`` makes it apply for that long each
     time the ability is used, restarting on every use: the ability switches a
@@ -602,8 +603,23 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     holds, which the caller moves to that state. More bleed damage, Bleed
     duration and Convert crit into damage instead test the owned state where
     they are read, so they test ``requires`` there too."""
-    # Invulnerable, Intangible and Concealed are not stats: the window (or the
-    # ability's in-use state) holds Character_Common's state, through a tester
+    during = during or None         # an empty one has always meant none
+    if during is not None and when is not None:
+        raise AddStatError("give 'during' or 'when', not both")
+    if sum(bool(x) for x in (during, after, on)) > 1:
+        raise AddStatError("give one of 'during', 'after' or 'on', not several")
+    if during is not None:
+        when = {"during": during}
+    try:
+        conditions = condition.parse(when) if when is not None else {}
+    except condition.ConditionError as e:
+        raise AddStatError(f"talent {talent!r}: {e}") from e
+    conditional = bool(conditions or after or on)
+    if requires is not None and conditional:
+        raise AddStatError("'requires' does not combine with 'when', 'during', 'after' or 'on'")
+
+    # Invulnerable, Intangible and Concealed are not stats: the condition
+    # holds Character_Common's state, through a tester
     # the talent's owned state runs, so it never applies without the talent.
     held = held_state(stat)
     invulnerable = held is not None
@@ -614,9 +630,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     trait_charge = False
     points_on_card = False          # a points stat: stored /100, its card shown x100
     if invulnerable:
-        if not (during or after or on):
+        if not conditional:
             raise AddStatError(f"always {held.lower()} is not offered (it would make the hero "
-                               "untouchable); give 'during', 'after' or 'on'")
+                               "untouchable); give 'when', 'during', 'after' or 'on'")
         key = None
         # The card's number is how long it lasts.
         amounts = {t: float(seconds) if (after or on) and isinstance(seconds, int | float)
@@ -681,9 +697,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
                                    f"got {list(amounts.values())}")
         trait_charge = stat_name(key) == _TRAIT_CHARGE
         if trait_charge:
-            if during or after or on:
+            if conditional:
                 raise AddStatError("a TRAIT charge lasts as long as the talent is owned; "
-                                   "'during', 'after' and 'on' do not apply to it")
+                                   "'when', 'during', 'after' and 'on' do not apply to it")
             if set(amounts.values()) != {1.0}:
                 raise AddStatError("TRAIT charges come one per talent (as Merlin's and Snow "
                                    f"Queen's give them): give 1 at every rarity, got "
@@ -703,13 +719,7 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
            else "Crit To Damage" if crit_to_damage else f"{key:08x}")
     cond_state = None
     hook = None
-    if sum(bool(x) for x in (during, after, on)) > 1:
-        raise AddStatError("give one of 'during', 'after' or 'on', not several")
-    if requires is not None and (during or after or on):
-        raise AddStatError("'requires' does not combine with 'during', 'after' or 'on'")
-    if during:
-        cond_state = ability_state(graph, during)
-        tag += f" During {during.upper()}"
+    tag += condition.label(conditions)
     starter = "after" if after else "on" if on else None
     if starter and (not isinstance(seconds, int | float) or isinstance(seconds, bool)
                     or seconds <= 0):
@@ -793,8 +803,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
                                         alive=False, group=w.group, start_active=False)
                 ef.add_ref(state.name, "while_active", listener)
             cond_state = win
-        elif cond_state is not None:
-            cond_state = TW.link_to(ef, cond_state.name)
+        if conditions:
+            ctx = condition.Context(graph, w, state.name, f"Skill {talent} Added {tag}")
+            cond_state = condition.build(conditions, ctx, window=cond_state)
         if requires is not None and (more_bleed or bleed_dur or crit_to_damage):
             cond_state = TW.link_to(ef, requires)
         if cond_state is not None and not invulnerable and not more_bleed and not bleed_dur:
@@ -849,7 +860,7 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
                                   percent=(percent or points_on_card) and not invulnerable) \
             if fmt else None
         out = ef.to_bytes()
-    except (GE.EntityEditError, P.PartError) as e:
+    except (GE.EntityEditError, P.PartError, condition.ConditionError) as e:
         raise AddStatError(f"talent {talent!r}: {e}") from e
     return out, AddedStat(new_sel, new_mod, slot)
 

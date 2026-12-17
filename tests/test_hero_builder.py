@@ -365,6 +365,16 @@ def test_the_check_validates_resources_hit_gains_and_hooks(mods):
     assert HB.problems(nyx, mods / "m") == []
 
 
+def test_the_check_parses_when_on_a_stat_bonus(mods):
+    nyx = _block(mods)
+    stat = {"stat": "Max health", "values": 0.1, "when": {"during": "power"}}
+    nyx["frame"]["talents"] = [{"name": "Power Edge", "add_stats": [stat]}]
+    assert HB.problems(nyx, mods / "m") == []
+    stat["when"] = {"during": "JUMP"}
+    got = "\n".join(HB.problems(nyx, mods / "m"))
+    assert "frame.talents[0].add_stats[0]: when.during: unknown ability 'JUMP'" in got
+
+
 def test_the_check_reads_quest_and_proc_talents(mods):
     """`quest` / `proc` (#627): the check names what the build would refuse,
     the schema offers both (test_the_schema_is_the_engines_own)."""
