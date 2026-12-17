@@ -2101,8 +2101,12 @@ proc = { on = "hit", by = "attack", cooldown = 3, hits = [ { at = 0.1, radius = 
 - `by` is whose hits count: a button (`attack`, `power`, `special`,
   `defense`, `trait`, `ultimate`, `dash`), `bleed` for Bleed's damage over
   time, or a list of them. Left out, every button counts. A button's hits are
-  the ones its own records deal, by the ability they count as. Hits from
-  entities the hero spawns (projectiles, summons) are not heard yet.
+  the ones its own records deal, by the ability they count as, and the ones
+  dealt by what it spawns: a projectile (`own:<Id>` or a shipped one), a
+  `lob`, a `hit`, a `zone`, and whatever a lent `template` button fires.
+  Hits by a summon or a pet are not heard, nor are those of a spawner that
+  `frame.edits` lends. Played 2026-12-17 with projectiles, a `lob` and
+  Juliet's lent Attack and Power; a spawned `hit` or `zone` is unplayed.
 - A quest's reward takes `add_stats` with `stat`, `values` and `percent`.
   The reward is always on once the quest is done, so `during`, `after` and
   `on` are refused there. So are `Invulnerable`, `Intangible` and
@@ -2308,6 +2312,20 @@ a target or a broadcast; unplayed:
 ```toml
 [[content.frame.hooks]]
 event = "ENEMY_DEAD_AROUND"
+steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
+```
+
+A hook takes `on` to run each time the hero's hits land (`"hit"`, once for
+each enemy) or kill (`"kill"`). `by` is whose hits count, as in a talent's
+`proc`: a button, `bleed` or a list, and every button when left out. Melee
+hits and projectiles both count. The steps count as no button's damage, so a
+hook never sets itself off. `"hit"` was played 2026-12-17, `"kill"` is
+unplayed:
+
+```toml
+[[content.frame.hooks]]
+on    = "hit"
+by    = "power"
 steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
 ```
 

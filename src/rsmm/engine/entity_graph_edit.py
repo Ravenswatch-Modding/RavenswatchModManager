@@ -1299,6 +1299,29 @@ class EntityFile:
         u = p.find(un, a)
         p[u + 16] = 0
 
+    def spawn_entries(self, comp: str) -> list[str]:
+        """The entity each entry of spawn selector ``comp`` spawns (``""``: none),
+        in the order ``set_spawn_entry`` numbers them."""
+        c = self.component(comp)
+        f = next((x for x in EF.fields(c) if x.name == "entries"), None)
+        if f is None:
+            raise EntityEditError(f"{comp!r} has no entries list")
+        pad, _tail = id_list_bounds(c, f)
+        at = f.offset + pad
+        (n,) = struct.unpack_from("<I", c.body, at)
+        wr = _B + struct.pack("<I", self._class_index("oCResourceWeakRef"))
+        out = []
+        for oid in struct.unpack_from(f"<{n}I", c.body, at + 4):
+            p = bytes(self.objects[oid])
+            a = p.find(wr)
+            if a < 0:
+                raise EntityEditError(f"sub-object #{oid} has no oCResourceWeakRef")
+            a += len(wr)
+            a += 4 + struct.unpack_from("<I", p, a)[0]              # its resource type
+            (size,) = struct.unpack_from("<I", p, a)
+            out.append(p[a + 4:a + 4 + size].decode("latin-1"))
+        return out
+
     def set_spawn_entry(self, comp: str, index: int, entity: str, *,
                         condition: str | None = None) -> int:
         """Set entry ``index`` of ``oCEntitySelectorToSpawnEntityCpntSettings``

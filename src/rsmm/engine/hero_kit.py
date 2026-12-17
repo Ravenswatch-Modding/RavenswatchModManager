@@ -140,6 +140,11 @@ class Copy:
     #: into each damage record of the copy: a `hit` step's AOE counts as the
     #: button or the talent action's ability, not as Kintaro's SPECIAL.
     damage_type: int | None = None
+    #: The named events this copy sends its hero when it hits / kills, button
+    #: -> event -> name (``engine/hit_report.py``), and whether each record
+    #: tells the button it counts as (what a lent button spawns).
+    reports: dict[str, dict[str, str]] = field(default_factory=dict)
+    by_ability: bool = False
     #: The hero's spawners that spawn this copy (`lent_reads` points them at it).
     spawners: list[str] = field(default_factory=list)
 
@@ -154,6 +159,10 @@ class _Ctx:
     hid: str
     folder: str
     copies: list[Copy] = field(default_factory=list)
+    #: The buttons whose spawned hits the hero listens for: button -> event ->
+    #: the named event (``engine/hit_report.py``), and those that spawn any.
+    reports: dict[str, dict[str, str]] = field(default_factory=dict)
+    reporting: set[str] = field(default_factory=set)
 
 
 #: Entities of the hero's own the kit may fire (``own``: ref -> bytes), read
@@ -172,24 +181,32 @@ _CHANNEL_STATE = object()
 
 def expand(kit: dict, main: bytes, name: str, *, hid: str = "Kit",
            copies: list[Copy] | None = None,
-           own: dict[str, bytes] | None = None, folder: str | None = None) -> list[dict]:
+           own: dict[str, bytes] | None = None, folder: str | None = None,
+           reports: dict[str, dict[str, str]] | None = None,
+           reporting: set[str] | None = None) -> list[dict]:
     """``kit`` as ability steps on ``main`` (the base's gameplay entity).
     Projectile copies it needs are appended to ``copies``; ``own`` are
     entities of the hero's own it may fire. ``folder`` (under ``Heroes``)
     is where its copies are written, by default ``name``'s: it must be a
     folder the game ships, or apply cannot place a new file there (it has no
-    sibling to take the encoded path from, and skips it)."""
+    sibling to take the encoded path from, and skips it). ``reports`` (button ->
+    event -> named event) are the buttons whose spawned hits tell the hero; the
+    ones that spawn something that can are added to ``reporting``."""
     _OWN.clear()
     _OWN.update(own or {})
     try:
-        return _expand(kit, main, name, hid=hid, copies=copies, folder=folder)
+        return _expand(kit, main, name, hid=hid, copies=copies, folder=folder,
+                       reports=reports, reporting=reporting)
     finally:
         _OWN.clear()
 
 
 def _expand(kit: dict, main: bytes, name: str, *, hid: str,
-            copies: list[Copy] | None, folder: str | None = None) -> list[dict]:
-    ctx = _Ctx(hid, folder or name, copies if copies is not None else [])
+            copies: list[Copy] | None, folder: str | None = None,
+            reports: dict[str, dict[str, str]] | None = None,
+            reporting: set[str] | None = None) -> list[dict]:
+    ctx = _Ctx(hid, folder or name, copies if copies is not None else [],
+               reports or {}, reporting if reporting is not None else set())
     if not isinstance(kit, dict):
         raise KitError("kit is a table")
     unknown = set(kit) - _KEYS
@@ -958,7 +975,9 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                  "rename": {"Ultimate Power 2 Target Position": tp}},
                 {"set": f"{fp}.obj_4[7]", "value": _LOB_PITCH},
                 {"link": f"{bc}.value_6", "to": tp},
-                {"set": f"{sp}.template[1]", "value": LOB_ENTITY},
+                {"set": f"{sp}.template[1]", "value": _reporting(
+                    ctx, LOB_ENTITY, LOB_ENTITY,
+                    spec.get("counts_as") or (slot if slot in SLOTS else ""))},
                 {"remove_link": f"{sp}.spawner_values[0]"},
             ]
             for key, (target, default, _, _, scale) in LOB_VALUES.items():
@@ -1163,6 +1182,8 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                             if _is_projectile(ent) else ())
             shot = _copy_for(ent, block.get("reads") or {}, steps, ctx, slot,
                              status_flags=status_flags)
+            button = spec.get("counts_as") or (slot if slot in SLOTS else "")
+            shot = _reporting(ctx, ent, shot, button)
             select_name: str | None = None
             if block.get("select"):
                 from .entity_graph_edit import EntityFile
@@ -1191,6 +1212,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                         k = len(ctx.copies) + 1
                         shot_i = f"Heroes\\{ctx.folder}\\Hero_{ctx.hid}_Kit{k}.entity.ot"
                         ctx.copies.append(Copy(ent_i, shot_i, {}, flags=flags_i))
+                    shot_i = _reporting(ctx, ent_i, shot_i, button)
                     cases.append((cond_name, shot_i))
                 select_name = f"{tag} Select {made + 1}"
                 steps += [
@@ -3235,6 +3257,30 @@ def _count_as(ctx: _Ctx, spawner: str, ability: str, entity: str, kind: str) -> 
                  damage_type=t)
         ctx.copies.append(k)
     k.spawners.append(spawner)
+    _reporting(ctx, entity, k.ref, ability)
+
+
+def _reporting(ctx: _Ctx, ent: str, shot: str, button: str) -> str:
+    """The ref to spawn so ``ent``'s hits and kills tell the hero they are
+    ``button``'s: ``shot`` (its copy, or ``ent`` itself) when nothing listens for
+    that button or ``ent`` deals no damage, else a copy that reports."""
+    from . import hit_report as HI
+    button = "ultimate" if button == "ultimate2" else button
+    raw = _read(ent) if button in ctx.reports else None
+    if raw is None or not HI.buttons(raw, _read, ctx.reports, button):
+        return shot
+    ctx.reporting.add(button)
+    reports = {button: ctx.reports[button]}
+    k = next((k for k in ctx.copies if k.ref == shot), None)
+    if k is None:
+        k = next((k for k in ctx.copies if k.source == ent and k.reports == reports
+                  and not k.reads and not k.flags and k.damage_type is None), None)
+    if k is None:
+        k = Copy(ent, f"Heroes\\{ctx.folder}\\Hero_{ctx.hid}_Kit{len(ctx.copies) + 1}.entity.ot",
+                 {})
+        ctx.copies.append(k)
+    k.reports = reports
+    return k.ref
 
 
 def _count_hit_as(ctx: _Ctx, spawner: str, ability: str) -> None:
@@ -3251,27 +3297,65 @@ def reader(copies: list[Copy]):
 
 
 def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[Copy],
-               read, seed: str = "") -> bytes:
+               read, seed: str = "", reports: dict[str, dict[str, str]] | None = None,
+               reporting: set[str] | None = None) -> bytes:
     """``main`` (a hero written from scratch) with each lent spawner whose
     shipped entity reads its donor's own button parts pointed at a copy of the
     hero's own (``copies``), whose reads name the parts the lend copied
     (ability_template._with_read_targets). Melusine's wave sizes its hit from
     her width and lengths: spawned by another hero those reads found nothing,
     and the wave hit no one (play test 2026-12-04). Reads of the donor's
-    talents are left to find nothing, as for a hero without those talents."""
+    talents are left to find nothing, as for a hero without those talents.
+    ``reports`` (``engine/hit_report.py``): every entity a lent spawner can
+    spawn that has hits to tell gets a copy that tells them; the buttons told
+    are added to ``reporting``."""
     from . import ability_template as AT
-    from .entity_graph_edit import EntityFile, _mint
+    from . import hit_report as HI
+    from .entity_graph_edit import EntityFile
     ef = EntityFile(main, scope)
     comps = ef.graph().components
     have = {c.name for c in comps}
     by_guid = {c.guid: c.name for c in comps}
-    for c in list(comps):
+
+    def told(ent: str) -> dict[str, dict[str, str]]:
+        """What ``ent``, spawned by a lent button, has to tell the hero."""
+        raw = read(ent) if reports else None
+        found = HI.buttons(raw, read, reports) if raw else set()
+        if reporting is not None:
+            reporting.update(found)
+        return {b: reports[b] for b in sorted(found)}
+
+    # (spawner, entity, its place in the spawner's selector, what it tells)
+    spawns: list[tuple[EG.Component, str | None, tuple[str, int] | None, dict]] = []
+    selectors: set[str] = set()
+    for c in comps:
         ent = AT.spawned_entity(c) if c.cls == AT._SPAWNER else None
+        kit = any(c.name in k.spawners or k.ref == ent for k in copies)
+        spawns.append((c, ent, None, told(ent) if ent and not kit else {}))
+        pick = EF.named(c, "selector") if ent and reports and not kit else None
+        sel = pick.text.rsplit("\\", 1)[-1] if pick and "<-" in pick.text else None
+        if sel in have and sel not in selectors and \
+                ef.component(sel).cls == "oCEntitySelectorToSpawnEntityCpntSettings":
+            selectors.add(sel)
+            spawns += [(c, e, (sel, i), tell) for i, e in enumerate(ef.spawn_entries(sel))
+                       if e and (tell := told(e))]
+    for c, ent, entry, tell in spawns:
+        def place(ref: str, c=c, entry=entry) -> None:
+            if entry is None:
+                ef.set_value(c.name, "template[1]", ref)
+            else:
+                ef.set_spawn_entry(entry[0], entry[1], ref)
+
         rds = owner_reads(ent) if ent else []
         common = "Heroes\\Hero_Common\\Hero_Common.entity.ot"
         heroes = {r["hero"] for r in rds if r["own"] and r["hero"] != common}
         explicit = next((k.ref for k in copies if k.source == ent and c.name in k.spawners), None)
-        if ent and (explicit is not None or (not heroes and owned_by_hero(read(ent)))):
+        reads: dict[str, str | None] = {}
+        if ent and explicit is None and len(heroes) == 1:
+            reads = _lent_read_parts(ent, c.name, next(iter(heroes)), read, have, by_guid, seed,
+                                     strict=entry is None)
+        if ent and (explicit is not None or (not reads and tell)
+                    or (not heroes and owned_by_hero(read(ent)))):
             # Its damage takes its owner's base damage from an owner of one
             # hero type only (Kintaro's delayed AOE: Hero_Kintaro), or a
             # spawner explicitly registered a typed copy (e.g. a `zone` step).
@@ -3282,12 +3366,12 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
             # else only a plain copy: a projectile's (flags), a summon's (data)
             # or a typed hit's copy of the same entity is not this one
             ref = ref or next((k.ref for k in copies if k.source == ent and not k.reads
-                               and k.damage_type is None and not k.flags
+                               and k.damage_type is None and not k.flags and k.reports == tell
                                and k.data is None), None)
             if ref is None:
                 ref = f"Heroes\\{folder}\\Hero_{hid}_Lent{len(copies) + 1}.entity.ot"
-                copies.append(Copy(ent, ref, {}))
-            ef.set_value(c.name, "template[1]", ref)
+                copies.append(Copy(ent, ref, {}, reports=tell, by_ability=bool(tell)))
+            place(ref)
             # Only this spawner and its own values (a value's first link is
             # its spawner): they share a group with every other hit's values,
             # and a talent action's hit took POWER's radius and damage into
@@ -3295,37 +3379,11 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
             # (play test 2026-12-12).
             own = {c.name} | {v.name for v in ef.graph().components
                               if v.cls == "oCEntityCpntSpawnerValueSettings"
-                              and v.refs and v.refs[0].guid == c.guid}
+                              and ((v.refs and v.refs[0].guid == c.guid)
+                                   # or the spawner lists it (Romeo's stun)
+                                   or any(r.guid == v.guid for r in c.refs))}
             _repoint_into_copy(ef, ent, ref, read, only=own)
             continue
-        if len(heroes) != 1:
-            continue
-        dref = heroes.pop()
-        dstem = dref.rsplit("\\", 1)[-1].removesuffix(".entity.ot")
-        raw = read(dref)
-        if raw is None:
-            continue
-        donor = dstem.removeprefix("Hero_")
-        reads: dict[str, str | None] = {}
-        for gv, t in AT.owner_read_targets(read, ent, EntityFile(raw, dstem)):
-            if not AT.lendable(t):
-                continue
-            # Prefer the minted GUID from lend(); fall back to matching donor
-            # disambiguation suffixes ("... (<Donor>)" or "... (<Donor> k)")
-            # when called without a seed.
-            name = by_guid.get(_mint(f"{seed}:template:{donor}", t.guid)) if seed else None
-            if name is None:
-                pat = re.compile(rf"^{re.escape(t.name)} \({re.escape(donor)}(?: (\d+))?\)$")
-                suffixed = sorted(
-                    (int(m.group(1)) if m.group(1) is not None else 1, n)
-                    for n in have
-                    if (m := pat.match(n)) and (m.group(1) is None or int(m.group(1)) >= 2)
-                )
-                name = suffixed[-1][1] if suffixed else (t.name if t.name in have else None)
-            if name is None:
-                raise KitError(f"{c.name} spawns {ent}, which reads {dstem}'s {t.name!r}; "
-                               "the lend did not copy it")
-            reads[gv] = name
         if not reads:
             continue
         # a part every hero has: the same link, read from this hero (_pet_copy)
@@ -3333,13 +3391,51 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
             if not r["own"] or r["hero"] == common:
                 reads.setdefault(r["part"], None)
         # spawners of one entity (Piper's basic attack has five) share a copy
-        ref = next((k.ref for k in copies if k.source == ent and k.reads == reads), None)
+        ref = next((k.ref for k in copies if k.source == ent and k.reads == reads
+                    and k.reports == tell), None)
         if ref is None:
             ref = f"Heroes\\{folder}\\Hero_{hid}_Lent{len(copies) + 1}.entity.ot"
-            copies.append(Copy(ent, ref, reads))
-        ef.set_value(c.name, "template[1]", ref)
+            copies.append(Copy(ent, ref, reads, reports=tell, by_ability=bool(tell)))
+        place(ref)
         _repoint_into_copy(ef, ent, ref, read, c.group)
     return ef.to_bytes()
+
+
+def _lent_read_parts(ent: str, spawner: str, dref: str, read, have: set[str],
+                     by_guid: dict[bytes, str], seed: str, *, strict: bool) -> dict[str, str]:
+    """``ent``'s reads of its donor hero ``dref`` (get-value part -> the lent
+    copy of the part it reads). A read whose part the lend left behind is an
+    error when ``strict``, else left to find nothing."""
+    from . import ability_template as AT
+    from .entity_graph_edit import EntityFile, _mint
+    dstem = dref.rsplit("\\", 1)[-1].removesuffix(".entity.ot")
+    raw = read(dref)
+    if raw is None:
+        return {}
+    donor = dstem.removeprefix("Hero_")
+    reads: dict[str, str] = {}
+    for gv, t in AT.owner_read_targets(read, ent, EntityFile(raw, dstem)):
+        if not AT.lendable(t):
+            continue
+        # Prefer the minted GUID from lend(); fall back to matching donor
+        # disambiguation suffixes ("... (<Donor>)" or "... (<Donor> k)")
+        # when called without a seed.
+        name = by_guid.get(_mint(f"{seed}:template:{donor}", t.guid)) if seed else None
+        if name is None:
+            pat = re.compile(rf"^{re.escape(t.name)} \({re.escape(donor)}(?: (\d+))?\)$")
+            suffixed = sorted(
+                (int(m.group(1)) if m.group(1) is not None else 1, n)
+                for n in have
+                if (m := pat.match(n)) and (m.group(1) is None or int(m.group(1)) >= 2)
+            )
+            name = suffixed[-1][1] if suffixed else (t.name if t.name in have else None)
+        if name is None:
+            if not strict:
+                continue
+            raise KitError(f"{spawner} spawns {ent}, which reads {dstem}'s {t.name!r}; "
+                           "the lend did not copy it")
+        reads[gv] = name
+    return reads
 
 
 def _repoint_into_copy(ef, ent: str, ref: str, read, group: str = "",
@@ -3422,6 +3518,13 @@ def build_copy(copy: Copy, main: bytes, main_ref: str) -> bytes:
                 HF.fill_slot(ef, pm, flag_name, seed=f"{stem}:{flag_name}")
                 have.add(flag_name)
             HF.set_starts_active(ef, flag_name, True)
+    if copy.reports:
+        from . import hit_report as HI
+        try:
+            return HI.write(ef.to_bytes(), stem, CK._corpus_reader, copy.reports,
+                            by_ability=copy.by_ability)
+        except HI.HitReportError as e:
+            raise KitError(str(e)) from e
     return ef.to_bytes()
 
 
