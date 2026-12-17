@@ -804,6 +804,7 @@ def test_the_test_arena_chapter_places_only_its_start_and_boss(tmp_path, monkeyp
     assert scenery.is_file()
 
 
+@needs_corpus
 def test_a_pool_tile_naming_a_poi_needs_that_poi_emitted_first(tmp_path):
     """`pool.add = ["@<poi>"]` is a poi of the same mod listed above the map."""
     defn = ContentDef(kind="map", id="Arena_Pool_Ref", fields={
