@@ -1763,6 +1763,58 @@ def test_a_lent_projectile_tells_the_button_it_counts_as(tmp_path):
 
 @needs_corpus
 @needs_install
+def test_buttons_that_share_a_silent_record_are_both_told(tmp_path):
+    """Melusine's attack and power share a wisp whose records have no kill state:
+    the one written for the first button serves the second."""
+    from rsmm.engine import entity_fields as EF
+    ents = _heard_hero(tmp_path, {"attack": {"template": "Melusine: Basic Attack"},
+                                  "power": {"template": "Melusine: Primary"}},
+                       ["attack", "power"])
+    senders = {EF.named(c, "event").text for stem, parts in ents.items() if stem != "Hero_Solo"
+               for n, c in parts.items() if n.startswith("Owner RSMM_SOLO_BUTTON_")}
+    assert senders == {f"RSMM_SOLO_BUTTON_{b}_{e}" for b in ("ATTACK", "POWER")
+                       for e in ("HIT", "KILL")}
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("cleared, event", [("ref_33", "kill"), ("ref_32", "hit")])
+def test_a_projectile_with_one_empty_slot_still_tells_both_events(cleared, event):
+    """An edit can empty a shot's kill slot and leave its hit slot working. The
+    quest on its kills must not wait for an event nothing sends."""
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_frame as HF
+    from rsmm.engine import hit_report as HI
+    from rsmm.engine import projectile_frame as PF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    read = CK._corpus_reader
+    ef = EntityFile(read("Heroes\\Hero_Red\\Hero_Red_Projectile_Spike.entity.ot"), "Spike")
+    base = EntityFile(read(PF.BASE), "Projectile_Model")
+    shots = ("Damage", "Splash Damage")
+    for part in shots:
+        HF.fill_slot(ef, base, part)
+        ef.set_ref(part, cleared, None)
+    reports = {"power": {"hit": "X_HIT", "kill": "X_KILL"}}
+    built = EntityFile(HI.write(ef.to_bytes(), "Shot", read, reports, by_ability=False), "Shot")
+    state = f"Event On Projectile {event.title()} Report"
+    for part in shots:
+        assert state in EF.named(built.component(part), cleared).text
+    assert f"Owner X_{event.upper()} Sender" in EF.named(built.component(state), "activates").text
+    # the hit on neutral things it flies through stays unheard
+    assert not any(c.name == "Neutral Projectile Through Damage"
+                   for c in built.graph().components)
+
+    # with both slots empty nothing can send it, and the build says so
+    other = {"ref_32": "ref_33", "ref_33": "ref_32"}[cleared]
+    for part in shots:
+        ef.set_ref(part, other, None)
+    with pytest.raises(HI.HitReportError, match="power listens for its"):
+        HI.write(ef.to_bytes(), "Shot", read, reports, by_ability=False)
+
+
+@needs_corpus
+@needs_install
 @pytest.mark.parametrize("step", [
     {"beam": {"range": 8, "damage": 10}},
     {"target_attack": {"range": 8, "damage": 10}},

@@ -278,9 +278,11 @@ def expectations(raw: bytes) -> list[Button]:
 
 
 def hero_files(mod_dir: Path) -> list[Path]:
+    """The mod's main hero entities: the ones with ability controllers. Skins,
+    FX, shots, summons and the mod's own entities share the Hero_<id> prefix."""
     root = mod_dir / "assets" / "EntitySettings" / "Heroes"
     return sorted(p for p in root.rglob("Hero_*.entity.ot.EntitySettingsResource.gen")
-                  if not re.search(r"_(FX|Default|Default_LowRes)\.entity", p.name))
+                  if _CONTROLLER.encode() in p.read_bytes())
 
 
 def match_hero(found: list[Path], played: str | None) -> Path:
@@ -578,6 +580,7 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
         unknown = sorted(set(statuses.values()) - _DOT - _NO_DOT)
         if dots:
             # Match each press to its own targets. Older records can omit a label.
+            # A channel's ticks can all land before it is let go.
             later = []
             for start, e in presses:
                 e = e if e is not None else end_all
@@ -587,13 +590,14 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
                            and _in(m, start, min(nxt, e + GRACE))]
                 named = [m for m in applied if m.get("entity")]
                 later += [r for r in hits if r.get("kind") == "dealt" and r.get("local_hero", True)
-                          and r.get("damage") not in KINDS and _in(r, e, min(nxt, e + AFTER))
+                          and r.get("damage") not in KINDS and _in(r, start, min(nxt, e + AFTER))
                           and r.get("target") != "hero"
                           and any(m["t"] <= r["t"] and (not named or not r.get("target")
                                   or m["entity"] == r["target"]) for m in named or applied)]
             add("damage over time after it", bool(later),
                 f"{len(later)} tick(s), {_fmt(sum(r.get('amount', 0) for r in later))} total"
-                if later else f"no matching damage tick in the {_fmt(AFTER)} s after")
+                if later else "no matching damage tick in the press or the "
+                f"{_fmt(AFTER)} s after")
         if unknown:
             check = "damage over time after it" + (" (unconfirmed statuses)" if dots else "")
             add(check, None, f"cannot confirm damage over time for {', '.join(unknown)}")

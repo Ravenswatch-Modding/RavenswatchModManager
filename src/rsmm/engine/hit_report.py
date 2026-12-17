@@ -150,29 +150,41 @@ def _own(ef: EntityFile, chain: list[EntityFile], part: str) -> EG.Component | N
     return ef.component(part)
 
 
+def _tells_base(chain: list[EntityFile], c: EG.Component) -> bool:
+    """Whether a projectile's record ``c`` switches on a state at either event.
+    One that does not (the hit on neutral things it flies through) is no hit of
+    the shot's."""
+    told = {_fires(c, f) for f in EVENTS.values()}
+    return any(x.name in told and x.cls.endswith("StateSettings")
+               for a in chain for x in a.graph().components)
+
+
 def _hook(ef: EntityFile, chain: list[EntityFile], read, c: EG.Component, event: str,
           projectile: bool) -> str | None:
     """The state of the entity's own that record ``c`` switches on at ``event``,
     or None for a projectile's record that tells its base nothing."""
     field = EVENTS[event]
     now = _fires(c, field)
-    if projectile and now is None:
+    if projectile and now is None and not _tells_base(chain, c):
         return None
     if projectile and now == _IMPACT:
         now = PF.IMPACT_HOOK
     part = _own(ef, chain, now) if now else None
     if part is not None and part.cls.endswith("StateSettings"):
         return part.name
-    if projectile:
+    if projectile and now is not None:
         return None
     # Nothing on the event yet, or a part that is no state (an effect, a
     # sound): a state of its own, which still switches that part on.
     if _own(ef, chain, c.name) is None:
         raise HitReportError(f"{ef.name}: no damage record {c.name!r}")
-    state = f"Event On {c.name} {event.title()} Report"
-    PF.empty_state(ef, read, state, seed=f"{ef.name}:report:{state}")
-    if part is not None:
-        ef.add_ref(state, "activates", part.name)
+    # A projectile's records share one, as they share the base's. A record that
+    # several buttons hear already has it.
+    state = f"Event On {'Projectile' if projectile else c.name} {event.title()} Report"
+    if not any(x.name == state for x in ef.graph().components):
+        PF.empty_state(ef, read, state, seed=f"{ef.name}:report:{state}")
+        if part is not None:
+            ef.add_ref(state, "activates", part.name)
     ef.set_ref(c.name, field, state)
     return state
 
@@ -201,7 +213,9 @@ def write(raw: bytes, name: str, read, reports: Reports, *, by_ability: bool) ->
                 if hook and (test if isinstance(test, int) else test[0].guid) not in known:
                     links.append((hook, test))
             if not links:
-                continue
+                raise HitReportError(
+                    f"{name}: {button} listens for its {event}s, but no damage record of it "
+                    "switches on a state at a hit or a kill (ref_32, ref_33)")
             sender = PF.owner_sender(ef, read, sent, seed=f"{name}:report:{button}:{event}")
             for k, (hook, test) in enumerate(links, 1):
                 fires = sender

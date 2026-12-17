@@ -269,7 +269,8 @@ def test_the_report_picks_the_mod_whose_hero_was_played(tmp_path, monkeypatch):
     for mod, parts in (("stale", "Old Part"), ("played", "Kit Hit|Fury Current")):
         d = tmp_path / mod / "assets" / "EntitySettings" / "Heroes" / mod
         d.mkdir(parents=True)
-        (d / f"Hero_{mod}.entity.ot.EntitySettingsResource.gen").write_text(parts)
+        (d / f"Hero_{mod}.entity.ot.EntitySettingsResource.gen").write_text(
+            f"{parts}|{OR._CONTROLLER}")
     monkeypatch.setenv("RSMM_MODS_DIR", str(tmp_path))
     monkeypatch.setattr(EG, "parse", lambda raw, *a: SimpleNamespace(components=[
         SimpleNamespace(name=n) for n in raw.decode().split("|")]))
@@ -285,7 +286,8 @@ def _hero_mods(tmp_path, monkeypatch, mods):
     for mod, hero, parts in mods:
         d = tmp_path / mod / "assets" / "EntitySettings" / "Heroes" / hero
         d.mkdir(parents=True)
-        (d / f"{hero}.entity.ot.EntitySettingsResource.gen").write_text(parts)
+        (d / f"{hero}.entity.ot.EntitySettingsResource.gen").write_text(
+            f"{parts}|{OR._CONTROLLER}")
     monkeypatch.setenv("RSMM_MODS_DIR", str(tmp_path))
     monkeypatch.setattr(EG, "parse", lambda raw, *a: SimpleNamespace(components=[
         SimpleNamespace(name=n) for n in raw.decode().split("|")]))
@@ -461,6 +463,21 @@ def test_the_template_picks_one_hero_in_a_mod_even_with_mod_given(tmp_path, monk
             OR.hero_file(pair, template)
 
 
+def test_a_heros_own_entities_are_not_heroes(tmp_path, monkeypatch):
+    """A session that names no template still finds a mod's one hero beside the
+    shots, summons and named entities built for it."""
+    _hero_mods(tmp_path, monkeypatch, [("solo", "Hero_Solo", "X")])
+    main = OR.hero_file(tmp_path / "solo")
+    for child in ("Kit1", "Lent1", "Summon1", "Bolt", "Default", "FX"):
+        (main.parent / f"Hero_Solo_{child}.entity.ot.EntitySettingsResource.gen").write_text("X")
+    assert OR.hero_files(tmp_path / "solo") == [main]
+    path = tmp_path / "s.jsonl"
+    path.write_text(json.dumps({"type": "header", "mods": [{"id": "solo"}]}), encoding="utf-8")
+    monkeypatch.setattr(OR, "expectations", lambda raw: [])
+    for mod in (None, "solo"):
+        assert CO.build_report(tmp_path, path, mod)["hero_file"].endswith(main.name)
+
+
 def test_only_confirmed_damage_over_time_needs_a_tick():
     special = _buttons()[1]
     check = (special.controller, "damage over time after it")
@@ -488,3 +505,19 @@ def test_ticks_must_come_from_the_local_hero_on_the_affected_enemy(key):
     rows = OR.report([special], [*rec, tick])
     assert _verdicts(rows)[check] is True
     assert "1 tick(s), 30 total" in OR.render(rows)
+
+
+def test_ticks_count_while_a_channel_is_still_held():
+    """A 5 s channel applies Bleed as it starts, and its last tick lands at 3 s."""
+    channel = OR.Button("C", "Channel", hits=[
+        OR.Hit("Pulse", None, kind="special", statuses=[OR.Status("Mod", BLEED, 2.5)])])
+    check = ("C", "damage over time after it")
+    tick = {"type": "hit", "t": 4.0, "kind": "dealt", "damage": "other", "amount": 30,
+            "target": "enemy 1", "local_hero": True}
+    rec = [_part(1.0, "Channel", True),
+           {"type": "event", "t": 1.2, "name": "ADD_MODIFIER", "entity": "enemy 1",
+            "key": f"0x{BLEED:08x}"}]
+    let_go = _part(6.0, "Channel", False)
+    assert _verdicts(OR.report([channel], [*rec, tick, let_go]))[check] is True
+    for other in (dict(tick, t=1.1), dict(tick, local_hero=False), dict(tick, target="enemy 2")):
+        assert _verdicts(OR.report([channel], [*rec, other, let_go]))[check] is False
