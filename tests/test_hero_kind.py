@@ -8,6 +8,7 @@ contract — the same self-registration the enemy clone proved in game.
 from __future__ import annotations
 
 import re
+import struct
 from pathlib import Path
 
 import pytest
@@ -890,6 +891,151 @@ def test_a_fire_step_knockback_past_minus_50_is_refused():
         HK.timeline([{"fire": laser, "knockback": -60}])
 
 
+def test_zone_step_validation_and_range_rejection():
+    from rsmm.engine import hero_kit as HK
+    assert HK.timeline([{"zone": {}}]) == [(0.0, {"zone": {}})]
+    assert HK.timeline([{"zone": {"radius": 6, "damage": 40}, "forward": 4}]) == [
+        (0.0, {"zone": {"radius": 6, "damage": 40}, "forward": 4})]
+    for bad in (
+        [{"zone": "snow"}],
+        [{"zone": {"lifetime": 5}}],
+        [{"zone": {"radius": True}}],
+        [{"zone": {"damage": False}}],
+        [{"zone": {"radius": 0.4}}],
+        [{"zone": {"radius": 30.1}}],
+        [{"zone": {"damage": -1}}],
+        [{"zone": {"damage": 5001}}],
+        [{"zone": {"radius": 5}, "forward": True}],
+        [{"zone": {"radius": 5}, "forward": -31}],
+        [{"zone": {"radius": 5}, "forward": 31}],
+    ):
+        with pytest.raises(HK.KitError):
+            HK.timeline(bad)
+
+
+def test_auto_aim_validation_and_angles_conflict():
+    from rsmm.engine import hero_kit as HK
+    laser = "Enemies/Tentacle_Nightmares/Projectile_Tentacle_Nightmare_Laser_Shot"
+    assert HK.timeline([{"fire": laser, "auto_aim": True}]) == [
+        (0.0, {"fire": laser, "auto_aim": True})]
+    assert HK.timeline([{"fire": laser, "auto_aim": False, "angles": [-20, 20]}]) == [
+        (0.0, {"fire": laser, "auto_aim": False, "angles": [-20, 20]})]
+    for bad in (
+        [{"fire": laser, "auto_aim": 1}],
+        [{"fire": laser, "auto_aim": "yes"}],
+        [{"fire": laser, "auto_aim": True, "angles": [-20, 20]}],
+    ):
+        with pytest.raises(HK.KitError):
+            HK.timeline(bad)
+
+
+def test_lob_step_validation_and_range_rejection():
+    from rsmm.engine import hero_kit as HK
+    assert HK.timeline([{"lob": {}}]) == [(0.0, {"lob": {}})]
+    assert HK.timeline([{"lob": {"distance": 10, "radius": 5, "damage": 120}}]) == [
+        (0.0, {"lob": {"distance": 10, "radius": 5, "damage": 120}})]
+    assert HK.timeline([{"lob": {"min_distance": 3, "max_distance": 14, "hold_time": 1.0}}]) == [
+        (0.0, {"lob": {"min_distance": 3, "max_distance": 14, "hold_time": 1.0}})]
+    for bad in (
+        [{"lob": "rock"}],
+        [{"lob": {"forward": 5}}],
+        [{"lob": {"distance": True}}],
+        [{"lob": {"radius": False}}],
+        [{"lob": {"damage": True}}],
+        [{"lob": {"distance": 0.5}}],
+        [{"lob": {"distance": 31}}],
+        [{"lob": {"radius": 0.4}}],
+        [{"lob": {"radius": 31}}],
+        [{"lob": {"damage": -1}}],
+        [{"lob": {"damage": 5001}}],
+        [{"lob": {"min_distance": 3}}],
+        [{"lob": {"max_distance": 14}}],
+        [{"lob": {"min_distance": 10, "max_distance": 10}}],
+        [{"lob": {"min_distance": 12, "max_distance": 6}}],
+        [{"lob": {"distance": 8, "min_distance": 3, "max_distance": 14}}],
+        [{"lob": {"hold_time": 1.0}}],
+        [{"lob": {"min_distance": 3, "max_distance": 14, "hold_time": 0.05}}],
+        [{"lob": {"min_distance": 3, "max_distance": 14, "hold_time": 11}}],
+        [{"lob": {"min_distance": 0.5, "max_distance": 14}}],
+        [{"lob": {"min_distance": 3, "max_distance": 31}}],
+    ):
+        with pytest.raises(HK.KitError):
+            HK.timeline(bad)
+
+
+def test_beam_step_validation_and_range_rejection():
+    from rsmm.engine import hero_kit as HK
+    assert HK.timeline([{"beam": {}}]) == [(0.0, {"beam": {}})]
+    assert HK.timeline([
+        {"beam": {"range": 12, "width": 2.0, "damage": 35, "duration": 1.5, "tick": 0.25},
+         "forward": 0.5}
+    ]) == [(0.0, {"beam": {"range": 12, "width": 2.0, "damage": 35, "duration": 1.5, "tick": 0.25},
+                  "forward": 0.5})]
+    for bad in (
+        [{"beam": "ice"}],
+        [{"beam": {"radius": 3}}],
+        [{"beam": {"range": True}}],
+        [{"beam": {"width": False}}],
+        [{"beam": {"damage": True}}],
+        [{"beam": {"duration": False}}],
+        [{"beam": {"tick": True}}],
+        [{"beam": {"range": 0.5}}],
+        [{"beam": {"range": 51}}],
+        [{"beam": {"width": 0.1}}],
+        [{"beam": {"width": 11}}],
+        [{"beam": {"damage": -1}}],
+        [{"beam": {"damage": 5001}}],
+        [{"beam": {"duration": 0.01}}],
+        [{"beam": {"duration": 31}}],
+        [{"beam": {"tick": 0.01}}],
+        [{"beam": {"tick": 6}}],
+        [{"beam": {}, "forward": True}],
+        [{"beam": {}, "forward": -31}],
+        [{"beam": {}, "forward": 31}],
+    ):
+        with pytest.raises(HK.KitError):
+            HK.timeline(bad)
+
+
+def test_target_attack_step_validation_and_range_rejection():
+    from rsmm.engine import hero_kit as HK
+    assert HK.timeline([{"target_attack": {}}]) == [(0.0, {"target_attack": {}})]
+    assert HK.timeline([{"target_attack": {"range": 12, "damage": 150}}]) == [
+        (0.0, {"target_attack": {"range": 12, "damage": 150}})]
+    assert HK.timeline([{"target_attack": {
+        "range": 12, "damage": 150, "chain": 3,
+        "chain_range": 8, "chain_delay": 0.2, "chain_damage": 80,
+    }}]) == [(0.0, {"target_attack": {
+        "range": 12, "damage": 150, "chain": 3,
+        "chain_range": 8, "chain_delay": 0.2, "chain_damage": 80,
+    }})]
+    for bad in (
+        [{"target_attack": "bolt"}],
+        [{"target_attack": {"radius": 5}}],
+        [{"target_attack": {"range": 10}, "forward": 2}],
+        [{"target_attack": {"range": True}}],
+        [{"target_attack": {"damage": False}}],
+        [{"target_attack": {"range": 0.4}}],
+        [{"target_attack": {"range": 30.1}}],
+        [{"target_attack": {"damage": -1}}],
+        [{"target_attack": {"damage": 5001}}],
+        [{"target_attack": {"chain": True}}],
+        [{"target_attack": {"chain": 1.5}}],
+        [{"target_attack": {"chain": -1}}],
+        [{"target_attack": {"chain": 21}}],
+        [{"target_attack": {"chain_range": 8}}],
+        [{"target_attack": {"chain": 0, "chain_delay": 0.2}}],
+        [{"target_attack": {"chain": 2, "chain_range": 0.4}}],
+        [{"target_attack": {"chain": 2, "chain_range": 31}}],
+        [{"target_attack": {"chain": 2, "chain_delay": -0.1}}],
+        [{"target_attack": {"chain": 2, "chain_delay": 5.1}}],
+        [{"target_attack": {"chain": 2, "chain_damage": -1}}],
+        [{"target_attack": {"chain": 2, "chain_damage": 5001}}],
+    ):
+        with pytest.raises(HK.KitError):
+            HK.timeline(bad)
+
+
 @needs_corpus
 @needs_install
 def test_hero_talents_are_rebuilt_from_generated_parts(tmp_path):
@@ -1378,6 +1524,32 @@ def test_a_scratch_heros_ui_art_is_its_own(tmp_path):
     text = cache.read_text(encoding="utf-8", errors="replace")
     assert all(f"Hero_Solo_{n}.png|oCTexture" in text for n in ("Portrait", "Codex_1",
                                                                  "Skill_Attack_One"))
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("frame", [True, False], ids=["frame", "clone"])
+def test_hero_talents_pass_when_to_add_stat(tmp_path, frame):
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import talent_add_stat as TA
+
+    stat = {"stat": "Crit chance basic", "values": 0.1, "when": {"during": "POWER"}}
+    if frame:
+        fields = {"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "abilities": {"power": {
+                "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+                "duration": 0.9, "hits": [{"at": 0.3}]}},
+            "talents": [{"name": "Power Edge", "description": "• +{0}", "add_stats": [stat]}]}}
+    else:
+        fields = {"base": "Kintaro", "talents": {"Passive Move Speed": {"add_stats": [stat]}}}
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields=fields), tmp_path / "assets")
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    graph = EG.parse(main.read_bytes(), "Hero_Solo")
+    selector = next(c for c in graph.components
+                    if c.name.endswith(" During POWER Condition Selector"))
+    assert selector.refs[0].guid == TA.ability_state(graph, "POWER").guid
 
 
 @needs_corpus
@@ -1946,9 +2118,10 @@ def test_a_scratch_button_without_an_icon_wears_the_rigs(tmp_path):
 
 @needs_corpus
 @needs_install
-def test_a_scratch_heros_side_offsets_go_through_values_too(tmp_path):
-    """`offsets` (parallel shots) re-point the aim's X-offset value per shot, as
-    `angles` do the yaw: the node's inline numbers are ignored by the game."""
+def test_a_scratch_heros_side_offsets_set_each_shots_own_x(tmp_path):
+    """`offsets` (parallel shots) set the inline X of each shot's own aim node.
+    Kit Aim is a node that turns with the hero and holds X and Z as numbers
+    (no X-offset value to re-point), so the shots stay side by side."""
     from rsmm.engine import entity_fields as EF
     from rsmm.engine.entity_graph_edit import EntityFile
     files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
@@ -1966,9 +2139,9 @@ def test_a_scratch_heros_side_offsets_go_through_values_too(tmp_path):
     for c in ef.graph().components:
         if c.name.endswith(" Aim") and " Shot " in c.name:
             f = next(x for x in EF.fields(c) if x.name == "obj_4")
-            side = next(seg for seg in f.text.split("<- ")[1:] if "Side" in seg)
-            v = ef.component(side.strip().rsplit("\\", 1)[-1])
-            sides.append(next(x.text for x in EF.fields(v) if x.name == "value"))
+            literals, *reads = f.text.split("  <- ")
+            assert not any("X Offset" in r or "Side" in r for r in reads)
+            sides.append(literals.split("  ")[3])            # the node's X
     assert sorted(sides) == ["f32 -1", "f32 1"]
 
 
@@ -2680,6 +2853,181 @@ def test_frame_hooks_build_a_timeline_on_their_state(tmp_path):
 
 @needs_corpus
 @needs_install
+def test_a_frame_hook_can_hang_on_a_named_event(tmp_path):
+    """`event = "ENEMY_DEAD_AROUND"`: a listener of the hero's own switches a new
+    state on, and the hook's timeline hangs on that state. The listener is
+    Hero_Common's own for the same event, field for field."""
+    from rsmm.engine import corpus
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    files = _solo(tmp_path / "a", abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9}},
+                  hooks=[{"event": "ENEMY_DEAD_AROUND", "steps": [{"fire": _SPIKE}]}])
+    g = _solo_main(files)
+    assert [c.name for c in g.components if " Shot " in c.name and c.name.startswith("Kit ")]
+    own = next(c for c in g.components if c.cls == "oCEntityCpntNamedEventListenerSettings"
+               and c.name == "ENEMY_DEAD_AROUND Event Listener")
+    shipped = EG.parse(corpus.read("EntitySettings/Heroes/Hero_Common/Hero_Common.entity.ot"
+                                   ".EntitySettingsResource.gen"), "Hero_Common")
+    base = next(c for c in shipped.components if c.name == "ENEMY_DEAD_AROUND Event Listener")
+
+    def shape(c):
+        return {f.name: f.text.split("<-")[0].strip() for f in EF.fields(c)
+                if f.name != "on_event"}
+    assert shape(own) == shape(base)
+    on = next(f.text for f in EF.fields(own) if f.name == "on_event")
+    assert on.endswith("Event On ENEMY_DEAD_AROUND")
+
+
+@needs_corpus
+@needs_install
+def test_frame_hooks_on_one_event_share_its_state_and_listener(tmp_path):
+    """Two hooks on the same event build one state and one listener, and both
+    hooks' shots hang on that state."""
+    files = _solo(tmp_path / "a", abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9}},
+                  hooks=[{"event": "ABILITY_EXIT", "steps": [{"fire": _SPIKE}]},
+                         {"event": "ABILITY_EXIT", "steps": [{"fire": _SPIKE, "speed": 20}]}])
+    g = _solo_main(files)
+    assert [c.name for c in g.components].count("Event On ABILITY_EXIT") == 1
+    assert [c.name for c in g.components].count("ABILITY_EXIT Event Listener") == 1
+    state = next(c for c in g.components if c.name == "Event On ABILITY_EXIT")
+    shots = [r.path for r in state.refs if " Shot " in r.path]
+    assert len(shots) == 2, shots
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("hook", [
+    {"event": "A", "when": "State X", "steps": [{"wait": 1}]},
+    {"event": "", "steps": [{"wait": 1}]}, {"event": "A", "steps": []}])
+def test_a_frame_hook_names_a_state_or_an_event_not_both(tmp_path, hook):
+    with pytest.raises(ContentError, match=r"hooks\[0\]"):
+        _solo(tmp_path, hooks=[hook])
+
+
+@needs_corpus
+@needs_install
+def test_a_hit_step_spawns_a_copy_owned_by_this_hero(tmp_path):
+    """Kintaro's delayed AOE takes its damage from an owner of type
+    Hero_Kintaro only: spawned by another hero it hit for nothing (play test
+    2026-12-12). The hero fires a copy whose collector names it, its spawner
+    values on the copy's numbers."""
+    from rsmm.engine import entity_graph as EG
+    files = _solo(tmp_path, abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9}},
+                  hooks=[{"when": "State Power Ability",
+                          "steps": [{"hit": {"radius": 5, "damage": 50}}]}])
+    copy = next(p for p in files if "_Lent" in p.name and p.name.endswith(".gen"))
+    raw = copy.read_bytes()
+    assert b"Hero_Kintaro.entity.ot" not in raw and b"Hero_Solo.entity.ot" in raw
+    theirs = {c.guid for c in EG.parse(raw).components}
+    svs = [c for c in _solo_main(files).components
+           if c.cls == "oCEntityCpntSpawnerValueSettings"
+           and c.name.startswith("Kit Talent 1 Hit 1")]
+    assert len(svs) == 3 and all(any(r.guid in theirs for r in c.refs) for c in svs)
+
+
+@needs_corpus
+@needs_install
+def test_a_hit_step_counts_as_its_buttons_or_actions_ability(tmp_path):
+    """A button's `hit` steps count as that button's damage, and a talent
+    action's as its `on` ability's: the hero gets a copy of the AOE per
+    ability, its damage records' ability type set (Kintaro's counts as
+    SPECIAL, 2), and each spawner fires the copy for its ability (#678)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine.hero_ability import DAMAGE_TYPE
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9, "steps": [{"hit": {"radius": 3}}]}},
+        talents=[{"name": "Echo", "description": "x",
+                  "actions": [{"on": "attack", "steps": [{"hit": {"radius": 2}}]}]}])
+    copies = {p.name.split(".")[0]: p for p in files
+              if "_Hit_" in p.name and p.name.endswith(".gen")}
+    assert set(copies) == {"Hero_Solo_Hit_Power", "Hero_Solo_Hit_Attack"}
+    for name, slot in (("Hero_Solo_Hit_Power", "power"), ("Hero_Solo_Hit_Attack", "attack")):
+        g = EG.parse(copies[name].read_bytes())
+        dmg = [c for c in g.components if c.cls == "oCDtEntityCpntDamageSettings"]
+        assert dmg and all(next(f.text for f in EF.fields(c) if f.name == "value_35")
+                           == f"int {DAMAGE_TYPE[slot]}" for c in dmg)
+    main = _solo_main(files)
+    spawned = {c.name: c.literals for c in main.components
+               if c.cls == "oCEntityCpntEntitySpawnerSettings" and " Hit " in c.name}
+    assert any(any("Hero_Solo_Hit_Power" in x for x in lit) for lit in spawned.values())
+    assert any(any("Hero_Solo_Hit_Attack" in x for x in lit) for lit in spawned.values())
+    # Each spawner's radius, damage and delay point into the copy it fires:
+    # the values share a group, and POWER's went into the ATTACK copy, so its
+    # hit dealt nothing (play test 2026-12-12).
+    by_guid = {c.guid: c for c in main.components}
+    for v in main.components:
+        if v.cls != "oCEntityCpntSpawnerValueSettings" or not v.refs:
+            continue
+        sp = by_guid.get(v.refs[0].guid)
+        if sp is None or sp.name not in spawned:
+            continue
+        copy = next(x for x in spawned[sp.name] if "_Hit_" in x)
+        assert any(copy in x for x in v.literals), (v.name, v.literals)
+
+
+@needs_corpus
+@needs_install
+def test_a_zone_step_emits_self_contained_zone_with_button_damage_type_and_forward(tmp_path):
+    """Row 5 (#674): ``zone`` spawns a self-contained lasting zone copy whose
+    damage counts as its button's ability, with ``Radius`` / ``Damage Multiplier``
+    spawner values and optional ``forward`` offset on the aim node."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine.hero_ability import DAMAGE_TYPE
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"wait": 0.15}, {"zone": {"radius": 6, "damage": 40}, "forward": 4}]}})
+    copies = {p.name.split(".")[0]: p for p in files
+              if "_Zone_" in p.name and p.name.endswith(".gen")}
+    assert set(copies) == {"Hero_Solo_Zone_Power"}
+    zone_graph = EG.parse(copies["Hero_Solo_Zone_Power"].read_bytes())
+    dmg = [c for c in zone_graph.components if c.cls == "oCDtEntityCpntDamageSettings"]
+    assert dmg and all(EF.named(c, "value_35").text == f"int {DAMAGE_TYPE['power']}" for c in dmg)
+
+    main = _solo_main(files)
+    by_guid = {c.guid: c for c in main.components}
+    spawners = [c for c in main.components
+                if c.cls == "oCEntityCpntEntitySpawnerSettings" and " Zone " in c.name]
+    assert len(spawners) == 1
+    sp = spawners[0]
+    assert any("Hero_Solo_Zone_Power" in x for x in sp.literals)
+
+    svs = {v.name: v for v in main.components
+           if v.cls == "oCEntityCpntSpawnerValueSettings" and v.refs
+           and v.refs[0].guid == sp.guid}
+    assert len(svs) == 2
+    for v in svs.values():
+        assert any("Hero_Solo_Zone_Power" in x for x in v.literals)
+    vals = {EF.named(v, "value").text for v in svs.values()}
+    assert any("f32 6" in x for x in vals) and any("f32 0.4" in x for x in vals)
+
+    aim = next(by_guid[r.guid] for r in sp.refs
+               if r.guid in by_guid and by_guid[r.guid].cls == "oCEntityCpnt3dNodeSettings")
+    assert "f32 4" in EF.named(aim, "obj_4").text
+
+    # Kit Aim and its cloned Zone aim node must use entity-facing direction mode
+    # (00 00 00 00), not world +Z (02 00 00 00), and spawners must link both
+    # position and launch_direction to their aim node.
+    def dir_mode(node):
+        toks = list(EG.tokens(node))
+        locs = [i for i, t in enumerate(toks)
+                if t.kind == "object" and t.text == "oCEntity3dLocatorSettings"]
+        sub = toks[locs[0]:]
+        nlocs = [i for i, t in enumerate(sub)
+                 if t.kind == "object" and t.text == "oCEntity3dNodeCpntLocatorSettings"]
+        return sub[nlocs[1] - 1].text
+
+    by_name = {c.name: c for c in main.components}
+    assert dir_mode(by_name["Kit Aim"]) == "00 00 00 00"
+    assert dir_mode(aim) == "00 00 00 00"
+    for spawner, aim_name in ((by_name["Kit Projectile Spawner"], "Kit Aim"), (sp, aim.name)):
+        assert aim_name in EF.named(spawner, "position").text
+        assert aim_name in EF.named(spawner, "launch_direction").text
+
+
+@needs_corpus
+@needs_install
 @pytest.mark.parametrize("hooks,msg", [
     ("State X", "list of"), ([], "list of"), (["State X"], "list of"),
     ([{"steps": [{"wait": 1}]}], r"hooks\[0\]"),
@@ -3230,3 +3578,1082 @@ def test_an_entity_of_its_own_with_a_damage_owner_is_warned_about(tmp_path, capl
     got = emit([{"clone": ["Remote Damage Owner"],
                  "from": "Character_Common/Character_Common"}])
     assert len(got) == 1 and "entities.Bomb" in got[0] and "crashes" in got[0]
+
+
+@needs_corpus
+def test_a_child_entity_can_lend_a_donors_part(tmp_path):
+    """`lend` in a frame.entities edit (a summon): the entity gets its own
+    empty event, then Piper's Defense blast lands in it, not in the hero."""
+    from rsmm.engine import entity_graph as EG
+    b = chr(92)
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": f"Characters{b}Heroes{b}Kintaro{b}Kintaro_GEO.fbx",
+        "material": f"Characters{b}Heroes{b}Kintaro{b}Textures{b}M_Kintaro.mat.ot",
+        "entities": {"Pet": {"from": f"Enemies{b}NPC_Common{b}Ally_Model.entity.ot",
+                             "edits": [{"lend": "Event Defensive Ability Active",
+                                        "from": "Piper"}]}}}}), tmp_path)
+    pet = next(p for p in files if p.name == "Hero_Solo_Pet.entity.ot.EntitySettingsResource.gen")
+    names = {c.name for c in EG.parse(pet.read_bytes(), "Hero_Solo_Pet").components}
+    assert {"Event Kit Trigger", "Event Defensive Ability Active"} <= names
+
+
+@needs_corpus
+@needs_install
+def test_a_projectiles_gain_tells_its_hero_and_the_hero_pays_it(tmp_path):
+    """`projectiles.<Id>.gain`: each landing on a character sends the hero a
+    named event of the projectile's own; the hero's listener state pays the
+    gain (#679)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import gltf
+    mod = tmp_path / "mod"
+    b = gltf.GlbBuilder()
+    pi = b.add_positions([(0, 0, 0), (1, 0, 0), (0, 0, 1), (0, 1, 0)])
+    ni = b.add_vec3([(0, 1, 0)] * 4)
+    ui = b.add_vec2([(0, 0)] * 4)
+    ii = b.add_indices([0, 1, 2, 0, 1, 3, 0, 2, 3, 1, 2, 3])
+    m = b.add_mesh(gltf.Mesh(name="t", primitives=[gltf.Primitive(
+        attributes={"POSITION": pi, "NORMAL": ni, "TEXCOORD_0": ui}, indices=ii)]))
+    b.add_node(gltf.Node(name="t", mesh=m), is_root=True)
+    (mod / "art").mkdir(parents=True)
+    (mod / "art" / "bean.glb").write_bytes(b.build_glb())
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
+        "frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "resources": {"Energy": {"max": 30}},
+            "projectiles": {"Bean": {"model": "art/bean.glb", "gain": {"Energy": 3}}},
+            "abilities": {"special": {
+                "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+                "duration": 0.9, "steps": [{"fire": "own:Bean"}]}}}}), mod / "assets")
+
+    def comps(stem):
+        raw = next(p for p in files if p.name == f"{stem}.entity.ot.EntitySettingsResource.gen")
+        return {c.name: c for c in EG.parse(raw.read_bytes(), stem).components}
+
+    event = "RSMM_SOLO_BEAN_HIT"
+    for stem in ("Hero_Solo_Bean", "Hero_Solo_Bean_Special"):
+        bean = comps(stem)
+        assert EF.named(bean[f"Owner {event} Sender"], "event").text == event
+        assert f"Owner {event} Sender" in EF.named(
+            bean["Child Event On Impact Character"], "activates").text
+    hero = comps("Hero_Solo")
+    assert EF.named(hero[f"{event} Event Listener"], "event").text == event
+    assert "Event Energy Gain" in EF.named(hero[f"Event On {event}"], "activates").text
+    with pytest.raises(ContentError, match="gain"):
+        heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "projectiles": {"Bean": {"model": "art/bean.glb", "gain": {"Energy": 0}}}}}),
+            mod / "assets")
+    # gain_on = "first_hit": every landing switches on a lasting state that
+    # runs the sender, so only a shot's first landing sends
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "resources": {"Energy": {"max": 30}},
+        "projectiles": {"Bean": {"model": "art/bean.glb", "gain": {"Energy": 3},
+                                 "gain_on": "first_hit"}},
+        "abilities": {"special": {
+            "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+            "duration": 0.9, "steps": [{"fire": "own:Bean"}]}}}}), mod / "assets")
+    bean = comps("Hero_Solo_Bean")
+    hook = EF.named(bean["Child Event On Impact Character"], "activates").text
+    assert "Owner Notify Once" in hook and f"Owner {event} Sender" not in hook
+    assert not bean["Owner Notify Once"].is_event
+    assert f"Owner {event} Sender" in EF.named(bean["Owner Notify Once"], "activates").text
+    for bad in ({"gain_on": "kill", "gain": {"Energy": 3}}, {"gain_on": "first_hit"}):
+        with pytest.raises(ContentError, match="gain_on"):
+            heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+                "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+                "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+                "projectiles": {"Bean": {"model": "art/bean.glb", **bad}}}}), mod / "assets")
+
+
+@needs_corpus
+@needs_install
+def test_every_frame_hero_of_a_mod_keeps_its_alias(tmp_path):
+    """Two frame heroes in one mod: the second hero's ApplicationSettings.ot
+    still carries the first one's alias. Each wrote the game's own file plus
+    its own alias, so the first lost its alias and its select-screen model,
+    which inherits the hero through it, came up empty (2026-12-12)."""
+    from rsmm.engine import hero_cook as H
+    out = tmp_path / "assets"
+    from rsmm.engine import text_patches as TP
+    for hid in ("One", "Two"):
+        heros.emit("m", ContentDef(kind="hero", id=hid, fields={
+            "name": f"Hero {hid}", "description": f"About {hid}", "frame": {
+                "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+                "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot"}}), out)
+    text = (out / H.APP_SETTINGS_DECODED).read_bytes().decode("utf-8", "surrogateescape")
+    names = {a.name for a in H.aliases(text)}
+    assert {"Hero_One", "Hero_Two"} <= names
+    # ... and both heroes' text is in the one bank, each herodef pointing at
+    # its own rows (the second hero's bank had dropped the first's keys)
+    bank = next(out.rglob("*.LocalText.gen"))
+    keys = TP.parse_text_file(bank).entries
+    values = TP.parse_text_file(bank.with_name(bank.name + ".LangEN")).entries
+    for hid in ("One", "Two"):
+        assert f"Hero {hid}" in values and f"About {hid}" in values
+        row = values.index(f"Hero {hid}")
+        herodef = next(out.rglob(f"{hid}.herodef.ot.DtHeroDefinition.gen")).read_bytes()
+        key = keys[row].encode()
+        at = herodef.find(struct.pack("<I", len(key)) + key)
+        assert at > 0 and struct.unpack_from("<I", herodef, at - 4)[0] == row
+
+
+def _tiny_glb() -> bytes:
+    from rsmm.engine import gltf
+    b = gltf.GlbBuilder()
+    pi = b.add_positions([(0, 0, 0), (1, 0, 0), (0, 0, 1), (0, 1, 0)])
+    ni = b.add_vec3([(0, 1, 0)] * 4)
+    ui = b.add_vec2([(0, 0)] * 4)
+    ii = b.add_indices([0, 1, 2, 0, 1, 3, 0, 2, 3, 1, 2, 3])
+    m = b.add_mesh(gltf.Mesh(name="t", primitives=[gltf.Primitive(
+        attributes={"POSITION": pi, "NORMAL": ni, "TEXCOORD_0": ui}, indices=ii)]))
+    b.add_node(gltf.Node(name="t", mesh=m), is_root=True)
+    return b.build_glb()
+
+
+@needs_corpus
+@needs_install
+def test_a_homing_frame_projectile_wires_steering_and_keeps_non_piercing(tmp_path):
+    """Row 22 (#674): ``homing`` on ``frame.projectiles.<Id>`` activates
+    Carmilla's bat steering on ``Child State Alive`` with custom range/turn/speed
+    while keeping ``pierce = false`` and leaking no donor hero strings."""
+    import math
+
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import projectile_frame as PF
+    (tmp_path / "art").mkdir(parents=True)
+    (tmp_path / "art" / "bean.glb").write_bytes(_tiny_glb())
+    files = _solo(tmp_path, projectiles={"Seeker": {
+        "model": "art/bean.glb", "pierce": False,
+        "homing": {"range": 18, "turn": 450, "speed": 16}}},
+        abilities={"special": {
+            "clip": _SOLO_CLIP, "duration": 0.9,
+            "steps": [{"fire": "own:Seeker"}]}})
+    proj_file = next(
+        p for p in files
+        if p.name == "Hero_Solo_Seeker_Special.entity.ot.EntitySettingsResource.gen"
+    )
+    raw = proj_file.read_bytes()
+    assert b"Hero_Carmilla" not in raw
+    comps = {c.name: c for c in EG.parse(raw, "Hero_Solo_Seeker_Special").components}
+    activates = EF.named(comps["Child State Alive"], "activates").text
+    for part in PF.HOMING_PARTS:
+        assert part in comps
+        assert part in activates
+    assert EF.named(comps["Target Radius"], "value").text == "f32 18"
+    assert EF.named(comps["Move"], "value_2").text == "f32 16"
+    turn_val = float(EF.named(comps["Target Look At"], "value_7").text.split()[-1])
+    assert math.isclose(turn_val, math.radians(450), rel_tol=1e-4)
+    sel = EF.named(comps["Projectile Attack Selector"], "obj_2").text
+    assert "Projectile_Model\\Projectile Attack" in sel and "Piercing" not in sel
+
+
+@needs_corpus
+@needs_install
+def test_auto_aim_on_fire_wires_snow_queen_target_angle_to_shot_aim(tmp_path):
+    """Row 30 (#674): ``auto_aim = true`` on a ``fire`` step clones Snow
+    Queen's auto-aim chain, activates it on the button state, and links the
+    shot's aim Y angle to the auto-aim selector without leaking donor strings."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_kit as HK
+    (tmp_path / "art").mkdir(parents=True)
+    (tmp_path / "art" / "bean.glb").write_bytes(_tiny_glb())
+    files = _solo(tmp_path, projectiles={"Bolt": {"model": "art/bean.glb", "pierce": False}},
+                  abilities={"power": {
+                      "clip": _SOLO_CLIP, "duration": 0.9,
+                      "steps": [{"wait": 0.15},
+                                {"fire": "own:Bolt", "speed": 20, "damage": 40,
+                                 "auto_aim": True}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Snow_Queen" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1 Auto Aim 1"
+    names = {sfx: f"{prefix} {sfx}" for _, sfx in HK.AUTO_AIM_PARTS}
+    for part in names.values():
+        assert part in by_name
+    assert names["State"] in EF.named(by_name["State Power Ability"], "while_active").text
+    aa_while = EF.named(by_name[names["State"]], "while_active").text
+    for sfx in ("Traverser", "Target", "Angle", "Valid", "Selector"):
+        assert names[sfx] in aa_while
+    aim = next(c for c in main.components
+               if c.cls == "oCEntityCpnt3dNodeSettings" and " Shot 1 Aim" in c.name)
+    assert names["Selector"] in EF.named(aim, "obj_4").text
+
+
+@needs_corpus
+@needs_install
+def test_a_lob_step_emits_ballistic_computer_and_lobbed_spawner(tmp_path):
+    """Row 20 (#674): ``lob`` clones Juliet's ballistic computer + entity-facing
+    target node, points ``launch_speed`` at the ballistic computer, and spawns
+    ``LOB_ENTITY`` with radius, damage, and button damage-type spawner values."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    from rsmm.engine import hero_kit as HK
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"wait": 0.15}, {"lob": {"distance": 10, "radius": 5, "damage": 120}}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Juliet" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1"
+    fp = by_name[f"{prefix} Lob 1 Firing Pos"]
+    tp = by_name[f"{prefix} Lob 1 Target Pos"]
+    bc = by_name[f"{prefix} Lob 1 Ballistic"]
+    sp = by_name[f"{prefix} Lob 1 Spawner"]
+    dist = by_name[f"{prefix} Lob 1 Distance"]
+
+    assert EF.named(dist, "value").text == "f32 10"
+    assert dist.name in EF.named(tp, "obj_4").text
+    assert tp.name in EF.named(bc, "value_6").text
+    assert HK.LOB_ENTITY in sp.literals
+    assert bc.name in EF.named(sp, "launch_speed").text
+
+    svs = {v.name: v for v in main.components
+           if v.cls == "oCEntityCpntSpawnerValueSettings" and v.refs
+           and v.refs[0].guid == sp.guid}
+    assert len(svs) == 3
+    vals = {EF.named(v, "value").text for v in svs.values()}
+    assert {"f32 5", "f32 1.2", f"int {HA.DAMAGE_TYPE['power']}"} <= vals
+    assert all(HK.LOB_BASE in v.literals for v in svs.values())
+    assert dist.name in EF.named(by_name["State Power Ability"], "while_active").text
+    moment = EF.named(by_name[f"{prefix} Moment 1"], "activates").text
+    for part in (fp, tp, bc, sp):
+        assert part.name in moment
+
+
+@needs_corpus
+@needs_install
+def test_a_hold_lob_step_wires_timer_lerp_and_fires_on_release(tmp_path):
+    """Row 7 (#674): hold-to-aim ``lob`` clones Red's timer-progress lerp
+    operation and ground indicator decal, interpolates between ``min_distance``
+    and ``max_distance`` over ``hold_time``, and evaluates ``Dist Op`` ->
+    ``Target Pos`` -> ``Ballistic`` -> ``Spawner`` on ``on_exit_activate``."""
+    from rsmm.engine import entity_fields as EF
+    files = _solo(tmp_path, abilities={"special": {
+        "clip": _SOLO_CLIP, "duration": 1.5, "hold": True, "loop": True,
+        "steps": [{"lob": {"min_distance": 3, "max_distance": 14, "hold_time": 1.0}}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Red" not in main_raw and b"Hero_Juliet" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1"
+    dist_op = by_name[f"{prefix} Lob 1 Dist Op"]
+    hold_tm = by_name[f"{prefix} Lob 1 Hold Timer"]
+    ind = by_name[f"{prefix} Lob 1 Indicator"]
+    mn = by_name[f"{prefix} Lob 1 Min Dist"]
+    mx = by_name[f"{prefix} Lob 1 Max Dist"]
+    tp = by_name[f"{prefix} Lob 1 Target Pos"]
+    bc = by_name[f"{prefix} Lob 1 Ballistic"]
+    sp = by_name[f"{prefix} Lob 1 Spawner"]
+
+    assert EF.named(mn, "value").text == "f32 3"
+    assert EF.named(mx, "value").text == "f32 14"
+    assert EF.named(hold_tm, "duration").text == "f32 1"
+    ops_text = EF.named(dist_op, "operations").text
+    assert mn.name in ops_text and mx.name in ops_text and hold_tm.name in ops_text
+    assert dist_op.name in EF.named(ind, "obj_3").text
+    assert dist_op.name in EF.named(ind, "obj_4").text
+    assert dist_op.name in EF.named(tp, "obj_4").text
+    assert ind.name in EF.named(by_name["State Special Ability"], "while_active").text
+    on_exit = EF.named(by_name["State Special Ability"], "on_exit_activate").text
+    for part in (dist_op, tp, bc, sp):
+        assert part.name in on_exit
+
+
+@needs_corpus
+@needs_install
+def test_path_hit_width_on_frame_projectile_and_fire_step(tmp_path):
+    """Row 25 (#674): ``width`` on ``frame.projectiles.<Id>`` fills
+    ``Projectile Attack Width`` (feeding ``GpnProjectileAttack.width``) and
+    ``width`` on a ``fire`` step emits a spawner value targeting it."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_kit as HK
+    (tmp_path / "art").mkdir(parents=True)
+    (tmp_path / "art" / "bean.glb").write_bytes(_tiny_glb())
+    files = _solo(tmp_path, projectiles={
+        "Wave": {"model": "art/bean.glb", "pierce": True, "width": 3.5},
+    }, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [
+            {"fire": "own:Wave", "width": 4.2},
+        ],
+    }})
+    wave = next(
+        p for p in files
+        if p.name == "Hero_Solo_Wave_Power.entity.ot.EntitySettingsResource.gen"
+    )
+    comps = {c.name: c for c in EG.parse(wave.read_bytes(), "Hero_Solo_Wave_Power").components}
+    assert EF.named(comps["Projectile Attack Width"], "value").text == "f32 3.5"
+    main = _solo_main(files)
+    svs = [c for c in main.components
+           if c.cls == "oCEntityCpntSpawnerValueSettings"
+           and any("Projectile Attack Width" in r.path for r in c.refs)]
+    assert len(svs) == 1
+    assert EF.named(svs[0], "value").text == "f32 4.2"
+    assert HK.PROJ_MODEL in svs[0].literals
+
+    with pytest.raises(ContentError, match="width"):
+        _solo(tmp_path / "bad", projectiles={
+            "Wave": {"model": "art/bean.glb", "width": 25.0},
+        })
+
+
+@needs_corpus
+@needs_install
+def test_enemy_spread_uses_targets_and_fallback_positions(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_kit as HK
+
+    with pytest.raises(HK.KitError, match="spread count"):
+        HK.timeline([{"fire": _SPIKE, "spread": {"count": 7}}])
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "steps": [{"fire": _SPIKE, "spread": {"count": 4, "radius": 6}}]}})
+    parts = {part.name: part for part in _solo_main(files).components}
+    shot = "Kit Talent 1 Shot 1"
+    prefix = f"{shot} Spread"
+    assert f"{prefix} Target Pos Selector" in EF.named(parts[shot], "position").text
+    selector = parts[f"{prefix} Target Pos Selector"]
+    entries = EF.named(selector, "entries").text
+    assert f"{prefix} Target Computer" in entries
+    assert f"{prefix} No Target Spread Pos" in entries
+    assert EF.named(parts[f"{prefix} Radius Value"], "value").text == "f32 6"
+    assert f"{prefix} Event Spawn Starfall" in EF.named(
+        parts[f"{prefix} No Target Spread Pos"], "ref_17").text
+
+
+@needs_corpus
+@needs_install
+def test_fire_select_switches_spawned_entity_by_condition(tmp_path):
+    """Row 31 (#674): ``select`` on a ``fire`` step builds an ordered
+    ``oCEntitySelectorToSpawnEntityCpntSettings`` linked to ``spawner.selector``,
+    checking declared conditions first and falling back to ``fire``."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    (tmp_path / "art").mkdir(parents=True)
+    (tmp_path / "art" / "bean.glb").write_bytes(_tiny_glb())
+    files = _solo(
+        tmp_path,
+        projectiles={
+            "BaseBolt": {"model": "art/bean.glb", "pierce": False},
+            "EmpoweredBolt": {"model": "art/bean.glb", "pierce": True, "width": 3.0},
+        },
+        talents=[{
+            "name": "Power Empower",
+            "title": "Empower",
+            "description": "Upgrades power shot.",
+            "starter": True,
+        }],
+        abilities={"power": {
+            "clip": _SOLO_CLIP,
+            "duration": 0.9,
+            "steps": [{
+                "fire": "own:BaseBolt",
+                "select": [{"when": "Skill Power Empower", "entity": "own:EmpoweredBolt"}],
+            }],
+        }},
+    )
+    main_raw = next(
+        p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen"
+    ).read_bytes()
+    assert b"Hero_Kintaro" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    sel = by_name["Kit Talent 1 Select 1"]
+    assert sel.cls == "oCEntitySelectorToSpawnEntityCpntSettings"
+    assert EF.named(sel, "random?").text == "False"
+    entries_fld = EF.named(sel, "entries")
+    ids = [int(tok.lstrip("#")) for tok in entries_fld.text.split()]
+    assert len(ids) == 2
+
+    from rsmm.engine.entity_graph_edit import EntityFile
+    ef = EntityFile(main_raw, "Hero_Solo")
+    e0 = EG.Component(0, "oCEntitySelectorToSpawnEntrySettings", "", "", b"", None,
+                      body=bytes(ef.objects[ids[0]][4:]),
+                      classes=[x.name for x in ef.cf.classes])
+    e1 = EG.Component(0, "oCEntitySelectorToSpawnEntrySettings", "", "", b"", None,
+                      body=bytes(ef.objects[ids[1]][4:]),
+                      classes=[x.name for x in ef.cf.classes])
+    t0 = [(t.kind, t.text) for t in EG.tokens(e0)]
+    t1 = [(t.kind, t.text) for t in EG.tokens(e1)]
+    assert any(k == "ref" and "Skill Power Empower" in v for k, v in t0)
+    assert any(k == "string" and "Hero_Solo_EmpoweredBolt_Power.entity.ot" in v for k, v in t0)
+    assert not any(k == "ref" for k, _ in t1)
+    assert any(k == "value" and v == "bool True" for k, v in t1)
+    assert any(k == "string" and "Hero_Solo_BaseBolt_Power.entity.ot" in v for k, v in t1)
+
+    sp = next(c for c in main.components if c.cls == "oCEntityCpntEntitySpawnerSettings"
+              and c.name == "Kit Talent 1 Shot 1")
+    assert sel.name in EF.named(sp, "selector").text
+
+    # Validation rejections: unknown condition, bad entry shape, unknown own: id
+    with pytest.raises(ContentError, match="select"):
+        _solo(tmp_path / "bad_shape", projectiles={"BaseBolt": {"model": "art/bean.glb"}},
+              abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9,
+                                   "steps": [{"fire": "own:BaseBolt", "select": []}]}})
+    with pytest.raises(ContentError, match="select when"):
+        _solo(tmp_path / "bad_when", projectiles={"BaseBolt": {"model": "art/bean.glb"}},
+              abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9,
+                                   "steps": [{"fire": "own:BaseBolt",
+                                              "select": [{"when": "No Such State",
+                                                          "entity": "own:BaseBolt"}]}]}})
+
+
+@needs_corpus
+@needs_install
+def test_a_beam_step_wires_raycasts_end_pos_op_traverser_and_fx(tmp_path):
+    """Row 26 (#674): ``beam`` wires a wall raycast, ground end raycast,
+    End Pos Op, Dir Op, in-line traverser (reading wall hit distance
+    0x1B5E390A), ZoneAttack + Damage, and beam FX under a timed beam state,
+    with zero donor hero strings leaked."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"wait": 0.15},
+                  {"beam": {"range": 14, "width": 2.0, "damage": 35,
+                            "duration": 1.2, "tick": 0.25}, "forward": 0.5}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Merlin" not in main_raw and b"Hero_Snow_Queen\\" not in main_raw
+    assert b"Hero_Snow_Queen_FX\\Ultimate1_Frost_Beam.vfx.ot" in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1 Beam 1"
+
+    start_nd = by_name[f"{prefix} Start"]
+    wall_rc = by_name[f"{prefix} Wall Raycast"]
+    end_rc = by_name[f"{prefix} End Raycast"]
+    end_pos_op = by_name[f"{prefix} End Pos Op"]
+    dir_op = by_name[f"{prefix} Dir Op"]
+    end_nd = by_name[f"{prefix} End"]
+    beam_trav = by_name[f"{prefix} Traverser"]
+    beam_atk = by_name[f"{prefix} Attack"]
+    beam_dmg = by_name[f"{prefix} Damage"]
+    beam_fx = by_name[f"{prefix} Fx"]
+    beam_state = by_name[f"{prefix} State"]
+    beam_tm = by_name[f"{prefix} Timer"]
+    beam_end = by_name[f"{prefix} End Event"]
+    range_val = by_name["Kit Talent 1 Beam 1 Range"]
+
+    assert EF.named(range_val, "value").text == "f32 14"
+    assert "f32 0.5" in EF.named(start_nd, "obj_4").text
+    assert start_nd.name in EF.named(wall_rc, "obj_2").text
+    assert start_nd.name in EF.named(wall_rc, "obj_3").text
+    assert range_val.name in EF.named(wall_rc, "obj_3").text
+    assert wall_rc.name in EF.named(end_rc, "obj_2").text
+    assert wall_rc.name in EF.named(end_rc, "obj_3").text
+    assert end_rc.name in EF.named(end_pos_op, "operations").text
+    assert start_nd.name in EF.named(dir_op, "operations").text
+    assert end_pos_op.name in EF.named(dir_op, "operations").text
+    assert end_pos_op.name in EF.named(end_nd, "obj_4").text
+    assert dir_op.name in EF.named(end_nd, "obj_4").text
+
+    assert EF.named(beam_atk, "hit_once").text == "False"
+    assert EF.named(beam_atk, "hit_interval").text == "f32 0.25"
+    assert EF.named(beam_dmg, "value_28").text == "f32 0.35"
+    assert EF.named(beam_dmg, "value_35").text == f"int {HA.DAMAGE_TYPE['power']}"
+    assert EF.named(beam_tm, "duration").text == "f32 1.2"
+    assert beam_state.name in EF.named(beam_end, "on_enter_deactivate").text
+
+    while_active = EF.named(beam_state, "while_active").text
+    for p in (start_nd, wall_rc, end_rc, end_pos_op, dir_op, end_nd, beam_trav,
+              beam_atk, beam_fx):
+        assert p.name in while_active
+    moment = EF.named(by_name["Kit Talent 1 Moment 1"], "activates").text
+    assert beam_state.name in moment and beam_tm.name in moment
+
+
+@needs_corpus
+@needs_install
+def test_a_target_attack_step_emits_single_target_computer_and_attack(tmp_path):
+    """Row 18 (#674): ``target_attack`` clones Kintaro's target computer,
+    traverser, and target attack with ``Max Targets = 1`` and Hero_Common's
+    clean damage record, without leaking donor hero strings."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"wait": 0.15}, {"target_attack": {"range": 12, "damage": 160}}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Kintaro" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1 Target 1"
+    ta = by_name[f"{prefix} Attack"]
+    tc = by_name[f"{prefix} Computer"]
+    trv = by_name[f"{prefix} Traverser"]
+    rad = by_name[f"{prefix} Radius"]
+    mx = by_name[f"{prefix} Max Targets"]
+    dmg = by_name[f"{prefix} Damage"]
+
+    assert EF.named(rad, "value").text == "f32 12"
+    assert EF.named(mx, "value").text == "int 1"
+    assert EF.named(tc, "value_6").text == "bool False"
+    assert EF.named(tc, "ref_12").text == "(none)"
+    assert trv.name in EF.named(tc, "ref_3").text
+    assert mx.name in EF.named(tc, "value_5").text
+    assert tc.name in EF.named(ta, "ref_2").text
+    assert dmg.name in EF.named(ta, "ref_4").text
+    assert EF.named(dmg, "value_28").text == "f32 1.6"
+    assert EF.named(dmg, "value_35").text == f"int {HA.DAMAGE_TYPE['power']}"
+    moment_acts = EF.named(by_name["Kit Talent 1 Moment 1"], "activates").text
+    for part in (rad, mx, trv, tc, ta):
+        assert part.name in moment_acts
+    assert tc.name in EF.named(by_name["Kit Talent 1 Moment 1"], "on_exit_deactivate").text
+
+
+@needs_corpus
+@needs_install
+def test_channelled_attack_wires_continuous_attack_and_tick_event(tmp_path):
+    """Row 32 (#674): ``channel`` on a button clones Piper's
+    ``oCDtEntityCpntContinuousAttackSettings`` + delay/release operations,
+    points the controller at it, loops the clip without an end timer, and fires
+    ``steps``/``hits`` on ``Event <Slot> Ability Shoot``."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    (tmp_path / "art").mkdir(parents=True)
+    (tmp_path / "art" / "bean.glb").write_bytes(_tiny_glb())
+    files = _solo(
+        tmp_path,
+        projectiles={"Note": {"model": "art/bean.glb", "pierce": False}},
+        abilities={
+            "attack": {
+                "clip": _SOLO_CLIP,
+                "moving": True,
+                "channel": {"interval": 0.15, "release": 0.25},
+                "steps": [{"fire": "own:Note", "speed": 18, "damage": 60}],
+            },
+            "power": {
+                "clip": _SOLO_CLIP,
+                "cooldown": 4,
+                "channel": 0.3,
+                "hits": [{"at": 0.0, "radius": 3.5, "damage": 40}],
+            },
+        },
+    )
+    main_raw = next(
+        p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen"
+    ).read_bytes()
+    assert b"Hero_Piper" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+
+    # Attack channel: explicit interval + release
+    ca = by_name["Attack Ability Continuous Attack"]
+    assert ca.cls == "oCDtEntityCpntContinuousAttackSettings"
+    assert "Basic Attack Controller" in EF.named(ca, "controller").text
+    assert "Attack Ability Delay Operation" in EF.named(ca, "delay").text
+    assert "Attack Ability Release Duration Operation" in EF.named(ca, "release_duration").text
+    assert "State Attack Ability" in EF.named(ca, "state").text
+    assert "Event Attack Ability Shoot" in EF.named(ca, "on_tick").text
+    assert EF.named(by_name["Attack Ability Delay"], "value").text == "f32 0.15"
+    assert EF.named(by_name["Attack Ability Release Duration Operation"], "b").text == "f32 0.25"
+    assert "Attack Ability Continuous Attack" in EF.named(
+        by_name["Basic Attack Controller"], "state"
+    ).text
+    assert by_name["Event Attack Ability Shoot"].is_event
+    assert "Kit Talent 1 Shot 1" in EF.named(
+        by_name["Event Attack Ability Shoot"], "activates"
+    ).text
+    assert "Attack Ability End Timer" not in by_name
+    assert "(none)" in EF.named(by_name["Attack Ability Clip"], "ref_11").text
+
+    # Power channel: default release (Delay Operation + 0.05) and hits on Shoot event
+    pca = by_name["Power Ability Continuous Attack"]
+    assert "State Power Ability" in EF.named(pca, "state").text
+    assert "Event Power Ability Shoot" in EF.named(pca, "on_tick").text
+    assert EF.named(by_name["Power Ability Delay"], "value").text == "f32 0.3"
+    assert "Power Ability Delay Operation" in EF.named(
+        by_name["Power Ability Release Duration Operation"], "a"
+    ).text
+    assert EF.named(by_name["Power Ability Release Duration Operation"], "b").text == "f32 0.05"
+    assert "Power Ability Hit 1 Timer" in EF.named(
+        by_name["Event Power Ability Shoot"], "activates"
+    ).text
+    assert "Power Ability Continuous Attack" in EF.named(
+        by_name["Primary Ability Controller"], "state"
+    ).text
+
+    # Validation rejections
+    for bad_spec in (
+        {"clip": _SOLO_CLIP, "channel": 0.01},
+        {"clip": _SOLO_CLIP, "channel": {"interval": 0.2, "unknown": 1}},
+        {"clip": _SOLO_CLIP, "channel": True, "hold": True},
+        {"clip": _SOLO_CLIP, "channel": True, "strike": {"clip": _SOLO_CLIP}},
+    ):
+        with pytest.raises(HA.AbilityError):
+            HA.Ability.parse("power", bad_spec)
+
+
+@needs_corpus
+@needs_install
+def test_zone_clamp_spawns_at_ground_raycast(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_kit as HK
+
+    with pytest.raises(HK.KitError, match="positive forward"):
+        HK.timeline([{"zone": {}, "clamp": True}])
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "steps": [{"zone": {}, "forward": 8, "clamp": True}]}})
+    parts = {part.name: part for part in _solo_main(files).components}
+    zone = "Kit Talent 1 Zone 1"
+    wall, ground = f"{zone} Wall Raycast", f"{zone} Ground Raycast"
+    socket = f"{zone} Ground Socket"
+    # Played 2026-12-14: a spawner fed straight from the raycast spawned at
+    # the hero. It must read a 3d node that holds the ground hit.
+    assert socket in EF.named(parts[zone], "position").text
+    assert ground not in EF.named(parts[zone], "position").text
+    assert ground in EF.named(parts[socket], "obj_4").text
+    assert wall in EF.named(parts[ground], "obj_2").text
+    assert "Zone 1 Range" in EF.named(parts[wall], "obj_3").text
+    assert wall in EF.named(parts["State Power Ability"], "activates").text
+
+
+@needs_corpus
+@needs_install
+def test_pathfinding_and_return_projectiles():
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import projectile_frame as PF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    kw = {"stem": "Hero_T_Steer", "mesh": "test.fbx", "material": "", "lifetime": 2}
+    read = CK._corpus_reader
+    follow = EntityFile(PF.build(read, **kw, follow=True), "Hero_T_Steer")
+    pathfinder = follow.component("Kit Steering Attack Pos Computer")
+    assert pathfinder.cls == "oCEntityCpntAttackPosComputerSettings"
+    assert "Kit Steering Follow Target Pos Selector" in EF.named(pathfinder, "value_3").text
+    assert "Kit Steering Pathfinding Profile" in EF.named(pathfinder, "ref_9").text
+
+    returning = EntityFile(PF.build(read, **kw, return_after=0.5), "Hero_T_Steer")
+    timer = returning.component("Kit Return Timer")
+    steering = returning.component("Kit Steering Recall Steering")
+    assert EF.named(timer, "duration").text == "f32 0.5"
+    assert "Kit Steering Active" in EF.named(timer, "on_end").text
+    assert "Kit Steering Owner Position Listener" in EF.named(steering, "value_7").text
+    with pytest.raises(PF.ProjectileError, match="return_after"):
+        PF.build(read, **kw, return_after=2)
+    with pytest.raises(PF.ProjectileError, match="choose one"):
+        PF.build(read, **kw, follow=True, return_after=0.5)
+
+
+@needs_corpus
+@needs_install
+def test_a_chained_target_attack_wires_first_and_next_target_computers(tmp_path):
+    """Row 19 (#674): ``target_attack`` with ``chain`` wires First Target
+    Computer -> Last Hit Pos/Radius Store -> Next Target Computer (with
+    Sun Wukong's target-centered traverser shape), Counter, Timer, and clean
+    termination gates without leaking donor hero strings."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_ability as HA
+    files = _solo(tmp_path, abilities={"special": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"target_attack": {
+            "range": 10, "damage": 150, "chain": 3,
+            "chain_range": 7, "chain_delay": 0.2, "chain_damage": 80,
+        }}]}})
+    main_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Kintaro" not in main_raw
+    assert b"Hero_SunWukong" not in main_raw
+    main = _solo_main(files)
+    by_name = {c.name: c for c in main.components}
+    prefix = "Kit Talent 1 Target 1"
+    tc = by_name[f"{prefix} Computer"]
+    next_tc = by_name[f"{prefix} Next Computer"]
+    next_trv = by_name[f"{prefix} Next Traverser"]
+    next_ta = by_name[f"{prefix} Next Attack"]
+    next_dmg = by_name[f"{prefix} Next Damage"]
+    chain_rad = by_name[f"{prefix} Chain Range"]
+    chain_lim = by_name[f"{prefix} Chain Limit"]
+    counter = by_name[f"{prefix} Counter"]
+    pos_store = by_name[f"{prefix} Pos Store"]
+    rad_store = by_name[f"{prefix} Radius Store"]
+    chain_tm = by_name[f"{prefix} Chain Timer"]
+    first_gate = by_name[f"{prefix} First Gate"]
+    next_gate = by_name[f"{prefix} Next Gate"]
+    hit_gate = by_name[f"{prefix} Hit Gate"]
+    count_gate = by_name[f"{prefix} Count Gate"]
+
+    assert f"{prefix} Has First" in EF.named(tc, "ref_4").text
+    assert f"{prefix} Has Next" in EF.named(next_tc, "ref_4").text
+    assert next_trv.name in EF.named(next_tc, "ref_3").text
+    assert next_tc.name in EF.named(next_ta, "ref_2").text
+    assert next_dmg.name in EF.named(next_ta, "ref_4").text
+    assert EF.named(chain_rad, "value").text == "f32 7"
+    assert EF.named(chain_lim, "value").text == "int 4"
+    assert EF.named(counter, "value_5").text == "int 4"
+    assert EF.named(counter, "ref_3").text == "(none)"
+    assert EF.named(next_dmg, "value_28").text == "f32 0.8"
+    assert EF.named(next_dmg, "value_35").text == f"int {HA.DAMAGE_TYPE['special']}"
+    assert EF.named(chain_tm, "duration").text == "f32 0.2"
+    assert hit_gate.name in EF.named(chain_tm, "on_end").text
+    assert f"{prefix} First Hit" in EF.named(first_gate, "on_true").text
+    assert f"{prefix} End" in EF.named(first_gate, "on_false").text
+    assert chain_tm.name in EF.named(next_gate, "on_true").text
+    assert f"{prefix} End" in EF.named(next_gate, "on_false").text
+    assert f"{prefix} Chain Hit" in EF.named(hit_gate, "on_true").text
+    assert f"{prefix} End" in EF.named(hit_gate, "on_false").text
+    assert f"{prefix} End" in EF.named(count_gate, "on_true").text
+    assert f"{prefix} Step" in EF.named(count_gate, "on_false").text
+    assert tc.name in EF.named(pos_store, "entries").text
+    assert next_tc.name in EF.named(pos_store, "entries").text
+    assert tc.name in EF.named(rad_store, "entries").text
+    assert next_tc.name in EF.named(rad_store, "entries").text
+    assert f"{prefix} Start" in EF.named(by_name["State Special Ability"], "activates").text
+
+
+def test_hero_movement_step_validation():
+    from rsmm.engine import hero_kit as HK
+
+    for step in ({"teleport": {"target": "cursor"}}, {"teleport": {"distance": True}},
+                 {"teleport": {"distance": 31}}, {"move": {"speed": 0}},
+                 {"move": {"duration": 11}}, {"move": {"other": 1}},
+                 {"move": {"direction": "cursor"}}):
+        with pytest.raises(HK.KitError):
+            HK.timeline([step])
+    assert HK.timeline([{"teleport": {"target": "enemy", "distance": 12}}])
+    assert HK.timeline([{"move": {"speed": 8, "duration": 0.5}}])
+    assert HK.timeline([{"move": {"direction": "aim"}}])
+
+
+@needs_corpus
+@needs_install
+def test_hero_movement_steps_emit_teleport_and_timed_move(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"teleport": {"distance": 6}},
+                  {"wait": 0.1}, {"teleport": {"target": "enemy", "distance": 12}},
+                  {"wait": 0.1}, {"move": {"speed": 8, "duration": 0.5}}]}})
+    raw = next(p for p in files
+               if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    entity = EntityFile(raw, "Hero_Solo")
+    parts = {c.name: c for c in entity.graph().components}
+    first, second, move = ("Kit Talent 1 Teleport 1", "Kit Talent 1 Teleport 2",
+                           "Kit Talent 1 Move 3")
+
+    for name in (first, second):
+        assert parts[name].cls == "oCEntityCpntTeleportSettings"
+        assert f"{name} Ground" in EF.named(parts[name], "obj_2").text
+        assert f"{name} Profile" in EF.named(parts[name], "ref_5").text
+    # Played 2026-12-14: 0.25 / 01 made the blink a dash; shipped teleports use 0 / 00.
+    assert EF.named(parts[first], "value_6").text == "f32 0"
+    assert EF.named(parts[first], "bytes_7").text == "00"
+    # Played 2026-12-14: the earlier enemy search (Snow Queen's passive
+    # condition as a tester) never fired. It now runs on the parts the
+    # chained target_attack proved: computer -> Has First flag -> gate ->
+    # Go, which reads the target through the Pos Store into the raycast.
+    assert EF.named(parts[f"{second} Radius"], "value").text == "f32 12"
+    assert f"{second} Has First" in EF.named(parts[f"{second} Computer"], "ref_4").text
+    assert f"{second} Go" in EF.named(parts[f"{second} Gate"], "on_true").text
+    assert second in EF.named(parts[f"{second} Go"], "activates").text
+    assert f"{second} Pos Store" in EF.named(parts[f"{second} Ground"], "obj_2").text
+    assert f"{second} Computer" in EF.named(parts[f"{second} Pos Store"], "entries").text
+    assert EF.named(parts[f"{move} Speed"], "value").text == "f32 8"
+    assert f"{move} Move" in EF.named(parts[f"{move} State"], "while_active").text
+    assert EF.named(parts[f"{move} Timer"], "duration").text == "f32 0.5"
+    assert f"{move} End" in EF.named(parts[f"{move} Timer"], "on_end").text
+    assert f"{move} State" in EF.named(parts[f"{move} End"], "on_enter_deactivate").text
+    assert f"{move} Look At Aim" not in parts
+
+
+@needs_corpus
+@needs_install
+def test_hero_move_toward_aim_turns_with_dash_look_at(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    files = _solo(tmp_path, abilities={"power": {
+        "clip": _SOLO_CLIP, "duration": 0.9,
+        "steps": [{"move": {"speed": 8, "duration": 0.5, "direction": "aim"}}]}})
+    raw = next(p for p in files
+               if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    parts = {c.name: c for c in EntityFile(raw, "Hero_Solo").graph().components}
+    move = "Kit Talent 1 Move 1"
+    look = parts[f"{move} Look At Aim"]
+
+    assert look.cls == "oCEntityCpntLookAtSettings"
+    assert "Hero Controller" in EF.named(look, "value_5").text
+    active = EF.named(parts[f"{move} State"], "while_active").text
+    assert look.name in active and f"{move} Move" in active
+
+
+@needs_corpus
+@needs_install
+def test_frame_pets_link_hero_common_init_event(tmp_path):
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    files = _solo(
+        tmp_path,
+        abilities={"trait": {"clip": _SOLO_CLIP, "duration": 0.5}},
+        pets={
+            "entity": "Enemies/Wolves/Standard_Wolf_Dire",
+            "count": 2,
+            "button": "trait",
+        },
+    )
+    raw = next(p for p in files
+               if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    parts = {c.name: c for c in EntityFile(raw, "Hero_Solo").graph().components}
+    init_ev = parts["Child Event Initialize Hero Common"]
+    assert init_ev.override is not None
+    assert "Kit Pet In Run Tester" in EF.named(init_ev, "activates").text
+
+
+@needs_corpus
+@needs_install
+def test_frame_pets_ally_base_wires_autonomous_following_companion(tmp_path):
+    """Row 34 (#674): ``base = "ally"`` wires Bear-style autonomous following
+    and auto-fighting on ``Ally_Model`` without Piper's command button."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    files = _solo(
+        tmp_path,
+        abilities={"trait": {"clip": _SOLO_CLIP, "duration": 0.5}},
+        pets={
+            "entity": "Enemies/Wolves/Standard_Wolf_Dire",
+            "base": "ally",
+            "count": 2,
+        },
+    )
+    hero_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    hero_parts = {c.name for c in EntityFile(hero_raw, "Hero_Solo").graph().components}
+    assert "Kit Pet Spawner" in hero_parts
+    assert "Kit Pet Attack Order" not in hero_parts
+    assert "Kit Pet HUD" not in hero_parts
+
+    model_raw = next(p for p in files
+                     if p.name.endswith("_Model.entity.ot.EntitySettingsResource.gen")).read_bytes()
+    assert b"Hero_Kintaro_Bear" not in model_raw
+    parts = {c.name: c for c in EntityFile(model_raw, "Hero_Solo_Summon1_Model").graph().components}
+    assert "Event Behaviour Default Following" in EF.named(
+        parts["Spawning End Next Behaviour Tester"], "on_false").text
+    follow_active = EF.named(parts["Child Behaviour Following"], "while_active").text
+    assert "Kit Follow Scan Tester" in follow_active
+    assert "Following Entity Position Listener" not in follow_active
+    assert "Kit Follow Scan" in EF.named(
+        parts["Child Behaviour Following"], "on_exit_deactivate").text
+    assert "Kit Follow Scan" in EF.named(parts["Kit Follow Scan Tester"], "while_true").text
+    scan_active = EF.named(parts["Kit Follow Scan"], "while_active").text
+    for expected in ("Kit Follow Target Computer", "Kit Follow To Fight Tester"):
+        assert expected in scan_active
+    assert "Kit Follow Leashed Flag" in EF.named(
+        parts["State Following Seek Target Idle"], "on_enter_deactivate").text
+    default = EF.named(parts["Child Behaviour Default"], "while_active").text
+    assert "Following Entity Position Listener" in default and "Kit Search Centre" in default
+    assert "Child Behaviour Fighting" not in parts
+    assert "Kit Follow Traverser" in EF.named(parts["Kit Follow Target Computer"], "ref_3").text
+    assert "Kit Command Listener" not in parts
+    assert EF.named(parts["Fighting Max Leash Distance"], "value").text == "f32 15"
+    assert EF.named(parts["Fighting Target Detection Radius"], "value").text == "f32 8"
+    assert "Kit Move Speed" in EF.named(parts["Move Locomotion Max Speed Operation"], "a").text
+    tester = parts["Kit Follow To Fight Tester"]
+    assert not (tester.flags & EG.EVENT_FLAG)
+    ef_m = EntityFile(model_raw, "Hero_Solo_Summon1_Model")
+    f_test = EF.named(tester, "test")
+    tbuf = ef_m.objects[tester.index - 1]
+    import struct
+    at = len(tbuf) - len(tester.body) + f_test.offset
+    assert struct.unpack_from("<I", tbuf, at + 10)[0] == 1  # single condition only
+    sub_idx = struct.unpack_from("<I", tbuf, at + 14)[0]
+    sub = bytes(ef_m.objects[sub_idx])
+    tc_guid = parts["Kit Follow Target Computer"].guid
+    pos = sub.find(tc_guid)
+    assert pos >= 0
+    path_len = struct.unpack_from("<I", sub, pos + 16)[0]
+    assert struct.unpack_from("<I", sub, pos + 16 + 4 + path_len + 4)[0] == 0x0FA1B260
+    scan_t = parts["Kit Follow Scan Tester"]
+    sbuf = ef_m.objects[scan_t.index - 1]
+    sat = len(sbuf) - len(scan_t.body) + EF.named(scan_t, "test").offset
+    assert struct.unpack_from("<I", sbuf, sat + 10)[0] == 1
+    ssub = bytes(ef_m.objects[struct.unpack_from("<I", sbuf, sat + 14)[0]])
+    spos = ssub.find(parts["Kit Follow Leashed Flag"].guid)
+    assert spos >= 0
+    spath_len = struct.unpack_from("<I", ssub, spos + 16)[0]
+    assert struct.unpack_from("<I", ssub, spos + 16 + 4 + spath_len + 4)[0] == 0x0FD2833C
+    assert "Following Entity Position Listener" in EF.named(
+        parts["Fighting Current Leash Distance Selector"], "entries").text
+    leash_cond = parts["Fighting Leashed Condition"]
+    lbuf = ef_m.objects[leash_cond.index - 1]
+    lat = len(lbuf) - len(leash_cond.body) + EF.named(leash_cond, "test").offset
+    assert struct.unpack_from("<I", lbuf, lat + 10)[0] == 1  # owner distance only, no spawn pos
+    assert "Behaviour Following" in EF.named(parts["Fighting Exit Tester"], "on_true").text
+    assert "Behaviour Following" in EF.named(parts["Fighting Exit Tester"], "on_false").text
+    leashed = EF.named(parts["State Fighting Leashed"], "activates").text
+    assert "Kit Follow Leashed Flag" in leashed
+    assert "Behaviour Following" in leashed and "Behaviour Wandering" not in leashed
+
+
+@needs_corpus
+@needs_install
+def test_frame_pets_ally_base_button_wires_remote_command(tmp_path, monkeypatch):
+    """Row 34 (#674): ``base = "ally"`` with ``button = "trait"`` wires
+    Kintaro-style ``REMOTE_CONTROL_DESTINATION`` cursor commands on Trait."""
+    import struct
+
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_parts as P
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    read = CK._corpus_reader
+
+    def without_donor(ref):
+        assert "Hero_Kintaro" not in ref
+        return read(ref)
+
+    monkeypatch.setattr(CK, "_corpus_reader", without_donor)
+    files = _solo(
+        tmp_path,
+        abilities={"trait": {"clip": _SOLO_CLIP, "duration": 0.5}},
+        pets={
+            "entity": "Enemies/Wolves/Standard_Wolf_Dire",
+            "base": "ally",
+            "count": 2,
+            "button": "trait",
+        },
+    )
+    hero_raw = next(p for p in files
+                    if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
+    assert b"Hero_Kintaro" not in hero_raw
+    hero_parts = {c.name: c for c in EntityFile(hero_raw, "Hero_Solo").graph().components}
+    assert "Kit Pet Command Pos" in hero_parts
+    assert "Kit Pet Command Order" in hero_parts
+    assert "Kit Pet HUD" not in hero_parts
+    pos = hero_parts["Kit Pet Command Pos"]
+    assert struct.pack("<I", 0x17147B56) in pos.body
+    assert struct.pack("<I", 0x17147B58) in pos.body
+    assert "Entity Node" in EF.named(pos, "entries").text
+    order = P.decode(hero_parts["Kit Pet Command Order"])
+    assert order["event"] == "REMOTE_CONTROL_DESTINATION"
+    assert order["payload"].source.guid == pos.guid
+    assert not order["broadcast"]
+    hero = EntityFile(hero_raw, "Hero_Solo")
+    sender = hero_parts["Kit Pet Command Order"].index - 1
+    assert any(hero_parts["Kit Pet Spawner"].guid in hero.objects[i]
+               for i in hero.subtree({sender}) if i != sender)
+    model_raw = next(p for p in files
+                     if p.name.endswith("_Model.entity.ot.EntitySettingsResource.gen")).read_bytes()
+    assert b"Hero_Kintaro" not in model_raw
+    model = EntityFile(model_raw, "Hero_Solo_Summon1_Model")
+    parts = {c.name: c for c in model.graph().components}
+    assert "Child Behaviour Goto" not in parts
+    assert "Kit Command Listener" in EF.named(parts["Child Behaviour Default"], "while_active").text
+    assert P.decode(parts["Kit Command Listener"])["mode_191"] == 3
+    command = P.decode(parts["Kit Command Event"])
+    assert [r.path.split("\\")[-1] for r in command["on_enter_deactivate"]] == [
+        "Kit Follow Leashed Flag", "State Move UTurn", "State Attack Double Slash"]
+    assert [r.path.split("\\")[-1] for r in command["activates"]] == [
+        "Kit Command Spread Pos", "Kit Command Duration", "Kit Command Refresh",
+        "Kit Command Flag", "Behaviour Fighting"]
+    # The combo can outlast the travel timer. Start it on movement, then
+    # refresh on a new order only if the companion is already moving.
+    start = P.decode(parts["Kit Command Start"])
+    for key in ("on_enter_deactivate", "activates"):
+        assert [r.guid for r in start[key]] == [parts["Kit Command Timer"].guid]
+    movement = P.decode(parts["Kit Command Move"])
+    assert movement["activates"][-1].guid == parts["Kit Command Start"].guid
+    refresh = parts["Kit Command Refresh"]
+    assert P.decode(refresh)["on_true"].guid == parts["Kit Command Start"].guid
+    assert any(parts["Kit Command Move"].guid in model.objects[i]
+               for i in model.subtree({refresh.index - 1}) if i != refresh.index - 1)
+    timer = P.decode(parts["Kit Command Timer"])
+    assert timer["duration"].source.guid == parts["Kit Command Duration"].guid
+    assert timer["on_end_deactivate"].guid == parts["Kit Command Flag"].guid
+    for n in ("Custom Move Target Pos Selector", "Custom Move Look At Value Selector"):
+        assert parts[n].flags == 0x101
+        assert parts[n].refs[0].guid == parts["Kit Command Pos"].guid
+    variant = next(p for p in files
+                   if p.name == "Hero_Solo_Summon1.entity.ot.EntitySettingsResource.gen")
+    selector = EntityFile(variant.read_bytes(), "Hero_Solo_Summon1").component(
+        "Bhv Fighting State Selector")
+    assert selector.refs[0].path.endswith("State Fighting Leashed")
+    assert selector.refs[2].guid == parts["Kit Command Move"].guid
+    assert selector.refs[3].guid == parts["Kit Command Flag"].guid
+    assert any(r.path.endswith("State Attack Double Slash") for r in selector.refs[4:])
+    entry = EF.named(selector, "obj_3")
+    assert selector.body[entry.offset + entry.size - 5] == 1  # release on timer or leash
+
+
+@needs_corpus
+@needs_install
+def test_summon_step_without_follow_starts_directly_in_fighting(tmp_path):
+    """Non-following ``summon`` starts in ``Behaviour Fighting`` (uses
+    ``Ally_Model``'s ``Fighting Target Traverser`` instead of ``NPC_Common``'s
+    hero-flag ``Wandering Target Traverser``)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    files = _solo(
+        tmp_path,
+        abilities={"special": {
+            "clip": _SOLO_CLIP, "duration": 0.6,
+            "steps": [{"summon": "Enemies/Wolves/Standard_Wolf_Timber", "lifetime": 8,
+                       "attack": "Bite", "attack_range": 1.8, "burst_on_hit": True,
+                       "burst": "Heroes/Hero_Piper/Hero_Piper_Ghost_Note_Projectile"}],
+        }},
+    )
+    model_raw = next(p for p in files
+                     if p.name.endswith("_Model.entity.ot.EntitySettingsResource.gen")).read_bytes()
+    assert b"Hero_Kintaro_Bear" not in model_raw
+    parts = {c.name: c for c in EntityFile(model_raw, "Hero_Solo_Summon1_Model").graph().components}
+    assert "Event Behaviour Default Fighting" in EF.named(
+        parts["Spawning End Next Behaviour Tester"], "on_false").text
+    assert "Kit Follow Scan" not in parts and "Kit Command Listener" not in parts
+    assert EF.named(parts["Kit Life Timer"], "duration").text == "f32 8"
+    assert "Kit Burst Timer" in EF.named(parts["Event Attack Bite Active Impact"], "activates").text
+    assert "Kit Burst Spawner" in EF.named(parts["Child Behaviour Dying"], "activates").text
+    variant = next(p for p in files
+                   if p.name == "Hero_Solo_Summon1.entity.ot.EntitySettingsResource.gen")
+    wolf = EntityFile(variant.read_bytes(), "Hero_Solo_Summon1")
+    for key, distance in (("Max", "1.8"), ("Best", "1.2")):
+        part = wolf.component(f"Fighting Seek {key} Attack Distance")
+        assert EF.named(part, "value").text == f"f32 {distance}"
+    assert "Fighting Can Exit Condition" in parts
+    assert "Behaviour Fighting" in EF.named(parts["State Fighting Leashed"], "activates").text
+
+
+@needs_corpus
+@needs_install
+def test_summon_step_follow_wires_autonomous_following_companion(tmp_path):
+    """Row 34 (#674): ``summon`` with ``follow = true`` wires the same
+    autonomous following loop on a summoned ally."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    files = _solo(
+        tmp_path,
+        abilities={"special": {
+            "clip": _SOLO_CLIP, "duration": 0.6,
+            "steps": [{"summon": "Enemies/Wolves/Standard_Wolf_Timber",
+                       "lifetime": 12, "follow": True}],
+        }},
+    )
+    model_raw = next(p for p in files
+                     if p.name.endswith("_Model.entity.ot.EntitySettingsResource.gen")).read_bytes()
+    parts = {c.name: c for c in EntityFile(model_raw, "Hero_Solo_Summon1_Model").graph().components}
+    assert "Event Behaviour Default Following" in EF.named(
+        parts["Spawning End Next Behaviour Tester"], "on_false").text
+    assert "Kit Follow Scan Tester" in EF.named(
+        parts["Child Behaviour Following"], "while_active").text
+    assert "Kit Follow To Fight Tester" in EF.named(
+        parts["Kit Follow Scan"], "while_active").text
