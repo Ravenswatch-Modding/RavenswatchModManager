@@ -1099,7 +1099,8 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                 HA.statuses(ef, todo, tag=f"{talent} Proc", switch=owned,
                             seed=f"{seed}:{talent}:proc")
                 TQ.proc_trigger(ef, talent=talent, owned=owned, fires=fires,
-                                cooldown=pr["cooldown"], seed=f"{seed}:{talent}")
+                                cooldown=pr["cooldown"], chance=pr.get("chance", 1.0),
+                                seed=f"{seed}:{talent}")
                 raw = ef.to_bytes()
             for e in spec.get("add_stats") or []:
                 raw, _added = TA.add_stat(

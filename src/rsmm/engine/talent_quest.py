@@ -8,10 +8,12 @@ counter (named events count it up), a complete state the counter switches on
 when full, and a gate that counts only while the talent is owned and the quest
 is not complete. Each count also fires Hero_Common's quest feedback.
 
-``proc = { on = "hit", by = "attack", cooldown = 3, hits = [...] }``: each
-time it happens while the talent is owned, at most once every ``cooldown``
-seconds (Romeo's Love Shield gate, as ``add_stats``' ``cooldown``), the hits
-land as a talent action's do.
+``proc = { on = "hit", by = "attack", cooldown = 3, chance = 0.25, hits = [...] }``:
+each time it happens while the talent is owned, at most once every
+``cooldown`` seconds (Romeo's Love Shield gate, as ``add_stats``' ``cooldown``),
+the hits land as a talent action's do. ``chance`` rolls first (Aladdin's
+"Attack Spawns DS" roll: a one-frame state running a Basic Random), so a
+failed roll does not start the cooldown.
 
 What counts (``count`` / ``on``) is a damage record's own event, as the
 shipped quests hear it: "hit" is its ``on_hit`` (each enemy a hit lands on),
@@ -40,7 +42,7 @@ from . import talent_writer as TW
 from .entity_graph_edit import EntityFile
 
 QUEST_KEYS = frozenset({"count", "by", "times", "reward"})
-PROC_KEYS = frozenset({"on", "by", "cooldown", "hits"})
+PROC_KEYS = frozenset({"on", "by", "cooldown", "chance", "hits"})
 REWARD_KEYS = frozenset({"add_stats"})
 #: What a source hears: the damage record field it hooks.
 EVENTS = {"hit": "ref_32", "kill": "ref_33"}    # a damage record's on_hit / on_kill
@@ -99,19 +101,23 @@ def parse_quest(spec, where: str) -> dict:
 
 
 def parse_proc(spec, where: str) -> dict:
-    """``spec`` checked: ``{on, by, cooldown, hits}``."""
+    """``spec`` checked: ``{on, by, cooldown, chance, hits}``."""
     if not isinstance(spec, dict) or set(spec) - PROC_KEYS:
         raise QuestError(f"{where} is {{ on = \"hit\" | \"kill\", by = <button | bleed>, "
-                         "cooldown = <seconds>, hits = [...] }")
+                         "cooldown = <seconds>, chance = <0..1>, hits = [...] }")
     if spec.get("on") not in EVENTS:
         raise QuestError(f"{where}.on is one of {', '.join(EVENTS)}")
     cd = spec.get("cooldown", 0)
     if not isinstance(cd, int | float) or isinstance(cd, bool) or not 0 <= cd <= 600:
         raise QuestError(f"{where}.cooldown is seconds from 0 to 600")
+    chance = spec.get("chance", 1)
+    if not isinstance(chance, int | float) or isinstance(chance, bool) or not 0 < chance <= 1:
+        raise QuestError(f"{where}.chance is a probability above 0 and up to 1 "
+                         "(0.25 = 25%)")
     if not spec.get("hits"):
         raise QuestError(f"{where} needs hits = [...]")
     return {"on": spec["on"], "by": _by(spec, where), "cooldown": float(cd),
-            "hits": spec["hits"]}
+            "chance": float(chance), "hits": spec["hits"]}
 
 
 def complete_state(talent: str) -> str:
@@ -184,19 +190,35 @@ def trigger_name(talent: str, kind: str, spec: dict) -> str:
     if kind == "quest":
         return f"{talent} Quest Count Tester"
     tag = f"Skill {talent} Proc"
+    if spec.get("chance", 1.0) < 1:
+        return f"{tag} Chance Tester"
     return f"{tag} Cooldown Tester" if spec["cooldown"] > 0 else f"{tag} Tester"
 
 
 def proc_trigger(ef: EntityFile, *, talent: str, owned: str, fires: str,
-                 cooldown: float, seed: str) -> str:
+                 cooldown: float, seed: str, chance: float = 1.0) -> str:
     """The part a proc's source fires: it fires state ``fires`` while the
-    talent is owned, at most once every ``cooldown`` seconds when one is given."""
+    talent is owned, at most once every ``cooldown`` seconds when one is given,
+    and only when a roll of ``chance`` passes when it is below 1."""
     from .talent_add_stat import _add_limiter
     w = TW.TalentWriter(ef, f"{seed}:proc", f"Skill {talent}")
     tag = f"Skill {talent} Proc"
+    then = fires
     if cooldown > 0:
-        return _add_limiter(w, owned=owned, restart=TW.link_to(ef, fires),
+        then = _add_limiter(w, owned=owned, restart=TW.link_to(ef, fires),
                             seconds=cooldown, tag=tag)
+    if chance < 1:
+        # Aladdin's roll: the owned test fires a one-frame state, which runs
+        # the random; a pass fires the cooldown gate (or the proc itself), so
+        # a failed roll leaves the cooldown as it is.
+        roll = w.link(f"{tag} Chance Random", TW.RANDOM, w.group)
+        w.state(f"Event {tag} Chance Roll", activates=[roll])
+        w.random(f"{tag} Chance Random", chance, then=TW.link_to(ef, then))
+        w.gate_on(f"{tag} Chance Tester", on=TW.link_to(ef, owned),
+                  then=TW.link_to(ef, f"Event {tag} Chance Roll"))
+        return f"{tag} Chance Tester"
+    if cooldown > 0:
+        return then
     # only the owned test: each enemy a hit lands on fires it, however many
     # land in one frame; the proc's own hits count as no ability's, so they
     # never fire it again
