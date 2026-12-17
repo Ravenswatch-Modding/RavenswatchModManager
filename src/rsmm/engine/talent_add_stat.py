@@ -560,7 +560,8 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
              seconds: float | None = None, cooldown: float | None = None,
              next_ability: str | None = None, on: str | None = None,
              state_name: str | None = None,
-             requires: str | None = None) -> tuple[bytes, AddedStat]:
+             requires: str | None = None,
+             near: dict | None = None) -> tuple[bytes, AddedStat]:
     """Return ``raw`` (the hero entity holding ``talent``) with the stat bonus added.
 
     Every part is written (``talent_writer``); nothing is read from another
@@ -597,6 +598,13 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     Shield cooldown, which starts as the shield ends, all sit there (survey
     2026-10-08).
 
+    ``near`` (``{enemies = N, radius = R}``) makes the bonus apply only while
+    at least ``N`` enemies are within ``R`` metres of the hero: the item
+    ``no_allies_nearby`` search (``item_effect.add_gpn_detector``) on the
+    enemy layer Hero_Common's own "EnemyAround" barks search, its count tested
+    by a tester the owned state runs; the tester holds a new state on while the
+    count passes, and the bonus reads it as ``during`` reads an ability's.
+
     ``requires`` (a state's name: a quest's complete state) is a state the
     bonus also waits for. Most stats apply through parts the owned state
     holds, which the caller moves to that state. More bleed damage, Bleed
@@ -614,9 +622,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     trait_charge = False
     points_on_card = False          # a points stat: stored /100, its card shown x100
     if invulnerable:
-        if not (during or after or on):
+        if not (during or after or on or near):
             raise AddStatError(f"always {held.lower()} is not offered (it would make the hero "
-                               "untouchable); give 'during', 'after' or 'on'")
+                               "untouchable); give 'during', 'after', 'on' or 'near'")
         key = None
         # The card's number is how long it lasts.
         amounts = {t: float(seconds) if (after or on) and isinstance(seconds, int | float)
@@ -703,13 +711,16 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
            else "Crit To Damage" if crit_to_damage else f"{key:08x}")
     cond_state = None
     hook = None
-    if sum(bool(x) for x in (during, after, on)) > 1:
-        raise AddStatError("give one of 'during', 'after' or 'on', not several")
-    if requires is not None and (during or after or on):
-        raise AddStatError("'requires' does not combine with 'during', 'after' or 'on'")
+    if sum(bool(x) for x in (during, after, on, near)) > 1:
+        raise AddStatError("give one of 'during', 'after', 'on' or 'near', not several")
+    if requires is not None and (during or after or on or near):
+        raise AddStatError("'requires' does not combine with 'during', 'after', 'on' or 'near'")
     if during:
         cond_state = ability_state(graph, during)
         tag += f" During {during.upper()}"
+    if near is not None:
+        enemies, radius = parse_near(near)
+        tag += f" Near {enemies} In {radius:g}m"
     starter = "after" if after else "on" if on else None
     if starter and (not isinstance(seconds, int | float) or isinstance(seconds, bool)
                     or seconds <= 0):
@@ -795,6 +806,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
             cond_state = win
         elif cond_state is not None:
             cond_state = TW.link_to(ef, cond_state.name)
+        elif near is not None:
+            cond_state = _near_state(w, owned=state.name, enemies=enemies, radius=radius,
+                                     tag=f"Skill {talent} Added {tag}")
         if requires is not None and (more_bleed or bleed_dur or crit_to_damage):
             cond_state = TW.link_to(ef, requires)
         if cond_state is not None and not invulnerable and not more_bleed and not bleed_dur:
@@ -929,6 +943,52 @@ def _flags_of(ef: GE.EntityFile, name: str) -> int:
     p = ef.objects[c.index - 1]
     head = len(p) - len(c.body)
     return struct.unpack_from("<I", p, head - 8 - len(c.group.encode("latin-1")))[0]
+
+
+NEAR_KEYS = frozenset({"enemies", "radius"})
+
+
+def parse_near(near) -> tuple[int, float]:
+    """``near = {enemies = N, radius = R}`` checked: ``(N, R)``."""
+    if not isinstance(near, dict) or set(near) - NEAR_KEYS or "enemies" not in near:
+        raise AddStatError("near is { enemies = <count>, radius = <metres> }")
+    n, r = near["enemies"], near.get("radius", 5)
+    if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 50:
+        raise AddStatError(f"near.enemies is a count from 1 to 50, got {n!r}")
+    if not isinstance(r, int | float) or isinstance(r, bool) or not 0 < r <= 30:
+        raise AddStatError(f"near.radius is metres above 0 and up to 30, got {r!r}")
+    return n, float(r)
+
+
+#: An int test's operator (``item_effect``'s ``<=`` is 5; Snow Queen's
+#: Chilled Crit tests ``>`` with 2).
+_GREATER = 2
+
+
+def _near_state(w: TW.TalentWriter, *, owned: str, enemies: int, radius: float,
+                tag: str) -> P.Link:
+    """A state held on while at least ``enemies`` enemies are within
+    ``radius`` m, while the talent is owned: an enemy detector and a tester the
+    owned state runs, holding the state while the detector's count is above
+    ``enemies - 1``."""
+    from . import item_effect as IE
+    det_name, held, tester = (f"{tag} Enemies Detector", f"State {tag} Enemies Near",
+                              f"{tag} Enemies Near Tester")
+    IE.add_gpn_detector(w, det_name, prefix=f"{tag} Enemies", tag="", radius=radius,
+                        height=None, layer=IE.ENEMY_LAYER, mask=IE.ENEMY_MASK,
+                        flags=(("Concealed", True),))
+    detector = w.link(det_name, IE._DETECTOR)
+    held_link = w.state(held, flags=TW.PERSISTENT)
+    count = P.Num(P.INT, bytes(4), source=detector, key=IE._DETECTOR_COUNT)
+    test = w.sub("oCEntityCpntIntTestSettings", P.num_bytes(count, w.ci)
+                 + P.num_bytes(P.Num.int(enemies - 1), w.ci) + struct.pack("<I", _GREATER))
+    combiner = w.obj("oCCombinerCpntTestSettings", b"\x00\x01" + struct.pack("<II", 1, test))
+    w._add(TW._TESTER, tester, {
+        "on_true": TW._NONE, "ref_2": TW._NONE, "on_false": TW._NONE, "ref_4": TW._NONE,
+        "test": combiner, "ref_6": held_link, "ref_7": TW._NONE}, flags=0x1)
+    w.ef.add_ref(owned, "while_active", det_name)
+    w.ef.add_ref(owned, "while_active", tester)
+    return held_link
 
 
 def _add_limiter(w: TW.TalentWriter, *, owned: str, restart: P.Link,
