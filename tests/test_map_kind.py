@@ -728,16 +728,57 @@ def test_the_test_arena_chapter_places_only_its_start_and_boss(tmp_path, monkeyp
     import tomllib
 
     from rsmm.cli import cmd_agent as A
+    from rsmm.engine import level_placements as LP
+    from rsmm.engine import map_pool as MP
     from rsmm.engine import prop_cook as PC
+    from rsmm.engine import terrain as TT
     from rsmm.engine import tilegen as TG
+    from rsmm.sdk.content import ContentRegistry
 
     monkeypatch.setenv("RSMM_MODS_DIR", str(tmp_path / "mods"))
     A.write_arena(tmp_path / "mods", 1000)
     m = tomllib.loads((tmp_path / "mods" / A.ARENA_ID / "manifest.toml").read_text())
     (spec,) = [c for c in m["content"] if c["kind"] == "map"]
-    fields = {k: v for k, v in spec.items() if k not in ("kind", "id")}
-    out = tmp_path / "out"
-    maps.emit(A.ARENA_ID, ContentDef(kind="map", id=spec["id"], fields=fields), out)
+    out = tmp_path / "mods" / A.ARENA_ID / "assets"     # beside its art, as `apply` does
+    out.mkdir()
+    # The whole mod, in manifest order: the map draws the poi's cleared start tile.
+    cr = ContentRegistry(mod_id=A.ARENA_ID, experimental=True)
+    for c in m["content"]:
+        fields = {k: v for k, v in c.items() if k not in ("kind", "id")}
+        cr.register(c["kind"], id=c["id"], **fields)
+    cr.emit(out)
+
+    # The start the map can draw is the cleared copy, not the shipped plaza.
+    clone = out / f"Definitions/Maps/{spec['id']}.mapdef.ot.DtMapDefinition.gen"
+    starts = [t for t in MP.read_pool(clone.read_bytes()) if "Start" in t]
+    assert starts == [f"Tiles\\Dark_Hills\\rsmm_test_arena_{A.ARENA_START_POI}.tiledef.ot"]
+    (level,) = out.rglob(f"rsmm_test_arena_{A.ARENA_START_POI}.level.ot.GameStream.gen")
+    standing = {pl.ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot"): pl.pos
+                for _oid, pl in LP.objects(level.read_bytes()) if pl.pos[1] > -100}
+    assert set(standing) == set(A._START_KEEP)
+    # They stay where the shipped tile stands them, on its 2 m floor ...
+    shipped = maps._read(PC.level_cooked_path(
+        "DarkHills\\Tiles\\40x40_DarkHills_Starting_Tile_Update3.level.ot"), "start")
+    for _oid, pl in LP.objects(shipped):
+        name = pl.ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot")
+        if name in standing:
+            assert standing[name] == pytest.approx(pl.pos), name
+    # ... and the copy's ground is laid at that floor, all the way out.
+    t = TT.read(level.read_bytes())
+    span = t.box_max[1] - t.box_min[1]
+    height = t.layers["Terrain Height"]
+    for x, z in ((0.0, 0.0), (10.0, 0.0), (-17.0, -17.0), (19.0, 19.0)):
+        assert t.box_min[1] + height.at(*t.uv(x, z)) * span == pytest.approx(
+            A._START_GROUND, abs=1e-3), (x, z)
+
+    # One kerb per dummy ring, a prop of the mod's own, round the hero's start.
+    kerbs = [pl for lv in (out / "Ot" / "DarkHills").glob(f"Map_{spec['id']}_Scenery*.gen")
+             for _oid, pl in LP.objects(lv.read_bytes())
+             if pl.ref.startswith("DarkHills\\SceneryObjects_DarkHills\\")
+             and f"{spec['id']}_Obj" in pl.ref and pl.pos[1] > -100]
+    assert len({pl.ref for pl in kerbs}) == len(A.ARENA_RINGS)
+    for pl in kerbs:
+        assert (pl.pos[0], pl.pos[2]) == pytest.approx(A._HERO_START, abs=1e-4)
 
     folder = "DarkHills"
     own = out / PC.level_cooked_path(f"{folder}\\Map_{spec['id']}_TileGeneration.level.ot")
@@ -761,6 +802,18 @@ def test_the_test_arena_chapter_places_only_its_start_and_boss(tmp_path, monkeyp
     # the pen's walls stand in a scenery level of the clone's own
     scenery = (out / PC.level_cooked_path(f"{folder}\\Map_{spec['id']}_Scenery.level.ot"))
     assert scenery.is_file()
+
+
+def test_a_pool_tile_naming_a_poi_needs_that_poi_emitted_first(tmp_path):
+    """`pool.add = ["@<poi>"]` is a poi of the same mod listed above the map."""
+    defn = ContentDef(kind="map", id="Arena_Pool_Ref", fields={
+        "base": "Dark_Hills", "pool": {"add": ["@Not_Emitted"]}})
+    with pytest.raises(ContentError, match="List the poi block above the map block"):
+        maps.emit("some-mod", defn, tmp_path / "out")
+    defn = ContentDef(kind="map", id="Arena_Pool_Ref", fields={
+        "base": "Dark_Hills", "pool": {"remove": ["@Not_Emitted"]}})
+    with pytest.raises(ContentError, match="pool.remove takes shipped tiles"):
+        maps.emit("some-mod", defn, tmp_path / "out")
 
 
 def _group(tg, name):

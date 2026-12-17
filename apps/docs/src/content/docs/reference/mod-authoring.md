@@ -609,10 +609,14 @@ While it is enabled, chapter 1 of every run is a test chapter:
   (0, 0). The boss's slots all move to the far corner (176, 176).
 - A pen: invisible walls 40 m from the middle on each side, so a dash or a
   knockback never carries the hero away from the dummies.
-- Range marks painted on the ground around the middle: a red ring at 3 m,
-  yellow at 8 m, blue at 15 m, and a dark line along the walls. Not seen in
-  game yet: in a 2026-12-17 screenshot the start tile's stone floor covered
-  the middle and no ring showed.
+- The start tile is a cleared copy of the Dark Hills one: no plaza, ruins,
+  walls or grass, its ground level at the 2 m floor the run start stands on.
+  Only the spawn teleporter, the start's safe zone and the Sandman stay. (The
+  shipped tile draws its own ground over the chapter's, so marks painted on
+  the chapter never showed in the middle.)
+- Range rings round the hero's start: thin coloured kerbs, red at 3 m,
+  yellow at 8 m and blue at 15 m, that the hero walks through. A dark line
+  along the walls is painted on the chapter's ground.
 - A ten-hour day, so night and the boss never come (`R.daynight`).
 - Rings of training dummies around the hero from the start of each run: 6 at
   3 m, 6 at 8 m, 8 at 15 m. Every swing direction meets the 3 m ring, so a
@@ -665,8 +669,8 @@ wait = 2                      # the dummy loads on the main thread first
 dummy spawns, stands still, never attacks and takes damage. Checked in game
 (2026-12-17, two runs with Piper): the hero spawns on the test chapter's start
 tile near (0, 0), all 20 dummies of the rings appear around it, and the day
-timer is set to ten hours. Not yet checked in game: the walls, the painted
-marks (not seen, see above) and a whole ten-hour day.
+timer is set to ten hours. Not yet checked in game: the range kerbs, the
+cleared start tile's raised ground, the walls and a whole ten-hour day.
 
 A step may have a `name` for the report. When an `until` step times out, the
 script stops, since the steps after it need that state. Any other failed check

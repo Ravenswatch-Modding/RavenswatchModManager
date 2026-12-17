@@ -486,6 +486,11 @@ move = [{ entity = "Enemy_Camp_Reward.entity.ot", pos = [0.0, 0.5, 0.0] }]
   enemy spawners, the camp reward and terrain shapes. `{ keep = [...] }` keeps
   other entities by path substring. `{ remove = [...] }` sinks only the named
   ones. Add `walls = true` to also sink the tile's invisible walls.
+  It leaves the tile's collision volumes (its "Collisions" spawners) where
+  they are: invisible floors, slopes and stairs. Characters walk on the
+  highest of those and the terrain. Lowering `"Terrain Height"` under such a
+  floor leaves the ground drawn below where the hero walks: the Dark Hills
+  start tile has a 2 m floor under its plaza (seen in game 2026-12-17).
 - **`places`** adds objects: `"@prop"` is your model, `"@<part>"` a kit part
   (below), `"ingredient:<Name>/<id>"` an ingredient pickup or hand-in, anything
   else a shipped `.entity.ot`. Each takes `pos`, `yaw` and `scale`.
@@ -860,6 +865,28 @@ no visible effect. A removal that leaves a counted recipe kind (Start,
 Map_Boss, Teleporter, …) with no pool tile is refused. Baba Yaga is not
 tile-generated, so it takes neither `pool` nor `tilegen`. To change what a
 VANILLA chapter generates, use `tilegen` and `poi`.
+
+**A tile of your own in the clone's pool.** `pool.add` also takes
+`"@<poi id>"`: a `poi` block of the same mod with `chapters = []`, written
+above the map block. That poi goes into no shipped chapter, only into this
+clone. `rsmm agent arena` uses this to swap the Dark Hills start tile for a
+cleared copy (`own_level`, `clear`, its ground laid at its 2 m floor):
+
+```toml
+[[content]]
+kind      = "poi"
+id        = "Arena_Start"
+base      = "Dark_Hills/40x40_Dark_Hills_Start_Update3"
+chapters  = []
+own_level = true
+clear     = { keep = ["Teleporter_Start_Dark_Hills", "Starting_Safe_Zone"], walls = true }
+
+[[content]]
+kind = "map"
+id   = "My_Arena"
+base = "Dark_Hills"
+pool = { add = ["@Arena_Start"], remove = ["40x40_Dark_Hills_Start_Update3"] }
+```
 
 ---
 

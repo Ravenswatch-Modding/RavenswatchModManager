@@ -1,7 +1,10 @@
 """rsmm agent: plant/unplant the agent mod, and the request/answer round trip."""
 import json
+import struct
 import threading
 import time
+
+import pytest
 
 from rsmm.cli import cmd_agent as A
 
@@ -107,6 +110,55 @@ def test_arena_makes_chapter_one_the_test_chapter(tmp_path, monkeypatch):
     pressed = {p["press"] for p in plan if "press" in p}
     assert {"BasicAttack", "PrimaryAbility", "SecondaryAbility", "DefensiveAbility"} <= pressed
     assert any(s.get("call") == "hero.position" for s in steps)
+
+
+def test_arena_draws_its_own_cleared_start_tile(tmp_path, monkeypatch):
+    m, _lua, _steps = _arena(tmp_path, monkeypatch)
+    kinds = [c["kind"] for c in m["content"]]
+    assert kinds.index("poi") < kinds.index("map"), "the map names the poi: it emits first"
+    (start,) = [c for c in m["content"] if c["kind"] == "poi"]
+    (chapter,) = [c for c in m["content"] if c["kind"] == "map"]
+    assert start["id"] == A.ARENA_START_POI and start["chapters"] == [] and start["own_level"]
+    assert start["clear"] == {"keep": list(A._START_KEEP), "walls": True}
+    assert chapter["pool"] == {"add": [f"@{A.ARENA_START_POI}"], "remove": [A._START_TILE_NAME]}
+    # its ground is laid at the 2 m floor the run start stands on; nothing moves
+    (ground,) = [t for t in start["terrain"] if t["layer"] == "Terrain Height"]
+    assert ground["op"] == "set" and ground["amount"] == A._START_GROUND
+    assert "move" not in start
+    # one coloured kerb per dummy ring, round the hero's start, walked through
+    kerbs = [o for o in chapter["objects"] if "model" in o]
+    assert len(kerbs) == len(A.ARENA_RINGS)
+    root = tmp_path / A.ARENA_ID
+    for o in kerbs:
+        assert (o["pos"][0], o["pos"][2]) == A._HERO_START and "collision" not in o
+        assert (root / o["model"]).is_file() and (root / o["texture"]).is_file()
+    assert not any(t.get("color") in A._RING_COLOURS for t in chapter.get("terrain", []))
+
+
+def test_arena_kerbs_ride_the_floor_and_the_dais():
+    """A kerb's top is `_RING_LIFT` over the 2 m floor, and over the dais where
+    it crosses it; its sides reach below the floor."""
+    import math
+
+    from rsmm.engine import gltf
+
+    def points(r):
+        doc, binary = gltf.read_glb(A._ring_glb(r))
+        acc = doc["accessors"][doc["meshes"][0]["primitives"][0]["attributes"]["POSITION"]]
+        off = doc["bufferViews"][acc["bufferView"]].get("byteOffset", 0)
+        return [struct.unpack_from("<3f", binary, off + 12 * i) for i in range(acc["count"])]
+    cx, cz = A._HERO_START
+    for r, _n, _a in A.ARENA_RINGS:
+        pts = points(r)
+        assert min(y for _x, y, _z in pts) < A._START_GROUND
+        for x, y, z in pts:
+            if y >= A._START_GROUND:
+                d = math.hypot(cx + x, cz + z)
+                assert y == pytest.approx(A._START_GROUND + A._dais(d) + A._RING_LIFT, abs=1e-4)
+    # the 3 m ring crosses the dais (0.52 m up), the 15 m one lies past it
+    assert max(y for _x, y, _z in points(3.0)) > A._START_GROUND + 0.5
+    assert max(y for _x, y, _z in points(15.0)) == pytest.approx(
+        A._START_GROUND + A._RING_LIFT, abs=1e-4)
 
 
 def test_arena_no_map_spawns_the_dummy_from_the_script(tmp_path, monkeypatch):

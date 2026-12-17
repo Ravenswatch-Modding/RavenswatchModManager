@@ -86,11 +86,39 @@ _BOSS_CORNER = (176.0, 0.0, 176.0)
 ARENA_HALF = 40.0
 _WALL_HEIGHT = 8.0
 
-#: Range marks painted on the ground around the centre, one ring per dummy
-#: ring, in the ground's vertex colour: they show in `rsmm agent look`.
-_RING_COLOURS = ("#d04040", "#e0b030", "#4070e0")
+#: Range marks: a thin coloured kerb under each dummy ring, a model of the
+#: mod's own (`_ring_glb`) on the start tile. Paint did not show (2026-12-17):
+#: on the chapter's ground it is under the start tile, and on the tile's own
+#: colour layer it only darkens a dark ground texture.
+_RING_COLOURS = ("#ff3030", "#ffd020", "#3080ff")
+_RING_WIDTH = 0.3
+_RING_LIFT = 0.06     # the kerb's top above the surface under it
+#: Where the dummy rings stand: around the hero, who appears on the start
+#: tile's first hero start marker (`Hero_Start_Pos_0`; tiles stand unrotated).
+_HERO_START = (-1.97, -2.03)
+#: The start dais (`Raven_Spawner`, under the teleporter at the tile's 0, 0):
+#: its top above the ground, by metres from its middle (mesh maxima, 0.5 m).
+_DAIS = ((0.0, 0.52), (4.0, 0.52), (4.5, 0.69), (5.0, 0.76), (5.5, 0.76),
+         (6.0, 0.72), (6.5, 0.63), (7.0, 0.36), (7.5, 0.0))
 _BORDER_COLOUR = "#303030"
-_DAB = 1.5     # paint dab radius, metres: the ground colour has 2 m cells, so it reaches one
+_DAB = 1.5     # paint dab radius, metres: the chapter's ground colour has 2 m cells
+
+#: The start tile, as the arena's own cleared copy (a `poi` with chapters = []
+#: that the map draws instead of the shipped one). The shipped tile stands a
+#: 40 x 40 m plaza mesh with ruins, walls and grass, and its run start (hero
+#: start markers at 2.5 m, the dais, the Sandman) on a 2 m floor: an invisible
+#: collision floor under the plaza plus its own terrain. The copy sinks
+#: everything but what a run start needs and lays its whole ground at that 2 m
+#: (`_START_GROUND`), so the drawn ground meets the floor the hero walks on.
+#: Flattened to 0 m instead (2026-12-17), the ground was drawn 2 m below where
+#: the hero and the dummies stood.
+ARENA_START_POI = "Arena_Start"
+_START_TILE = "Dark_Hills/40x40_Dark_Hills_Start_Update3"
+_START_TILE_NAME = "40x40_Dark_Hills_Start_Update3"
+#: Placements the cleared start keeps: the hero's spawn, the start's safe zone
+#: and the Sandman (run flow; nothing in the arena needs him gone).
+_START_KEEP = ("Teleporter_Start_Dark_Hills", "Starting_Safe_Zone", "NPC_Sandman")
+_START_GROUND = 2.0
 
 _ARENA_HEAD = """[mod]
 id           = "rsmm-test-arena"
@@ -142,6 +170,8 @@ id      = "{map_id}"
 base    = "Dark_Hills"
 chapter = 0
 blank   = {{ height = 0.0 }}
+# The cleared start tile above instead of the shipped one.
+pool    = {{ add = ["@{start_poi}"], remove = ["{start_tile}"] }}
 
 # Only the start and the boss are placed. Every slot stays; the start's slots
 # move to the middle and the boss's to a far corner.
@@ -150,6 +180,7 @@ blank   = {{ height = 0.0 }}
 {fill}
 {slots}
 {walls}
+{rings}
 {paint}"""
 
 _ARENA_INIT = """-- Written by `rsmm agent arena`.
@@ -362,17 +393,110 @@ def _dab(x: float, z: float, colour: str) -> str:
             f'color = "{colour}"\nfalloff = "smooth"\n')
 
 
-def _arena_paint() -> str:
-    """Range rings around the centre, and the pen's edge, as paint dabs about
-    a metre apart."""
+def _arena_start() -> str:
+    """The cleared start tile: a poi this mod's map draws instead of the shipped one."""
+    keep = ", ".join(f'"{k}"' for k in _START_KEEP)
+    out = [
+        "# The start tile, cleared: the map below draws this copy instead of the",
+        "# shipped one, its ground laid at the 2 m floor the run start stands on.",
+        '[[content]]',
+        'kind      = "poi"',
+        f'id        = "{ARENA_START_POI}"',
+        f'base      = "{_START_TILE}"',
+        'chapters  = []           # only this mod\'s map draws it',
+        'own_level = true',
+        f'clear     = {{ keep = [{keep}], walls = true }}',
+        "terrain = [",
+        f'  {{ op = "set", layer = "Terrain Height", x = 0, z = 0, radius = 30, '
+        f'amount = {_START_GROUND:g}, falloff = "constant" }},',
+        '  { op = "set", layer = "Grass Meshes", x = 0, z = 0, radius = 30, '
+        'amount = 0.0, falloff = "constant" },',
+    ]
+    out.append("]")
+    return "\n".join(out) + "\n"
+
+
+def _ring_art(r: float) -> str:
+    return f"art/ring_{r:g}m"
+
+
+def _dais(d: float) -> float:
+    """The start dais's top above the ground, `d` metres from its middle."""
+    for (d0, h0), (d1, h1) in zip(_DAIS, _DAIS[1:], strict=False):
+        if d <= d1:
+            return h0 + (h1 - h0) * max(0.0, d - d0) / (d1 - d0)
+    return 0.0
+
+
+def _ring_glb(radius: float, width: float = _RING_WIDTH, segments: int = 120) -> bytes:
+    """A kerb `width` metres wide round `_HERO_START`, its middle `radius` out,
+    in coordinates relative to that point. Its top follows the start tile's
+    ground and the dais `_RING_LIFT` above them; its sides reach below the
+    ground, so it never floats where the surface steps."""
     import math
+
+    from rsmm.engine import gltf
+
+    cx, cz = _HERO_START
+    r_in, r_out = radius - width / 2, radius + width / 2
+    pos: list[tuple[float, float, float]] = []
+    nrm: list[tuple[float, float, float]] = []
+    idx: list[int] = []
+
+    def top(x: float, z: float) -> float:
+        return _START_GROUND + _dais(math.hypot(cx + x, cz + z)) + _RING_LIFT
+
+    def strip(ra: float, rb: float, a_up: bool, b_up: bool, normal) -> None:
+        """A quad strip round the circle, from radius `ra` to `rb`; an `up`
+        edge is on the top, the other below the ground."""
+        base = len(pos)
+        for i in range(segments + 1):
+            t = 2 * math.pi * i / segments
+            c, s = math.cos(t), math.sin(t)
+            for rr, up in ((ra, a_up), (rb, b_up)):
+                x, z = rr * c, rr * s
+                pos.append((x, top(x, z) if up else _START_GROUND - 0.2, z))
+                nrm.append(normal(c, s))
+        for i in range(segments):
+            k = base + 2 * i
+            idx.extend((k, k + 2, k + 1, k + 1, k + 2, k + 3))
+
+    strip(r_in, r_out, True, True, lambda c, s: (0.0, 1.0, 0.0))
+    strip(r_out, r_out, True, False, lambda c, s: (c, 0.0, s))
+    strip(r_in, r_in, False, True, lambda c, s: (-c, 0.0, -s))
+    b = gltf.GlbBuilder()
+    pi, ni = b.add_positions(pos), b.add_vec3(nrm)
+    ui = b.add_vec2([(0.5, 0.5)] * len(pos))      # one colour: every vertex mid-texture
+    ii = b.add_indices(idx)
+    m = b.add_mesh(gltf.Mesh(name="ring", primitives=[gltf.Primitive(
+        attributes={"POSITION": pi, "NORMAL": ni, "TEXCOORD_0": ui}, indices=ii)]))
+    b.add_node(gltf.Node(name="ring", mesh=m), is_root=True)
+    return b.build_glb()
+
+
+def _ring_png(colour: str) -> bytes:
+    from rsmm.engine import image as IMG
+
+    rgb = bytes.fromhex(colour.lstrip("#"))
+    return IMG.encode_png(8, 8, (rgb + b"\xff") * 64)
+
+
+def _arena_rings() -> str:
+    """One kerb per dummy ring, round the hero's start, walked through (no collision)."""
+    out = ["# Range marks: a coloured ring under each dummy ring, walked through."]
+    for r, _, _ in ARENA_RINGS:
+        art = _ring_art(r)
+        out.append(f'[[content.objects]]\nname = "Range ring {r:g} m"\n'
+                   f'model = "{art}.glb"\ntexture = "{art}.png"\n'
+                   f'pos = {_toml_pos((_HERO_START[0], 0.0, _HERO_START[1]))}\n')
+    return "\n".join(out)
+
+
+def _arena_paint() -> str:
+    """The pen's edge, as paint dabs on the chapter's ground. (The range rings
+    are on the start tile's own ground: `_arena_start`.)"""
     cx, _, cz = ARENA_CENTER
-    out = ["# Range marks: one painted ring per dummy ring, and the pen's edge."]
-    for (r, _, _), colour in zip(ARENA_RINGS, _RING_COLOURS, strict=True):
-        n = max(12, round(2 * math.pi * r / 1.5))   # a dab every 1.5 m
-        for i in range(n):
-            a = 2 * math.pi * i / n
-            out.append(_dab(cx + r * math.cos(a), cz + r * math.sin(a), colour))
+    out = ["# The pen's edge, painted on the chapter's ground."]
     edge = ARENA_HALF - 1.5
     steps = round(2 * edge / 2)                   # a dab every 2 m
     for i in range(steps):
@@ -385,8 +509,10 @@ def _arena_paint() -> str:
 def _arena_map() -> str:
     kinds = "".join(f'[content.tilegen.kinds."{k}"]\ncount = 0\n\n' for k in _ARENA_ZERO_KINDS)
     fill = "".join(f'"{g}" = []\n' for g in _ARENA_GROUPS)
-    return _ARENA_MAP.format(map_id=ARENA_MAP, kinds=kinds, fill=fill, slots=_arena_slots(),
-                             walls=_arena_walls(), paint=_arena_paint())
+    return _arena_start() + _ARENA_MAP.format(
+        map_id=ARENA_MAP, kinds=kinds, fill=fill, slots=_arena_slots(),
+        walls=_arena_walls(), rings=_arena_rings(),
+        paint=_arena_paint(), start_poi=ARENA_START_POI, start_tile=_START_TILE_NAME)
 
 
 def write_arena(mods_dir: Path, health: float, test_map: bool = True) -> Path:
@@ -404,6 +530,11 @@ def write_arena(mods_dir: Path, health: float, test_map: bool = True) -> Path:
     if test_map:
         rows = ",\n".join(f"    {{ radius = {r:g}, count = {n}, start_deg = {a:g} }}"
                           for r, n, a in ARENA_RINGS)
+        art = dst / "art"
+        art.mkdir(exist_ok=True)
+        for (r, _, _), colour in zip(ARENA_RINGS, _RING_COLOURS, strict=True):
+            (dst / f"{_ring_art(r)}.glb").write_bytes(_ring_glb(r))
+            (dst / f"{_ring_art(r)}.png").write_bytes(_ring_png(colour))
         rings = _ARENA_RINGS_LUA.format(rings=rows)
     (dst / "init.lua").write_text(_ARENA_INIT.format(entity=entity, rings_block=rings),
                                   encoding="utf-8")
