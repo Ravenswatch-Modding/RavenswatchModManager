@@ -1070,6 +1070,50 @@ int lua_agent_put(lua_State* L) {
     return 1;
 }
 
+// -- Observer log (R.observe, `rsmm observe`) --------------------------------
+// SDK only: observe_append(name, { line, ... }) -> bool
+//   Appends each table as one JSON line to <game>/rsmm/observe/<name>.jsonl
+//   and flushes, so a session survives a crash of the game up to its last
+//   batch. `name` is limited to [A-Za-z0-9._-] so it cannot leave the folder.
+std::mutex g_observe_mu;
+
+int lua_observe_append(lua_State* L) {
+    const char* name = luaL_checkstring(L, 1);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    std::string safe(name);
+    if (safe.empty() || safe.size() > 96 || safe.find("..") != std::string::npos
+        || safe.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+                                  "0123456789._-") != std::string::npos) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    std::string out;
+    const lua_Integer n = luaL_len(L, 2);
+    for (lua_Integer i = 1; i <= n; ++i) {
+        lua_rawgeti(L, 2, i);
+        nlohmann::json j;
+        if (lua_istable(L, -1) && lua_to_json(L, -1, j))
+            out += j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
+        lua_pop(L, 1);
+    }
+    std::lock_guard<std::mutex> lk(g_observe_mu);
+    const auto dir = Loader::get().game_dir() / "rsmm" / "observe";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    std::ofstream f(dir / (safe + ".jsonl"), std::ios::binary | std::ios::app);
+    if (f) {
+        f << out;
+        f.flush();
+    }
+    lua_pushboolean(L, f ? 1 : 0);
+    return 1;
+}
+
+int lua_observe_enabled(lua_State* L) {
+    lua_pushboolean(L, flag_enabled("RSMM_OBSERVE"));
+    return 1;
+}
+
 // rsmm._internal.api_expose(name, version, table) -> bool
 //   Stashes `table` in this state's registry under `__rsmm_api[name]` and
 //   records name -> (mod, version) in the process-wide map.
@@ -2132,27 +2176,57 @@ int lua_ui_state_arm(lua_State* L) {
     return 2;
 }
 
+// Coroutines share their mod's watches and queue.
+lua_State* trace_owner(lua_State* L) {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
+    auto* owner = lua_tothread(L, -1);
+    lua_pop(L, 1);
+    return owner;
+}
+
+void close_state(lua_State* L) {
+    // Finalizers can still watch parts during lua_close. Only the key is used.
+    lua_close(L);
+    ui_trace_clear(L);
+}
+
 // rsmm._internal.trace_watch(ptr) -> true, or false + why
 //   Report when component `ptr` switches on or off (R.trace). Arms the runners.
 int lua_trace_watch(lua_State* L) {
     std::string why;
     const auto ptr = static_cast<std::uintptr_t>(luaL_checkinteger(L, 1));
-    const bool ok = ui_trace_watch(ptr, &why);
+    const bool ok = ui_trace_watch(trace_owner(L), ptr, &why);
     lua_pushboolean(L, ok);
     if (ok) lua_pushnil(L); else lua_pushstring(L, why.c_str());
     return 2;
 }
 
+// rsmm._internal.trace_pulses() -> true: this loader queues a part the
+//   ACTIVATE runner ran but which ended inside the same call (an event, an
+//   Fx, a sound) as on + off. Older loaders lost those; R.observe records
+//   which kind of loader made a session so a report knows what absence means.
+int lua_trace_pulses(lua_State* L) {
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+// rsmm._internal.trace_unwatch(ptr)  stop watching one part: its entity died,
+//   and a part allocated at the same address must not report under its name
+int lua_trace_unwatch(lua_State* L) {
+    ui_trace_unwatch(trace_owner(L), static_cast<std::uintptr_t>(luaL_checkinteger(L, 1)));
+    return 0;
+}
+
 // rsmm._internal.trace_clear()  stop tracing; forget watches and queued changes
-int lua_trace_clear(lua_State*) {
-    ui_trace_clear();
+int lua_trace_clear(lua_State* L) {
+    ui_trace_clear(trace_owner(L));
     return 0;
 }
 
 // rsmm._internal.trace_take() -> { {ptr, on, ms}, ... } oldest first, dropped
 int lua_trace_take(lua_State* L) {
     std::size_t dropped = 0;
-    const auto evs = ui_trace_take(&dropped);
+    const auto evs = ui_trace_take(trace_owner(L), &dropped);
     lua_createtable(L, static_cast<int>(evs.size()), 0);
     for (std::size_t i = 0; i < evs.size(); ++i) {
         lua_createtable(L, 0, 3);
@@ -2350,6 +2424,7 @@ int lua_ui_hud_available(lua_State* L) {
 
 // ui_hud_gauge_new(x, y, w, h, r, g, b, a, widget_or_nil) -> id | nil, why
 // With a widget name the loader drives that game gauge; a < 0 keeps its tints.
+// w = h = 0: no bar, only the label (set's text) at x, y.
 int lua_ui_hud_gauge_new(lua_State* L) {
     const int x = int(luaL_checkinteger(L, 1));
     const int y = int(luaL_checkinteger(L, 2));
@@ -2363,7 +2438,8 @@ int lua_ui_hud_gauge_new(lua_State* L) {
     const bool has_widget = !lua_isnoneornil(L, 9);
     if (has_widget) widget = luaL_checkstring(L, 9);
     std::string why;
-    if (!has_widget && (w <= 0 || h <= 0 || w > 100000 || h > 100000)) {
+    // w == h == 0: a label on its own (R.ui.hud.gauge{ bar = false })
+    if (!has_widget && !(w == 0 && h == 0) && (w <= 0 || h <= 0 || w > 100000 || h > 100000)) {
         lua_pushnil(L);
         lua_pushstring(L, "w and h must be between 1 and 100000");
         return 2;
@@ -2812,6 +2888,8 @@ const luaL_Reg kRawPublicLib[] = {
 };
 
 const luaL_Reg kRawInternalLib[] = {
+    { "observe_append",          lua_observe_append },
+    { "observe_enabled",         lua_observe_enabled },
     { "resolve",                 lua_resolve },
     { "call",                    lua_call_native },
     { "module_base",             lua_module_base },
@@ -2908,6 +2986,8 @@ void register_api(lua_State* L, bool raw_allowed) {
         { "ui_state_arm",            lua_ui_state_arm },
         { "trace_watch",             lua_trace_watch },
         { "trace_clear",             lua_trace_clear },
+        { "trace_unwatch",           lua_trace_unwatch },
+        { "trace_pulses",            lua_trace_pulses },
         { "trace_take",              lua_trace_take },
         { "agent_take",              lua_agent_take },
         { "agent_put",               lua_agent_put },
@@ -3120,7 +3200,7 @@ bool script_run_mod_init(const std::string& mod_id,
                                       std::memory_order_relaxed);
         }
         clear_mod_handler_errors(mod_id);
-        lua_close(L);
+        close_state(L);
         g_scripts.erase(mod_id);
         // Persist WHY it failed. Only the boot canary used to write here, so a
         // mod that failed cleanly (rather than taking the game down) left no
@@ -3175,7 +3255,7 @@ bool script_run_builtin_init() {
             g_handler_count.fetch_sub(it->second.handlers, std::memory_order_relaxed);
         }
         clear_mod_handler_errors(id);
-        lua_close(L);
+        close_state(L);
         g_scripts.erase(id);
         return false;
     }
@@ -3342,7 +3422,7 @@ void script_reload_changed() {
                 g_handler_count.fetch_sub(it->second.handlers,
                                           std::memory_order_relaxed);
                 clear_mod_handler_errors(id);
-                lua_close(it->second.L);
+                close_state(it->second.L);
                 g_scripts.erase(it);
             }
         }
@@ -3540,7 +3620,7 @@ void script_shutdown_all() {
     std::lock_guard<std::recursive_mutex> g(g_mu);
     hook_lua_shutdown();
     for (auto& [_, s] : g_scripts) {
-        if (s.L) lua_close(s.L);
+        if (s.L) close_state(s.L);
     }
     g_handler_count.store(0, std::memory_order_relaxed);
     g_event_err_streak.clear();   // keyed by mod id; every state is gone

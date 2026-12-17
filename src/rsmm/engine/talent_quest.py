@@ -20,8 +20,9 @@ shipped quests hear it: "hit" is its ``on_hit`` (each enemy a hit lands on),
 "kill" its ``on_kill``. ``by`` names whose records: a button's (the records
 the hero's buttons write, by the ability they count as), or ``bleed`` for the
 Bleed damage over time (Character_Common's record, overridden in the hero's
-own file, as Blood Wolf does). Records in entities the hero spawns
-(projectiles, summons) are not heard.
+own file, as Blood Wolf does). What a button spawns (a projectile, a lob, a
+placed hit) has its record in its own file and tells the hero by a named event
+(``engine/hit_report.py``); what a summon or a pet hits is not heard.
 
 The parts are written into the hero's file in two places. ``talent_effects``
 writes each talent's own machinery (``quest`` / ``proc_trigger`` here), ending
@@ -71,6 +72,13 @@ def _by(spec: dict, where: str) -> list[str]:
     if not isinstance(by, list) or not by or not all(b in BY for b in by):
         raise QuestError(f"{where}.by is one of {', '.join(BY)}, or a list of them")
     return list(by)
+
+
+def parse_source(spec: dict, where: str) -> tuple[str, list[str]]:
+    """``(on, by)`` of a hook that hears hits or kills, checked."""
+    if spec.get("on") not in EVENTS:
+        raise QuestError(f"{where}.on is one of {', '.join(EVENTS)}")
+    return spec["on"], _by(spec, where)
 
 
 def parse_quest(spec, where: str) -> dict:
@@ -253,13 +261,15 @@ def _slot(c: EG.Component, field: str) -> str | None:
 
 
 def source_steps(main: bytes, scope: str,
-                 sources: list[tuple[str, str, list[str], str]]) -> list[dict]:
+                 sources: list[tuple[str, str, list[str], str]],
+                 spawned: dict[str, dict[str, str]] | None = None) -> list[dict]:
     """Edit steps that make each source's ``fires`` (a part ``talent_effects``
     wrote) run each time a damage record of its ``by`` reports its event (hit /
     kill). Sources are ``(label, event, by, fires)``. Each one gets an event
     state of its own; a record's slot switches on one state, which switches on
     every source that hears it: the state already in the slot when the hero
-    has one there, else a new one per record."""
+    has one there, else a new one per record. ``spawned`` (button -> event ->
+    named event) are the buttons whose spawned entities report their hits."""
     ef = EntityFile(main, scope)
     graph = ef.graph()
     own = {c.name: c for c in graph.components}
@@ -276,7 +286,14 @@ def source_steps(main: bytes, scope: str,
                 steps.append({"override": BLEED_RECORD, "from": CHARACTER_COMMON})
                 overridden = True
             records.append(BLEED_RECORD)
-        if not records:
+        told = [spawned[b][event] for b in dict.fromkeys(by) if event in (spawned or {}).get(b, {})]
+        for name in told:
+            state = f"Event On {name}"
+            if (name, event) not in hub:
+                hub[(name, event)] = state
+                steps += [{"event": state}, {"listen": name, "to": state}]
+            steps.append({"add_link": f"{state}.activates", "to": mine})
+        if not records and not told:
             raise QuestError(f"{label}: no damage record of {', '.join(by)} to hear")
         for r in records:
             if (r, field) not in hub:

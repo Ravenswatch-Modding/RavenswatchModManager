@@ -1108,7 +1108,7 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                     percent=e.get("percent", True), seed=f"{seed}:{talent}",
                     during=e.get("during"), after=e.get("after"), seconds=e.get("seconds"),
                     cooldown=e.get("cooldown"), next_ability=e.get("next"), on=e.get("on"),
-                    state_name=spec.get("state"))
+                    state_name=spec.get("state"), when=e.get("when"))
             from . import entity_graph as EG
             for n, a in enumerate(spec.get("actions") or [], 1):
                 raw, state = TA.add_action_trigger(raw, talent=talent, on=str(a["on"]), n=n,
@@ -1147,30 +1147,22 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
 #: turns with the hero, so shots go where the button turned him: the buttons'
 #: look-at (hero_ability.LOOK_AT) is what aims them.
 KIT_DONORS: list[dict] = [
-    # The aim: a node whose yaw READS A VALUE, the only way a fan turns. Shots
-    # through Hero_Common's Divine Revive node (yaw inline, no value) all flew
-    # the same way (Jack's 6-bean whirl, playtest 2026-11-12); Piper's notes
-    # fan through her node's "Y Angle" value (Cross Quake, PROVEN 2026-09-26).
-    # So Piper's straight-ahead node lends the LAYOUT only: its yaw reads a
-    # value of the hero's own (each shot re-points it at its angle,
-    # hero_kit.expand), her release-direction and X-offset selectors are
-    # unlinked (literal forward, 0), and the shared projectile Y offset stays.
-    {"clone": ["Attack Shoot 3d Node 01"], "from": "Heroes/Hero_Piper/Hero_Piper",
-     "rename": {"Attack Shoot 3d Node 01": "Kit Aim"}},
+    # The aim: a node with entity-facing direction mode (00 00 00 00, so
+    # forward/offsets move with the hero's facing instead of world +Z) whose
+    # yaw READS A VALUE (the only way a fan turns: Hero_Common's Divine Revive
+    # node has inline yaw and shots through it all flew the same way). Piper's
+    # Attack Shoot 3d Node Random lends that layout: entity-facing, inline X/Z
+    # translation (literals 3 and 5), shared Y offset (ref 2), and Y angle
+    # (ref 3), which is re-pointed at Kit Aim Y Angle (and zeroed on forward).
+    {"clone": ["Attack Shoot 3d Node Random"], "from": "Heroes/Hero_Piper/Hero_Piper",
+     "rename": {"Attack Shoot 3d Node Random": "Kit Aim"}},
     {"clone": ["AP Basic Value"], "from": "Heroes/Hero_Common/Hero_Common",
      "rename": {"AP Basic Value": "Kit Aim Y Angle"}},
     {"set": "Kit Aim Y Angle.value", "value": 0.0},
-    {"clone": ["AP Basic Value"], "from": "Heroes/Hero_Common/Hero_Common",
-     "rename": {"AP Basic Value": "Kit Aim X Offset"}},
-    {"set": "Kit Aim X Offset.value", "value": 0.0},
-    # link slots, empty ones counted: 2 release direction, 3 X offset,
-    # 4 Y offset (shared), 5 Y angle. Yaw AND side offset read values of the
-    # hero's own, so `angles` and `offsets` each re-point them per shot (an
-    # inline number on the node is ignored by the game).
-    {"link": "Kit Aim.obj_4[5]", "to": "Kit Aim Y Angle"},
-    {"link": "Kit Aim.obj_4[3]", "to": "Kit Aim X Offset"},
-    {"link": "Kit Aim.obj_4[2]", "to": ""},
-    {"set": "Kit Aim.obj_4[8]", "value": 0.0},
+    # link slot 3 is the Y angle; literal slot 5 is the inline Z (forward)
+    # offset (Piper's node defaults to 0.5 m).
+    {"link": "Kit Aim.obj_4[3]", "to": "Kit Aim Y Angle"},
+    {"set": "Kit Aim.obj_4[5]", "value": 0.0},
     # The shared base's own attack spawner (Update 5's melody zone): every
     # field Kintaro's Ultimate 2 projectile spawner has, except the template,
     # aim and values each shot re-sets; no hero's spawner is copied.
@@ -1178,6 +1170,7 @@ KIT_DONORS: list[dict] = [
      "from": "Heroes/Hero_Common/Hero_Common_Update5",
      "rename": {"Melody Deal Damage Around Attack Zone Spawner": "Kit Projectile Spawner"}},
     {"link": "Kit Projectile Spawner.position[0]", "to": "Kit Aim"},
+    {"link": "Kit Projectile Spawner.launch_direction[0]", "to": "Kit Aim"},
     {"remove_link": "Kit Projectile Spawner.spawner_values[0]"},
     {"clone": ["Bean Gain Spawner Value"], "from": "Heroes/Hero_Common/Hero_Common",
      "rename": {"Bean Gain Spawner Value": "Kit Spawner Value"}},
