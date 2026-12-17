@@ -541,6 +541,10 @@ int hud_gauge_new(int x, int y, int w, int h, float r, float g, float b, float a
     // ahead of "[ui-hud] armed"); its gauges and labels wait for them. Only a
     // HUD that failed or was switched off refuses.
     const bool pending = !g_installed && g_why == kNotYet;
+    if (pending && flag_enabled("RSMM_DISABLE_UI_HUD")) {
+        if (why) *why = "disabled by RSMM_DISABLE_UI_HUD";
+        return 0;
+    }
     if (!pending && !hud_available(why)) return 0;
     if (!widget && !(w == 0 && h == 0) && (w <= 0 || h <= 0)) {
         if (why) *why = "w and h must be greater than 0 (both 0: text alone)";

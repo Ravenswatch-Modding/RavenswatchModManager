@@ -14,9 +14,9 @@
 -- HOW. The loader's two component runners (the ones R.ui already detours)
 -- compare a WATCHED part's active bit after each call and queue the change
 -- natively; this module drains the queue on the tick, so no Lua runs inside
--- the engine's activation. A one-frame event shows as `on` then `off`. Only
--- the hero entity's own parts can be watched (spawned entities later); a new
--- run builds a new hero, so start again after one.
+-- the engine's activation. Each Lua state has its own watches and queue.
+-- A one-frame event shows as `on` then `off`. A new run builds a new hero,
+-- so start again after one.
 --
 -- Each change is logged as `[rsmm-trace] <seconds> on|off <part>` unless
 -- start(..., { log = false }); `t` counts from the first change seen.

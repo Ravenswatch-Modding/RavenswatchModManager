@@ -13,7 +13,7 @@ press against it:
 * stun / stagger built: an enemy part named Stun / Stagger switched on (a
   stagger that never broke the bar is not a FAIL: it builds over hits);
 * statuses built: an ADD_MODIFIER with the status's key reached an enemy, with
-  the duration it carried, and damage came after (a damage over time);
+  the duration it carried, and ticks for statuses that deal damage over time;
 * held effects (a buff): the state holding the modifier lasted as long as the
   timer that ends it, the modifier reached the hero, and which stats moved.
 
@@ -33,6 +33,7 @@ from pathlib import Path
 #: A ref as entity_fields prints it: ``<- [Class] Scope\\Group\\Part``.
 _REF = re.compile(r"<- \[[^\]]+\] (?:[^\\<]*\\)*([^\\<]+?)\s*(?=<-|$)")
 _CONTROLLER = "oCDtEntityCpntAbilityControllerSettings"
+_CONTINUOUS = "oCDtEntityCpntContinuousAttackSettings"
 _DAMAGE = "oCDtEntityCpntDamageSettings"
 _STATE = "oCEntityCpntStateSettings"
 _TIMER = "oCEntityCpntTimerSettings"
@@ -46,6 +47,12 @@ KINDS = ("attack", "power", "special", "defense", "trait", "ultimate", "dash")
 GRACE = 1.5
 #: Seconds after a press in which damage from no button counts as its damage over time.
 AFTER = 8.0
+# Which statuses tick. talent_status.DONORS marks Bleed and Poison `dot` and the
+# four below not. Ignite is not marked there, but Character_Common has an Ignite
+# Damage record and an Ignite Raw Tick Damage value. Chilled is left out: that
+# file has a Chilled Dot Damage record, which does not show ordinary Chilled ticks.
+_DOT = {"Bleed", "Poison", "Ignite"}
+_NO_DOT = {"Weak", "Marked", "Rooted", "Vulnerable"}
 
 
 @dataclass
@@ -201,8 +208,17 @@ def expectations(raw: bytes) -> list[Button]:
         st = next(iter(_field_refs(fields[n].get("ref_2"))), None)
         if not st or st not in comps:
             continue
+        todo = [st]
+        channelled = comps[st].cls == _CONTINUOUS
+        if channelled:
+            # The state lasts for the press. Each tick fires a separate event.
+            channel = fields[st]
+            st = next(iter(_field_refs(channel.get("ref_5"))), None)
+            if not st or st not in comps:
+                continue
+            todo = [st, *(r for r in _field_refs(channel.get("ref_6")) if r in comps)]
         b = Button(controller=n, state=st)
-        seen, todo = {st}, [st]
+        seen = set(todo)
         while todo:                          # every flow part the button reaches
             p = todo.pop()
             for r in starts.get(p, []):
@@ -227,6 +243,12 @@ def expectations(raw: bytes) -> list[Button]:
                                   if p in _field_refs(fields[t].get("on_end_deactivate"))), None)
                     secs = _num(fields[ender]["duration"].text) if ender else None
                     b.held.append(Held(p, secs, mods))
+        if channelled:
+            # A beam deals damage while its state is active. Its timer only ends it.
+            timed = {h.event for h in b.hits}
+            b.hits += [make_hit(p, None) for p in sorted(seen)
+                       if p not in timed and comps[p].cls == _STATE
+                       and any(a in damage_of for a in starts.get(p, []))]
         if not any(h.damage for h in b.hits):
             # A combo's hits are fired by timed events inside its anim clips
             # (sub-objects no field names), so nothing above reaches them: take
@@ -255,14 +277,35 @@ def expectations(raw: bytes) -> list[Button]:
     return buttons
 
 
-def hero_file(mod_dir: Path) -> Path:
-    """The hero's main built entity in ``mod_dir`` (a frame hero: Hero_<id>)."""
+def hero_files(mod_dir: Path) -> list[Path]:
     root = mod_dir / "assets" / "EntitySettings" / "Heroes"
-    found = [p for p in root.rglob("Hero_*.entity.ot.EntitySettingsResource.gen")
-             if not re.search(r"_(FX|Default|Default_LowRes)\.entity", p.name)]
+    return sorted(p for p in root.rglob("Hero_*.entity.ot.EntitySettingsResource.gen")
+                  if not re.search(r"_(FX|Default|Default_LowRes)\.entity", p.name))
+
+
+def match_hero(found: list[Path], played: str | None) -> Path:
+    """A skin adds an underscore and its name to the hero's template stem."""
+    stems = {p: p.name.split(".", 1)[0] for p in found}
+    if played:
+        stem = re.split(r"[\\/]", played)[-1].split(".", 1)[0]
+        matches = [p for p, name in stems.items() if stem == name or stem.startswith(name + "_")]
+        if matches:
+            return max(matches, key=lambda p: len(stems[p]))
+        why = f"the session played {stem}"
+    elif len(found) == 1:
+        return found[0]
+    else:
+        why = "the session does not name its hero"
+    raise FileNotFoundError(f"{why}, built heroes: {', '.join(stems.values())}")
+
+
+def hero_file(mod_dir: Path, played: str | None = None) -> Path:
+    """The played hero's main built entity in the mod."""
+    found = hero_files(mod_dir)
     if not found:
+        root = mod_dir / "assets" / "EntitySettings" / "Heroes"
         raise FileNotFoundError(f"no built hero entity under {root} (run `rsmm apply` first)")
-    return min(found, key=lambda p: len(p.name))
+    return match_hero(found, played)
 
 
 # --- reading a session ----------------------------------------------------------
@@ -374,10 +417,10 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
     # before it, if that press was at most FLIGHT s ago.
     shots = sorted((s, b.controller) for b in buttons if any(_shoots(x) for x in b.looks)
                    for s, _e in spans(records, b.state))
-    owner: dict[int, str] = {}
+    owner: dict[int, tuple[float, str]] = {}
     for i, r in enumerate(records):
         if r.get("type") == "event" and r.get("name") == "PROJECTILE_DESTROYED":
-            last = [c for s, c in shots if s <= r.get("t", -1e9) <= s + FLIGHT]
+            last = [(s, c) for s, c in shots if s <= r.get("t", -1e9) <= s + FLIGHT]
             if last:
                 owner[i] = last[-1]
     # Their hits: a projectile's damage borrows a type (often "attack"), so
@@ -385,9 +428,16 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
     # the spawning button's own type stays the button's: one that swings and
     # fires a shot ending at point blank would lose its swing's hits.
     own = {b.controller: {h.kind for h in b.hits if h.kind} for b in buttons}
-    shot_hits = {id(h) for h in hits for i, c in owner.items()
+    shot_hits = {id(h) for h in hits for i, (_, c) in owner.items()
                  if abs(h.get("t", -1e9) - records[i]["t"]) <= LANDS
                  and h.get("damage") not in own[c]}
+    # A piercing shot can hit before it ends. Rule out damage already
+    # explained by a button of that type during its press or grace period.
+    direct = [(s, (e if e is not None else end_all) + GRACE, own[b.controller])
+              for b in buttons if own[b.controller] for s, e in spans(records, b.state)]
+    unexplained = [h for h in hits if h.get("kind") == "dealt" and h.get("local_hero", True)
+                   and id(h) not in shot_hits
+                   and not any(h.get("damage") in kinds and _in(h, s, e) for s, e, kinds in direct)]
     rows = []
     for b in buttons:
         presses = spans(records, b.state)
@@ -508,27 +558,45 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
             # A projectile's damage carries its own ability type (often
             # "attack"), so it is found by when it landed instead: a hit at
             # the moment a projectile of this button ended.
-            ends = [records[i] for i, c in owner.items() if c == b.controller]
+            ends = [(s, records[i]["t"]) for i, (s, c) in owner.items() if c == b.controller]
             landed = [h for h in hits if h.get("kind") == "dealt" and h.get("local_hero", True)
                       and id(h) in shot_hits
-                      and any(abs(h.get("t", -1e9) - p["t"]) <= LANDS for p in ends)]
+                      and any(abs(h.get("t", -1e9) - t) <= LANDS for _, t in ends)]
             who = sorted({r.get("target") or "?" for r in landed})
-            add("its projectiles hit", bool(landed) if ends else None,
-                (f"{len(ends)} ended, {len(landed)} hit(s) "
-                 f"{_fmt(sum(r.get('amount', 0) for r in landed))} total on "
-                 f"{', '.join(who) or 'nothing'}") if ends else
-                "no PROJECTILE_DESTROYED after a press (nothing fired, or it spawns no projectile)")
-        if any(h.statuses for h in b.hits):
-            # A damage over time is dealt by the target's own pool, not a button.
+            if not landed and any(_in(h, s, t) for s, t in ends for h in unexplained):
+                add("its projectiles hit", None,
+                    f"{len(ends)} ended, earlier hits cannot be tied to the shot")
+            else:
+                add("its projectiles hit", bool(landed) if ends else None,
+                    (f"{len(ends)} ended, {len(landed)} hit(s) "
+                     f"{_fmt(sum(r.get('amount', 0) for r in landed))} total on "
+                     f"{', '.join(who) or 'nothing'}") if ends else
+                    "no PROJECTILE_DESTROYED after a press "
+                    "(nothing fired, or it spawns no projectile)")
+        statuses = {s.key: key_name(s.key) for h in b.hits for s in h.statuses}
+        dots = {k for k, name in statuses.items() if name in _DOT}
+        unknown = sorted(set(statuses.values()) - _DOT - _NO_DOT)
+        if dots:
+            # Match each press to its own targets. Older records can omit a label.
             later = []
-            for _s, e in presses:
+            for start, e in presses:
                 e = e if e is not None else end_all
                 nxt = next((t for t in all_presses if t > e), e + AFTER)
-                later += [r for r in hits if r.get("kind") == "dealt"
-                          and r.get("damage") not in KINDS and _in(r, e, min(nxt, e + AFTER))]
+                applied = [m for m in mods if m.get("name") == "ADD_MODIFIER"
+                           and int(m["key"], 16) in dots and m.get("entity") != "hero"
+                           and _in(m, start, min(nxt, e + GRACE))]
+                named = [m for m in applied if m.get("entity")]
+                later += [r for r in hits if r.get("kind") == "dealt" and r.get("local_hero", True)
+                          and r.get("damage") not in KINDS and _in(r, e, min(nxt, e + AFTER))
+                          and r.get("target") != "hero"
+                          and any(m["t"] <= r["t"] and (not named or not r.get("target")
+                                  or m["entity"] == r["target"]) for m in named or applied)]
             add("damage over time after it", bool(later),
                 f"{len(later)} tick(s), {_fmt(sum(r.get('amount', 0) for r in later))} total"
-                if later else f"no damage from no button in the {_fmt(AFTER)} s after")
+                if later else f"no matching damage tick in the {_fmt(AFTER)} s after")
+        if unknown:
+            check = "damage over time after it" + (" (unconfirmed statuses)" if dots else "")
+            add(check, None, f"cannot confirm damage over time for {', '.join(unknown)}")
         for x in b.held:
             sp = spans(records, x.state)
             if not sp:
