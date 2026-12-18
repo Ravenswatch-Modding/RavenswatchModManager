@@ -129,8 +129,10 @@ The compiled `winhttp.dll` appears in `dist/`.
 ## Testing
 
 ```sh
-# Python tests
-pytest -q                                    # From repo root
+# Python tests (from repo root)
+pip install -e ".[dev]"
+pnpm test:python:changed                     # Only the tests your change affects
+pnpm test:python:fast                        # The whole suite without the slow tests
 
 # Regenerate dev artifacts (optional, not committed)
 pip install --user texture2ddecoder Pillow capstone
