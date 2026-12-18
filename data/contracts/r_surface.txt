@@ -206,6 +206,7 @@ R.entity._hero_entity
 R.entity._hero_identity
 R.entity._hero_parts
 R.entity._hero_pick
+R.entity._index_parts
 R.entity._is_hero_object
 R.entity._is_live
 R.entity._is_local
@@ -2060,6 +2061,8 @@ R.talent.upgrade
 R.talent.upgrade_lowest
 R.talent.upgrade_random
 R.trace
+R.trace._MAX_WATCH
+R.trace._matcher
 R.trace._poll
 R.trace.add
 R.trace.available
