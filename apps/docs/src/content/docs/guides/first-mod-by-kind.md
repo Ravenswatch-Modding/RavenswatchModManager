@@ -1570,6 +1570,9 @@ give one value per index. A range can expand to at most 10,000 edits.
       follow any of its states (played 2026-12-12: 41 sends, 41 heard). Every
       entity listening for MY_EVENT hears it, so give it a name only your hero
       uses. Untested: in co-op, a second player on the same hero hears it too.
+    - `listen = "MY_EVENT"` + `to = "<state>"`: switches that state on each time
+      this entity hears named event MY_EVENT. On the hero itself, a hook with
+      `event = "MY_EVENT"` does the same and can run steps.
     - `no_damage = "<damage part>"`: the part deals no damage, crit, stagger or
       push; its debuff list stays, so a zero-damage contact can still plant a
       debuff.
@@ -1865,8 +1868,23 @@ travel_until = 0.35     # seconds; default 55% of the clip
 
   The gauge shows on the hero's life bar, drawn like Carmilla's blood gauge,
   and starts empty each run. A critical hit gives no extra. The gain was
-  played 2026-12-12 (one per enemy hit, stopping at `max`); the bar itself
-  still draws empty (#608).
+  played 2026-12-12 (one per enemy hit, stopping at `max`). The bar draws empty
+  until your mod's `init.lua` fills it:
+
+  ```lua
+  local R = require "rsmm"
+
+  local bar = R.ui.hud.gauge{ widget = "BLOOD_GAUGE", color = "#3399ff", show_value = true }
+  R.schedule.every_main(0.25, function()
+      local cur, max = R.entity.part("Energy Current"), R.entity.part("Energy Max")
+      if bar and cur and max then bar:set(cur, max) end
+  end)
+  ```
+
+  `R.entity.part("<part name>")` returns the number one of the hero's value parts
+  holds, or `nil`. It needs `loader_flags = ["RSMM_ENABLE_HERO_CAPTURE"]` under
+  `[mod]`. A resource's parts are named `<Resource> Current` and
+  `<Resource> Max`. See [HUD gauges](/reference/lua-api/#hud-gauges-ruihud).
 
   `gain_on` pays the gain at another moment of the hit, one of the `outputs`
   below: `gain_on = "first_hit"` pays once each time the button is used,
@@ -1910,34 +1928,14 @@ travel_until = 0.35     # seconds; default 55% of the clip
   ```
 
   In game, a button with `cost = { Energy = 10 }` and a 30 Energy gauge fired
-  three times on a full gauge and refused the fourth press. The gauge's
-  display waits on `R.ui`, so to watch the amount, log the gauge's parts from
-  a mod's `init.lua`. Tag the mod `debug`, or `rsmm lint` warns about
-  `R.debug`. `R.debug` reads game memory, so the loader runs it only when
-  the player opts in: add `"RSMM_ALLOW_RAW_NATIVE"` to the list in
-  `rsmm_loader_flags.json` in the game folder, or on Linux set
-  `RSMM_ALLOW_RAW_NATIVE=1` in the game's launch options. Without it the log
-  shows `raw native access disabled`. Each gain and each spend changes bytes
-  of the `<Resource> Current` part, and the log shows which:
-
-  ```lua
-  local R = require "rsmm"
-
-  R.on("run:start", function()
-      R.schedule.after_main(3, function()
-          R.debug.watch_components("^Energy Current$", { len = 0x100, baseline = 16, label = "gauge" })
-      end)
-  end)
-  ```
-
-  Press the button with a full gauge, then with an empty one. The log should
-  change on the first press only. Which byte holds the amount is not known
-  yet; compare the changed bytes against the gain you expect.
+  three times on a full gauge and refused the fourth press. To watch the
+  amount, fill the bar from `init.lua` as shown under `gain` above.
 - Every hit counts as its button's damage, so the hero's per-ability talents
   (`Crit chance basic`, `Attack power secondary`, `Increase trait damage for
   each debuff` ...) apply to it.
-- `steps` is the kit's timeline above (`fire`, `hit`, `heal`, `summon`, `wait`,
-  `repeat`), started by the button. The hero gets its own spawner and aim to
+- `steps` is the kit's timeline above (`fire`, `hit`, `zone`, `lob`, `beam`,
+  `target_attack`, `teleport`, `move`, `heal`, `summon`, `wait`, `repeat`),
+  started by the button. The hero gets its own spawner and aim to
   build from, so projectiles work without a base.
 - `template = "<Hero>: <button>"` lends a shipped hero's button whole:
   its states, timing, effects and hit logic, exactly as the game plays it.
@@ -1967,7 +1965,8 @@ travel_until = 0.35     # seconds; default 55% of the clip
   or the build fails on links to parts it doesn't have.
   `omit = ["vfx", "sfx"]` copies the button without its effects and sounds
   (the timing stays), so you can add your own. It also works on a `lend`
-  step. It cuts only the button's own parts: an entity the button spawns
+  step. Two lent buttons that share parts need the same `omit` list, or the
+  build stops. It cuts only the button's own parts: an entity the button spawns
   (Piper's Secondary zone and its ground circle, a projectile) keeps its own
   look and sound. The animation can't be omitted because the clip runs the
   button's timing and ends it; `clips` swaps it.
@@ -2093,8 +2092,8 @@ A hit's `fx` sets the burst's look
 
 A talent's `actions` take the same: `{ on = "special", hits = [...], steps =
 [...] }` runs each time that ability (or event) fires while the talent is
-owned, its hits counting as that ability's damage. Unproven in game
-(2026-11-07).
+owned, its hits counting as that ability's damage. Played 2026-12-12 with `hit`
+steps on POWER and ATTACK.
 
 #### Quest and proc talents
 
@@ -2140,7 +2139,9 @@ proc = { on = "hit", by = "attack", cooldown = 3, hits = [ { at = 0.1, radius = 
   `Concealed`, which last only for a while.
 - A proc rolls no chance yet.
 
-Both are unproven in game (2026-12-09).
+Both were played 2026-12-12 and 2026-12-17. The procs fired on their button's
+hits and kept to their `cooldown`, and the quests completed and paid their max
+health reward.
 
 Its pictures are its own when you give a PNG from the mod; anything left out
 shows the rig's. A value with `\` still names a picture the game ships.
