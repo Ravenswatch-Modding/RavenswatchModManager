@@ -382,6 +382,31 @@ looping one plays until you stop it. To play a sound of your own, add it to a
 free event with a [`sound` content block](/guides/first-mod-by-kind/#add-a-new-sound)
 and play that event.
 
+## Testing a mod — `R.plan`, `R.trace`, `R.observe`
+
+These calls play and record a test. `rsmm agent`, `rsmm playtest` and
+`rsmm observe` use them, and most mods never need to call them. See
+[Driving a run from the command line](/reference/mod-authoring/#driving-a-run-from-the-command-line).
+
+| Call | Does |
+|---|---|
+| `R.plan.play(steps, { name })` | play a timed list of presses; returns the plan's name, or `nil` and a reason |
+| `R.plan.status()` | the running or last plan: `state`, `step`, `n`, `t` and a `log` of each step |
+| `R.plan.stop()` | stop the plan; `true` if one was playing |
+| `R.trace.start(filter, { log })` | watch the hero's parts that match a Lua pattern or a list of names; clears the last trace |
+| `R.trace.add(parts, label)` / `remove(ptrs)` | watch more parts, or stop watching some, without clearing the trace |
+| `R.trace.events()` | the recorded changes: `{ seq, t, on, name }` |
+| `R.trace.stop()` | stop watching; `events()` keeps what was recorded |
+| `R.observe.start({ name, parts })` | start a recording; returns its name, or `nil` and a reason |
+| `R.observe.status()` / `take(since)` / `stop()` | the running recording, its newest records, or end it |
+| `R.spawn.ring(path, { radius, count, start_deg })` | spawn up to 32 copies of an entity in a circle round the hero; returns how many were queued, or `false` and a reason |
+| `R.hero.position()` | `{ x, y, z }` in metres, or `nil` before the hero is captured |
+
+A plan's steps are listed under
+[Presses the game plays for you](/reference/mod-authoring/#presses-the-game-plays-for-you).
+`R.trace.events()` keeps only the newest changes. To read what is new, remember
+the last `seq` you saw and take the records above it.
+
 ## When a call returns `false`
 
 The log line says why. The common ones:

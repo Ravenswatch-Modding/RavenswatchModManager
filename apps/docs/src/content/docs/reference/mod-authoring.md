@@ -678,8 +678,8 @@ is reported and the script goes on. The arena's `playtest.toml` passed every
 step in game on 2026-12-17, run with `--no-install --observe` from the lobby.
 
 A mod can use the trace itself: `R.trace.start(pattern)` watches the hero's
-parts whose name matches, and `R.trace.events()` returns `{ t, on, name }`
-records. One trace runs at a time across all mods.
+parts whose name matches, and `R.trace.events()` returns `{ seq, t, on, name }`
+records. Each mod has its own trace, and starting another replaces it.
 
 ---
 
