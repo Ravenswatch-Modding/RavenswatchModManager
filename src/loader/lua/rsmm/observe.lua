@@ -427,9 +427,10 @@ function M.start(opts)
         S.input_seen = #last > 0 and last[#last].seq or 0
         S.keys, S.keys_at = input_keys(), now()
     end
-    local n, terr = R.trace.start(opts.parts, { log = false })
+    local parts = R.entity._hero_parts()       -- one walk for the trace and the values
+    local n, terr = R.trace.start(opts.parts, { log = false, parts = parts })
     if not n then add({ type = "note", text = "no part trace: " .. tostring(terr) }) end
-    for _, p in ipairs(R.entity._parts(ent) or {}) do
+    for _, p in ipairs(parts or {}) do
         if #S.value_names >= MAX_VALUES then break end
         if p.name and R.rtti.name(p.ptr) == "oCEntityCpntValue" then
             S.value_names[#S.value_names + 1] = p.name

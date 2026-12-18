@@ -40,13 +40,16 @@ end
 
 --- Watch the hero's parts whose name matches `filter`: a Lua pattern, a list of
 --- exact names, or nil for every named part. Clears any earlier trace.
+--- opts: `log` (false keeps changes out of the loader log), `parts` (the hero's
+--- parts, when the caller has just read them: R.observe).
 --- Returns how many parts are watched, or nil + why.
 function M.start(filter, opts)
     if filter ~= nil and type(filter) ~= "string" and type(filter) ~= "table" then
         error("R.trace.start: filter is a pattern, a list of part names or nil", 2)
     end
     if not M.available() then return nil, "this loader has no trace (update the loader)" end
-    local parts, why = R.entity._hero_parts()
+    local parts, why = opts and opts.parts, nil
+    if not parts then parts, why = R.entity._hero_parts() end
     if not parts then return nil, why end
     I.trace_clear()
     _names, _events, _t0, _armed, _seq = {}, {}, nil, false, 0

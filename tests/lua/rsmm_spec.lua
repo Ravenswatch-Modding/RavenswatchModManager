@@ -1038,6 +1038,25 @@ do
     check(about(R.entity.part("Energy Max") or -1, 30), "part finds a part by its settings name")
     values[CUR] = 20.0
     check(about(R.entity.part("Energy Current") or -1, 20), "part evaluates again on each read")
+    -- One walk indexes every name: a walk per name froze the game for seconds
+    -- while R.observe sampled a hero's 400 values (2026-12-18).
+    local walks, real_parts = 0, R.entity._parts
+    R.entity._parts = function(e) walks = walks + 1; return real_parts(e) end
+    R.entity._hero_parts()
+    for _ = 1, 3 do
+        R.entity.part("Energy Current"); R.entity.part("Energy Max"); R.entity.part("No Such Part")
+    end
+    check(walks == 1, "listing the hero's parts indexes them: no lookup walks again, not even a miss")
+    I.write_u32(ENT + 0x198, N - 2)           -- the last two parts are gone
+    check(R.entity.part("Nor This One") == nil and walks == 2, "a changed part list is walked again")
+    I.write_u32(ENT + 0x198, N)
+    check(about(R.entity.part("Energy Max") or -1, 30) and walks == 3, "a part added since the walk is found")
+    part(CUR, "Energy Renamed", 0)            -- the entity rebuilt at the same address
+    check(about(R.entity.part("Energy Max") or -1, 30) and R.entity.part("Energy Current") == nil
+          and walks == 4, "a stale part is not read under its old name")
+    part(CUR, "Energy Current", 0)
+    R.entity._parts = real_parts
+    R.entity._hero_parts()
     local n = calls
     check(R.entity.part("Energy Gauge Off") == nil and calls == n,
           "a part that is not an f32 is refused before the call")
@@ -12617,7 +12636,13 @@ do
     end
     local PROP = 0x9800
 
+    local hero_walks, mock_parts = 0, R.entity._parts
+    R.entity._parts = function(ent)
+        if ent == HERO_E then hero_walks = hero_walks + 1 end
+        return mock_parts(ent)
+    end
     local name = R.observe.start({ name = "spec_session" })
+    check(hero_walks == 1, "a session walks the hero's parts once")
     check(edges_on == true, "a session turns the key edge log on")
     edge_log[#edge_log + 1] = { seq = 5, key = 17, down = true, ours = true, t = 1.0 }
     edge_log[#edge_log + 1] = { seq = 6, key = 17, down = false, ours = true, t = 1.2 }
