@@ -12758,9 +12758,66 @@ do
     R.observe.stop()
     R.schedule.after = saved_after
 
+    -- A big hero's parts are read a slice per beat, not all in one call: 3568
+    -- of them held the game for 0.4 s at the start of a run (2026-12-18).
+    local PARTS, list_at, most, beat, stopped = 250, 0x20000, 0, nil, false
+    local saved_main, saved_cancel, saved_index = R.schedule.every_main, R.schedule.cancel, R.entity._index_parts
+    local indexed
+    R.entity._index_parts = function(_, parts) indexed = #parts end
+    R.schedule.every_main = function(s, fn)
+        if s < 0.1 then beat = fn; return "parts" end
+        return saved_main(s, fn)
+    end
+    R.schedule.cancel = function(h)
+        if h == "parts" then stopped = true; return true end
+        return saved_cancel(h)
+    end
+    R.rtti.name = function(p) return p % 10 == 0 and "oCEntityCpntValue" or "other" end
+    R.entity._parts = function(_, first, count)
+        local out = {}
+        for i = first, math.min(PARTS, first + count) - 1 do
+            out[#out + 1] = { ptr = list_at + i, name = "Part " .. i }
+        end
+        most = math.max(most, #out)
+        return out, PARTS, list_at
+    end
+    local function watching()
+        local n = 0
+        for _ in pairs(watched) do n = n + 1 end
+        return n
+    end
+    local function said()
+        for _, r in ipairs(R.observe.take()) do
+            if r.type == "note" and r.text:find("^watching") then return r.text end
+        end
+    end
+    R.observe.start({ name = "spec_slices" })
+    check(watching() > 0 and watching() < PARTS and not said() and not indexed,
+          "start reads one slice of a big hero's parts")
+    for _ = 1, 9 do if not stopped then beat() end end
+    check(watching() == PARTS and most < PARTS and stopped, "the rest follow a slice a beat, then the reading stops")
+    check(indexed == PARTS, "every part is indexed for the value samples")
+    check(said() == "watching 250 hero part(s) and 25 value part(s)", "a note says when they are all watched")
+    R.observe.stop()
+    stopped, indexed = false, nil
+    R.observe.start({ name = "spec_rebuilt", parts = "^Part 1" })
+    list_at = 0x40000                         -- the hero's parts were rebuilt
+    for _ = 1, 9 do if not stopped then beat() end end
+    local stale = false
+    for p in pairs(watched) do stale = stale or p < 0x40000 end
+    check(not stale and watching() == 111 and indexed == PARTS,
+          "parts rebuilt between two slices are read again, and a name filter still applies")
+    R.observe.stop()
+    R.schedule.every_main, R.schedule.cancel, R.entity._index_parts = saved_main, saved_cancel, saved_index
+
     -- The recorder starts itself only when RSMM_OBSERVE is on.
     local saved_on, saved_en, saved_owner, hooked = R.on, I.observe_enabled, I.mods_menu_owner, 0
-    R.on = function() hooked = hooked + 1 end
+    local at_ready, metering = nil, 0
+    R.on = function(name, fn)
+        hooked = hooked + 1
+        if name == "ready" then at_ready = fn end
+    end
+    R.damage.enable = function() metering = metering + 1 end
     I.mods_menu_owner = function() return true end
     I.observe_enabled = function() return false end
     R.observe._auto()
@@ -12768,6 +12825,9 @@ do
     I.observe_enabled = function() return true end
     R.observe._auto()
     check(hooked > 0, "and waits for a hero with it")
+    check(metering == 0 and at_ready ~= nil, "it leaves the damage hooks until the loader is ready")
+    if at_ready then at_ready() end
+    check(metering == 1, "the damage hooks go in at boot, not at the start of a run")
     R.on, I.observe_enabled, I.mods_menu_owner = saved_on, saved_en, saved_owner
     I.trace_watch, I.trace_take, I.trace_clear, I.trace_unwatch, I.observe_append = saved[1], saved[2], saved[3], saved[4], saved[5]
     R.entity._hero_entity, R.entity._parts, R.rtti.name, R.damage = saved[6], saved[7], saved[8], saved[9]

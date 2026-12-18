@@ -1503,7 +1503,7 @@ local function _part_name(c)
 end
 
 -- Index `parts` (R.entity._parts of the hero's entity); the first of a name wins.
-local function _index_parts(ent, parts)
+function R.entity._index_parts(ent, parts)
     local by_name = {}
     for _, p in ipairs(parts) do
         if p.name and not by_name[p.name] then by_name[p.name] = p.ptr end
@@ -1534,7 +1534,7 @@ function R.entity.part(name)
         end
         local parts = R.entity._parts(ent)
         if not parts then return nil end
-        _index_parts(ent, parts)
+        R.entity._index_parts(ent, parts)
         c = _parts.by_name[name]
         if not c then return nil end
     end
@@ -1550,8 +1550,10 @@ end
 --- Every named part of the oCEntity `ent` as `{ ptr = <component>, name =
 --- <string|nil> }`, or nil + why. Internal: R.trace and R.observe name the parts
 --- they watch with it. Reads only (page-guarded), so it is safe off the main
---- thread.
-function R.entity._parts(ent)
+--- thread. `first` and `count` read one slice of the array (from 0), for a
+--- caller that spreads a hero's ~3500 parts over several frames. Also returns
+--- the array's length and address: a change between slices means new parts.
+function R.entity._parts(ent, first, count)
     if not ent or not _ptr_plausible(ent) or R.rtti.name(ent) ~= "oCEntity" then
         return nil, "not an entity"
     end
@@ -1561,11 +1563,12 @@ function R.entity._parts(ent)
         return nil, "the entity's parts are unreadable"
     end
     local out = {}
-    for i = 0, n - 1 do
+    first = first or 0
+    for i = first, math.min(n, first + (count or n)) - 1 do
         local c = I.read_u64(arr + i * 8)
         if c and _ptr_plausible(c) then out[#out + 1] = { ptr = c, name = _part_name(c) } end
     end
-    return out
+    return out, n, arr
 end
 
 --- The hero's oCEntity, or nil + why.
@@ -1585,7 +1588,7 @@ function R.entity._hero_parts()
     if not ent then return nil, why end
     local parts, perr = R.entity._parts(ent)
     if not parts then return nil, perr end
-    _index_parts(ent, parts)
+    R.entity._index_parts(ent, parts)
     return parts
 end
 

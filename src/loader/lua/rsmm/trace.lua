@@ -26,6 +26,7 @@ local I, R = env.I, env.R
 
 local M = {}
 local MAX_WATCH = 4096   -- a frame hero carries ~3500 parts
+M._MAX_WATCH = MAX_WATCH
 local MAX_KEEP  = 4000   -- events() keeps the newest this many
 
 local _names  = {}       -- watched ptr -> part name
@@ -38,10 +39,21 @@ function M.available()
     return I.trace_watch ~= nil and I.trace_take ~= nil and I.trace_clear ~= nil
 end
 
+--- A test of a part name against `filter` (see M.start).
+function M._matcher(filter)
+    if type(filter) == "table" then
+        local exact = {}
+        for _, n in ipairs(filter) do exact[n] = true end
+        return function(name) return exact[name] == true end
+    end
+    return function(name) return filter == nil or name:find(filter) ~= nil end
+end
+
 --- Watch the hero's parts whose name matches `filter`: a Lua pattern, a list of
 --- exact names, or nil for every named part. Clears any earlier trace.
 --- opts: `log` (false keeps changes out of the loader log), `parts` (the hero's
---- parts, when the caller has just read them: R.observe).
+--- parts, when the caller reads them itself; R.observe passes none and adds
+--- them a slice at a time).
 --- Returns how many parts are watched, or nil + why.
 function M.start(filter, opts)
     if filter ~= nil and type(filter) ~= "string" and type(filter) ~= "table" then
@@ -53,16 +65,11 @@ function M.start(filter, opts)
     if not parts then return nil, why end
     I.trace_clear()
     _names, _events, _t0, _armed, _seq = {}, {}, nil, false, 0
-    local exact
-    if type(filter) == "table" then
-        exact = {}
-        for _, n in ipairs(filter) do exact[n] = true end
-    end
+    local matches = M._matcher(filter)
     local n = 0
     for _, p in ipairs(parts) do
         local name = p.name
-        if name and (filter == nil or (exact and exact[name])
-                     or (type(filter) == "string" and name:find(filter))) then
+        if name and matches(name) then
             local ok, err = I.trace_watch(p.ptr)
             if not ok then
                 I.trace_clear()
@@ -81,18 +88,24 @@ end
 --- Watch more parts without clearing the ones already watched: `parts` is a
 --- list of `{ ptr = <component>, name = <string> }` (R.entity._parts of any
 --- entity, filtered by the caller), each recorded as `label .. name`. R.observe
---- uses it for the enemies a hero hits. Returns how many were added.
+--- uses it for the hero and the enemies it hits. Returns how many were added,
+--- and why the last one refused was.
 function M.add(parts, label)
     if not M.available() then return nil, "this loader has no trace (update the loader)" end
-    local n = 0
+    local n, why = 0, nil
     for _, p in ipairs(parts) do
-        if p.name and not _names[p.ptr] and I.trace_watch(p.ptr) then
-            _names[p.ptr] = (label or "") .. p.name
-            n = n + 1
+        if p.name and not _names[p.ptr] then
+            local ok, err = I.trace_watch(p.ptr)
+            if ok then
+                _names[p.ptr] = (label or "") .. p.name
+                n = n + 1
+            else
+                why = err
+            end
         end
     end
     _armed = _armed or n > 0
-    return n
+    return n, why
 end
 
 --- Stop watching these component pointers (an entity that died: a part later

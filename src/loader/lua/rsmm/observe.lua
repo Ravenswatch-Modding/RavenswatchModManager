@@ -45,6 +45,11 @@ local KEEP         = 20000      -- newest records kept in memory for take()
 local MAX_ENEMIES  = 16         -- enemies whose parts are watched at once
 local MAX_VALUES   = 400        -- hero value parts sampled
 local VALUE_SLICE  = 60         -- of them per VALUE_EVERY
+-- The hero's parts are read a slice per main-thread beat (~20 a second). All
+-- at once, 3568 parts held the game for 0.4 s at the start of a run
+-- (2026-12-18); a slice of 100 is about 11 ms, the whole hero about 2 s.
+local PART_SLICE   = 100
+local PART_EVERY   = 0.04
 -- An enemy's parts worth watching: its states and what reacts to a hit.
 local ENEMY_PARTS = { "State", "Listener", "Stun", "Stagger", "Bleed", "Poison",
                       "Ignite", "Chill", "Weak", "Vulnerable", "Marked", "Root",
@@ -383,12 +388,59 @@ local function sample_values()
     end
 end
 
+-- The next slice of the hero's parts: watch the named ones and note the value
+-- parts. Returns true once every part is read (or none can be).
+local function read_parts()
+    local r = S.reading
+    local parts, n, arr = R.entity._parts(S.hero_ent, r.at, PART_SLICE)
+    if parts and r.at > 0 and (n ~= r.n or arr ~= r.arr) then
+        -- The hero's parts were rebuilt between two slices: start over.
+        local old = {}
+        for _, p in ipairs(r.parts) do old[#old + 1] = p.ptr end
+        R.trace.remove(old)
+        r.at, r.parts, r.values, r.watched = 0, {}, {}, 0
+        return false
+    end
+    if parts then
+        local watch = {}
+        for _, p in ipairs(parts) do
+            r.parts[#r.parts + 1] = p
+            if p.name and r.matches(p.name) and r.watched + #watch < R.trace._MAX_WATCH then
+                watch[#watch + 1] = p
+            end
+            if p.name and #r.values < MAX_VALUES and R.rtti.name(p.ptr) == "oCEntityCpntValue" then
+                r.values[#r.values + 1] = p.name
+            end
+        end
+        if r.traced then
+            local added, err = R.trace.add(watch)
+            r.watched, r.why = r.watched + (added or 0), err or r.why
+        end
+        r.at, r.n, r.arr = r.at + PART_SLICE, n, arr
+        if n and r.at < n then return false end
+        -- Sampled only now: R.entity.part would read every part for a name it
+        -- has no index for.
+        R.entity._index_parts(S.hero_ent, r.parts)
+        S.value_names = r.values
+    else
+        r.why = n
+    end
+    if r.watched == 0 and r.why then
+        add({ type = "note", text = "no part trace: " .. tostring(r.why) })
+    end
+    add({ type = "note", text = ("watching %d hero part(s) and %d value part(s)")
+                                :format(r.watched, #S.value_names) })
+    S.reading = nil
+    return true
+end
+
 -- Session ----------------------------------------------------------------------
 
 --- Start a session. opts: `name` (file name, [A-Za-z0-9._-], default a UTC
 --- timestamp), `parts` (Lua pattern on the hero's part names; default every
 --- named part). Returns the session name, or nil + why. A running session is
---- kept and its name returned.
+--- kept and its name returned. A big hero's parts are all watched about 2 s
+--- later, when the "watching ..." note is recorded.
 function M.start(opts)
     if S then return S.name end
     opts = opts or {}
@@ -427,14 +479,15 @@ function M.start(opts)
         S.input_seen = #last > 0 and last[#last].seq or 0
         S.keys, S.keys_at = input_keys(), now()
     end
-    local parts = R.entity._hero_parts()       -- one walk for the trace and the values
-    local n, terr = R.trace.start(opts.parts, { log = false, parts = parts })
-    if not n then add({ type = "note", text = "no part trace: " .. tostring(terr) }) end
-    for _, p in ipairs(parts or {}) do
-        if #S.value_names >= MAX_VALUES then break end
-        if p.name and R.rtti.name(p.ptr) == "oCEntityCpntValue" then
-            S.value_names[#S.value_names + 1] = p.name
-        end
+    local traced, terr = R.trace.start(opts.parts, { log = false, parts = {} })
+    S.reading = { at = 0, parts = {}, values = {}, watched = 0, why = terr,
+                  traced = traced ~= nil, matches = R.trace._matcher(opts.parts) }
+    if not read_parts() then
+        local h
+        h = R.schedule.every_main(PART_EVERY, function()
+            if read_parts() then R.schedule.cancel(h) end
+        end)
+        S.handles[#S.handles + 1] = h
     end
     if R.damage and not damage_hooked then
         damage_hooked = true
@@ -447,8 +500,6 @@ function M.start(opts)
     end)
     S.handles[#S.handles + 1] = R.schedule.every_main(STAT_EVERY, sample_stats)
     S.handles[#S.handles + 1] = R.schedule.every_main(VALUE_EVERY, sample_values)
-    add({ type = "note", text = ("watching %s hero part(s) and %d value part(s)")
-                                :format(tostring(n or 0), #S.value_names) })
     flush()
     R.log("[rsmm.observe] session " .. S.name .. " started: <game>/rsmm/observe/"
           .. S.name .. ".jsonl")
@@ -500,6 +551,9 @@ function M._auto()
     if not (I.observe_enabled and I.observe_enabled()) then return end
     if not (I.mods_menu_owner and I.mods_menu_owner()) then return end
     R.log("[rsmm.observe] RSMM_OBSERVE is on: every run is recorded to <game>/rsmm/observe/")
+    -- Installing the damage hooks takes about 250 ms (2026-12-18): do it while
+    -- the game boots, so the first session of a run finds them in place.
+    R.on("ready", function() if R.damage then pcall(R.damage.enable) end end)
     local waiting = nil
     local function begin()
         if S or waiting then return end
