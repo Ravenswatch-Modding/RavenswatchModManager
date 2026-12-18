@@ -99,7 +99,7 @@ CONTENT_FIELDS: dict[str, frozenset[str]] = {
     "skin": frozenset({"hero", "skins"}),
     "sound": frozenset({"sounds", "adds"}),
     "status": frozenset({"name", "look", "hidden", "icon", "value", "combine",
-                         "hud_combine", "reapply", "max_stacks"}),
+                         "hud_combine", "reapply", "max_stacks", "effects", "fx"}),
 }
 
 #: Editor hints for `[[content]]` fields: kind -> field -> (JSON type or None,
