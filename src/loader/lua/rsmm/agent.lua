@@ -71,8 +71,9 @@ end
 
 -- The hero the hero-select cursor is on, read from the page's controller
 -- (oCDtEntityCpntSelectHeroBookPageUiController, the `ptr` R.ui tracks for
--- HeroSelectPage): +0x198 the focused portrait, +0x1f0/+0x1f8 the portraits
--- (slot 0 = Random), +0x200/+0x208 the hero defs (slot n shows def n-1), each
+-- HeroSelectPage): +0x1c8 the hero shown, +0x198 the picked portrait,
+-- +0x1f0/+0x1f8 the portraits (slot 0 = Random), +0x200/+0x208 the hero defs
+-- (slot n shows def n-1), each
 -- portrait's def at +0x238 -> +0x78. The same layout R.hero.on_random_pick
 -- reads (HeroSelect_PortraitPicked). The def index is the id the lobby's
 -- RequestedHero uses. Reads are page-guarded and cross-checked (the portrait's
@@ -104,16 +105,16 @@ local function hero_cursor()
     -- the cursor (b9c3 FUN_1403e52d0 reads it as the hero being looked at).
     local shown = I.read_u64(grid + 0x1c8)
     local sdef = R.ptr.plausible(shown) and I.read_u64(shown + 0x78)
-    -- The focused portrait (+0x198), and Random at slot 0 of +0x1f0.
+    if sdef and index_of(sdef) then return hero(sdef, "shown") end
+    if sdef == 0 then return { random = true, via = "shown" } end    -- Random shows no hero
+    -- Only when the shown hero is unreadable: the picked portrait (+0x198), with
+    -- Random at slot 0 of +0x1f0. It can stay on Random while the cursor moves.
     local focused = I.read_u64(grid + 0x198)
     -- The grid pads its last row with empty slots, so there can be more than count + 1.
     local portraits, slots = I.read_u64(grid + 0x1f0), I.read_u32(grid + 0x1f8)
     local listed = R.ptr.plausible(focused) and R.ptr.plausible(portraits) and (slots or 0) >= count + 1
     if listed then
         if I.read_u64(portraits) == focused then return { random = true, via = "portrait" } end
-    end
-    if sdef and index_of(sdef) then return hero(sdef, "shown") end
-    if listed then
         for slot = 1, count do
             if I.read_u64(portraits + slot * 8) == focused then
                 local holder = I.read_u64(focused + 0x238)

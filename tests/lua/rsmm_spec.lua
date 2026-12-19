@@ -12900,6 +12900,12 @@ do
     I.write_u64(grid + 0x1c8, shown); I.write_u64(shown + 0x78, def2)
     cur = h({ id = 65, call = "state" }).result.hero_cursor
     check(cur and cur.id == 1 and cur.via == "shown", "the hero the page shows is read first")
+    I.write_u64(grid + 0x198, random)
+    cur = h({ id = 68, call = "state" }).result.hero_cursor
+    check(cur and cur.id == 1 and not cur.random, "a picked portrait left on Random does not hide the shown hero")
+    I.write_u64(grid + 0x198, mini2); I.write_u64(holder + 0x78, def2); I.write_u64(shown + 0x78, 0)
+    cur = h({ id = 69, call = "state" }).result.hero_cursor
+    check(cur and cur.random == true, "a page showing no hero is on Random, whatever was picked")
     I.write_u64(grid + 0x1c8, 0)
     R.ui.open, R.lobby.members, R.player.name = real_open, real_members, real_pname
     local err = h({ id = 7, call = "trace.start", args = { 42 } })
