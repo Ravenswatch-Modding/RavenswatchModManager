@@ -12883,6 +12883,14 @@ do
     I.write_u64(grid + 0x198, random)
     cur = h({ id = 63, call = "state" }).result.hero_cursor
     check(cur and cur.random == true, "the cursor on Random says so")
+    -- The last row is padded with empty slots: more slots than heroes + Random.
+    I.write_u32(grid + 0x1f8, 5)
+    cur = h({ id = 66, call = "state" }).result.hero_cursor
+    check(cur and cur.random == true, "Random is read when the last row has empty slots")
+    I.write_u64(grid + 0x198, mini2)
+    cur = h({ id = 67, call = "state" }).result.hero_cursor
+    check(cur and cur.id == 1 and cur.via == "portrait", "so is a focused hero")
+    I.write_u32(grid + 0x1f8, 3)
     I.write_u64(grid + 0x198, mini2)
     I.write_u64(holder + 0x78, def1)
     cur = h({ id = 64, call = "state" }).result.hero_cursor

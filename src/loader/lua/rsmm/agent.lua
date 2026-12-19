@@ -106,13 +106,15 @@ local function hero_cursor()
     local sdef = R.ptr.plausible(shown) and I.read_u64(shown + 0x78)
     -- The focused portrait (+0x198), and Random at slot 0 of +0x1f0.
     local focused = I.read_u64(grid + 0x198)
+    -- The grid pads its last row with empty slots, so there can be more than count + 1.
     local portraits, slots = I.read_u64(grid + 0x1f0), I.read_u32(grid + 0x1f8)
-    if R.ptr.plausible(focused) and R.ptr.plausible(portraits) and slots == count + 1 then
+    local listed = R.ptr.plausible(focused) and R.ptr.plausible(portraits) and (slots or 0) >= count + 1
+    if listed then
         if I.read_u64(portraits) == focused then return { random = true, via = "portrait" } end
     end
     if sdef and index_of(sdef) then return hero(sdef, "shown") end
-    if R.ptr.plausible(focused) and R.ptr.plausible(portraits) and slots == count + 1 then
-        for slot = 1, slots - 1 do
+    if listed then
+        for slot = 1, count do
             if I.read_u64(portraits + slot * 8) == focused then
                 local holder = I.read_u64(focused + 0x238)
                 local def = R.ptr.plausible(holder) and I.read_u64(holder + 0x78)
