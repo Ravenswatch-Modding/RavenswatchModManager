@@ -41,8 +41,8 @@ def _template_lines(ab: dict, catalog, cuts=None) -> list[str]:
                    "slide or look like a different move (remap it with `clips`)")
     omit = ab.get("omit") or []
     if omit:
-        names = {"vfx": "effects", "sfx": "sounds", "anim": "animation clips"}
-        gone = ", ".join(names.get(k, k) for k in omit)
+        names = {"vfx": "effects", "sfx": "sounds"}
+        gone = " and ".join(names.get(k, k) for k in omit)
         out.append(f"omit = {list(omit)}: the cast's own {gone} should be gone")
     for s in entry.spawns:
         out.append(f"shows {_stem(s)}: a separate entity, its own look and sound stay"

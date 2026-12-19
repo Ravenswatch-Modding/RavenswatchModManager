@@ -67,3 +67,17 @@ If you use `release = "<copied state>"` on a lent button, note the current const
 1. Run `rsmm lint <mod-id>` and resolve any errors or deprecation warnings.
 2. Open the mod in `rsmm editor --tab hero` and run **Check** followed by **Build check** to verify wiring across the main entity, FX entity, skins, life bar, and `_Lent` copies.
 3. Run `rsmm restore --all`, `rsmm apply` (and `rsmm install-loader` if your mod uses custom statuses or Lua), then playtest in game — especially any buttons whose `duration` outlasts `clip`, lent `release` triggers, and skin/book unlocks.
+
+## 8. Check what the next release changes
+
+The release after CLI 60 adds keys and changes how some existing ones behave. An existing hero needs no new keys, but play it again and check these:
+
+- **`hit` steps deal damage.** On a frame hero that isn't built on Kintaro, a `{ hit = { ... } }` step used to show its blast and deal 0. It now deals its `damage`, so check any hero that carried one as decoration.
+- **`hit` steps count as their button.** The damage goes to the button's type, or to the `on` ability's in a talent action, so per-ability talents now apply. In `frame.hooks` it still counts as SPECIAL, unless the hook uses `on`.
+- **Lent shots keep their values.** Juliet's lent Attack and Power shots dealt no damage, and Snow Queen's Attack and Romeo's second ultimate lost values the same way. Remove any edit you added to make up for it.
+- **`forward` and `offsets` follow the hero's facing.** They used to point one fixed way on the map, whichever way the hero faced. Remove any edit you added to turn them.
+- **`frame.pets` spawn.** Pets declared on a frame hero did not appear before. They do now.
+
+New keys need the new CLI on every player's machine. Before you publish a hero that uses one, raise `[requires] cli` to the release that has it.
+
+[First mod, by kind](/guides/first-mod-by-kind/#hero--add-a-hero-to-the-roster) describes the new keys.

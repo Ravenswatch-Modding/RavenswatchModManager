@@ -620,6 +620,15 @@ class EntityFile:
         c, f, at = self._field(comp, field)
         p = self.objects[c.index - 1]
         if f.kind in EF._PRIM:
+            gated = [e[0] for e in EF.SCHEMAS.get(c.cls, ())
+                     if len(e) > 2 and e[2] in (f.name, "!" + f.name)]
+            if gated and _as(f.kind, value) != struct.unpack_from(
+                    {"bool": "<?", "u32": "<I", "f32": "<f"}[f.kind], p, at + f.offset)[0]:
+                # The record holds those fields only for one value of this
+                # flag: flipping it in place leaves them in (or out of) the
+                # bytes and the game misreads the rest of the entity file.
+                raise EntityEditError(f"{field!r} decides whether {', '.join(gated)} "
+                                      "is stored, so it cannot be changed in place")
             struct.pack_into({"bool": "<?", "u32": "<I", "f32": "<f"}[f.kind], p,
                              at + f.offset, _as(f.kind, value))
             return
@@ -970,6 +979,34 @@ class EntityFile:
             dur = struct.unpack_from("<f", p, dur_at)[0]
             struct.pack_into("<f", p, dur_at, dur * (old_rate / float(speed)))
 
+    def set_inline_width(self, comp: str, width: float) -> None:
+        """Set the literal width (m) on an ``oCEntityCpntGpnTraverserSettings``
+        component's ``oCEntityGpnInLineTraverserSettings`` shape."""
+        if width <= 0:
+            raise EntityEditError(f"{comp!r}: width must be > 0")
+        c = self.component(comp)
+        if c.cls != "oCEntityCpntGpnTraverserSettings":
+            raise EntityEditError(f"{comp!r} is a {c.cls}, not a traverser")
+        line = next((s for s in self.subtree({c.index - 1})
+                     if self._class(s) == "oCEntityGpnInLineTraverserSettings"), None)
+        if line is None:
+            raise EntityEditError(f"{comp!r} has no in-line traverser shape")
+        p = self.objects[line]
+        vp = _B + struct.pack("<I", self._class_index("oCEntityCpntValuePicker"))
+        un = _B + struct.pack("<I", self._class_index("oCEntityValueUnion"))
+        offs = []
+        i = p.find(vp)
+        while i >= 0:
+            offs.append(i)
+            i = p.find(vp, i + 1)
+        if len(offs) < 2:
+            raise EntityEditError(f"{comp!r}: in-line traverser lacks width/length pickers")
+        a = offs[-2]
+        u = p.find(un, a)
+        if u < 0 or p[a + 8] != 0 or struct.unpack_from("<I", p, u + 8)[0] != 0:
+            raise EntityEditError(f"{comp!r}: in-line width is not a literal decimal")
+        struct.pack_into("<f", p, u + 16, float(width))
+
     def _pointee(self, c: EG.Component, f: EF.Field, at: int) -> int:
         """The sub-object ``c``'s object field ``f`` points at."""
         owned, _ambiguous = self.pointers()
@@ -1027,12 +1064,16 @@ class EntityFile:
         "oCEntityCpntValueOperationsSettings": 0x17AE7811,
         "oCEntityCpntGetValueSettings": 0x16ABF2EB,
         "oCEntityCpntTimerSettings": 0x1683197E,  # TIMER_ELAPSED: ability/talent cooldown UI
+        "oCEntityCpntCollisionRaycastSettings": 0x1B5E390A,  # hit distance along ray
     }
     #: A vec3 slot (union type 3) reading a get-value: Piper's rat reads its
     #: attack seed position this way (Hero_Piper_Rat_Pet, 2026-11-03).
     VEC3_ACCESSOR = {
         "oCEntityCpntGetValueSettings": 0x16ABF2EE,
         "oCDtEntityCpntHeroControllerSettings": 0x0FD283D3,
+        "oCEntityCpntCollisionRaycastSettings": 0x0FD28686,  # hit/end world position
+        "oCEntityCpnt3dNodeSettings": 0x13324D47,  # world position
+        "oCEntityCpntValueOperationsSettings": 0x17AE7814,
     }
     #: The same reads of an int node (Free Reroll, charges, the counts).
     INT_ACCESSOR = {
@@ -1158,6 +1199,7 @@ class EntityFile:
         "oCEntityCpntGetValueSettings": 0x16ABF2ED,
         # A tester's result (Hero_Red: 39 reads; 424 shipped entity files).
         "oCEntityCpntTesterSettings": 0x103B05AF,
+        "oCEntityCpntCollisionRaycastSettings": 0x0FD28685,  # raycast hit bool
     }
 
     def add_subobject(self, owner: str, list_field: str, donor: EntityFile, obj: int, *,
@@ -1252,6 +1294,121 @@ class EntityFile:
         p = self.objects[c.index - 1]
         start, end = _override_span(p, comp)
         p[start:end] = P.link_bytes(P.Link(guid, label), P.PartWriter(self, "override").ci)
+
+    def _set_spawn_entry_weakref(self, oid: int, entity: str) -> None:
+        """Point ``oCEntitySelectorToSpawnEntrySettings`` sub-object ``oid``'s
+        weak reference at ``entity`` (``""`` clears it)."""
+        from . import entity_parts as P
+        if self._class(oid) != "oCEntitySelectorToSpawnEntrySettings":
+            raise EntityEditError(f"sub-object #{oid} is {self._class(oid)}, "
+                                  "not oCEntitySelectorToSpawnEntrySettings")
+        p = self.objects[oid]
+        if "oCResourceWeakRef" not in [x.name for x in self.cf.classes]:
+            raise EntityEditError(f"sub-object #{oid} has no oCResourceWeakRef")
+        wr = _B + struct.pack("<I", self._class_index("oCResourceWeakRef"))
+        a = p.find(wr)
+        if a < 0:
+            raise EntityEditError(f"sub-object #{oid} has no oCResourceWeakRef")
+        b = cooked._find_section_end(bytes(p), a + len(_B))
+        if b < 0:
+            raise EntityEditError(f"sub-object #{oid} weak reference has no end mark")
+        body = (P._lstr("EntitySettings") + P._lstr(entity)) if entity else bytes(8)
+        p[a + 8:b] = body + _E
+
+    def _set_spawn_entry_condition(self, oid: int, condition: str | None) -> None:
+        """Point ``oCEntitySelectorToSpawnEntrySettings`` sub-object ``oid``'s
+        condition picker at ``condition`` (or constant True when None)."""
+        p = self.objects[oid]
+        vp = _B + struct.pack("<I", self._class_index("oCEntityCpntValuePicker"))
+        un = _B + struct.pack("<I", self._class_index("oCEntityValueUnion"))
+        a = p.find(vp)
+        u = p.find(un, a) if a >= 0 else -1
+        if a < 0 or u < 0 or struct.unpack_from("<I", p, u + 8)[0] != 2:
+            raise EntityEditError(f"sub-object #{oid} has no boolean condition slot")
+        if condition is None:
+            p[a + 8:u] = b"\x00"
+            u = a + 9
+            p[u + 16] = 1
+            return
+        t = self.component(condition)
+        acc = self.BOOL_ACCESSOR.get(t.cls)
+        if acc is None:
+            raise EntityEditError(f"{condition!r} is a {t.cls}; no known way to read it as on/off")
+        p[a + 8:u] = b"\x01\x00" + self._picker(condition) + struct.pack("<I", acc)
+        u = p.find(un, a)
+        p[u + 16] = 0
+
+    def spawn_entries(self, comp: str) -> list[str]:
+        """The entity each entry of spawn selector ``comp`` spawns (``""``: none),
+        in the order ``set_spawn_entry`` numbers them."""
+        c = self.component(comp)
+        f = next((x for x in EF.fields(c) if x.name == "entries"), None)
+        if f is None:
+            raise EntityEditError(f"{comp!r} has no entries list")
+        pad, _tail = id_list_bounds(c, f)
+        at = f.offset + pad
+        (n,) = struct.unpack_from("<I", c.body, at)
+        wr = _B + struct.pack("<I", self._class_index("oCResourceWeakRef"))
+        out = []
+        for oid in struct.unpack_from(f"<{n}I", c.body, at + 4):
+            p = bytes(self.objects[oid])
+            a = p.find(wr)
+            if a < 0:
+                raise EntityEditError(f"sub-object #{oid} has no oCResourceWeakRef")
+            a += len(wr)
+            a += 4 + struct.unpack_from("<I", p, a)[0]              # its resource type
+            (size,) = struct.unpack_from("<I", p, a)
+            out.append(p[a + 4:a + 4 + size].decode("latin-1"))
+        return out
+
+    def set_spawn_entry(self, comp: str, index: int, entity: str, *,
+                        condition: str | None = None) -> int:
+        """Set entry ``index`` of ``oCEntitySelectorToSpawnEntityCpntSettings``
+        ``comp`` to spawn ``entity`` (and optionally read ``condition``)."""
+        c = self.component(comp)
+        if c.cls != "oCEntitySelectorToSpawnEntityCpntSettings":
+            raise EntityEditError(f"{comp!r} is a {c.cls}, not a spawn selector")
+        f = next((x for x in EF.fields(c) if x.name == "entries"), None)
+        if f is None:
+            raise EntityEditError(f"{comp!r} has no entries list")
+        pad, tail = id_list_bounds(c, f)
+        n = struct.unpack_from("<I", c.body, f.offset + pad)[0]
+        if f.size != pad + 4 + 4 * n + tail or not 0 <= index < n:
+            raise EntityEditError(f"{comp}.entries has entries 0..{n - 1}")
+        oid = struct.unpack_from("<I", c.body, f.offset + pad + 4 + 4 * index)[0]
+        self._set_spawn_entry_weakref(oid, entity)
+        if condition is not None:
+            self._set_spawn_entry_condition(oid, condition)
+        return oid
+
+    def add_spawn_entry(self, comp: str, entity: str, *, condition: str | None = None,
+                        prepend: bool = False) -> int:
+        """Add an entry to ``oCEntitySelectorToSpawnEntityCpntSettings`` ``comp``
+        spawning ``entity`` when ``condition`` holds (or always when None)."""
+        c = self.component(comp)
+        if c.cls != "oCEntitySelectorToSpawnEntityCpntSettings":
+            raise EntityEditError(f"{comp!r} is a {c.cls}, not a spawn selector")
+        f = next((x for x in EF.fields(c) if x.name == "entries"), None)
+        if f is None:
+            raise EntityEditError(f"{comp!r} has no entries list")
+        pad, tail = id_list_bounds(c, f)
+        n = struct.unpack_from("<I", c.body, f.offset + pad)[0]
+        if f.size != pad + 4 + 4 * n + tail or n < 1:
+            raise EntityEditError(f"{comp}.entries needs at least one donor entry to copy")
+        donor_oid = struct.unpack_from("<I", c.body, f.offset + pad + 4)[0]
+        new_id = self.add_subobject(comp, "entries", self, donor_oid, switch=condition)
+        self._set_spawn_entry_weakref(new_id, entity)
+        self._set_spawn_entry_condition(new_id, condition)
+        if prepend:
+            c2 = self.component(comp)
+            f2 = next(x for x in EF.fields(c2) if x.name == "entries")
+            pad2, _ = id_list_bounds(c2, f2)
+            p = self.objects[c2.index - 1]
+            at = len(p) - len(c2.body) + f2.offset + pad2 + 4
+            ids = list(struct.unpack_from(f"<{n + 1}I", p, at))
+            ids = [ids[-1], *ids[:-1]]
+            struct.pack_into(f"<{n + 1}I", p, at, *ids)
+        return new_id
 
     def _copy_subobject(self, donor: EntityFile, obj: int, refs: dict[bytes, str] | None,
                         switch: str | None) -> bytearray:
@@ -1373,10 +1530,17 @@ class EntityFile:
     def prepend_selector_entry(self, comp: str, target: str, condition: str) -> None:
         """Insert a conditional branch first on ``oCEntityCpntSelectorSettings``
         ``comp``: pick ``target`` while ``condition`` is true."""
+        self.insert_selector_entry(comp, 0, target, condition)
+
+    def insert_selector_entry(self, comp: str, index: int, target: str, condition: str, *,
+                              source: EntityFile | None = None,
+                              reactive: bool | None = None) -> None:
+        """Insert a branch at a priority, optionally reading parts from a parent file."""
         c, f, at = self._field(comp, "bytes_1")
         if c.cls != "oCEntityCpntSelectorSettings" or f.size != 4:
             raise EntityEditError(f"{comp!r} is a {c.cls}, not a component selector")
-        cond = self.component(condition)
+        source = source or self
+        cond = source.component(condition)
         acc = self.BOOL_ACCESSOR.get(cond.cls)
         if acc is None:
             raise EntityEditError(f"{condition!r} is a {cond.cls}; selector condition needs a "
@@ -1384,7 +1548,7 @@ class EntityFile:
         from .entity_parts import PartWriter
         ci = PartWriter(self, "").ci
         vp = (_B + struct.pack("<I", ci("oCEntityCpntValuePicker")) + b"\x01\x00"
-              + self._picker(condition) + struct.pack("<I", acc)
+              + self._picker(condition, source=source) + struct.pack("<I", acc)
               + _B + struct.pack("<III?", ci("oCEntityValueUnion"), 2, 0, False) + _E + _E)
         p = self.objects[c.index - 1]
         count = struct.unpack_from("<I", p, at + f.offset)[0]
@@ -1395,13 +1559,20 @@ class EntityFile:
         # follows its siblings. A 0 on a controller selector kept the button
         # on the first stance it picked (RW Mod Studio, 2026-12-08).
         mode = b"\x01"
-        if count:
-            first = at + f.offset + 4
+        first = at + f.offset + 4
+        if not 0 <= index <= count:
+            raise EntityEditError(f"{comp!r} has {count} entries, cannot insert at {index}")
+        if reactive is not None:
+            mode = bytes([reactive])
+        elif count:
             end = cooked._find_section_end(bytes(p), first + len(_B))
             mode = bytes(p[end - len(_E) - 1:end - len(_E)])
         entry = (_B + struct.pack("<I", ci("oCEntityCpntSelectorEntrySettings"))
-                 + self._picker(target) + vp + mode + _E)
-        p[at + f.offset + 4:at + f.offset + 4] = entry
+                 + self._picker(target, source=source) + vp + mode + _E)
+        pos = first
+        for _ in range(index):
+            pos = cooked._find_section_end(bytes(p), pos + len(_B))
+        p[pos:pos] = entry
         struct.pack_into("<I", p, at + f.offset, count + 1)
 
     def add_ref(self, comp: str, field: str, target: str) -> None:
@@ -1698,11 +1869,15 @@ class EntityFile:
             return f.offset + r.offset, f.offset + r.offset + r.size
         raise EntityEditError(f"{f.name!r} is a {f.kind}, not a reference")
 
-    def _picker(self, target: str | None) -> bytes:
+    def _picker(self, target: str | None, *, source: EntityFile | None = None) -> bytes:
         names = [x.name for x in self.cf.classes]
         head = _B + struct.pack("<I", names.index("oCEntityCpntPicker"))
         if not target:
             return head + bytes(16) + _lstr("") + _E
+        return (source or self)._picker_for(head, target)
+
+    def _picker_for(self, head: bytes, target: str) -> bytes:
+        """Resolve in this scope, keeping the destination file's picker class index."""
         try:
             t = self.component(target)
         except EntityEditError:

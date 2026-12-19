@@ -9997,7 +9997,7 @@
    "class": "GameNamedEventNetworkBark",
    "sites": 7,
    "vftable_rvas": [
-    "0xf9a738"
+    "0xf9f568"
    ],
    "fields": [
     {
@@ -10016,7 +10016,7 @@
    "class": "NamedEventChooseMelody",
    "sites": 3,
    "vftable_rvas": [
-    "0xf22398"
+    "0xf27150"
    ],
    "fields": [
     {
@@ -10040,7 +10040,7 @@
    "class": "NamedEventGameEnd",
    "sites": 6,
    "vftable_rvas": [
-    "0xf1d440"
+    "0xf221f8"
    ],
    "fields": [
     {
@@ -10174,7 +10174,7 @@
    "class": "NamedEventGiveMagicalObject",
    "sites": 5,
    "vftable_rvas": [
-    "0xf237f0"
+    "0xf285a8"
    ],
    "fields": [
     {
@@ -10193,7 +10193,7 @@
    "class": "NamedEventRemoveMelody",
    "sites": 3,
    "vftable_rvas": [
-    "0xf1f098"
+    "0xf23e50"
    ],
    "fields": [
     {
@@ -10217,7 +10217,7 @@
    "class": "oCDtNamedEventDPCollectIngredient",
    "sites": 8,
    "vftable_rvas": [
-    "0xf25a00"
+    "0xf2a7b8"
    ],
    "fields": [
     {
@@ -10236,7 +10236,7 @@
    "class": "oCDtNamedEventExpGain",
    "sites": 5,
    "vftable_rvas": [
-    "0xf219d0"
+    "0xf26788"
    ],
    "fields": [
     {
@@ -10250,7 +10250,7 @@
    "class": "oCDtNamedEventExpGainNotif",
    "sites": 5,
    "vftable_rvas": [
-    "0xf23048"
+    "0xf27e00"
    ],
    "fields": [
     {
@@ -10264,7 +10264,7 @@
    "class": "oCDtNamedEventGainDreamShards",
    "sites": 6,
    "vftable_rvas": [
-    "0xf1ef50"
+    "0xf23d08"
    ],
    "fields": [
     {
@@ -10293,7 +10293,7 @@
    "class": "oCDtNamedEventGainHealthResource",
    "sites": 8,
    "vftable_rvas": [
-    "0xf1f168"
+    "0xf23f20"
    ],
    "fields": [
     {
@@ -10317,7 +10317,7 @@
    "class": "oCDtNamedEventGainReroll",
    "sites": 5,
    "vftable_rvas": [
-    "0xf22b20"
+    "0xf278d8"
    ],
    "fields": [
     {
@@ -10331,7 +10331,7 @@
    "class": "oCDtNamedEventInteraction",
    "sites": 8,
    "vftable_rvas": [
-    "0xf1db60"
+    "0xf22918"
    ],
    "fields": [
     {
@@ -10350,7 +10350,7 @@
    "class": "oCDtNamedEventLevelUp",
    "sites": 5,
    "vftable_rvas": [
-    "0xf20458"
+    "0xf25210"
    ],
    "fields": [
     {
@@ -10364,7 +10364,7 @@
    "class": "oCDtNamedEventPowerUpCollectRequest",
    "sites": 5,
    "vftable_rvas": [
-    "0xf20818"
+    "0xf255d0"
    ],
    "fields": [
     {
@@ -10378,7 +10378,7 @@
    "class": "oCGameEventGainIngredient",
    "sites": 7,
    "vftable_rvas": [
-    "0xf22bb0"
+    "0xf27968"
    ],
    "fields": [
     {
@@ -10397,7 +10397,7 @@
    "class": "oCGameEventHitPointModification",
    "sites": 6,
    "vftable_rvas": [
-    "0xf241c0"
+    "0xf28f78"
    ],
    "fields": [
     {
@@ -10421,7 +10421,7 @@
    "class": "oCGameEventMaxHitPointModification",
    "sites": 5,
    "vftable_rvas": [
-    "0xf25350"
+    "0xf2a148"
    ],
    "fields": [
     {
@@ -10445,7 +10445,7 @@
    "class": "oCGameEventNetworkModifier",
    "sites": 21,
    "vftable_rvas": [
-    "0xf343c0"
+    "0xf39190"
    ],
    "fields": [
     {
@@ -10529,7 +10529,7 @@
    "class": "oCGameNamedEventAttachmentChange",
    "sites": 5,
    "vftable_rvas": [
-    "0xf766c8"
+    "0xf7b4e0"
    ],
    "fields": [
     {
@@ -10548,7 +10548,7 @@
    "class": "oCGameNamedEventNetworkDamage",
    "sites": 4,
    "vftable_rvas": [
-    "0xf0e1f8"
+    "0xf12f58"
    ],
    "fields": [
     {
@@ -10672,7 +10672,7 @@
    "class": "oCGameNamedEventNetworkDamageResponse",
    "sites": 6,
    "vftable_rvas": [
-    "0xf0a738"
+    "0xf0f4b8"
    ],
    "fields": [
     {
@@ -10806,7 +10806,7 @@
    "class": "oCNamedEventGainHealth",
    "sites": 11,
    "vftable_rvas": [
-    "0xf21d78"
+    "0xf26b30"
    ],
    "fields": [
     {
@@ -10840,7 +10840,7 @@
    "class": "oCNamedEventNetworkMessage",
    "sites": 13,
    "vftable_rvas": [
-    "0xf98e90"
+    "0xf9dc18"
    ],
    "fields": [
     {
@@ -10859,7 +10859,7 @@
    "class": "oCNamedEventNetworkWithData",
    "sites": 11,
    "vftable_rvas": [
-    "0xf0bba0"
+    "0xf10920"
    ],
    "fields": [
     {

@@ -44,6 +44,15 @@ def test_checks_pass_and_fail_per_step():
     assert res[-1]["detail"] == "no hero"
 
 
+def test_expect_field_checks_one_key_of_a_table():
+    call, _ = _game(**{"damage.engine_totals": {"ok": True, "result": {"dealt": 78, "best": 9.0}}})
+    res = run([{"expect": "damage.engine_totals", "field": "dealt", "above": 0},
+               {"expect": "damage.engine_totals", "field": "missing", "above": 0},
+               {"expect": "damage.total", "field": "dealt", "above": 0}],
+              call, sleep=lambda _: None)
+    assert [(r["ok"], r["detail"]) for r in res] == [(True, 78), (False, None), (False, None)]
+
+
 def test_part_needs_on_before_off():
     call, _ = _game(**{"trace.events": {"ok": True, "result": EVENTS[::-1]}})
     res = run([{"trace": "x"}, {"part": "Kit Fire", "off": True}], call, sleep=lambda _: None)
@@ -267,8 +276,8 @@ def test_a_gone_game_stops_the_script():
                     "detail": "the game is no longer running; script stopped"}]
 
 
-def _mod(mods, mid, enabled=True, requires=()):
-    d = mods / mid
+def _mod(mods, mid, enabled=True, requires=(), folder=None):
+    d = mods / (folder or mid)
     d.mkdir(parents=True)
     req = ", ".join(f'"{r}"' for r in requires)
     (d / "manifest.toml").write_text(
@@ -291,6 +300,31 @@ def test_isolate_keeps_the_mod_its_requires_the_arena_and_with(tmp_path):
     st = _states(tmp_path)
     assert not st["other"] and not st["off"]
     assert all(st[m] for m in ("hero", "lib", "base", "extra", cmd_agent.ARENA_ID))
+
+
+def test_isolate_follows_requires_when_folder_and_id_differ(tmp_path):
+    from rsmm.cli.cmd_mods import _states
+    _mod(tmp_path, "my-hero", requires=["lib"], folder="my-hero-main")
+    _mod(tmp_path, "lib")
+    _mod(tmp_path, "other")
+    assert cmd_playtest._isolate(tmp_path, "my-hero-main", []) == ["other"]
+    assert _states(tmp_path)["lib"]
+
+
+def test_part_counts_by_seq_once_the_trace_list_is_trimmed():
+    # R.trace keeps the newest 4000: a full list stays the same length.
+    old = [{"seq": i, "t": 0, "on": False, "name": "x"} for i in range(1, 4001)]
+    new = [*old[2:], {"seq": 4001, "t": 1, "on": True, "name": "Kit Fire"},
+           {"seq": 4002, "t": 2, "on": False, "name": "Kit Fire"}]
+    answers = iter([old, new])
+
+    def call(name, args):
+        if name == "trace.events":
+            return {"ok": True, "result": next(answers)}
+        return {"ok": True, "result": 3}
+    res = run([{"trace": "x"}, {"part": "nothing", "name": "first"},
+               {"part": "Kit Fire", "off": True}], call, sleep=lambda _: None)
+    assert [r["ok"] for r in res] == [False, True]
 
 
 def test_wait_for_game_times_out():
@@ -333,3 +367,61 @@ def test_until_nudges_only_until_the_state_is_reached():
               sleep=sleep, clock=clock)
     assert res[0]["ok"] and pressed == [["Validate", 0.0, "pad"]] * 2
     assert res[0]["detail"] == "2 nudge(s)"
+
+
+PLAN = [{"press": "BasicAttack", "hold": 1.5, "device": "pad"}, {"wait": 0.3},
+        {"until_part": "Hit", "timeout": 2}]
+
+
+def test_plan_hands_the_whole_plan_to_the_game_and_reports_it():
+    statuses = iter([{"state": "running", "step": 2, "n": 3},
+                     {"state": "done", "step": 3, "n": 3, "t": 1.84,
+                      "log": [{"step": 1, "ok": True, "what": "press BasicAttack"}]}])
+    game, calls = _game(**{"plan.play": {"ok": True, "result": "p"}})
+
+    def call(name, args):           # the status answer changes from poll to poll
+        if name == "plan.status":
+            calls.append((name, args))
+            return {"ok": True, "result": next(statuses)}
+        return game(name, args)
+    res = run([{"plan": PLAN}], call, sleep=lambda _: None)
+    assert calls[0] == ("plan.play", [PLAN, {"name": "plan of 3 step(s)"}])
+    assert res == [{"step": "plan of 3 step(s)", "ok": True, "detail": "3 step(s) in 1.84 s"}]
+
+
+def test_a_failed_plan_names_the_step_that_failed():
+    done = {"state": "failed", "step": 3, "n": 3, "log": [
+        {"step": 1, "ok": True, "what": "press BasicAttack"},
+        {"step": 3, "ok": False, "what": "until_part Hit", "why": "no matching part"}]}
+    call, _ = _game(**{"plan.play": {"ok": True, "result": "p"},
+                       "plan.status": {"ok": True, "result": done}})
+    (r,) = run([{"plan": PLAN, "name": "combo"}], call, sleep=lambda _: None)
+    assert r["ok"] is False and r["detail"] == "failed step 3 until_part Hit: no matching part"
+
+
+def test_a_plan_that_overruns_is_stopped():
+    t = [0.0]
+
+    def clock():
+        t[0] += 5
+        return t[0]
+    call, calls = _game(**{"plan.play": {"ok": True, "result": "p"},
+                           "plan.status": {"ok": True, "result": {"state": "running",
+                                                                  "step": 1, "n": 3}},
+                           "plan.stop": {"ok": True, "result": True}})
+    (r,) = run([{"plan": PLAN, "timeout": 12}], call, sleep=lambda _: None, clock=clock)
+    assert r["ok"] is False and "stopped" in r["detail"]
+    assert ("plan.stop", []) in calls
+
+
+def test_a_refused_plan_and_a_bad_plan_step(tmp_path):
+    call, _ = _game(**{"plan.play": {"ok": False, "error": "step 2: wait is 0..60 seconds"}})
+    (r,) = run([{"plan": PLAN}], call, sleep=lambda _: None)
+    assert r == {"step": "plan of 3 step(s)", "ok": False,
+                 "detail": "step 2: wait is 0..60 seconds"}
+    f = tmp_path / "s.toml"
+    f.write_text('[[step]]\nplan = "BasicAttack"\n')
+    with pytest.raises(ScriptError, match="plan is a list"):
+        load(f)
+    f.write_text('[[step]]\nplan = [{ press = "BasicAttack", hold = 1.5 }, { wait = 0.3 }]\n')
+    assert load(f)[0]["plan"][0]["hold"] == 1.5

@@ -123,10 +123,32 @@ def _code_key(code: tuple[ModuleType, ...]) -> str:
     return ":" + h.hexdigest()
 
 
+def _game_key(root: Path) -> str:
+    """The installed game build, when `root` is the default mirror.
+
+    `corpus.read` answers from the install instead of that mirror when the
+    install's copy is newer (a game update after the last extract), so a key
+    of the mirror alone would serve pre-patch sweeps after an update. The
+    build fingerprint is content-based and blind to rsmm's own edits, so
+    `apply` itself does not invalidate the cache."""
+    if root != DATA_DIR / "uncooked":
+        return ""
+    if "game" not in _prints:
+        from . import corpus
+        from .paths import game_fingerprint
+
+        cooking = corpus.cooking_dir()
+        try:
+            _prints["game"] = ":" + game_fingerprint(cooking.parents[1]) if cooking else ""
+        except OSError:
+            _prints["game"] = ""
+    return _prints["game"]
+
+
 def _load_or_build(name: str, root: Path, build: Callable[[], Any],
                    code: tuple[ModuleType, ...] = ()) -> Any:
     key = _prints.get(str(root)) or _prints.setdefault(str(root), _fingerprint(root))
-    key += _code_key(code)
+    key += _game_key(root) + _code_key(code)
     cache_dir = _cache_dir()
     path = cache_dir / f"{name}.json"
     try:
