@@ -593,7 +593,7 @@ export const de: Record<string, string> = {
   'Custom hero': 'Eigener Held',
   'Custom skin': 'Eigener Skin',
   'Gameplay tools': 'Spielhilfen',
-  Items: 'Gegenstände',
+  'Custom items': 'Eigene Gegenstände',
   Cheats: 'Cheats',
   'Quality of life': 'Komfort',
   'Quit Ravenswatch completely, then press Play.':

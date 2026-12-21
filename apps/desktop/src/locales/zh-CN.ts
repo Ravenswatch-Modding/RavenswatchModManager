@@ -576,7 +576,7 @@ export const zhCN: Record<string, string> = {
   'Custom hero': '自定义英雄',
   'Custom skin': '自定义皮肤',
   'Gameplay tools': '游戏工具',
-  Items: '物品',
+  'Custom items': '自定义物品',
   Cheats: '作弊',
   'Quality of life': '体验优化',
   'Quit Ravenswatch completely, then press Play.': '完全退出 Ravenswatch，然后点击开始游戏。',

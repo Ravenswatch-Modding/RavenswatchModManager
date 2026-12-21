@@ -588,7 +588,7 @@ export const ru: Record<string, string> = {
   'Custom hero': 'Новый герой',
   'Custom skin': 'Пользовательский облик',
   'Gameplay tools': 'Игровые инструменты',
-  Items: 'Предметы',
+  'Custom items': 'Пользовательские предметы',
   Cheats: 'Читы',
   'Quality of life': 'Удобство',
   'Quit Ravenswatch completely, then press Play.':

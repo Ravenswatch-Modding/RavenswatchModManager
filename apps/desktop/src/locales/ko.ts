@@ -578,7 +578,7 @@ export const ko: Record<string, string> = {
   'Custom hero': '커스텀 영웅',
   'Custom skin': '커스텀 스킨',
   'Gameplay tools': '게임플레이 도구',
-  Items: '아이템',
+  'Custom items': '커스텀 아이템',
   Cheats: '치트',
   'Quality of life': '편의 기능',
   'Quit Ravenswatch completely, then press Play.':

@@ -17,7 +17,7 @@ export const CATEGORY_LABEL: Record<ModCategory, string> = {
   'custom-hero': msg('Custom hero'),
   'custom-skin': msg('Custom skin'),
   'gameplay-tools': msg('Gameplay tools'),
-  items: msg('Items'),
+  items: msg('Custom items'),
   cheats: msg('Cheats'),
 };
 

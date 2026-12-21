@@ -588,7 +588,7 @@ export const es: Record<string, string> = {
   'Custom hero': 'Héroe personalizado',
   'Custom skin': 'Aspecto personalizado',
   'Gameplay tools': 'Herramientas de juego',
-  Items: 'Objetos',
+  'Custom items': 'Objetos personalizados',
   Cheats: 'Trucos',
   'Quality of life': 'Comodidad',
   'Quit Ravenswatch completely, then press Play.': 'Cierra Ravenswatch por completo y pulsa Jugar.',

@@ -56,7 +56,7 @@ WITH cleaned AS (
     WHERE regexp_replace(lower(tag), '[[:space:]_-]+', '', 'g') NOT IN (
       'gameplay','balance','cosmetic','cosmetics','qol','qualityoflife','audio',
       'difficulty','speedrun','speedrunning','utility','utilities','customhero',
-      'customskin','gameplaytools','item','items'
+      'customskin','gameplaytools','item','items','customitems'
     ) AND lower(btrim(tag)) NOT IN (
       'cheat', 'cheats', 'private-only', 'private only', 'private-games-only', 'private games only'
     )

@@ -13,7 +13,7 @@ export const CATEGORY_LABELS: Record<ModCategory, string> = {
   'custom-hero': 'Custom hero',
   'custom-skin': 'Custom skin',
   'gameplay-tools': 'Gameplay tools',
-  items: 'Items',
+  items: 'Custom items',
   cheats: 'Cheats',
 };
 

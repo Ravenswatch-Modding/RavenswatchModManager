@@ -585,7 +585,7 @@ export const ja: Record<string, string> = {
   'Custom hero': 'カスタムヒーロー',
   'Custom skin': 'カスタムスキン',
   'Gameplay tools': 'ゲームプレイツール',
-  Items: 'アイテム',
+  'Custom items': 'カスタムアイテム',
   Cheats: 'チート',
   'Quality of life': '快適性',
   'Quit Ravenswatch completely, then press Play.':
