@@ -2588,7 +2588,7 @@ def clear_runtime_mods(game_dir: Path, dry_run: bool = False) -> int:
 
 
 # `<game>/rsmm/` children that survive `restore --all` (see clear_loader_artifacts).
-_KEEP_ON_RESTORE = ("logs", "cache")
+_KEEP_ON_RESTORE = ("logs", "cache", "observe")   # observe: R.observe sessions (rsmm observe)
 
 
 def clear_loader_artifacts(game_dir: Path, dry_run: bool = False) -> int:
@@ -3647,6 +3647,8 @@ def main() -> int:
         os.environ["RSMM_NO_COOK_CACHE"] = "1"      # read by both caches
     global _VERBOSE
     _VERBOSE = _VERBOSE or args.verbose
+    if _VERBOSE:
+        os.environ["RSMM_VERBOSE"] = "1"    # engine read-backs (talent_add_stat)
     _install_warning_handler()
 
     repo = REPO_DIR

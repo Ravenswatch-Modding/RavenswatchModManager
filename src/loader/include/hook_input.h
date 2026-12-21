@@ -116,6 +116,24 @@ bool input_look_state(InputLookState* out);
 // detour is not live or the key is out of range.
 bool input_press(std::uint32_t key, float seconds);
 
+// The key edge log: every key record going down or coming up, a person's or a
+// press of ours (R.observe records them, so a report knows each press of a
+// button exactly). Off until turned on: the game thread then compares every
+// key record's held bit after each poll (and after a press of ours is
+// written) with the last poll's, and keeps the newest kEdgeLogSize edges.
+struct InputEdge {
+    std::uint32_t seq;    // 1, 2, ... since the loader started; never reused
+    std::uint16_t key;    // key record id (as input_press takes it)
+    bool down;            // went down (true) or came up (false)
+    bool ours;            // a press of ours (input_press) held it down
+    double t;             // script_now_seconds() when the poll saw it
+};
+constexpr int kEdgeLogSize = 512;
+void input_edges_enable(bool on);
+// Copies the edges with seq > `since`, oldest first, into `out` (at most
+// `max`) and returns how many. Any thread.
+int input_edges_since(std::uint32_t since, InputEdge* out, int max);
+
 // Ask the game to close, as Alt+F4 does: posts WM_CLOSE to its window, so the
 // game runs its own shutdown (and finishes its save) instead of being killed.
 // False when no game window was found. Any thread. (`rsmm playtest --launch`.)

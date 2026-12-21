@@ -47,6 +47,14 @@ class Donor:
     #: selector), so the copy needs a duration of its own: ``add_status``
     #: requires one and it replaces that read.
     own_duration: bool = False
+    #: A status that deals damage over time from an amount (Bleed, Poison): the
+    #: amount pools on the target and a Remote Damage Owner deals it. A hit of
+    #: the hero's own file is the hero's, so the hero's owner deals it.
+    #: ``dot_duration`` names the copied number the duration reads, if any;
+    #: ``dot_seconds`` is the default when none is given.
+    dot: bool = False
+    dot_duration: str = ""
+    dot_seconds: float = 0.0
 
 
 _ENT = ".entity.ot.EntitySettingsResource.gen"
@@ -66,8 +74,16 @@ DONORS: dict[str, Donor] = {
                      "Skill Romeo Power Chilled Modifier"),
     "Ignite": Donor(f"EntitySettings/Heroes/Hero_Red/Hero_Red{_ENT}",
                     "Skill Ultimate 1 Fire Ignite Modifier"),
+    # Shatter's bleed has amount 0 and no end (duration -1): as a hit status
+    # it needs `status_damage` to deal anything, and gets a 5 s duration.
     "Bleed": Donor(f"EntitySettings/Character_Common/Character_Common{_ENT}",
-                   "Shatter Applies BLEED Modifier", ("Shatter Bleed Value",)),
+                   "Shatter Applies BLEED Modifier", ("Shatter Bleed Value",),
+                   dot=True, dot_seconds=5.0),
+    # Its amount reads the projectile's own damage ("Poison Value"), so it is
+    # not copied: Poison always takes `status_damage`, which replaces that read.
+    "Poison": Donor(f"EntitySettings/Projectile_Model/Projectile_Model{_ENT}",
+                    "Poison Modifier", ("Poison Duration Value",),
+                    dot=True, dot_duration="Poison Duration Value", dot_seconds=3.0),
     "Vulnerable": Donor(f"EntitySettings/Character_Common/Character_Common{_ENT}",
                         "Shatter Applies VULNERABLE Modifier",
                         ("Shatter Applies Vulnerable Duration",)),
@@ -80,7 +96,8 @@ DONORS: dict[str, Donor] = {
 }
 #: The statuses that need nothing but a switch: what the editors and a kit hit's
 #: ``status`` offer. ``add_status`` takes every donor (Marked with a duration).
-STATUSES = tuple(k for k, d in DONORS.items() if not d.own_duration)
+#: Poison is left out: it always needs a damage (`status_damage`).
+STATUSES = tuple(k for k, d in DONORS.items() if not d.own_duration and k != "Poison")
 
 _DEBUFFS = "bytes_36"
 
@@ -174,14 +191,21 @@ def _donor_key(status: str) -> str:
 def add_status(ef: GE.EntityFile, donor: GE.EntityFile, donor_raw: bytes, *, damage: str,
                status: str, switch: str, talent: str, seed: str = "",
                duration: float | str | None = None,
-               amount: float | str | None = None) -> None:
+               amount: float | str | None = None,
+               dot_damage: float | None = None) -> None:
     """``ef``'s damage record ``damage`` also puts ``status`` on whoever it hits
     while ``switch`` (a state or true/false value of this file) is on (step 3),
     in place. ``duration`` (seconds, or a value part of ``ef``) is required for
     an ``own_duration`` donor (Marked) and refused for the others, whose
     duration is the donor's own. A custom status (``"<mod id>:<Name>"``) copies
     the Marked donor with its ``modifier_id`` set to the key's id; it needs a
-    ``duration`` and takes an optional ``amount``, set the same way."""
+    ``duration`` and takes an optional ``amount``, set the same way.
+
+    A damage-over-time status (Bleed, Poison) takes ``dot_damage``: its damage
+    in the units of a hit's ``damage`` (100 = one normal hit at the hero's
+    level), as the hero's Level Damage times ``dot_damage / 100``, the way
+    Merlin's DemonicBolt bleed reads it. It also takes a ``duration`` in seconds
+    (default the donor's ``dot_seconds`` once ``dot_damage`` is given)."""
     custom = custom_key(status)
     key = _donor_key(status)
     if key not in DONORS:
@@ -190,8 +214,18 @@ def add_status(ef: GE.EntityFile, donor: GE.EntityFile, donor_raw: bytes, *, dam
     label = custom[1] if custom else status
     if d.own_duration and duration in (None, ""):
         raise StatusError(f"{status} needs a duration (seconds, or a value part)")
-    if not d.own_duration and duration not in (None, ""):
+    if not (d.own_duration or d.dot) and duration not in (None, ""):
         raise StatusError(f"{status} keeps its donor's duration; it takes none")
+    if dot_damage is not None and not d.dot:
+        raise StatusError(f"{status} deals no damage over time; only "
+                          f"{', '.join(k for k, x in DONORS.items() if x.dot)} take a damage")
+    if key == "Poison" and dot_damage is None:
+        raise StatusError("Poison needs a damage (status_damage): its shipped amount "
+                          "reads a projectile's own damage")
+    if d.dot and dot_damage is None and duration not in (None, ""):
+        raise StatusError(f"{status} takes a duration only with a damage (status_damage)")
+    if d.dot and dot_damage is not None and duration in (None, ""):
+        duration = d.dot_seconds
     if not custom and amount not in (None, ""):
         raise StatusError(f"{status} keeps its donor's amount; only a custom status takes one")
     c = ef.component(damage)
@@ -208,14 +242,23 @@ def add_status(ef: GE.EntityFile, donor: GE.EntityFile, donor_raw: bytes, *, dam
                  seed=f"{seed}:{talent}:{status}:{damage}")
         ef.add_subobject(damage, _DEBUFFS, donor, obj,
                          refs={donor.component(d.modifier).guid: mod}, switch=switch)
-        for field, v in (("duration", duration if d.own_duration else None),
+        for field, v in (("duration", duration if (d.own_duration or d.dot) else None),
                          ("amount", amount if custom else None)):
             if v in (None, ""):
                 continue
             if isinstance(v, str):
                 ef.set_ref(mod, field, v)
+            elif field == "duration" and d.dot_duration:
+                # the copied modifier reads its duration from a copied number
+                ef.set_value(f"{mod} {d.dot_duration}", "value", float(v))
             else:
                 ef.set_value(mod, field, float(v))
+        if dot_damage is not None:
+            from .ability_edit import AbilityEditError, _scale_with_level
+            try:
+                _scale_with_level(ef, mod, float(dot_damage) / 100.0, f"{seed}:dot")
+            except AbilityEditError as e:
+                raise StatusError(f"{damage!r}: {e}") from e
         if custom:
             ef.set_value(mod, "modifier_id", named_id.of(status))
     except GE.EntityEditError as e:
@@ -237,7 +280,8 @@ def donor_of(status: str) -> tuple[GE.EntityFile, bytes]:
 def apply_status(raw: bytes, donor_raw: bytes, *, damage: str, status: str, switch: str,
                  talent: str, seed: str = "", scope: str = "",
                  duration: float | str | None = None,
-                 amount: float | str | None = None) -> bytes:
+                 amount: float | str | None = None,
+                 dot_damage: float | None = None) -> bytes:
     """Return ``raw`` with damage record ``damage`` also putting ``status`` on
     whoever it hits while ``switch`` (a state or true/false value of this file)
     is on (step 3). ``status`` is a vanilla name or a custom ``"<mod id>:<Name>"``."""
@@ -245,7 +289,8 @@ def apply_status(raw: bytes, donor_raw: bytes, *, damage: str, status: str, swit
         raise StatusError(f"unknown status {status!r}; one of {', '.join(STATUSES)}")
     ef = GE.EntityFile(raw, scope)
     add_status(ef, GE.EntityFile(donor_raw), donor_raw, damage=damage, status=status,
-               switch=switch, talent=talent, seed=seed, duration=duration, amount=amount)
+               switch=switch, talent=talent, seed=seed, duration=duration, amount=amount,
+               dot_damage=dot_damage)
     return ef.to_bytes()
 
 

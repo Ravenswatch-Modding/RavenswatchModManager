@@ -591,6 +591,20 @@ pointing at the old effect.
 button, never by name. A hero whose ability only signals its start (Merlin's POWER,
 DEFENSE and TRAIT) cannot use `during` for it; the editor leaves those out.
 
+<Badge text="Not yet tested in game" variant="caution" /> **Combine conditions with `when`.**
+The bonus in an `add_stats` entry applies only while every condition in its `when`
+table holds. For now, the only key is `during`. Without a time window,
+`during = "POWER"` is shorthand for `when = { during = "POWER" }`.
+
+Use `when` with `after` or `on` to limit the bonus within a time window.
+Here, the bonus applies only while you use POWER in the three seconds after you use DEFENSE.
+
+```toml
+add_stats = [
+  { talent = "Trait Fire", stat = "Attack power", values = 0.3, after = "DEFENSE", seconds = 3, when = { during = "POWER" } },
+]
+```
+
 <Badge text="Tested in game" variant="success" /> **For a while after an ability:** add `after = "DEFENSE", seconds = 3`
 to an entry, e.g. "For #3@ second(s) after using #DEFENSE@, #ATTACK@ damage
 &+{0}%~". Each use of the ability restarts the 3 seconds. It is built the way
