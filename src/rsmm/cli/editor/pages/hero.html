@@ -336,21 +336,58 @@ const SPEC = {
   memoir: { title: txt(), text: { t: "area" },
     unlock_rank: { t: "int", init: 2, hint: "hero rank 0..9 the page opens at; 0 = always open. Leave the field out for 2,4,6,8,9,9,9" } },
 };
-// Step blocks: a step is named by its first key.
+// Step blocks
+const FORWARD = num("m", "how far ahead (-30..30, negative is behind)");
 const STEP_SPEC = {
   fire: { fire: { t: "text", list: "dl-own", hint: "own:<projectile>, or a shipped one" }, angles: { t: "nums", hint: "a fan, degrees (0 = facing)" },
+    auto_aim: { t: "bool", hint: "aim at the nearest enemy within 10 m. Leave out angles and spread." },
     offsets: { t: "nums", hint: "side by side, metres" }, speed: num("m/s"), damage: num("%"), lifetime: num("s"), size: num("×"),
-    knockback: num(""), stagger: num(""), explode: num("m", "burst radius"), forward: num("m", "metres ahead it starts"),
+    knockback: num(""), stagger: num(""), explode: num("m", "burst radius"), forward: FORWARD,
     burn: num("s"), poison: num("s"), root: num("s"), curse: { t: "bool" }, vulnerable: { t: "bool" },
     ricochet: { t: "int" }, ricochet_damage: num("%"), reads: { t: "map", kph: "name", vph: "value", hint: "extra values the projectile reads, by name" } },
-  hit: { hit: { t: "rec", spec: "stephit" }, forward: num("m", "metres ahead it lands") },
+  hit: { hit: { t: "rec", spec: "stephit" }, forward: FORWARD },
+  zone: { zone: { t: "rec", spec: "stepzone" }, forward: FORWARD,
+    clamp: { t: "bool", hint: "stop at the first wall. Set forward above 0." } },
+  lob: { lob: { t: "rec", spec: "steplob" } },
+  beam: { beam: { t: "rec", spec: "stepbeam" }, forward: FORWARD },
+  target_attack: { target_attack: { t: "rec", spec: "steptarget" } },
+  teleport: { teleport: { t: "rec", spec: "stepteleport" } },
+  move: { move: { t: "rec", spec: "stepmove" } },
   heal: { heal: num("", "in the hero's own heal units") },
   summon: { summon: txt("an enemy (Enemies/Wolves/Standard_Wolf_Timber)", "dl-enemy") },
   wait: { wait: num("s") },
   repeat: { repeat: { t: "int", hint: "how many times" }, every: num("s"), steps: { t: "steps" } },
 };
 SPEC.stephit = { radius: num("m"), damage: num("%"), delay: num("s") };
-const STEP_DEFAULT = { fire: "", hit: { radius: 3, damage: 100 }, heal: 10, summon: "", wait: 0.2, repeat: 2 };
+SPEC.stepzone = { radius: num("m", "0.5..30"), damage: num("%", "per tick (0..5000)") };
+SPEC.steplob = { distance: num("m", "1..30. For a held button, replace distance with min_distance and max_distance."),
+  min_distance: num("m", "distance on a tap (1..30)"), max_distance: num("m", "full hold (1..30, above min_distance)"),
+  hold_time: { ...num("s", "time to reach max_distance (0.1..10, needs both distances)"), init: 1 },
+  radius: num("m", "blast radius (0.5..30)"), damage: num("%", "0..5000") };
+SPEC.stepbeam = { range: num("m", "1..50"), width: num("m", "0.2..10"), damage: num("%", "per tick (0..5000)"),
+  duration: num("s", "0.05..30"), tick: num("s", "time between hits (0.05..5)") };
+SPEC.steptarget = { range: num("m", "nearest enemy within this distance (0.5..30)"), damage: num("%", "0..5000"),
+  chain: { t: "int", init: 1, hint: "jumps (0..20). Set at least 1 to use the other chain fields." },
+  chain_range: { ...num("m", "from the last hit (0.5..30, defaults to range)"), init: 10 },
+  chain_delay: { ...num("s", "time between jumps (0..5)"), init: 0.15 },
+  chain_damage: { ...num("%", "per jump (0..5000, defaults to damage)"), init: 100 } };
+SPEC.stepteleport = { target: { t: "enum", options: ["forward", "enemy"] }, distance: num("m", "0.5..30") };
+SPEC.stepmove = { speed: num("m/s", "0.5..30"), duration: num("s", "0.05..10"),
+  direction: { t: "enum", options: ["facing", "aim"], hint: "aim turns toward the cursor when the move starts" } };
+const STEP_DEFAULT = {
+  fire: "",
+  hit: { radius: 3, damage: 100 },
+  zone: { radius: 5, damage: 25 },
+  lob: { distance: 8, radius: 4, damage: 100 },
+  beam: { range: 15, width: 1.5, damage: 25, duration: 1, tick: 0.2 },
+  target_attack: { range: 10, damage: 100 },
+  teleport: { target: "forward", distance: 8 },
+  move: { speed: 9, duration: 0.3, direction: "facing" },
+  heal: 10,
+  summon: "",
+  wait: 0.2,
+  repeat: 2,
+};
 
 // ---- generic editors ---------------------------------------------------------------------
 // Each edits `obj[key]` in place; an emptied field deletes the key, so the
@@ -380,7 +417,7 @@ function input(obj, key, sp) {
     return [i, sp.unit ? el("span", { class: "unit", text: sp.unit }) : null];
   }
   if (t === "enum") {
-    const opts = sp.e === "hero" ? S.schema.hero_folders || S.schema.rigs.map(r => r.replace(/^Hero_/, "")) : S.schema.enums[sp.e] || [];
+    const opts = sp.e === "hero" ? S.schema.hero_folders || S.schema.rigs.map(r => r.replace(/^Hero_/, "")) : sp.options || S.schema.enums[sp.e] || [];
     const s = el("select", { onchange: () => setKey(obj, key, s.value || undefined) },
       el("option", { value: "", text: "—" }), ...opts.map(o => el("option", { value: o, text: o })));
     if (v && !opts.includes(v)) s.append(el("option", { value: v, text: v }));
@@ -721,29 +758,37 @@ function named(obj, o) {
   draw();
   return wrap;
 }
-// `steps`: a timeline of blocks (fire, hit, heal, summon, wait, repeat).
+// A newer schema may offer a step before this page has a form for it.
 function stepsEditor(arr) {
-  const types = Object.keys(STEP_SPEC);
-  const kindOf = (st) => types.find(t => st && t in st) || "wait";
+  const steps = S.schema.keys.steps;
+  const types = Object.keys(steps);
+  const kindOf = (st) => types.find(t => st && Object.hasOwn(st, t));
+  const initial = (k) => Object.hasOwn(STEP_DEFAULT, k) ? clone(STEP_DEFAULT[k]) : {};
+  function fields(st, k) {
+    const keys = [k, ...steps[k].filter(x => x !== k)];
+    const spec = Object.hasOwn(STEP_SPEC, k) ? STEP_SPEC[k] : Object.fromEntries(keys.map(x => [x, { t: "json" }]));
+    return record(st, keys, spec, { always: [k] });
+  }
   return list(arr, {
-    title: (st) => { const k = kindOf(st), v = st[k];
+    title: (st) => {
+      const k = kindOf(st);
+      if (!k) return (Object.keys(st || {}).join(", ") || "Unknown step") + " (read-only)";
+      const v = st[k];
       return k + (v === "" || typeof v === "object" ? "" : " " + v) + (k === "fire" && st.angles ? ` ×${st.angles.length}` : ""); },
     body: (st) => {
       const k = kindOf(st);
+      if (!k) return el("textarea", { class: "code", readonly: true, value: JSON.stringify(st, null, 2) });
       const sel = el("select", { "aria-label": "Block" }, ...types.map(t => el("option", { value: t, text: t })));
       sel.value = k;
-      const box = el("div");
-      const keys = (S.schema.keys.steps[k] || []).filter(x => x !== k);
-      box.append(record(st, [k, ...keys], STEP_SPEC[k], { always: [k] }));
+      const box = el("div", {}, fields(st, k));
       sel.addEventListener("change", () => {
         for (const x of Object.keys(st)) delete st[x];
-        st[sel.value] = clone(STEP_DEFAULT[sel.value]); changed();
-        box.replaceChildren(record(st, [sel.value, ...(S.schema.keys.steps[sel.value] || []).filter(x => x !== sel.value)],
-          STEP_SPEC[sel.value], { always: [sel.value] }));
+        st[sel.value] = initial(sel.value); changed();
+        box.replaceChildren(fields(st, sel.value));
       });
       return el("div", {}, el("div", { class: "add", style: "margin:0 0 6px" }, el("span", { class: "unit", text: "Block" }), sel), box);
     },
-    make: () => ({ wait: 0.2 }), add: "+ step" });
+    make: () => ({ wait: initial("wait") }), add: "+ step" });
 }
 
 // ---- sections ------------------------------------------------------------------------------
