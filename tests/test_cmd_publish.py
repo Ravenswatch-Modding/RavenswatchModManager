@@ -124,7 +124,8 @@ def test_the_cli_returns_after_upload_unless_asked_to_wait(api, monkeypatch, cap
     monkeypatch.setenv("RSMM_API_TOKEN", TOKEN)
     import rsmm.cli._suggest as S
     monkeypatch.setattr(S, "resolve_mod", lambda target, _dir: target)
-    assert P.main(["my-mod"]) == 0
+    assert P.main(["my-mod", "--category", "custom-hero"]) == 0
+    assert api.calls[1][3]["category"] == "custom-hero"
     assert ("GET", f"/api/mods/versions/{VERSION_ID}/scan-status") not in [
         (m, p) for m, p, _a, _b in api.calls]
     assert "close this terminal" in capsys.readouterr().out

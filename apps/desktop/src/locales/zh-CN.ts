@@ -573,6 +573,11 @@ export const zhCN: Record<string, string> = {
   'Profile names must be 64 characters or fewer.': '方案名称不能超过 64 个字符。',
   Profiles: '配置方案',
   'Put every modified file back to its stock state.': '把每个被修改过的文件恢复为原始状态。',
+  'Custom hero': '自定义英雄',
+  'Custom skin': '自定义皮肤',
+  'Gameplay tools': '游戏工具',
+  Items: '物品',
+  Cheats: '作弊',
   'Quality of life': '体验优化',
   'Quit Ravenswatch completely, then press Play.': '完全退出 Ravenswatch，然后点击开始游戏。',
   'RSMM checks for new releases automatically. Checking manually covers the launcher itself, its CLI, and the game loader & Lua SDK planted in your Ravenswatch folder.':

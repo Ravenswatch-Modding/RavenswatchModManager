@@ -164,7 +164,7 @@ rsmm pack MyScarletSkins
 命令行方式：在 https://rsmm.me/account 创建 API token，然后
 ```cmd
 rsmm publish login
-rsmm publish MyScarletSkins
+rsmm publish MyScarletSkins --category custom-skin
 ```
 要把译文带入注册表元数据，先运行 `rsmm json pack-mod MyScarletSkins`，确认返回的 `manifest.translations["ZH-S"]`，再通过上述 `rsmm publish` 流程发布。已发布过的 Mod 要先增加版本号。
 网站的 ZIP 预填流程暂不读取 `lang/` 生成注册表译文；网站本身也还没有语言选择和译文展示。不要把“ZIP 含有语言文件”说成“网站和全部游戏内文本都已翻译”。

@@ -1,4 +1,4 @@
-import { type ModListItem, jsonLd } from '@rsmm/schemas';
+import { type ModListItem, categoryLabel, jsonLd } from '@rsmm/schemas';
 import { buttonVariants } from '@rsmm/ui';
 import Link from 'next/link';
 import { getApiUrl } from '../lib/api-url';
@@ -23,16 +23,16 @@ interface HomeData {
 }
 
 const HERO_FEATURES = [
-  { slug: 'bloodwolf', title: 'Blood Wolf', description: 'Custom hero' },
-  { slug: 'camera-control', title: 'Camera control', description: 'Gameplay tools' },
-  { slug: 'shrek-replacement', title: 'SHREKwatch', description: 'Custom skin' },
+  { slug: 'bloodwolf', title: 'Blood Wolf' },
+  { slug: 'camera-control', title: 'Camera control' },
+  { slug: 'shrek-replacement', title: 'SHREKwatch' },
 ];
 
 async function getHeroMods(apiBase: string): Promise<FeaturedHeroMod[]> {
   // Resolve pinned listings directly so a popularity change cannot remove them.
   const results = await Promise.allSettled(
     HERO_FEATURES.map(async (feature) => {
-      const response = await fetch(`${apiBase}/api/mods/${feature.slug}`);
+      const response = await fetch(`${apiBase}/api/mods/${feature.slug}?categories=2`);
       if (!response.ok) return null;
       const { mod }: { mod?: ModListItem } = await response.json();
       if (!mod || mod.nsfw) return null;
@@ -40,7 +40,7 @@ async function getHeroMods(apiBase: string): Promise<FeaturedHeroMod[]> {
         id: mod.id,
         imageUrl: mod.imageUrl,
         title: feature.title,
-        description: feature.description,
+        description: categoryLabel(mod.category) ?? 'Mod',
       };
     }),
   );
@@ -105,8 +105,8 @@ async function getHomeData(): Promise<HomeData> {
 
   try {
     const [modRes, featRes, ghRes, relRes, heroRes] = await Promise.allSettled([
-      fetch(`${apiBase}/api/mods?sort=popular&limit=48`),
-      fetch(`${apiBase}/api/mods?featured=true&sort=featured&limit=8`),
+      fetch(`${apiBase}/api/mods?categories=2&sort=popular&limit=48`),
+      fetch(`${apiBase}/api/mods?categories=2&featured=true&sort=featured&limit=8`),
       getAppDownloads(),
       getLatestRelease(),
       getHeroMods(apiBase),

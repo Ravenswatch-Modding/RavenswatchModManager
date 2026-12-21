@@ -585,6 +585,11 @@ export const ru: Record<string, string> = {
   Profiles: 'Профили',
   'Put every modified file back to its stock state.':
     'Вернуть каждый изменённый файл в исходное состояние.',
+  'Custom hero': 'Новый герой',
+  'Custom skin': 'Пользовательский облик',
+  'Gameplay tools': 'Игровые инструменты',
+  Items: 'Предметы',
+  Cheats: 'Читы',
   'Quality of life': 'Удобство',
   'Quit Ravenswatch completely, then press Play.':
     'Полностью закройте Ravenswatch, затем нажмите «Играть».',

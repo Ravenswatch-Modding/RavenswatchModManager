@@ -1,6 +1,25 @@
+import type { ModCategory } from '@rsmm/schemas';
 import type { RegistryListingCard, RegistryListingGallery, getRegistryMedia } from '@rsmm/ui';
 import type { ComponentProps } from 'react';
+import { msg } from './i18n';
 import type { TFunction } from './i18n-react';
+
+/** English sources; render sites pass them through `t()`. */
+export const CATEGORY_LABEL: Record<ModCategory, string> = {
+  gameplay: msg('Gameplay'),
+  balance: msg('Balance'),
+  cosmetic: msg('Cosmetic'),
+  qol: msg('Quality of life'),
+  audio: msg('Audio'),
+  difficulty: msg('Difficulty'),
+  speedrun: msg('Speedrun'),
+  utility: msg('Utility'),
+  'custom-hero': msg('Custom hero'),
+  'custom-skin': msg('Custom skin'),
+  'gameplay-tools': msg('Gameplay tools'),
+  items: msg('Items'),
+  cheats: msg('Cheats'),
+};
 
 // Keep translation calls in the desktop source tree so catalog coverage sees
 // every message, including text rendered inside the shared registry components.

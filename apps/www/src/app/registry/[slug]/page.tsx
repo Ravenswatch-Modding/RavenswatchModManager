@@ -7,7 +7,7 @@ import { ModDetailView } from './mod-detail-view';
 export default async function ModDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const [result, release] = await Promise.all([
-    fetchEntity<unknown>(`/api/mods/${slug}`),
+    fetchEntity<unknown>(`/api/mods/${slug}?categories=2`),
     getLatestRelease(),
   ]);
   const parsed = result.state === 'ok' ? modDetailResponseSchema.safeParse(result.data) : null;
