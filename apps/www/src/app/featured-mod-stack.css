@@ -1,0 +1,349 @@
+.mod-deck {
+  container-type: inline-size;
+  width: 100%;
+  max-width: 620px;
+  justify-self: center;
+  isolation: isolate;
+  overflow: clip;
+  overflow-clip-margin: 2rem;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  color: hsl(var(--parchment));
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mod-deck-stage {
+  display: grid;
+  place-items: center;
+  /* Extend the mask past the resting cards, retaining room for their shadows. */
+  margin: -2rem;
+  padding: calc(3% + 2rem) 2rem calc(5% + 2rem);
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    rgb(0 0 0 / 0.18) 0.5rem,
+    rgb(0 0 0 / 0.88) 1.5rem,
+    black 2.25rem,
+    black calc(100% - 2.25rem),
+    rgb(0 0 0 / 0.88) calc(100% - 1.5rem),
+    rgb(0 0 0 / 0.18) calc(100% - 0.5rem),
+    transparent
+  );
+}
+
+.mod-deck-card {
+  --x: 0.5;
+  --y: 0.5;
+  grid-area: 1 / 1;
+  position: relative;
+  width: 48%;
+  perspective: 105cqw;
+  --travel: 480ms cubic-bezier(0.22, 0.8, 0.2, 1);
+  transform: translateX(0);
+  transition: transform var(--travel), opacity 480ms ease-in-out;
+}
+
+.mod-deck-card[aria-hidden="true"] {
+  --spacing: 116%;
+  z-index: -1;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mod-deck-card[data-position="left"] {
+  --side: -1;
+}
+
+.mod-deck-card[data-position="right"] {
+  --side: 1;
+}
+
+.mod-deck-card:not([data-position="front"]) {
+  transform: translateX(calc(var(--side) * var(--spacing, 78%)));
+}
+
+.mod-deck-card[data-position="front"] {
+  z-index: 1;
+}
+
+/* Keep the contact shadow on the ground while the case lifts and tilts. */
+.mod-deck-card::before {
+  content: "";
+  position: absolute;
+  inset: 98% -8% -14%;
+  background: radial-gradient(ellipse closest-side, #060306e6, #07040785 45%, transparent);
+  transition: transform var(--travel), opacity 300ms;
+  pointer-events: none;
+}
+
+.mod-deck-card:not([data-position="front"])::before {
+  transform: translateY(-45%) scale(0.66, 0.8);
+}
+
+.mod-deck-hit {
+  position: absolute;
+  inset: 0;
+  border-radius: 2.2cqw;
+}
+
+.mod-deck-card:not([data-position="front"]) .mod-deck-hit {
+  inset: 9% 16% 3%;
+}
+
+.mod-deck-case {
+  --thickness: 2.1cqw;
+  --radius: 2.2cqw;
+  position: relative;
+  border-radius: var(--radius);
+  pointer-events: none;
+  transform-style: preserve-3d;
+  transform: translate3d(0, -2%, 2cqw) rotateY(-5deg) rotateX(8deg) scale(1);
+  transition: transform var(--travel);
+}
+
+.mod-deck-card:not([data-position="front"]) .mod-deck-case {
+  transform: translate3d(0, 4%, -24cqw) rotateY(calc(var(--side) * -37deg)) rotateX(10deg)
+    scale(0.84);
+}
+
+/* The back and the middle seam follow the rounded corners of the face. */
+.mod-deck-back,
+.mod-deck-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(135deg, #aaa2a3, #433b40 30%, #231f25 58%, #897e7f 85%, #433940);
+  box-shadow: inset 0 0 0 1px #fff5;
+}
+
+.mod-deck-back {
+  transform: translateZ(calc(-1 * var(--thickness)));
+  box-shadow: inset 0 0 0 1px #fff5, 0 3cqw 5cqw -1cqw #090203ce;
+}
+
+.mod-deck-rim {
+  transform-style: preserve-3d;
+  transform: translateZ(calc(-0.5 * var(--thickness)));
+}
+
+/* Fold the two side walls and the top and bottom edges back from the face. */
+.mod-deck-case::before,
+.mod-deck-case::after,
+.mod-deck-rim::before,
+.mod-deck-rim::after {
+  content: "";
+  position: absolute;
+  backface-visibility: hidden;
+}
+
+.mod-deck-case::before,
+.mod-deck-case::after {
+  /* Paint both walls after the backing so it never overlaps the cover during a turn. */
+  z-index: 1;
+  inset-block: var(--radius);
+  width: var(--thickness);
+  background: linear-gradient(170deg, #fff9, transparent 28%, #fff2 72%, #fff7),
+    linear-gradient(90deg, #a99d9c, #342f34 28%, #63595c 48%, #19151c 52%, #585055 85%, #aaa3a4);
+}
+
+.mod-deck-case::before {
+  left: 0;
+  transform: translateX(-50%) translateZ(calc(-0.5 * var(--thickness))) rotateY(-90deg);
+}
+
+.mod-deck-case::after {
+  right: 0;
+  transform: translateX(50%) translateZ(calc(-0.5 * var(--thickness))) rotateY(90deg);
+}
+
+.mod-deck-rim::before,
+.mod-deck-rim::after {
+  inset-inline: var(--radius);
+  height: var(--thickness);
+  background: linear-gradient(#746d70, #27232a 45%, #98898a 49%, #312c32 60%, #584e52);
+}
+
+.mod-deck-rim::before {
+  top: 0;
+  transform: translateY(-50%) rotateX(90deg);
+}
+
+.mod-deck-rim::after {
+  bottom: 0;
+  transform: translateY(50%) rotateX(-90deg);
+}
+
+.mod-deck-face {
+  position: relative;
+  overflow: hidden;
+  border-radius: inherit;
+  background: #161015;
+  transform: translateZ(0);
+  transition: filter 300ms;
+}
+
+.mod-deck-card:not([data-position="front"]) .mod-deck-face {
+  filter: brightness(0.8);
+}
+
+/* A clear bevel with a narrow reflection across the cover. */
+.mod-deck-face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 1px 1px #fffef9b0, inset 1px 0 1px #ffffff54,
+    inset -1px -1px 1px #ffffff42, inset 0 0 0 0.52cqw #0e0a123d,
+    inset 0 0 0 calc(0.52cqw + 1px) #ffffff26;
+  background: linear-gradient(117deg, transparent 25%, #fff2 42%, #fff1 43%, transparent 62%);
+  background-size: 230% 100%;
+  background-position: calc(90% - var(--x) * 100%) center;
+  opacity: 0.85;
+}
+
+.mod-deck-art {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  position: relative;
+  mask-image: linear-gradient(to bottom, black 57%, rgb(0 0 0 / 0.85) 70%, transparent);
+}
+
+.mod-deck-art > img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 25%;
+  background: #161015;
+}
+
+.mod-deck-label {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
+  align-items: center;
+  gap: 0.8cqw 1.35cqw;
+  margin-top: -2cqw;
+  padding: 0 2cqw 2cqw;
+  text-align: center;
+  color: #f9ede4;
+}
+
+.mod-deck-label .font-display {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 4.2cqw;
+  font-weight: 700;
+  text-shadow: 0 1px 4px #10080e;
+}
+
+.mod-deck-category {
+  grid-area: 2 / 2;
+  color: #e5c6b6;
+  font-size: max(9px, 2.1cqw);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.mod-deck-author {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1cqw;
+  margin-top: 0.65cqw;
+  font-size: max(11px, 2.6cqw);
+  line-height: 1.2;
+  color: #ded1ce;
+}
+
+.mod-deck-author > span:last-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mod-deck-author .mod-deck-avatar {
+  width: max(16px, 4cqw);
+  height: max(16px, 4cqw);
+  border: 0;
+  font-size: max(8px, 1.7cqw);
+}
+
+.mod-deck-label::before,
+.mod-deck-label::after {
+  content: "";
+  grid-row: 2;
+  height: 1px;
+  background: linear-gradient(to right, transparent 12%, rgb(249 237 228 / 0.46));
+}
+
+.mod-deck-label::after {
+  transform: scaleX(-1);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .mod-deck-card:has(.mod-deck-hit:hover) .mod-deck-face {
+    filter: brightness(1);
+  }
+
+  .mod-deck-card:has(.mod-deck-hit:hover)::before {
+    opacity: 0.6;
+  }
+
+  .mod-deck-card:has(.mod-deck-hit:hover) .mod-deck-case {
+    transform: translate3d(0, -5%, 7cqw) rotateY(calc((0.5 - var(--x)) * 30deg))
+      rotateX(calc((var(--y) - 0.5) * 24deg + 4deg)) scale(1);
+    transition-duration: 160ms;
+  }
+
+  .mod-deck-card:not([data-position="front"]):has(.mod-deck-hit:hover) .mod-deck-case {
+    transform: translate3d(0, -4%, -15cqw)
+      rotateY(calc(var(--side) * -32deg + (0.5 - var(--x)) * 18deg))
+      rotateX(calc((var(--y) - 0.5) * 16deg + 7deg)) scale(0.84);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mod-deck-stage {
+    animation: deal-mod 550ms cubic-bezier(0.2, 0.75, 0.25, 1) backwards;
+  }
+}
+
+@keyframes deal-mod {
+  from {
+    opacity: 0;
+    transform: translateY(8%) scale(0.85);
+  }
+}
+
+@media (max-width: 760px) {
+  .mod-deck {
+    max-width: 460px;
+  }
+  .mod-deck-card {
+    width: 49%;
+  }
+  .mod-deck-card[aria-hidden="false"] {
+    --spacing: 73%;
+  }
+  .mod-deck-label .font-display {
+    font-size: 4.7cqw;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mod-deck-card,
+  .mod-deck-card::before,
+  .mod-deck-case,
+  .mod-deck-face {
+    transition: none;
+  }
+}

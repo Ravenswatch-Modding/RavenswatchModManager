@@ -1,27 +1,31 @@
 'use client';
 
-import { ChevronDown, CirclePlay } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronDown, CirclePlay, Download, Layers, ToggleRight } from 'lucide-react';
+import { type CSSProperties, useState } from 'react';
 import './inside-the-app.css';
 
 const slides = [
   {
+    icon: Download,
     title: 'Install mods',
-    src: '/screens/showcase-install.jpg',
+    src: '/screens/showcase-install.jpg?v=2',
     alt: 'Install buttons on mod cards in the desktop registry',
   },
   {
+    icon: ToggleRight,
     title: 'Enable',
     src: '/screens/showcase-enable.jpg',
     alt: 'Enabled and disabled mods in the Library',
   },
   {
+    icon: CirclePlay,
     title: 'Launch and play',
     src: '/media/ravenswatch-hero.webp',
     alt: 'Ravenswatch gameplay with the desktop Launch Modded control in the lower left',
     showLaunchControl: true,
   },
   {
+    icon: Layers,
     title: 'Create profiles',
     src: '/screens/showcase-profiles.jpg',
     alt: 'The New profile dialog with Co-op run entered as the profile name',
@@ -30,63 +34,49 @@ const slides = [
 
 export function InsideTheApp() {
   const [active, setActive] = useState(0);
-  const slide = slides[active];
 
   return (
     <section id="inside-the-app" className="app-showcase" aria-label="Inside the app">
-      <div className="container mx-auto px-6">
-        <fieldset className="grid grid-cols-2 border-b border-parchment/20 sm:grid-cols-4">
+      <div className="app-showcase-layout container mx-auto px-6">
+        <fieldset className="app-showcase-chips">
           <legend className="sr-only">Choose an app preview</legend>
-          {slides.map(({ title }, index) => (
-            <label
-              key={title}
-              className="app-showcase-choice"
-              onPointerMove={(event) => {
-                if (event.pointerType === 'touch') return;
-                const choice = event.currentTarget;
-                const offset =
-                  event.clientX - choice.getBoundingClientRect().left - choice.clientWidth / 2;
-                choice.style.setProperty('--glow-offset', `${offset}px`);
-              }}
-              onPointerLeave={(event) => event.currentTarget.style.removeProperty('--glow-offset')}
-            >
+          {slides.map(({ title, icon: Icon }, index) => (
+            <label key={title} className="app-showcase-choice">
               <input
-                className="peer sr-only"
+                className="sr-only"
                 type="radio"
                 name="app-preview"
                 checked={active === index}
                 onChange={() => setActive(index)}
-                aria-controls="app-showcase-image"
+                aria-controls={`app-preview-${index}`}
               />
-              <span className="flex h-full items-center justify-center px-2 py-5 text-center font-display text-xl text-parchment/60 hover:text-parchment peer-checked:text-parchment peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-4 peer-focus-visible:outline-gilt sm:py-8 sm:text-3xl">
+              <span>
+                <Icon size={19} aria-hidden />
                 {title}
               </span>
             </label>
           ))}
         </fieldset>
-        <div id="app-showcase-image" className="app-showcase-stage">
-          <div className="relative">
-            <img
-              key={slide.src}
-              src={slide.src}
-              alt={slide.alt}
-              loading="lazy"
-              className="app-showcase-image"
-            />
-            {slide.showLaunchControl && (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute bottom-[12%] left-[6%] inline-flex items-center overflow-hidden rounded-xl bg-crimson font-semibold text-parchment shadow-xl"
+        <div className="app-showcase-stage">
+          {slides.map((slide, index) => {
+            const depth = (index - active + slides.length) % slides.length;
+            return (
+              <div
+                key={slide.src}
+                id={`app-preview-${index}`}
+                aria-hidden={depth !== 0}
+                className="app-showcase-screen"
+                style={{ '--depth': depth, zIndex: slides.length - depth } as CSSProperties}
               >
-                <span className="flex items-center gap-2 px-4 py-3 text-lg sm:gap-4 sm:px-7 sm:py-4 sm:text-3xl">
-                  <CirclePlay className="h-[1em] w-[1em]" /> Launch Modded
-                </span>
-                <span className="grid self-stretch place-items-center border-l border-parchment/20 px-3 sm:px-5">
-                  <ChevronDown className="h-4 w-4 sm:h-6 sm:w-6" />
-                </span>
-              </span>
-            )}
-          </div>
+                <img src={slide.src} alt={slide.alt} loading="lazy" width={1600} height={900} />
+                {slide.showLaunchControl && (
+                  <span aria-hidden="true" className="app-showcase-launch">
+                    <CirclePlay /> Launch Modded <ChevronDown />
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
     </section>

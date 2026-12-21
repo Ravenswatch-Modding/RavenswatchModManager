@@ -1,8 +1,10 @@
-import { type ModListItem, jsonLd } from '@rsmm/schemas';
+import { type ModListItem, jsonLd, safeHttpUrl } from '@rsmm/schemas';
 import { buttonVariants } from '@rsmm/ui';
 import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { getApiUrl } from '../lib/api-url';
+import { fetchEntity } from '../lib/entity';
+import { REGISTRY_CATEGORIES } from '../lib/registry-query';
 import { type LatestRelease, getLatestRelease } from '../lib/releases';
 import { FAQ } from './components/faq';
 import { faqs } from './components/faq-data';
@@ -40,7 +42,10 @@ async function getHeroMods(apiBase: string): Promise<FeaturedHeroMod[]> {
       if (!mod || mod.nsfw) return null;
       return {
         id: mod.id,
+        slug: mod.slug,
         imageUrl: mod.imageUrl,
+        ownerId: mod.ownerId,
+        author: mod.author,
         title: feature.title,
         description: feature.description,
       };
@@ -49,6 +54,34 @@ async function getHeroMods(apiBase: string): Promise<FeaturedHeroMod[]> {
   return results.flatMap((result) =>
     result.status === 'fulfilled' && result.value ? [result.value] : [],
   );
+}
+
+async function featuredDeck(pinned: FeaturedHeroMod[], popular: ModListItem[]) {
+  const extras = popular
+    .filter((mod) => !mod.nsfw && mod.imageUrl && !pinned.some((pin) => pin.id === mod.id))
+    .map(({ id, slug, name, author, imageUrl, category, ownerId }) => ({
+      id,
+      slug,
+      author,
+      imageUrl,
+      ownerId,
+      title: name,
+      description: REGISTRY_CATEGORIES.find((item) => item.id === category)?.label ?? 'Mod',
+    }));
+  // Keep the left neighbour of the opening card at the end of the loop.
+  const deck = [...pinned.slice(0, 2), ...extras, ...pinned.slice(2)];
+  const avatars = new Map<string, string | null>();
+  const owners = new Set(deck.map((mod) => mod.ownerId));
+  await Promise.all(
+    Array.from(owners, async (id) => {
+      if (!id) return;
+      const profile = await fetchEntity<{ user?: { image?: string | null } }>(
+        `/api/users/${encodeURIComponent(id)}`,
+      );
+      if (profile.state === 'ok') avatars.set(id, safeHttpUrl(profile.data?.user?.image));
+    }),
+  );
+  return deck.map((mod) => ({ ...mod, avatar: mod.ownerId ? avatars.get(mod.ownerId) : null }));
 }
 
 // Installer bundles only. `latest.json` and `*.sig` are fetched by the updater on
@@ -166,6 +199,7 @@ export default async function Home() {
     ...featured,
     ...byDownloads.filter((m) => !featured.some((f) => f.id === m.id)),
   ].slice(0, 8);
+  const deck = await featuredDeck(heroMods, popular);
 
   return (
     <main className="home">
@@ -185,7 +219,7 @@ export default async function Home() {
               <p className="home-intro-platforms">Version {release.tag.replace(/^v/, '')}</p>
             ) : null}
           </div>
-          <FeaturedModStack mods={heroMods} />
+          <FeaturedModStack mods={deck} />
         </div>
       </section>
 

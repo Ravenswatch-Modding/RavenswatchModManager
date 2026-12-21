@@ -220,10 +220,7 @@ const footerSections = [
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html
-      lang="en"
-      className={`dark ${display.variable} ${body.variable} ${mono.variable}`}
-    >
+    <html lang="en" className={`dark ${display.variable} ${body.variable} ${mono.variable}`}>
       <body className="flex min-h-screen flex-col">
         {/* Sitewide structured data: Organization (logo in knowledge panel) +
             WebSite with a SearchAction (Google sitelinks search box pointing
