@@ -1,6 +1,18 @@
 {
-  "generated": "2026-12-11",
+  "generated": "2026-12-21",
   "entries": [
+    {
+      "version": "",
+      "date": "2026-12-21",
+      "summary": "Mods can show text on the in-run HUD, and modders can record and test a hero in a running game.",
+      "highlights": [
+        "`R.ui.hud.gauge` with `bar = false` shows text without a bar.",
+        "`rsmm observe` records a hero in play and checks each button.",
+        "`rsmm agent` can start a run, press buttons, and play a scripted check.",
+        "The local hero's total damage now reads correctly."
+      ],
+      "loader_version": 70
+    },
     {
       "version": "",
       "date": "2026-12-11",
@@ -517,15 +529,6 @@
         "Public matchmaking is blocked while gameplay-changing mods are applied; private lobbies still work."
       ],
       "loader_version": 55
-    },
-    {
-      "version": "",
-      "date": "2026-11-10",
-      "summary": "Skigim Input V.10",
-      "highlights": [
-        "Skigim Input V.10"
-      ],
-      "loader_version": 54
     }
   ]
 }
