@@ -590,6 +590,11 @@ export const de: Record<string, string> = {
   Profiles: 'Profile',
   'Put every modified file back to its stock state.':
     'Jede geänderte Datei auf den Originalzustand zurücksetzen.',
+  'Custom hero': 'Eigener Held',
+  'Custom skin': 'Eigener Skin',
+  'Gameplay tools': 'Spielhilfen',
+  'Custom items': 'Eigene Gegenstände',
+  Cheats: 'Cheats',
   'Quality of life': 'Komfort',
   'Quit Ravenswatch completely, then press Play.':
     'Beende Ravenswatch vollständig und drücke dann auf Spielen.',

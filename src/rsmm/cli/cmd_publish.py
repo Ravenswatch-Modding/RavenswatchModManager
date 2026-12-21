@@ -3,7 +3,7 @@
     rsmm publish login              store a personal API token (prompted, never an argument)
     rsmm publish logout             forget the stored token
     rsmm publish whoami             show which account the token publishes as
-    rsmm publish <mod> [--wait] [--timeout SECONDS]
+    rsmm publish <mod> [--category ID] [--wait] [--timeout SECONDS]
     rsmm publish guide <file.md>    create or update a guide and submit it for review
 
 One command does what the website's publish page does: lint the mod, pack it
@@ -202,7 +202,7 @@ def _lint(mod_id: str) -> None:
 
 
 def publish(mod_id: str, *, wait: bool = True, timeout: float = 900,
-            poll: float = 5.0, out=print) -> int:
+            poll: float = 5.0, category: str | None = None, out=print) -> int:
     token = resolve_token()
     me = whoami(token)
     out(f"Publishing {mod_id} as {me.get('name') or me.get('id')} ({mask(token)})")
@@ -226,6 +226,7 @@ def publish(mod_id: str, *, wait: bool = True, timeout: float = 900,
                if reasons else ""))
 
     status, up = _request("POST", "/api/mods/upload", token, {
+        **({"category": category} if category else {}),
         "slug": pack["slug"], "version": pack["version"], "manifest": pack["manifest"],
         "sha256": pack["sha256"], "sizeBytes": pack["sizeBytes"],
     })
@@ -386,6 +387,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="rsmm publish", description=__doc__.split("\n\n")[0])
     ap.add_argument("target", help="login | logout | whoami | guide | <mod id>")
     ap.add_argument("file", nargs="?", help="with `guide`: the Markdown file to publish")
+    ap.add_argument("--category", help="registry category ID, required for a new listing "
+                    "(e.g. custom-hero, gameplay-tools, items, cheats, qol)")
     ap.add_argument("--wait", action="store_true",
                     help="stay until the malware scan finishes and report the verdict")
     # The old opt-out, from when waiting was the default; still accepted.
@@ -415,7 +418,8 @@ def main(argv: list[str] | None = None) -> int:
             mod_id = resolve_mod(args.target, mods_dir())
         except UnknownMod as e:
             raise PublishError(str(e)) from None
-        return publish(mod_id, wait=args.wait and not args.no_wait, timeout=args.timeout)
+        return publish(mod_id, category=args.category,
+                       wait=args.wait and not args.no_wait, timeout=args.timeout)
     except PublishError as e:
         print(f"rsmm publish: {e}", file=sys.stderr)
         return 1
