@@ -172,6 +172,40 @@ def test_marked_needs_a_duration_and_the_others_take_none(mel):
         TS.apply_status(mel, corpus.read(TS.DONORS["Marked"].rel), damage=dmg, status="Marked",
                         switch=_state(mel), talent="Attack Speed")
     with pytest.raises(TS.StatusError, match="takes none"):
+        TS.apply_status(mel, corpus.read(TS.DONORS["Ignite"].rel), damage=dmg, status="Ignite",
+                        switch=_state(mel), talent="Attack Speed", duration=3)
+    with pytest.raises(TS.StatusError, match="only with a damage"):
         TS.apply_status(mel, corpus.read(TS.DONORS["Bleed"].rel), damage=dmg, status="Bleed",
                         switch=_state(mel), talent="Attack Speed", duration=3)
     assert "Marked" not in TS.STATUSES and "Marked" in TS.DONORS
+
+
+@pytest.mark.parametrize(("status", "seconds"), [("Bleed", 5.0), ("Poison", 7.0)])
+def test_a_damage_over_time_reads_the_heros_level_damage(mel, status, seconds):
+    """`status_damage` = N: the copied modifier's amount reads Level Damage x N/100
+    (Merlin's DemonicBolt bleed shape) and its duration is set (Bleed's default
+    5 s; Poison's through its copied duration number)."""
+    dmg = "Skill Defense Block Attack Damage"
+    out = TS.apply_status(mel, corpus.read(TS.DONORS[status].rel), damage=dmg, status=status,
+                          switch=_state(mel), talent="Attack Speed", dot_damage=30,
+                          duration=None if status == "Bleed" else seconds)
+    assert [i for i in EC.check(out, mel, name="Hero_Melusine") if i.error] == []
+    g = EG.parse(out)
+    mod_name = f"Skill Attack Speed {status} On {dmg}"
+    mod = next(c for c in g.components if c.name == mod_name)
+    amount = next(f.text for f in EF.fields(mod) if f.name == "amount")
+    assert f"{mod_name} Level Scaled" in amount
+    ratio = next(c for c in g.components if c.name == f"{mod_name} Level Ratio")
+    assert next(f.text for f in EF.fields(ratio) if f.name == "value") == "f32 0.3"
+    holder = mod if status == "Bleed" else next(
+        c for c in g.components if c.name == f"{mod_name} Poison Duration Value")
+    field = "duration" if status == "Bleed" else "value"
+    assert next(f.text for f in EF.fields(holder) if f.name == field).startswith(
+        f"f32 {seconds:g}")
+
+
+def test_only_a_damage_over_time_takes_a_damage(mel):
+    with pytest.raises(TS.StatusError, match="no damage over time"):
+        TS.apply_status(mel, corpus.read(TS.DONORS["Ignite"].rel),
+                        damage="Skill Defense Block Attack Damage", status="Ignite",
+                        switch=_state(mel), talent="Attack Speed", dot_damage=30)

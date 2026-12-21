@@ -1024,6 +1024,15 @@ def _set_duration(ef: EntityFile, slot: str, seconds: float) -> None:
     struct.pack_into("<f", p, pos + 12 + 4 * count, seconds)
 
 
+def _lists(raw: bytes, scope: str, state: str) -> dict[str, list[str]]:
+    """State ``state``'s part lists (``activates``, ``while_active``, ...): the
+    ``[Kind] path`` label of each entry (a part of another file too, as the
+    TRAIT charge's Hero_Common senders are)."""
+    from . import entity_fields as EF
+    return {f.name: [x.text.strip().removeprefix("<- ") for x in f.items]
+            for f in EF.fields(EntityFile(raw, scope).component(state)) if f.kind == "ref[]"}
+
+
 def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict], *,
                    scope: str, seed: str) -> bytes:
     """Each talent's effect, written onto its owned state (``talent_add_stat``):
@@ -1031,18 +1040,74 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
     ``during``/``after`` an ability, ``on`` a game event) and ``actions``
     (``{on, hits}``: each time game event ``on`` fires while the talent is
     owned, area hits as the buttons' are written)."""
+    from . import entity_check as CK
     from . import hero_ability as HA
     from . import talent_add_stat as TA
+    from . import talent_quest as TQ
     from . import talent_writer as TW
     for talent, spec in effects.items():
         try:
+            if spec.get("quest"):
+                # Red's quest; its reward's stats hang off its complete state
+                q = spec["quest"]
+                ef = EntityFile(raw, scope)
+                g = ef.graph()
+                ctl = next(c for c in g.components if c.name == f"Skill Controller {talent}")
+                owned = TA.owned_state(g, ctl, talent).name
+                done = TQ.add_complete_state(ef, hero_common, talent, f"{seed}:{talent}")
+                TQ.quest(ef, hero_common, talent=talent, owned=owned, times=q["times"],
+                         scope=scope, seed=f"{seed}:{talent}", read=CK._corpus_reader)
+                raw = ef.to_bytes()
+                for e in q["add_stats"]:
+                    # written as any stat (its rarity number, its card slot),
+                    # then what it hung on the owned state moves to the same
+                    # list of the complete one: every list, not only what it
+                    # holds (a charge's sender sits in `activates`, and left on
+                    # the owned state it paid out when the talent was picked).
+                    # Stats that test the owned state where they are read
+                    # (Bleed's, crit-to-damage) test the complete one too.
+                    before = _lists(raw, scope, owned)
+                    raw, _added = TA.add_stat(
+                        raw, talent=talent, stat=e["stat"], values=e.get("values"),
+                        percent=e.get("percent", True), seed=f"{seed}:{talent}:reward",
+                        requires=done)
+                    ef = EntityFile(raw, scope)
+                    guid = {r.path.strip(): r.guid for r in ef.component(owned).refs}
+                    for fld, labels in _lists(raw, scope, owned).items():
+                        for i, label in reversed(list(enumerate(labels))):
+                            if label not in before.get(fld, []):
+                                ef.remove_ref(owned, fld, i)
+                                ef.add_external_ref(done, fld, guid[label], label)
+                    raw = ef.to_bytes()
+            if spec.get("proc"):
+                # its hits, on an event state of their own; the source (edit
+                # steps, talent_quest.source_steps) fires the trigger
+                pr = spec["proc"]
+                ef = EntityFile(raw, scope)
+                g = ef.graph()
+                ctl = next(c for c in g.components if c.name == f"Skill Controller {talent}")
+                owned = TA.owned_state(g, ctl, talent).name
+                group = f"Skill {talent}"
+                w = TW.TalentWriter(ef, f"{seed}:{talent}:proc", group)
+                fires = f"Skill {talent} Proc"
+                w.state(fires)
+                todo = HA.parse_hits(pr["hits"], f"talent {talent} proc")
+                # its hits count as no ability's, so no proc or quest hears them
+                for t in HA.hits(ef, hero_common, w, todo, tag=f"{talent} Proc", group=group,
+                                 seed=f"{seed}:{talent}:proc"):
+                    ef.add_ref(fires, "activates", t)
+                HA.statuses(ef, todo, tag=f"{talent} Proc", switch=owned,
+                            seed=f"{seed}:{talent}:proc")
+                TQ.proc_trigger(ef, talent=talent, owned=owned, fires=fires,
+                                cooldown=pr["cooldown"], seed=f"{seed}:{talent}")
+                raw = ef.to_bytes()
             for e in spec.get("add_stats") or []:
                 raw, _added = TA.add_stat(
                     raw, talent=talent, stat=e["stat"], values=e.get("values"),
                     percent=e.get("percent", True), seed=f"{seed}:{talent}",
                     during=e.get("during"), after=e.get("after"), seconds=e.get("seconds"),
                     cooldown=e.get("cooldown"), next_ability=e.get("next"), on=e.get("on"),
-                    state_name=spec.get("state"))
+                    state_name=spec.get("state"), when=e.get("when"))
             from . import entity_graph as EG
             for n, a in enumerate(spec.get("actions") or [], 1):
                 raw, state = TA.add_action_trigger(raw, talent=talent, on=str(a["on"]), n=n,
@@ -1065,7 +1130,8 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                             switch=TA.owned_state(g, ctl, talent).name,
                             seed=f"{seed}:{talent}:action{n}")
                 raw = ef.to_bytes()
-        except (TA.AddStatError, HA.AbilityError, EntityEditError, KeyError) as e:
+        except (TA.AddStatError, HA.AbilityError, TQ.QuestError, EntityEditError,
+                KeyError) as e:
             raise FrameError(f"talent {talent!r}: {e}") from e
     return raw
 
@@ -1080,30 +1146,22 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
 #: turns with the hero, so shots go where the button turned him: the buttons'
 #: look-at (hero_ability.LOOK_AT) is what aims them.
 KIT_DONORS: list[dict] = [
-    # The aim: a node whose yaw READS A VALUE, the only way a fan turns. Shots
-    # through Hero_Common's Divine Revive node (yaw inline, no value) all flew
-    # the same way (Jack's 6-bean whirl, playtest 2026-11-12); Piper's notes
-    # fan through her node's "Y Angle" value (Cross Quake, PROVEN 2026-09-26).
-    # So Piper's straight-ahead node lends the LAYOUT only: its yaw reads a
-    # value of the hero's own (each shot re-points it at its angle,
-    # hero_kit.expand), her release-direction and X-offset selectors are
-    # unlinked (literal forward, 0), and the shared projectile Y offset stays.
-    {"clone": ["Attack Shoot 3d Node 01"], "from": "Heroes/Hero_Piper/Hero_Piper",
-     "rename": {"Attack Shoot 3d Node 01": "Kit Aim"}},
+    # The aim: a node with entity-facing direction mode (00 00 00 00, so
+    # forward/offsets move with the hero's facing instead of world +Z) whose
+    # yaw READS A VALUE (the only way a fan turns: Hero_Common's Divine Revive
+    # node has inline yaw and shots through it all flew the same way). Piper's
+    # Attack Shoot 3d Node Random lends that layout: entity-facing, inline X/Z
+    # translation (literals 3 and 5), shared Y offset (ref 2), and Y angle
+    # (ref 3), which is re-pointed at Kit Aim Y Angle (and zeroed on forward).
+    {"clone": ["Attack Shoot 3d Node Random"], "from": "Heroes/Hero_Piper/Hero_Piper",
+     "rename": {"Attack Shoot 3d Node Random": "Kit Aim"}},
     {"clone": ["AP Basic Value"], "from": "Heroes/Hero_Common/Hero_Common",
      "rename": {"AP Basic Value": "Kit Aim Y Angle"}},
     {"set": "Kit Aim Y Angle.value", "value": 0.0},
-    {"clone": ["AP Basic Value"], "from": "Heroes/Hero_Common/Hero_Common",
-     "rename": {"AP Basic Value": "Kit Aim X Offset"}},
-    {"set": "Kit Aim X Offset.value", "value": 0.0},
-    # link slots, empty ones counted: 2 release direction, 3 X offset,
-    # 4 Y offset (shared), 5 Y angle. Yaw AND side offset read values of the
-    # hero's own, so `angles` and `offsets` each re-point them per shot (an
-    # inline number on the node is ignored by the game).
-    {"link": "Kit Aim.obj_4[5]", "to": "Kit Aim Y Angle"},
-    {"link": "Kit Aim.obj_4[3]", "to": "Kit Aim X Offset"},
-    {"link": "Kit Aim.obj_4[2]", "to": ""},
-    {"set": "Kit Aim.obj_4[8]", "value": 0.0},
+    # link slot 3 is the Y angle; literal slot 5 is the inline Z (forward)
+    # offset (Piper's node defaults to 0.5 m).
+    {"link": "Kit Aim.obj_4[3]", "to": "Kit Aim Y Angle"},
+    {"set": "Kit Aim.obj_4[5]", "value": 0.0},
     # The shared base's own attack spawner (Update 5's melody zone): every
     # field Kintaro's Ultimate 2 projectile spawner has, except the template,
     # aim and values each shot re-sets; no hero's spawner is copied.
@@ -1111,6 +1169,7 @@ KIT_DONORS: list[dict] = [
      "from": "Heroes/Hero_Common/Hero_Common_Update5",
      "rename": {"Melody Deal Damage Around Attack Zone Spawner": "Kit Projectile Spawner"}},
     {"link": "Kit Projectile Spawner.position[0]", "to": "Kit Aim"},
+    {"link": "Kit Projectile Spawner.launch_direction[0]", "to": "Kit Aim"},
     {"remove_link": "Kit Projectile Spawner.spawner_values[0]"},
     {"clone": ["Bean Gain Spawner Value"], "from": "Heroes/Hero_Common/Hero_Common",
      "rename": {"Bean Gain Spawner Value": "Kit Spawner Value"}},

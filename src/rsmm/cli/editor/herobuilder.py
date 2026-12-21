@@ -39,10 +39,10 @@ BUTTON_EXTRA = ("name", "description", "icon", "icon_disabled", "steps", "add_st
 #: Ability.parse keys the SDK fills itself, or that are temporary: not offered.
 BUTTON_HIDDEN = frozenset({"bank", "name_key", "desc_key", "variant"})
 TALENT_KEYS = ("name", "title", "description", "icon", "starter", "show_counter", "unlock_rank",
-               "add_stats", "actions")
+               "add_stats", "actions", "quest", "proc")
 ULTIMATE_KEYS = ("title", "description", "icon", "add_stats", "actions")
 #: A talent bonus (hero_frame.talent_effects -> talent_add_stat.add_stat).
-ADD_STAT_KEYS = ("stat", "values", "percent", "during", "after", "on", "seconds",
+ADD_STAT_KEYS = ("stat", "values", "percent", "when", "during", "after", "on", "seconds",
                  "cooldown", "next")
 ACTION_KEYS = ("on", "hits", "steps")
 ANIMATION_KEYS = ("source", "clip", "template", "strict")
@@ -59,7 +59,8 @@ _ID = re.compile(r"[A-Za-z][A-Za-z0-9]*\Z")
 _REF = re.compile(r"^(anim|fx|own):(.+)$")
 #: A `steps` entry is named by the first of these it has. No `anim`: a hero
 #: written from scratch sets a button's clip with `clip` (heros._refuse_anim).
-STEP_TYPES = ("fire", "hit", "heal", "summon", "wait", "repeat")
+STEP_TYPES = ("fire", "hit", "zone", "lob", "beam", "target_attack", "teleport", "move",
+              "heal", "summon", "wait", "repeat")
 
 
 # --- what the page picks from ------------------------------------------------------
@@ -73,6 +74,7 @@ def schema() -> dict:
     from rsmm.engine import hero_kit as HK
     from rsmm.engine import projectile_frame as PF
     from rsmm.engine import talent_add_stat as TA
+    from rsmm.engine import talent_quest as TQ
     from rsmm.engine import talent_status as TS
     from rsmm.engine import vfx_writer as VW
     from rsmm.engine._stat_keys_gen import STAT_KEYS
@@ -98,6 +100,9 @@ def schema() -> dict:
             "ultimate": list(ULTIMATE_KEYS),
             "add_stat": list(ADD_STAT_KEYS),
             "action": list(ACTION_KEYS),
+            "quest": sorted(TQ.QUEST_KEYS),
+            "quest_reward": sorted(TQ.REWARD_KEYS),
+            "proc": sorted(TQ.PROC_KEYS),
             "animation": list(ANIMATION_KEYS),
             "slot": list(SLOT_KEYS),
             "layer": sorted(VW.LAYER_KEYS | set(LAYER_EXTRA)),
@@ -106,6 +111,12 @@ def schema() -> dict:
             "weapon": list(WEAPON_KEYS),
             "steps": {t: sorted(HK.STEP_KEYS[t]) for t in STEP_TYPES},
             "step_hit": sorted(HK.HIT_VALUES),
+            "step_zone": sorted(HK.ZONE_VALUES),
+            "step_lob": sorted(HK.LOB_KEYS),
+            "step_target_attack": sorted(HK.TARGET_ATTACK_KEYS),
+            "step_teleport": sorted(HK.TELEPORT_KEYS),
+            "step_move": sorted(HK.MOVE_KEYS),
+            "step_beam": sorted(HK.BEAM_KEYS),
         },
         "enums": {
             "status": list(TS.DONORS),
@@ -113,6 +124,8 @@ def schema() -> dict:
             "stat": sorted({*STAT_KEYS, *_pseudo_stats()}, key=str.lower),
             "trigger": [*HA.CONTROLLERS, *TA.TRIGGERS],
             "ability": list(TA.ABILITIES),
+            "quest_event": list(TQ.EVENTS),
+            "quest_by": list(TQ.BY),
         },
         "ultimates": list(ULTIMATE_CARDS),
         "columns": list(COLUMNS),
@@ -605,6 +618,7 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
                 check_steps(st.get("steps"), f"{where}[{n}].steps")
 
     def check_stats(stats, where: str) -> None:
+        from rsmm.engine import condition
         if stats is None:
             return
         if not isinstance(stats, list):
@@ -616,6 +630,11 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
                 continue
             if extra := sorted(set(e) - set(ADD_STAT_KEYS)):
                 say(f"{where}[{n}]: no {', '.join(extra)}")
+            if "when" in e:
+                try:
+                    condition.parse(e["when"])
+                except condition.ConditionError as err:
+                    say(f"{where}[{n}]: {err}")
             if not _stat_ok(e["stat"]):
                 say(f"{where}[{n}]: no stat {e['stat']!r}")
             vals = e.get("values")
@@ -643,6 +662,19 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             else:
                 check_hit_gains(parsed_hits, f"{where}[{n}]")
             check_steps(a.get("steps"), f"{where}[{n}].steps")
+
+    def check_quest(t: dict, where: str) -> None:
+        from rsmm.engine import talent_quest as TQ
+        try:
+            if t.get("quest") is not None:
+                q = TQ.parse_quest(t["quest"], f"{where}.quest")
+                check_stats(q["add_stats"], f"{where}.quest.reward.add_stats")
+            if t.get("proc") is not None:
+                p = TQ.parse_proc(t["proc"], f"{where}.proc")
+                parsed_hits = HA.parse_hits(placeholder(p["hits"]), f"{where}.proc")
+                check_hit_gains(parsed_hits, f"{where}.proc")
+        except (TQ.QuestError, HA.AbilityError) as e:
+            say(str(e))
 
     def placeholder(v):
         """``anim:<name>`` / ``fx:<name>`` as the parser sees them once the
@@ -719,6 +751,7 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
         check_rank(t, where)
         check_stats(t.get("add_stats"), f"{where}.add_stats")
         check_actions(t.get("actions"), f"{where}.actions")
+        check_quest(t, where)
     for uname, u in (f.get("ultimates") or {}).items():
         where = f"frame.ultimates.{uname}"
         if uname not in ULTIMATE_CARDS:
@@ -918,6 +951,41 @@ def _import(req: Request) -> dict:
 #: browser (the shipped lists take seconds there).
 CACHED = frozenset({"/api/schema", "/api/rig", "/api/clips", "/api/templates",
                     "/api/projectiles", "/api/shipped"})
+
+#: What each route takes, for `rsmm editor --call GET /routes` (agents read it).
+#: A hero body is the content block as a table: {"mod": <id>, "hero": {id, name,
+#: description, frame: {...}, memoirs: [...]}}.
+HELP = {
+    ("GET", "/api/schema"): "every frame key and choice the Hero tab offers",
+    ("GET", "/api/rig"): "?rig=Hero_Kintaro: that rig's body mesh, material, portrait",
+    ("GET", "/api/clips"): "?mesh=<rig mesh>: the clips beside it, for `clip` / `anim:`",
+    ("GET", "/api/templates"): "every shipped button `template` can lend (rsmm templates)",
+    ("GET", "/api/projectiles"): "shipped entities a `fire` step can shoot",
+    ("GET", "/api/shipped"): "shipped names a text field can take (sounds, effects ...)",
+    ("GET", "/api/files"): "?mod=<id>: the mod's art/ files a frame can name",
+    ("GET", "/api/mods"): "mods under mods/",
+    ("GET", "/api/heroes"): "?mod=<id>: the mod's heroes written from scratch, whole",
+    ("POST", "/api/check"): "{mod, hero}: what apply would refuse, without building (fast)",
+    ("POST", "/api/build"): "{mod, hero}: the real build into a throwaway folder: ok, "
+                            "files, notes, or why it fails (~10 s)",
+    ("POST", "/api/save"): "{mod, hero, create?}: write the hero block into the mod's "
+                           "manifest (other lines kept)",
+    ("POST", "/api/delete"): "{mod, block}: remove a hero block",
+    ("POST", "/api/newmod"): "{mod, meta?}: an empty mod to save into",
+    ("POST", "/api/import"): "a saved mod folder, art/ included (the web editor's)",
+    ("GET", "/api/file"): "?mod=<id>&path=art/...: one of the mod's files",
+    ("POST", "/api/delete_file"): "{mod, path}: delete one of the mod's art/ files",
+    ("GET", "/static/*"): "the page's scripts",
+    ("POST", "/api/upload"): "{mod, name, data: base64}: a file into the mod's art/",
+    ("POST", "/api/starter"): "{mod, what, mesh?, material?, template?}: one starter file "
+                              "(body, texture, a clip as anim:) into art/",
+    ("POST", "/api/starter_hero"): "{mod, rig}: a starter hero on that rig: {frame, memoirs, "
+                                   "hero}; save it as {mod, hero: {...hero, frame, memoirs}}",
+    ("POST", "/api/recreate_hero"): "{mod, rig}: a shipped hero rebuilt from scratch (body, "
+                                    "own clips, icons, 22 talents, 7 pages): {frame, memoirs, "
+                                    "hero, notes}; `rsmm new <id> --kind hero --base <Hero>` "
+                                    "does this and saves it",
+}
 
 ROUTES = {
     ("GET", "/api/schema"): lambda req: schema(),

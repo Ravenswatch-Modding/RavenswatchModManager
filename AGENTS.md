@@ -26,6 +26,15 @@ Every PR that impacts user experience, including a draft PR, **MUST include befo
 
 PRs with no UX impact do not require screenshots and should omit the screenshot section.
 
+## Milestone pre-release branches
+
+A big milestone can ship through a pre-release branch instead of `main` (Additive heroes: `feat/additive-heroes`, tracked in #587). Nothing on it reaches users until it merges into `main` after an in-game pass, so check the tracking issue and the open PRs before you branch.
+
+- Cut a piece as `<branch>.<piece>` (`feat/additive-heroes.lend-omit`) from the pre-release branch, and open its PR **into that branch**, not `main`. The pre-release branch takes `main` by merge, not rebase, because child PRs target it.
+- A PR stacked on another open PR targets that PR's branch. Retarget it once the first merges.
+- To avoid overlap, read the tracking issue's assignees and comments, and run `gh pr list --state all --search "<issue number>"`, before you pick a piece. Say in the issue which piece you take.
+- The work that changes the milestone's behaviour is checked in game before it merges. Say in the PR what was and wasn't played.
+
 ## Preview deployments
 
 A PR gets Vercel previews of the sites it changes (www, api, docs) only when it has the `preview` label. Every push after that redeploys them, and a comment on the PR links each one. Each deployment costs Build CPU, so work locally first:

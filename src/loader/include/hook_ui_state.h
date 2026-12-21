@@ -1,7 +1,10 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
+
+struct lua_State;
 
 namespace rsmm {
 
@@ -87,6 +90,40 @@ const char* ui_state_page();
 
 // "menu" / "book" / "modal" / "loading" / "page" / "root" / "cinematic"; nullptr when out of range.
 const char* ui_kind_name(UiKind kind);
+
+// ---- part trace (R.trace) --------------------------------------------------
+// The same two runners report when a WATCHED component's active bit changes:
+// a state or event switching on or off. Off until a pointer is watched; while
+// on, the runner checks each state's watches under one lock. Lua drains its
+// own queue on its tick. No Lua runs inside an activation.
+struct UiTraceEvent {
+    std::uintptr_t ptr;
+    bool on;             // active after the change
+    std::uint64_t ms;    // GetTickCount64 when the runner returned
+};
+// Watch `ptr` (arming the runners first). false + why when they can't be armed.
+bool ui_trace_watch(lua_State* owner, std::uintptr_t ptr, std::string* why = nullptr);
+void ui_trace_clear(lua_State* owner);
+void ui_trace_unwatch(lua_State* owner, std::uintptr_t ptr);
+// Queued changes, oldest first; `dropped` = changes lost to a full buffer.
+std::vector<UiTraceEvent> ui_trace_take(lua_State* owner, std::size_t* dropped);
+
+// The runner and Lua bindings hold the trace lock while using this store.
+class UiTraces {
+    struct Trace {
+        std::unordered_map<std::uintptr_t, bool> watch;
+        std::vector<UiTraceEvent> buf;
+        std::size_t dropped = 0;
+    };
+    std::unordered_map<lua_State*, Trace> traces;
+public:
+    void watch(lua_State* owner, std::uintptr_t ptr, bool active);
+    void unwatch(lua_State* owner, std::uintptr_t ptr);
+    void clear(lua_State* owner) { traces.erase(owner); }
+    bool watching() const;
+    void after(std::uintptr_t ptr, bool activated);
+    std::vector<UiTraceEvent> take(lua_State* owner, std::size_t* dropped);
+};
 // Inverse of ui_kind_name; false for an unknown name.
 bool ui_kind_from_name(const char* name, UiKind* out);
 

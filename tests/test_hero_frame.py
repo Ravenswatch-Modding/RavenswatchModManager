@@ -324,6 +324,101 @@ def test_a_hit_can_stun_knock_back_stagger_and_apply_a_status():
 
 
 @needs_corpus
+def test_a_hit_with_negative_knockback_pulls_enemies_in():
+    """A negative ``knockback`` is written as-is to the damage record's
+    ``value_4``, the field Piper's inverted pushback feeds while Implosive is on."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    ef = _hero("Hero_T")
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "hits": [{"at": 0.35, "radius": 3.5, "damage": 150, "knockback": -40}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+    dmg = {x.name: x.text for x in EF.fields(g["Power Ability Hit 1 Damage"])}
+    assert dmg["value_4"] == "f32 -40"
+    with pytest.raises(HA.AbilityError, match="knockback"):
+        HA.parse_hits([{"at": 0.1, "knockback": -250}], "x")
+
+
+@needs_corpus
+def test_a_hit_sets_the_push_direction_falloff_and_duration_even_at_zero():
+    """The four push keys write value_6, value_7, value_8 and value_5 whenever
+    given (0 included); a hit that omits them leaves the donor's 0 and builds the
+    same bytes as before."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+
+    def damage(hit):
+        ef = _hero("Hero_T")
+        ab = HA.Ability.parse("power", {
+            "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+            "duration": 0.9, "hits": [hit]})
+        HA.build(ef, HF.common(_read), ab, seed="t")
+        g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+        return ef.to_bytes(), {x.name: x.text for x in EF.fields(g["Power Ability Hit 1 Damage"])}
+
+    plain = {"at": 0.35, "radius": 3.5, "damage": 150}
+    base_bytes, base = damage(plain)
+    assert [base[k] for k in ("value_5", "value_6", "value_7", "value_8")] == ["f32 0"] * 4
+    omitted_bytes, _ = damage(dict(plain))
+    assert omitted_bytes == base_bytes
+    _, given = damage({**plain, "pushback_direction_mix": 1, "full_force_distance": 1.5,
+                       "zero_force_distance": 6, "pushback_duration": 0.2})
+    assert given["value_6"] == "f32 1"
+    assert given["value_7"] == "f32 1.5"
+    assert given["value_8"] == "f32 6"
+    assert given["value_5"] == "f32 0.2"
+    _, neg = damage({**plain, "pushback_direction_mix": -1})
+    assert neg["value_6"] == "f32 -1"
+    _, zero = damage({**plain, "pushback_direction_mix": 0, "pushback_duration": 0})
+    assert zero["value_6"] == "f32 0" and zero["value_5"] == "f32 0"
+
+
+def test_a_hit_push_key_outside_its_range_is_refused():
+    from rsmm.engine import hero_ability as HA
+    for key, bad in (("pushback_direction_mix", 1.5), ("pushback_direction_mix", -2),
+                     ("full_force_distance", -1), ("zero_force_distance", 31),
+                     ("pushback_duration", 1.5), ("pushback_duration", True)):
+        with pytest.raises(HA.AbilityError, match=key):
+            HA.parse_hits([{"at": 0.1, key: bad}], "x")
+    assert HA.parse_hits([{"at": 0.1}], "x")[0].push == {}
+    assert HA.parse_hits([{"at": 0.1, "pushback_duration": 0}], "x")[0].push == {
+        "pushback_duration": 0.0}
+
+
+@needs_corpus
+def test_a_hit_bleeds_for_a_damage_of_its_own():
+    """#626: ``bleed = 30`` on a button hit is a Bleed whose amount reads the
+    hero's Level Damage x 0.3 and that lasts 5 s. The hit is the hero's own, so
+    the hero's Remote Damage Owner (Character_Common) deals it."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    ef = _hero("Hero_T")
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "hits": [{"at": 0.35, "damage": 150, "bleed": 30}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+    mod = "Skill Power Ability Bleed On Power Ability Hit 1 Damage"
+    f = {x.name: x.text for x in EF.fields(g[mod])}
+    assert f"{mod} Level Scaled" in f["amount"]
+    assert f["duration"].startswith("f32 5")
+    for bad, match in (({"bleed": 30, "status": "Rooted"}, "either bleed"),
+                       ({"status": "Rooted", "status_damage": 30}, "damage over time"),
+                       ({"status": "Bleed", "status_duration": 3}, "needs status_damage"),
+                       ({"bleed": 0}, "0..5000")):
+        with pytest.raises(HA.AbilityError, match=match):
+            HA.parse_hits([{"at": 0, **bad}], "x")
+    hit, = HA.parse_hits([{"at": 0, "status": "Poison", "status_damage": 20,
+                           "status_duration": 4}], "x")
+    assert (hit.status, hit.status_damage, hit.status_duration) == ("Poison", 20.0, 4.0)
+
+
+@needs_corpus
 def test_a_duration_past_the_clip_keeps_the_button_on():
     """#523: a 0.2 s jump clip with ``duration = 1.3``. The clip ending the
     state cut the button at 0.2 s, so later hits' statuses found their switch
@@ -666,10 +761,58 @@ def test_hits_do_not_shake_unless_asked_and_a_button_shows_its_range():
     assert "Kintaro" not in disc["obj_3"] + disc["obj_4"] and disc["value_10"] == "f32 3.5"
     size = {f.name: f.text for f in EF.fields(g["Power Ability Indicator Size"])}
     assert size["value"] == "f32 7"
+    # its colour is its own recoloured copy of the ring's material: the
+    # material's u_color, not value_7, decides it (a red ring drew teal)
+    assert disc["value_15"] == "resource 'FX' 'Materials\\\\Hero_T_Indicator_80e64c.mat.ot'"
+    from rsmm.sdk.kinds import heros as K
+    put, art = {}, []
+    assert K._indicator_materials([out], put.__setitem__, art, set())
+    (rel, mat), = put.items()
+    assert rel.endswith("Hero_T_Indicator_80e64c.mat.ot.Material.gen")
+    assert art == ["FX|Materials\\Hero_T_Indicator_80e64c.mat.ot|oCMaterial"]
+    import struct
+    at = mat.find(struct.pack("<I", 7) + b"u_color") + 4 + 7 + 4
+    r, gr, b = struct.unpack_from("<3f", mat, at)
+    assert gr > r > b                                       # green-dominant, as asked
     assert "Power Ability Indicator" in {f.name: f.text for f in
                                          EF.fields(g["State Power Ability"])}["while_active"]
     with pytest.raises(HA.AbilityError, match="shake"):
         HA.parse_hits([{"at": 0.1, "shake": "huge"}], "x")
+
+
+@needs_corpus
+def test_screen_looks_and_slow_motion_play_on_press_and_on_impact():
+    """`screen` links the button's state (or a hit's event) to Hero_Common's own
+    cinematic of that look, switched off first so it restarts; `slow_motion`
+    is a copy of the death's TimeScale event with its three floats set."""
+    import struct
+
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    ef = _hero("Hero_T")
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "screen": "level_up",
+        "hits": [{"at": 0.2, "slow_motion": {"scale": 0.2, "ramp": 0.3}, "screen": "hit"}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+
+    def f(n):
+        return {x.name: x.text for x in EF.fields(g[n])}
+    state, hit = f("State Power Ability"), f("Event Power Ability Hit 1")
+    for part, look in ((state, "Level Up"), (hit, "Hit Vignetting")):
+        cine = f"Hero_Common\\Render Settings\\{look} Render Settings Cinematic"
+        assert cine in part["activates"] and cine in part["on_enter_deactivate"]
+    assert "Power Ability Hit 1 Slow Motion" in hit["activates"]
+    slow = f("Power Ability Hit 1 Slow Motion")["bytes_1"]
+    assert struct.unpack("<3f", bytes.fromhex(slow.replace(" ", ""))) == \
+        pytest.approx((0.2, 0.1, 0.3))
+    assert "Slow Motion" not in state["activates"]
+    with pytest.raises(HA.AbilityError, match="screen"):
+        HA.parse_hits([{"at": 0.1, "screen": "rainbow"}], "x")
+    with pytest.raises(HA.AbilityError, match="slow_motion"):
+        HA.parse_hits([{"at": 0.1, "slow_motion": {"scale": 0}}], "x")
 
 
 @needs_corpus
@@ -1373,6 +1516,56 @@ def test_rig_slots_include_intermediate_common_idle_and_move(rig):
 
 @needs_corpus
 @needs_install
+def test_hit_outputs_are_events_on_the_damage_record():
+    """``outputs`` links each named damage-record field to a bare one-frame
+    event of the hit's own, for ``frame.hooks`` to hang steps on (#679)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    clip = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+    ef = _hero("Hero_T")
+    ab = HA.Ability.parse("power", {"clip": clip, "hits": [
+        {"at": 0.3, "outputs": ["kill", "first_hit"]}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+    dmg = {f.name: f.text for f in EF.fields(g["Power Ability Hit 1 Damage"])}
+    assert dmg["ref_33"].endswith("\\Event Power Ability Hit 1 Kill")
+    assert dmg["ref_41"].endswith("\\Event Power Ability Hit 1 First Hit")
+    assert dmg["ref_43"] == "(none)"
+    for name in ("Event Power Ability Hit 1 Kill", "Event Power Ability Hit 1 First Hit"):
+        assert g[name].flags & 0x10000                       # a one-frame event
+        assert EF.named(g[name], "activates").items == []    # bare: no spark, sound, shake
+    with pytest.raises(HA.AbilityError, match="outputs"):
+        HA.Ability.parse("power", {"clip": clip, "hits": [{"at": 0.3, "outputs": ["crit"]}]})
+
+
+@needs_corpus
+@needs_install
+def test_gain_on_first_hit_pays_once_per_use():
+    """``gain_on = "first_hit"``: the gauge fills from the hit's First Hit
+    event (once per use), not from each enemy's impact (#679)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    from rsmm.engine import hero_resource as HR
+    clip = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+    ef = _hero("Hero_T")
+    HR.add(ef, "Energy", 30, seed="t")
+    ab = HA.Ability.parse("power", {"clip": clip, "hits": [
+        {"at": 0.3, "gain": {"Energy": 5}, "gain_on": "first_hit"}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+    act = {n: EF.named(g[n], "activates").text
+           for n in ("Event Power Ability Hit 1 First Hit",
+                     "Event Power Ability Hit 1 Character Impact")}
+    assert "Event Energy Gain" in act["Event Power Ability Hit 1 First Hit"]
+    assert "Event Energy Gain" not in act["Event Power Ability Hit 1 Character Impact"]
+    with pytest.raises(HA.AbilityError, match="gain_on"):
+        HA.Ability.parse("power", {"clip": clip, "hits": [{"at": 0.3, "gain_on": "kill"}]})
+
+
+@needs_corpus
+@needs_install
 def test_resource_life_bar_color_show_value_and_combo_gain():
     """``life_bar`` sets ``Blood Gauge Ui.value_25`` when ``color`` is given,
     re-parents ``Blood Label`` onto ``Character Specific Game Ui`` when
@@ -1444,3 +1637,17 @@ def test_add_talent_and_fill_ultimate_populate_ability_tags_obj_11():
     assert tags_of(c_u1) == []
     assert tags_of(c_up) == [5]
     ef.to_bytes()
+
+
+@needs_corpus
+def test_a_hit_after_the_button_ends_is_warned_about(caplog):
+    """A state's timers run only while it is on, so a hit timed past the
+    button's end never lands: the build says so (a warning for one release,
+    then a refusal)."""
+    from rsmm.engine import hero_ability as HA
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "hits": [{"at": 1.2, "radius": 3, "damage": 100}]})
+    with caplog.at_level("WARNING", logger="rsmm"):
+        HA.build(_hero("Hero_T"), HF.common(_read), ab, seed="t")
+    assert "at 1.2 s comes after the button ends" in caplog.text
