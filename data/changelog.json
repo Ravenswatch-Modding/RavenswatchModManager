@@ -4,6 +4,19 @@
     {
       "version": "",
       "date": "2026-12-21",
+      "summary": "Custom heroes get many more kinds of attacks, and new mods are published with a category.",
+      "highlights": [
+        "Frame heroes can use lasting zones, homing and lobbed shots, chained hits, teleports, pets, and companions.",
+        "Items and talents can trigger at dusk, dawn, and death's door.",
+        "The hero editor has a form for every step type.",
+        "`rsmm publish` takes `--category`, which a new mod listing now requires.",
+        "The first apply after an RSMM update uses less processing time."
+      ],
+      "cli_version": 61
+    },
+    {
+      "version": "",
+      "date": "2026-12-21",
       "summary": "Mods can show text on the in-run HUD, and modders can record and test a hero in a running game.",
       "highlights": [
         "`R.ui.hud.gauge` with `bar = false` shows text without a bar.",
@@ -520,15 +533,6 @@
         "Gameplay-mod detection now checks SDK access per Lua token and scope, and treats access it cannot follow as gameplay."
       ],
       "cli_version": 28
-    },
-    {
-      "version": "",
-      "date": "2026-11-11",
-      "summary": "Public matchmaking is blocked while gameplay-changing mods are applied; private lobbies still work.",
-      "highlights": [
-        "Public matchmaking is blocked while gameplay-changing mods are applied; private lobbies still work."
-      ],
-      "loader_version": 55
     }
   ]
 }
