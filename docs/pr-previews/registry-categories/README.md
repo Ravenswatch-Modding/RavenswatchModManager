@@ -1,7 +1,7 @@
 # Registry categories
 
 - Before uses `main` at `c9ef29d579d944305e8b815806986e313311be36`.
-- After uses `238a1531b1e2ba8672c0c74c445245b914ad7cb7`.
+- After uses `238a1531b1e2ba8672c0c74c445245b914ad7cb7` with the registry and desktop filters refreshed at `b7dadbcd28313f93df7f59474353b936e69a8493`.
 - Headless Chromium at 1440 × 980, cropped to the affected controls.
 
 Both builds use a read-only fixture from the 44 public listings on December 21, 2026.
