@@ -1,6 +1,21 @@
 {
-  "generated": "2026-12-21",
+  "generated": "2026-12-22",
   "entries": [
+    {
+      "version": "6.3.0",
+      "date": "2026-12-22",
+      "summary": "Custom heroes can do much more, mods have clearer categories, and applying mods after an update is faster.",
+      "highlights": [
+        "Browse and Library have new mod categories: Cheats, Custom hero, Custom skin, Gameplay tools, and Custom items.",
+        "Custom heroes can use lasting zones, homing and lobbed shots, chained hits, teleports, pets, and companions.",
+        "The hero editor has a form for every step type.",
+        "Mods can replace game sounds, and show bars and text on the in-run HUD.",
+        "Disabling or reinstalling a custom hero mod keeps that hero's save progress.",
+        "The first apply after an RSMM update uses less processing time.",
+        "RSMM no longer asks you for contributions while you use the app."
+      ],
+      "loader_version": 70
+    },
     {
       "version": "",
       "date": "2026-12-21",
@@ -524,15 +539,6 @@
         "Mods can add their own keybinds to the Controls menu; players see and rebind them next to the game's keys."
       ],
       "loader_version": 56
-    },
-    {
-      "version": "",
-      "date": "2026-11-11",
-      "summary": "Gameplay-mod detection now checks SDK access per Lua token and scope, and treats access it cannot follow as gameplay.",
-      "highlights": [
-        "Gameplay-mod detection now checks SDK access per Lua token and scope, and treats access it cannot follow as gameplay."
-      ],
-      "cli_version": 28
     }
   ]
 }
