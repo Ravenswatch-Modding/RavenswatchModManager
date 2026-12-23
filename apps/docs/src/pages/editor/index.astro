@@ -96,6 +96,8 @@ const description =
   .pick[data-state="ready"]:hover { filter: brightness(1.1); }
   .picks { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   button.pick { font: inherit; font-weight: 600; }
+  button.link { padding: 0; border: 0; background: none; color: var(--ink); font: inherit;
+                text-decoration: underline; cursor: pointer; }
   /* With a remembered folder, reopening it is the main action and picking another the alternative. */
   .pick.alt[data-state="ready"] { background: transparent; border-color: var(--line); color: var(--ink); }
   .pick[data-state="error"]:hover { background: color-mix(in srgb, var(--bad) 10%, transparent); }
@@ -143,8 +145,10 @@ const description =
           <input id="folder" type="file" multiple hidden />
         </label>
       </div>
-      <p class="note" id="forgetNote" hidden>This browser can't remember the folder between visits, so you pick it each
-        time. Chrome and Edge remember it and reopen it with one click.</p>
+      <p class="note" id="rememberNote" hidden>Game not under <code>Program Files</code>?{' '}
+        <button class="link" id="remember" type="button">Choose the folder and remember it</button>{' '}
+        to reopen it with one click next time. Inside <code>Program Files</code> the browser refuses this
+        ("contains system files"), so use the button above there.</p>
       <div id="progress"><span class="spin"></span><span id="progressText">Starting…</span></div>
       <p class="note">The first visit downloads the Python runtime (about 12 MB) from jsDelivr; later
         visits use your browser's cache. Works in current Chrome, Edge, Firefox and Safari on a computer.</p>
@@ -292,9 +296,11 @@ function gameFiles(list) {
 
 // Chrome and Edge can hand the page a folder HANDLE, which IndexedDB can keep:
 // the next visit then reopens the same folder with one click and the browser's
-// own "allow" prompt, instead of a search through the file picker. Firefox and
-// Safari have no such API; there the folder input is all there is, and nothing
-// about the folder outlives the page.
+// own "allow" prompt, instead of a search through the file picker. It is only
+// an extra beside the folder input, never the main button: Chromium refuses a
+// handle to anything under Program Files ("contains system files"), which is
+// where Steam installs by default, and the page only sees that as a cancel.
+// The folder input has no such block. Firefox and Safari have no handles.
 const canRemember = typeof window.showDirectoryPicker === "function";
 const remembered = (() => {
   const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -358,15 +364,14 @@ function offerAgain(dir) {
   };
 }
 if (canRemember) {
+  $("rememberNote").hidden = false;
   remembered.get().then((dir) => { if (dir) offerAgain(dir); });
-} else {
-  $("forgetNote").hidden = false;
 }
 
-$("pickLabel").addEventListener("click", async (e) => {
-  if ($("pickLabel").getAttribute("aria-disabled") === "true") { e.preventDefault(); return; }
-  if (!canRemember) return;                       // the folder input opens as before
-  e.preventDefault();
+const pickerBusy = () => $("pickLabel").getAttribute("aria-disabled") === "true";
+$("pickLabel").addEventListener("click", (e) => { if (pickerBusy()) e.preventDefault(); });
+$("remember").addEventListener("click", async () => {
+  if (pickerBusy()) return;
   let dir;
   try {
     dir = await window.showDirectoryPicker({ id: "rsmm-game", mode: "read", startIn: (await remembered.get()) || undefined });
