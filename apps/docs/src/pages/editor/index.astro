@@ -145,10 +145,10 @@ const description =
           <input id="folder" type="file" multiple hidden />
         </label>
       </div>
-      <p class="note" id="rememberNote" hidden>Game not under <code>Program Files</code>?{' '}
+      <p class="note" id="rememberNote" hidden>
         <button class="link" id="remember" type="button">Choose the folder and remember it</button>{' '}
-        to reopen it with one click next time. Inside <code>Program Files</code> the browser refuses this
-        ("contains system files"), so use the button above there.</p>
+        to reopen it with one click next time. If the browser says it "contains system files", use the
+        red button above instead: that one works with any folder.</p>
       <div id="progress"><span class="spin"></span><span id="progressText">Starting…</span></div>
       <p class="note">The first visit downloads the Python runtime (about 12 MB) from jsDelivr; later
         visits use your browser's cache. Works in current Chrome, Edge, Firefox and Safari on a computer.</p>
@@ -298,8 +298,9 @@ function gameFiles(list) {
 // the next visit then reopens the same folder with one click and the browser's
 // own "allow" prompt, instead of a search through the file picker. It is only
 // an extra beside the folder input, never the main button: Chromium refuses a
-// handle to anything under Program Files ("contains system files"), which is
-// where Steam installs by default, and the page only sees that as a cancel.
+// handle ("contains system files") to anything under Program Files or, on
+// Linux, a hidden folder in the home (~/.local, ~/.var), which is where Steam
+// installs by default, and the page only sees that as a cancel.
 // The folder input has no such block. Firefox and Safari have no handles.
 const canRemember = typeof window.showDirectoryPicker === "function";
 const remembered = (() => {
