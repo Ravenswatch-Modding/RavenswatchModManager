@@ -320,14 +320,14 @@ class PartWriter:
 
     def add(self, cls: str, name: str, values: dict[str, object] | None = None, *,
             flags: int, group: str = "", override: Link | None = None,
-            body: bytes | None = None) -> Link:
+            body: bytes | None = None, mode: int = 1) -> Link:
         """Add a component; the link to it. ``values`` are its fields (after the
         common prefix); a class with no field layout takes its ``body`` after
         the prefix instead. ``override`` is the ancestor component it overrides."""
         if body is None:
-            body = encode(cls, {**_PREFIX, **(values or {})}, self.ci)
+            body = encode(cls, {**_PREFIX, "mode": mode, **(values or {})}, self.ci)
         else:
-            body = BASE_PREFIX + body
+            body = struct.pack("<BBIB", 0, 0, mode, 0) + body
         self.ef.objects.append(bytearray(
             header(self.ci(cls), name, group, self.guid(name), self.ci, flags=flags,
                    override=override) + body))

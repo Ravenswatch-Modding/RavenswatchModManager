@@ -17,6 +17,13 @@ CFG = {"hero": "SunWukong", "xp": 5000, "items": [{"id": "Damage_Attack", "count
        "talents": [{"name": "Quick Bombs", "tier": 3}]}
 
 
+def test_builder_refuses_to_drop_when_on_a_stat_bonus():
+    stat = {"talent": "Trait Fire", "stat": "Attack power", "values": 0.3,
+            "when": {"during": "POWER"}}
+    with pytest.raises(M.EditorError, match="no control for: when"):
+        M._builder({"add_stats": [stat]}, {"addStats": {}})
+
+
 def test_script_section_round_trips_and_leaves_the_authors_code_alone(tmp_path):
     (tmp_path / "init.lua").write_text('local R = require "rsmm"\nR.log("mine")\n')
     assert M.write_script(tmp_path, M.script_config(CFG)) == "written"

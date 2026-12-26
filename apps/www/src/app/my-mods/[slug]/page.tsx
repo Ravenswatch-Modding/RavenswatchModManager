@@ -1,7 +1,14 @@
 'use client';
 
 import { ApiError } from '@rsmm/api-client';
-import { type ModCategory, type ModPatch, hasPrivateOnlyTag, modPatchSchema } from '@rsmm/schemas';
+import {
+  type ModCategory,
+  type ModPatch,
+  REGISTRY_CATEGORIES,
+  detailTags,
+  hasPrivateOnlyTag,
+  modPatchSchema,
+} from '@rsmm/schemas';
 import { Badge, Button, Input, ProgressBar, Spinner, buttonVariants } from '@rsmm/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -35,17 +42,6 @@ import { SessionLoading, SignInGate } from '../../components/session-gate';
 import { ListingLeaveDialog, ListingSaveBar } from './listing-save-bar';
 import { ScreenshotEditor } from './screenshot-editor';
 import './editor.css';
-
-const CATEGORIES: ModCategory[] = [
-  'gameplay',
-  'balance',
-  'cosmetic',
-  'qol',
-  'audio',
-  'difficulty',
-  'speedrun',
-  'utility',
-];
 
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:[-+][\w.]+)?$/;
 
@@ -483,8 +479,13 @@ function ManageModEditor({ slug }: { slug: string }) {
     onSuccess: (_result, { snapshot }) => {
       // Only mark the submitted snapshot saved. Edits made while the request
       // was running remain dirty, including new photo uploads or ordering.
-      const savedPrivateOnly = snapshot.privateOnly || hasPrivateOnlyTag(snapshot.tags.split(','));
-      setSavedListing({ ...snapshot, privateOnly: savedPrivateOnly });
+      const savedPrivateOnly =
+        snapshot.category === 'cheats' ||
+        snapshot.privateOnly ||
+        hasPrivateOnlyTag(snapshot.tags.split(','));
+      const savedTags = detailTags(snapshot.tags.split(',')).join(', ');
+      setSavedListing({ ...snapshot, tags: savedTags, privateOnly: savedPrivateOnly });
+      setTags((current) => (current === snapshot.tags ? savedTags : current));
       if (savedPrivateOnly) setPrivateOnly(true);
       qc.invalidateQueries({ queryKey: ['my-mod', slug] });
       qc.invalidateQueries({ queryKey: ['me', 'mods'] });
@@ -860,14 +861,17 @@ function ManageModEditor({ slug }: { slug: string }) {
                   <Label htmlFor="category">Category</Label>
                   <select
                     id="category"
+                    required
                     value={category ?? ''}
                     onChange={(e) => setCategory((e.target.value || null) as ModCategory | null)}
                     className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                   >
-                    <option value="">No category</option>
-                    {CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
+                    <option value="" disabled>
+                      Choose a category
+                    </option>
+                    {REGISTRY_CATEGORIES.map(({ id, label }) => (
+                      <option key={id} value={id}>
+                        {label}
                       </option>
                     ))}
                   </select>
@@ -883,13 +887,19 @@ function ManageModEditor({ slug }: { slug: string }) {
                 <div className="space-y-2 sm:col-span-2">
                   <Label htmlFor="tags">Tags (comma-separated)</Label>
                   <Input id="tags" value={tags} onChange={(e) => setTags(e.target.value)} />
+                  <p className="text-xs text-muted-foreground">
+                    Use specific details like hero names or mechanics. Category names are omitted
+                    from tags.
+                  </p>
                 </div>
                 <div className="space-y-2 sm:col-span-2">
                   <label className="flex items-center gap-3 text-sm">
                     <input
                       type="checkbox"
-                      checked={privateOnly}
-                      disabled={savedListing?.privateOnly || saveListing.isPending}
+                      checked={category === 'cheats' || privateOnly}
+                      disabled={
+                        category === 'cheats' || savedListing?.privateOnly || saveListing.isPending
+                      }
                       onChange={(e) => setPrivateOnly(e.target.checked)}
                       aria-describedby="private-only-hint"
                       className="h-4 w-4 rounded border-border accent-crimson disabled:cursor-not-allowed"
@@ -897,8 +907,10 @@ function ManageModEditor({ slug }: { slug: string }) {
                     <strong>Private games only</strong>
                   </label>
                   <p id="private-only-hint" className="text-xs text-muted-foreground">
-                    For mods that may give an unfair gameplay advantage. Once saved, only RSMM
-                    admins can remove this label.
+                    {category === 'cheats'
+                      ? 'Cheats always require this label.'
+                      : 'For mods that may give an unfair gameplay advantage.'}{' '}
+                    Once saved, only RSMM admins can remove this label.
                   </p>
                 </div>
                 <div className="space-y-2 sm:col-span-2">

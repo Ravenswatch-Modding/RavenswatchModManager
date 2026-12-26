@@ -62,6 +62,9 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
     # then +0x158; exit (0x140779af0) deactivates +0x158 and +0x148, then
     # activates +0x138. Former guesses (still accepted, RENAMED): deactivates?,
     # list_2, on_exit?, disables_while_active?, on_enter?.
+    # Only one of ``states`` is on at a time: switching one on switches the
+    # others off (Wukong's Stance State Machine, 181 shipped).
+    "oCEntityCpntStateMachineSettings": [("flag_1", "bool"), ("states", "ref[]")],
     "oCEntityCpntStateSettings": [
         ("activates", "ref[]"), ("on_enter_deactivate", "ref[]"), ("on_spawn_activate", "ref[]"),
         ("no_spawn_activate", "ref[]"), ("on_exit_activate", "ref[]"),
@@ -162,6 +165,11 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
         ("bytes_1", "bytes"), ("value_2", "value"), ("obj_3", "obj"), ("value_4", "value"),
         ("value_5", "value"), ("value_6", "value"), ("value_7", "value"), ("bytes_8", "bytes"),
         ("value_9", "value")],
+    # 216 shipped spawn selectors: random? (bool: 0 ordered first-match,
+    # 1 weighted random), ref_2 (always none), entries (ids of
+    # oCEntitySelectorToSpawnEntrySettings: condition, weight, weak ref).
+    "oCEntitySelectorToSpawnEntityCpntSettings": [
+        ("random?", "bool"), ("ref_2", "ref"), ("entries", "ids")],
 }
 
 #: Readable names for the positional fields of classes without a SCHEMA, the
@@ -219,7 +227,7 @@ ALIASES: dict[str, dict[str, str]] = {
         "stopped_by_intangible": "value_38",
         "can_be_blocked": "value_39",
         "interrupts_interaction": "value_40",
-        "on_first_hit": "ref_41",       # the first landing per character only
+        "on_first_hit": "ref_41",       # once per use: the first one it lands on
         "pet_damage": "value_42",       # a kill counts as KilledByPet
         "on_blocked": "ref_43",
         "ignore_invincible": "value_44",
@@ -310,6 +318,26 @@ ALIASES: dict[str, dict[str, str]] = {
         "ignite": "ref_2", "bleed": "ref_3", "poison": "ref_4", "ignite_explosion": "ref_5",
         "lightning_explode": "ref_6", "lightning_bolt": "ref_7", "rose_seed": "ref_8",
         "rose_seed_2?": "ref_9", "chilled": "ref_10",
+    },
+    # 14 shipped projectile line-sweep attacks (Romeo's rose, Beowulf's
+    # shockwave, Juliet's / Projectile_Model's). `width` proven in
+    # docs/_re/kinds/projectiles.md (settings+0x100 -> cpnt+0xe8).
+    "oCEntityCpntGpnProjectileAttackSettings": {
+        "hit_delay": "value_2",          # s between multi-hits (Piercing Multi Hit Delay)
+        "width": "value_3",              # m full sweep width along path
+        "damage": "ref_6",               # Dt Damage applied on hit along path
+        "on_hit": "ref_7",               # State fired on each path hit
+        "on_gpn_collision": "ref_10",    # State fired on GPN (entity) collision
+        "on_physic_collision": "ref_11", # State fired on physics/wall collision
+        "collision_damage": "ref_12",    # Dt Damage applied on collision
+    },
+    # 1 shipped continuous attack (Piper's Basic Attack Continuous Attack).
+    "oCDtEntityCpntContinuousAttackSettings": {
+        "controller": "ref_2",          # Dt Ability Controller
+        "delay": "value_3",             # s between ticks while held
+        "release_duration": "value_4",  # s before ending on release
+        "state": "ref_5",               # persistent State active while channelling
+        "on_tick": "ref_6",             # one-frame Event fired every `delay` s
     },
 }
 _ALIAS_OF = {cls: {v: k for k, v in names.items()} for cls, names in ALIASES.items()}

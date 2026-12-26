@@ -575,6 +575,11 @@ export const ko: Record<string, string> = {
   'Profile names must be 64 characters or fewer.': '프로필 이름은 64자 이하여야 해요.',
   Profiles: '프로필',
   'Put every modified file back to its stock state.': '수정된 모든 파일을 원래 상태로 되돌려요.',
+  'Custom hero': '커스텀 영웅',
+  'Custom skin': '커스텀 스킨',
+  'Gameplay tools': '게임플레이 도구',
+  'Custom items': '커스텀 아이템',
+  Cheats: '치트',
   'Quality of life': '편의 기능',
   'Quit Ravenswatch completely, then press Play.':
     'Ravenswatch를 완전히 종료한 뒤 플레이를 누르세요.',
