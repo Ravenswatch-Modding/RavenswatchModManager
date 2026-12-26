@@ -238,9 +238,15 @@ def _probability(value) -> float:
     return float(value)
 
 
+def _count(value) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 99:
+        raise ConditionError(f"a count from 1 to 99 (3 = every third time), got {value!r}")
+    return value
+
+
 #: Keys decided once each time an event fires, not held on by a state: they
 #: work only where something fires (a talent's ``proc``).
-EVENT_KEYS = {"chance": _probability}
+EVENT_KEYS = {"every": _count, "chance": _probability}
 
 
 def parse_event(raw) -> tuple[dict, dict]:
