@@ -8,20 +8,22 @@ counter (named events count it up), a complete state the counter switches on
 when full, and a gate that counts only while the talent is owned and the quest
 is not complete. Each count also fires Hero_Common's quest feedback.
 
-``proc = { on = "hit", by = "attack", cooldown = 3, chance = 0.25, hits = [...] }``:
+``proc = { on = "hit", by = "attack", cooldown = 3, when = { chance = 0.25 }, hits = [...] }``:
 each time it happens while the talent is owned, at most once every
 ``cooldown`` seconds (Romeo's Love Shield gate, as ``add_stats``' ``cooldown``),
-the hits land as a talent action's do. ``chance`` rolls first (Aladdin's
-"Attack Spawns DS" roll: a one-frame state running a Basic Random), so a
-failed roll does not start the cooldown.
+the hits land as a talent action's do. ``when`` takes the conditions a bonus
+takes (``condition.REGISTRY``), tested first, and ``chance``, rolled next
+(Aladdin's "Attack Spawns DS" roll: a one-frame state running a Basic Random),
+so a failed roll does not start the cooldown.
 
 What counts (``count`` / ``on``) is a damage record's own event, as the
 shipped quests hear it: "hit" is its ``on_hit`` (each enemy a hit lands on),
 "kill" its ``on_kill``. ``by`` names whose records: a button's (the records
 the hero's buttons write, by the ability they count as), or ``bleed`` for the
 Bleed damage over time (Character_Common's record, overridden in the hero's
-own file, as Blood Wolf does). Records in entities the hero spawns
-(projectiles, summons) are not heard.
+own file, as Blood Wolf does). What a button spawns (a projectile, a lob, a
+placed hit) has its record in its own file and tells the hero by a named event
+(``engine/hit_report.py``); what a summon or a pet hits is not heard.
 
 The parts are written into the hero's file in two places. ``talent_effects``
 writes each talent's own machinery (``quest`` / ``proc_trigger`` here), ending
@@ -34,6 +36,7 @@ from __future__ import annotations
 import hashlib
 import struct
 
+from . import condition
 from . import entity_fields as EF
 from . import entity_graph as EG
 from . import entity_parts as P
@@ -42,7 +45,7 @@ from . import talent_writer as TW
 from .entity_graph_edit import EntityFile
 
 QUEST_KEYS = frozenset({"count", "by", "times", "reward"})
-PROC_KEYS = frozenset({"on", "by", "cooldown", "chance", "every", "hits"})
+PROC_KEYS = frozenset({"on", "by", "cooldown", "when", "hits"})
 REWARD_KEYS = frozenset({"add_stats"})
 #: What a source hears: the damage record field it hooks.
 EVENTS = {"hit": "ref_32", "kill": "ref_33"}    # a damage record's on_hit / on_kill
@@ -86,6 +89,13 @@ def _by(spec: dict, where: str) -> list[str]:
     return list(by)
 
 
+def parse_source(spec: dict, where: str) -> tuple[str, list[str]]:
+    """``(on, by)`` of a hook that hears hits or kills, checked."""
+    if spec.get("on") not in EVENTS:
+        raise QuestError(f"{where}.on is one of {', '.join(EVENTS)}")
+    return spec["on"], _by(spec, where)
+
+
 def parse_quest(spec, where: str) -> dict:
     """``spec`` checked: ``{count, by, times, reward}``."""
     if not isinstance(spec, dict) or set(spec) - QUEST_KEYS:
@@ -114,26 +124,25 @@ def parse_quest(spec, where: str) -> dict:
 
 
 def parse_proc(spec, where: str) -> dict:
-    """``spec`` checked: ``{on, by, cooldown, chance, every, hits}``."""
+    """``spec`` checked: ``{on, by, cooldown, when, chance, every, hits}``, ``when``
+    its state conditions, ``chance`` and ``every`` out of it."""
     if not isinstance(spec, dict) or set(spec) - PROC_KEYS:
         raise QuestError(f"{where} is {{ on = \"hit\" | \"kill\", by = <button | bleed>, "
-                         "cooldown = <seconds>, chance = <0..1>, every = <count>, hits = [...] }")
+                         "cooldown = <seconds>, when = {...}, hits = [...] }")
     if spec.get("on") not in EVENTS:
         raise QuestError(f"{where}.on is one of {', '.join(EVENTS)}")
     cd = spec.get("cooldown", 0)
     if not isinstance(cd, int | float) or isinstance(cd, bool) or not 0 <= cd <= 600:
         raise QuestError(f"{where}.cooldown is seconds from 0 to 600")
-    chance = spec.get("chance", 1)
-    if not isinstance(chance, int | float) or isinstance(chance, bool) or not 0 < chance <= 1:
-        raise QuestError(f"{where}.chance is a probability above 0 and up to 1 "
-                         "(0.25 = 25%)")
-    every = spec.get("every", 1)
-    if not isinstance(every, int) or isinstance(every, bool) or not 1 <= every <= 99:
-        raise QuestError(f"{where}.every is a count from 1 to 99 (3 = every third time)")
+    try:
+        when, events = condition.parse_event(spec["when"]) if "when" in spec else ({}, {})
+    except condition.ConditionError as e:
+        raise QuestError(f"{where}: {e}") from e
     if not spec.get("hits"):
         raise QuestError(f"{where} needs hits = [...]")
     return {"on": spec["on"], "by": _by(spec, where), "cooldown": float(cd),
-            "chance": float(chance), "every": every, "hits": spec["hits"]}
+            "when": when, "chance": events.get("chance", 1.0),
+            "every": events.get("every", 1), "hits": spec["hits"]}
 
 
 def complete_state(talent: str) -> str:
@@ -208,6 +217,8 @@ def trigger_name(talent: str, kind: str, spec: dict) -> str:
     if kind == "quest":
         return f"{talent} Quest Count Tester"
     tag = f"Skill {talent} Proc"
+    if spec.get("when"):
+        return f"{tag} When Tester"
     if spec.get("every", 1) > 1:
         return f"{tag} Every Tester"
     if spec.get("chance", 1.0) < 1:
@@ -216,12 +227,27 @@ def trigger_name(talent: str, kind: str, spec: dict) -> str:
 
 
 def proc_trigger(ef: EntityFile, *, talent: str, owned: str, fires: str,
-                 cooldown: float, seed: str, chance: float = 1.0, every: int = 1,
-                 scope: str = "", read=None) -> str:
+                 cooldown: float, seed: str, chance: float = 1.0,
+                 when: dict | None = None, every: int = 1, scope: str = "",
+                 read=None) -> str:
     """The part a proc's source fires: it fires state ``fires`` while the
-    talent is owned, only on every ``every``-th time when it is above 1, only
-    when a roll of ``chance`` passes when it is below 1, and at most once every
-    ``cooldown`` seconds when one is given (in that order)."""
+    talent is owned and the conditions of ``when`` hold, at most once every
+    ``cooldown`` seconds when one is given, only on every ``every``-th time when
+    it is above 1, and only when a roll of ``chance`` passes when it is below 1.
+    The order is conditions, count, roll, cooldown: a step that fails leaves
+    the later ones as they are."""
+    if when:
+        then = proc_trigger(ef, talent=talent, owned=owned, fires=fires, cooldown=cooldown,
+                            seed=seed, chance=chance, every=every, scope=scope, read=read)
+        w = TW.TalentWriter(ef, f"{seed}:proc:when", f"Skill {talent}")
+        tag = f"Skill {talent} Proc"
+        ctx = condition.Context(ef.graph(), w, owned, tag + condition.label(when))
+        try:
+            holds = condition.build(when, ctx)
+        except condition.ConditionError as e:
+            raise QuestError(f"talent {talent!r}: proc: {e}") from e
+        w.gate_on(f"{tag} When Tester", on=holds, then=TW.link_to(ef, then))
+        return f"{tag} When Tester"
     from .talent_add_stat import _add_limiter
     w = TW.TalentWriter(ef, f"{seed}:proc", f"Skill {talent}")
     tag = f"Skill {talent} Proc"
@@ -326,13 +352,15 @@ def _slot(c: EG.Component, field: str) -> str | None:
 
 
 def source_steps(main: bytes, scope: str,
-                 sources: list[tuple[str, str, list[str], str]]) -> list[dict]:
+                 sources: list[tuple[str, str, list[str], str]],
+                 spawned: dict[str, dict[str, str]] | None = None) -> list[dict]:
     """Edit steps that make each source's ``fires`` (a part ``talent_effects``
     wrote) run each time a damage record of its ``by`` reports its event (hit /
     kill). Sources are ``(label, event, by, fires)``. Each one gets an event
     state of its own; a record's slot switches on one state, which switches on
     every source that hears it: the state already in the slot when the hero
-    has one there, else a new one per record."""
+    has one there, else a new one per record. ``spawned`` (button -> event ->
+    named event) are the buttons whose spawned entities report their hits."""
     ef = EntityFile(main, scope)
     graph = ef.graph()
     own = {c.name: c for c in graph.components}
@@ -349,7 +377,14 @@ def source_steps(main: bytes, scope: str,
                 steps.append({"override": BLEED_RECORD, "from": CHARACTER_COMMON})
                 overridden = True
             records.append(BLEED_RECORD)
-        if not records:
+        told = [spawned[b][event] for b in dict.fromkeys(by) if event in (spawned or {}).get(b, {})]
+        for name in told:
+            state = f"Event On {name}"
+            if (name, event) not in hub:
+                hub[(name, event)] = state
+                steps += [{"event": state}, {"listen": name, "to": state}]
+            steps.append({"add_link": f"{state}.activates", "to": mine})
+        if not records and not told:
             raise QuestError(f"{label}: no damage record of {', '.join(by)} to hear")
         for r in records:
             if (r, field) not in hub:

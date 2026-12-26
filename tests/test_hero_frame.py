@@ -761,10 +761,58 @@ def test_hits_do_not_shake_unless_asked_and_a_button_shows_its_range():
     assert "Kintaro" not in disc["obj_3"] + disc["obj_4"] and disc["value_10"] == "f32 3.5"
     size = {f.name: f.text for f in EF.fields(g["Power Ability Indicator Size"])}
     assert size["value"] == "f32 7"
+    # its colour is its own recoloured copy of the ring's material: the
+    # material's u_color, not value_7, decides it (a red ring drew teal)
+    assert disc["value_15"] == "resource 'FX' 'Materials\\\\Hero_T_Indicator_80e64c.mat.ot'"
+    from rsmm.sdk.kinds import heros as K
+    put, art = {}, []
+    assert K._indicator_materials([out], put.__setitem__, art, set())
+    (rel, mat), = put.items()
+    assert rel.endswith("Hero_T_Indicator_80e64c.mat.ot.Material.gen")
+    assert art == ["FX|Materials\\Hero_T_Indicator_80e64c.mat.ot|oCMaterial"]
+    import struct
+    at = mat.find(struct.pack("<I", 7) + b"u_color") + 4 + 7 + 4
+    r, gr, b = struct.unpack_from("<3f", mat, at)
+    assert gr > r > b                                       # green-dominant, as asked
     assert "Power Ability Indicator" in {f.name: f.text for f in
                                          EF.fields(g["State Power Ability"])}["while_active"]
     with pytest.raises(HA.AbilityError, match="shake"):
         HA.parse_hits([{"at": 0.1, "shake": "huge"}], "x")
+
+
+@needs_corpus
+def test_screen_looks_and_slow_motion_play_on_press_and_on_impact():
+    """`screen` links the button's state (or a hit's event) to Hero_Common's own
+    cinematic of that look, switched off first so it restarts; `slow_motion`
+    is a copy of the death's TimeScale event with its three floats set."""
+    import struct
+
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    ef = _hero("Hero_T")
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "screen": "level_up",
+        "hits": [{"at": 0.2, "slow_motion": {"scale": 0.2, "ramp": 0.3}, "screen": "hit"}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+
+    def f(n):
+        return {x.name: x.text for x in EF.fields(g[n])}
+    state, hit = f("State Power Ability"), f("Event Power Ability Hit 1")
+    for part, look in ((state, "Level Up"), (hit, "Hit Vignetting")):
+        cine = f"Hero_Common\\Render Settings\\{look} Render Settings Cinematic"
+        assert cine in part["activates"] and cine in part["on_enter_deactivate"]
+    assert "Power Ability Hit 1 Slow Motion" in hit["activates"]
+    slow = f("Power Ability Hit 1 Slow Motion")["bytes_1"]
+    assert struct.unpack("<3f", bytes.fromhex(slow.replace(" ", ""))) == \
+        pytest.approx((0.2, 0.1, 0.3))
+    assert "Slow Motion" not in state["activates"]
+    with pytest.raises(HA.AbilityError, match="screen"):
+        HA.parse_hits([{"at": 0.1, "screen": "rainbow"}], "x")
+    with pytest.raises(HA.AbilityError, match="slow_motion"):
+        HA.parse_hits([{"at": 0.1, "slow_motion": {"scale": 0}}], "x")
 
 
 @needs_corpus
@@ -1464,6 +1512,56 @@ def test_rig_slots_include_intermediate_common_idle_and_move(rig):
     assert isinstance(slots["Default Idle Anim"]["clip"], str)
     assert isinstance(slots["Default Move Anim"]["clip"], list)
     assert len(slots["Default Move Anim"]["clip"]) == 2
+
+
+@needs_corpus
+@needs_install
+def test_hit_outputs_are_events_on_the_damage_record():
+    """``outputs`` links each named damage-record field to a bare one-frame
+    event of the hit's own, for ``frame.hooks`` to hang steps on (#679)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    clip = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+    ef = _hero("Hero_T")
+    ab = HA.Ability.parse("power", {"clip": clip, "hits": [
+        {"at": 0.3, "outputs": ["kill", "first_hit"]}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+    dmg = {f.name: f.text for f in EF.fields(g["Power Ability Hit 1 Damage"])}
+    assert dmg["ref_33"].endswith("\\Event Power Ability Hit 1 Kill")
+    assert dmg["ref_41"].endswith("\\Event Power Ability Hit 1 First Hit")
+    assert dmg["ref_43"] == "(none)"
+    for name in ("Event Power Ability Hit 1 Kill", "Event Power Ability Hit 1 First Hit"):
+        assert g[name].flags & 0x10000                       # a one-frame event
+        assert EF.named(g[name], "activates").items == []    # bare: no spark, sound, shake
+    with pytest.raises(HA.AbilityError, match="outputs"):
+        HA.Ability.parse("power", {"clip": clip, "hits": [{"at": 0.3, "outputs": ["crit"]}]})
+
+
+@needs_corpus
+@needs_install
+def test_gain_on_first_hit_pays_once_per_use():
+    """``gain_on = "first_hit"``: the gauge fills from the hit's First Hit
+    event (once per use), not from each enemy's impact (#679)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    from rsmm.engine import hero_resource as HR
+    clip = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+    ef = _hero("Hero_T")
+    HR.add(ef, "Energy", 30, seed="t")
+    ab = HA.Ability.parse("power", {"clip": clip, "hits": [
+        {"at": 0.3, "gain": {"Energy": 5}, "gain_on": "first_hit"}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+    act = {n: EF.named(g[n], "activates").text
+           for n in ("Event Power Ability Hit 1 First Hit",
+                     "Event Power Ability Hit 1 Character Impact")}
+    assert "Event Energy Gain" in act["Event Power Ability Hit 1 First Hit"]
+    assert "Event Energy Gain" not in act["Event Power Ability Hit 1 Character Impact"]
+    with pytest.raises(HA.AbilityError, match="gain_on"):
+        HA.Ability.parse("power", {"clip": clip, "hits": [{"at": 0.3, "gain_on": "kill"}]})
 
 
 @needs_corpus

@@ -1,9 +1,8 @@
-import { type Collection, type ModListItem, hasPrivateOnlyTag } from '@rsmm/schemas';
+import { type Collection, type ModListItem, categoryLabel, hasPrivateOnlyTag } from '@rsmm/schemas';
 import { RegistryListingCard } from '@rsmm/ui';
 import { Edit2, ExternalLink, EyeOff } from 'lucide-react';
 import type { Route } from 'next';
 import Link from 'next/link';
-import { REGISTRY_CATEGORIES } from '../../lib/registry-query';
 
 type CardMod = Pick<
   ModListItem,
@@ -36,8 +35,7 @@ export function ListingCard(props: ListingCardProps) {
     collection ? `/c/${slug}` : manage ? `/my-mods/${slug}` : `/registry/${slug}`
   ) as Route;
   const privateOnly = hasPrivateOnlyTag(mod?.tags);
-  const category =
-    REGISTRY_CATEGORIES.find(({ id }) => id === mod?.category)?.label ?? mod?.category;
+  const category = categoryLabel(mod?.category);
   const listing =
     props.kind === 'collection'
       ? { ...props.item, author: props.item.ownerName }

@@ -64,7 +64,7 @@ def _rules() -> dict[str, Rule]:
         Rule("quest", "a cloned quest counter / tester / state",
              "quest = { count = ..., times = N, reward = { add_stats = [...] } }", _ISSUES + "627"),
         Rule("proc", "a cloned cooldown timer",
-             "proc = { on = ..., chance = ..., every = N, cooldown = N, actions = [...] }",
+             "proc = { on = ..., when = { chance = ..., every = N }, cooldown = N, hits = [...] }",
              _ISSUES + "627"),
         Rule("shared-edit", "the same edit on several own entities",
              'one edit with entities = ["Bomb", "SpreadBomb", ...]', _ISSUES + "629"),

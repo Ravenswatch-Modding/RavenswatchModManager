@@ -1,6 +1,6 @@
 'use client';
 import { ApiError, type ModDetailResponse } from '@rsmm/api-client';
-import { type ModVersion, hasPrivateOnlyTag, isPrivateOnlyTag } from '@rsmm/schemas';
+import { type ModVersion, categoryLabel, detailTags, hasPrivateOnlyTag } from '@rsmm/schemas';
 import { ListingAuthors, Spinner, buttonVariants } from '@rsmm/ui';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -166,7 +166,7 @@ export function ModDetailView({
   const author = mod.author || 'Unknown author';
   const coAuthors = mod.coAuthors ?? [];
   const privateOnly = hasPrivateOnlyTag(mod.tags);
-  const tags = mod.tags.filter((tag) => !isPrivateOnlyTag(tag));
+  const tags = detailTags(mod.tags);
   // The private moderation thread is for the mod's team and admins — exactly
   // the viewers the API marks canEdit. Signed-out/anonymous data never has it.
   const showModeration = hydrated && !!session && mod.canEdit === true;
@@ -187,8 +187,8 @@ export function ModDetailView({
           {mod.category ? (
             <>
               <span aria-hidden>/</span>
-              <Link href={registryHref('category', mod.category)} className="capitalize">
-                {mod.category}
+              <Link href={registryHref('category', mod.category)}>
+                {categoryLabel(mod.category)}
               </Link>
             </>
           ) : null}
@@ -205,7 +205,9 @@ export function ModDetailView({
           ) : null}
           {mod.tags.length > 0 || mod.nsfw ? (
             <div className="mod-labels">
-              {privateOnly ? <ModPrivateOnlyTag slug={slug} /> : null}
+              {privateOnly ? (
+                <ModPrivateOnlyTag slug={slug} cheats={mod.category === 'cheats'} />
+              ) : null}
               {tags.length > 0 ? (
                 <ul className="mod-tags" aria-label="Mod tags">
                   {tags.map((tag) => (

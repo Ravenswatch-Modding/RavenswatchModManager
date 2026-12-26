@@ -2,9 +2,10 @@ import type { ModDetailResponse } from '@rsmm/api-client';
 import {
   type ModCategory,
   type ModPatch,
+  PRIVATE_ONLY_TAG,
+  detailTags,
   hasPrivateOnlyTag,
-  isPrivateOnlyTag,
-  setPrivateOnlyTag,
+  listingTags,
 } from '@rsmm/schemas';
 import { type Screenshot, getListingPhotos, listingPhotoPatch } from './screenshot-gallery';
 
@@ -36,7 +37,7 @@ export function readListingDraft({ mod, versions }: ModDetailResponse): ListingD
         ? (versions[0]?.manifestJson.description ?? '')
         : (mod.description ?? ''),
     category: mod.category,
-    tags: mod.tags.filter((tag) => !isPrivateOnlyTag(tag)).join(', '),
+    tags: detailTags(mod.tags).join(', '),
     privateOnly: hasPrivateOnlyTag(mod.tags),
     license: mod.license ?? '',
     repoUrl: mod.repoUrl ?? '',
@@ -57,8 +58,8 @@ function listingPatch(draft: ListingDraft): ModPatch {
     author: draft.author.trim() || null,
     summary: draft.summary.trim() || null,
     description: draft.description.trim() || null,
-    category: draft.category,
-    tags: setPrivateOnlyTag(tags, draft.privateOnly || hasPrivateOnlyTag(tags)),
+    category: draft.category ?? undefined,
+    tags: listingTags(draft.privateOnly ? [...tags, PRIVATE_ONLY_TAG] : tags),
     license: draft.license.trim() || null,
     repoUrl: draft.repoUrl.trim() || null,
     homepageUrl: draft.homepageUrl.trim() || null,

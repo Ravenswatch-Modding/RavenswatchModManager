@@ -116,6 +116,35 @@ def test_a_written_cooldown_gate_is_romeos(wukong):
     assert shape(out, tag) == shape(romeo, "Skill Special Invulnerable Active Tester")
 
 
+@pytest.mark.parametrize("stat", ["Attack power", "Invulnerable"])
+def test_when_and_after_hold_one_state_with_two_state_on_tests(wukong, stat):
+    from rsmm.engine import entity_check as EC
+    from rsmm.engine import talent_writer as TW
+
+    out, added = TA.add_stat(wukong, talent="Trait Fire", stat=stat,
+                             values=0.3 if stat == "Attack power" else None,
+                             after="DEFENSE", seconds=3, when={"during": "POWER"})
+    tag = added.selector.removesuffix(" Selector")
+    held = f"{tag} Condition"
+    tester = f"{held} Tester"
+    assert shape(out, held)[:2] == (TW._STATE, TW.PERSISTENT)
+    cls, flags, body = shape(out, tester, targets=True)
+    assert (cls, flags) == (TW._TESTER, 0x1)
+    assert body.count("oCEntityCpntSimpleBoolTestSettings") == 2
+    state_on = struct.pack("<I", TW.STATE_ON).hex()
+    power = TA.ability_state(EG.parse(out), "POWER").name
+    for target in (f"{tag} Window", power):
+        assert f"<{target}>}}{state_on}" in body
+    if stat == "Invulnerable":
+        holder = shape(out, added.modifier, targets=True)[2]
+        assert f"<{held}>}}{state_on}" in holder
+        assert "<State Invincible>" in holder
+        owned = comp(out, "Skill Trait Fire")
+        assert {comp(out, name).guid for name in (tester, added.modifier)} <= {
+            r.guid for r in owned.refs}
+    assert EC.check(out, wukong, name="Hero_SunWukong") == []
+
+
 def test_a_proc_with_no_cooldown_tests_only_the_owned_state(wukong):
     """Its gate is the two-test gate with the `off` test gone: a hit on five
     enemies in one frame fires it five times (#627)."""
@@ -455,10 +484,44 @@ def test_a_proc_chance_is_a_probability():
     from rsmm.engine import talent_quest as TQ
     hits = [{"at": 0.1}]
     assert TQ.parse_proc({"on": "hit", "hits": hits}, "p")["chance"] == 1.0
-    assert TQ.parse_proc({"on": "hit", "chance": 0.3, "hits": hits}, "p")["chance"] == 0.3
+    assert TQ.parse_proc({"on": "hit", "when": {"chance": 0.3}, "hits": hits},
+                         "p")["chance"] == 0.3
     for bad in (0, -0.1, 1.5, True, "25%"):
         with pytest.raises(TQ.QuestError, match="chance"):
-            TQ.parse_proc({"on": "hit", "chance": bad, "hits": hits}, "p")
+            TQ.parse_proc({"on": "hit", "when": {"chance": bad}, "hits": hits}, "p")
+
+
+def test_a_procs_when_is_tested_before_its_roll(wukong):
+    """`when` on a proc: a gate on the condition's state fires the owned test,
+    the roll and the cooldown, so a condition that fails stops it first (#678)."""
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import talent_quest as TQ
+    from rsmm.engine import talent_writer as TW
+    hits = [{"at": 0.1}]
+    pr = TQ.parse_proc({"on": "hit", "cooldown": 3, "hits": hits,
+                        "when": {"chance": 0.5, "during": "power"}}, "p")
+    assert pr["when"] == {"during": "POWER"} and pr["chance"] == 0.5
+    g = EG.parse(wukong)
+    ctl = next(c for c in g.components if c.name == "Skill Controller Trait Fire")
+    owned = TA.owned_state(g, ctl, "Trait Fire").name
+    ef = EntityFile(wukong, "Hero_SunWukong")
+    fires = "Skill Trait Fire Proc"
+    TW.TalentWriter(ef, "s", "Skill Trait Fire").state(fires)
+    name = TQ.proc_trigger(ef, talent="Trait Fire", owned=owned, fires=fires, seed="s",
+                           cooldown=pr["cooldown"], chance=pr["chance"], when=pr["when"])
+    assert name == TQ.trigger_name("Trait Fire", "proc", pr) == f"{fires} When Tester"
+    out = ef.to_bytes()
+    part = {c.name: c for c in EG.parse(out).components}[name]
+    then = next(x.text for x in EF.fields(part) if x.name == "on_true")
+    assert f"{fires} Chance Tester" in then
+    assert CK.check(out, wukong, name="Hero_SunWukong") == []
+
+
+def test_a_bonus_refuses_a_chance(wukong):
+    with pytest.raises(TA.AddStatError, match="when.chance.*on a proc"):
+        TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
+                    when={"chance": 0.5})
 
 
 def test_a_proc_every_counts_on_pipers_wrapping_counter(wukong):
@@ -513,7 +576,7 @@ def test_a_proc_every_is_a_count():
     from rsmm.engine import talent_quest as TQ
     hits = [{"at": 0.1}]
     assert TQ.parse_proc({"on": "hit", "hits": hits}, "p")["every"] == 1
-    assert TQ.parse_proc({"on": "hit", "every": 3, "hits": hits}, "p")["every"] == 3
+    assert TQ.parse_proc({"on": "hit", "when": {"every": 3}, "hits": hits}, "p")["every"] == 3
     for bad in (0, 100, 2.5, True, "3"):
         with pytest.raises(TQ.QuestError, match="every"):
-            TQ.parse_proc({"on": "hit", "every": bad, "hits": hits}, "p")
+            TQ.parse_proc({"on": "hit", "when": {"every": bad}, "hits": hits}, "p")
