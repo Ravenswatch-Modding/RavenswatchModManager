@@ -75,7 +75,8 @@ Fields:
                                to be in use (or ATTACK, POWER, SPECIAL, TRAIT,
                                DASH), and ``when = { status = "Strength" }``
                                that the hero carries that status (one of
-                               ``condition.STATUS_STATES``). Use ``when`` with
+                               ``condition.STATUS_STATES`` or
+                               ``LISTENED_STATUSES``). Use ``when`` with
                                an ``after`` or ``on``
                                window. Without a window, ``during = "DEFENSE"``
                                is shorthand for the same condition. ``after =

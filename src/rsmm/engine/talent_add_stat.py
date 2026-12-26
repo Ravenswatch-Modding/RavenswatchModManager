@@ -213,10 +213,7 @@ def held_state(stat) -> str | None:
 def _common_state(name: str, base: str = "Character_Common") -> P.Link:
     """A reference to the shared state ``name`` of ``base`` (Character_Common or
     Hero_Common), which every hero inherits."""
-    from . import corpus
-    gen = _CHARACTER_COMMON if base == "Character_Common" else _HERO_COMMON
-    raw = next((corpus.read(r) for r in corpus.rels("EntitySettings/", gen)
-                if r.endswith("/" + gen)), None)
+    raw = character_common() if base == "Character_Common" else _hero_common()
     c = next((c for c in EG.parse(raw).components if c.name == name), None) if raw else None
     if c is None:
         raise AddStatError(f"{base}'s {name} is not readable")
@@ -226,6 +223,13 @@ def _common_state(name: str, base: str = "Character_Common") -> P.Link:
 _CHARACTER_COMMON = "Character_Common.entity.ot.EntitySettingsResource.gen"
 TRAIT_CHARGE_EVENTS = ("TRAIT_ABILITY_MAX_CHARGES_COUNTER_INC Event Sender",
                        "TRAIT_ABILITY_MAX_CHARGES_COUNTER_DEC Event Sender")
+
+
+def character_common() -> bytes | None:
+    """Character_Common's entity, which every character inherits."""
+    from . import corpus
+    return next((corpus.read(r) for r in corpus.rels("EntitySettings/", _CHARACTER_COMMON)
+                 if r.endswith("/" + _CHARACTER_COMMON)), None)
 
 
 def _hero_common() -> bytes | None:

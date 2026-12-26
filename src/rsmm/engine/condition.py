@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import struct
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -64,7 +65,8 @@ def _stance(ctx: Context, name: str) -> P.Link:
 #: that status). Each is held by the shared entity's own Modifier Listener on
 #: the status's stat key ("Bleed Modifier Listener" holds "State Bleeding"),
 #: read off Character_Common and Hero_Common 2026-12-12. Haste, Poison and
-#: Concealed have no such listener, so no state to read.
+#: Concealed have no such listener: the talent gets its own
+#: (:data:`LISTENED_STATUSES`).
 STATUS_STATES = {
     "Bleed": ("Character_Common", "State Bleeding"),
     "Chilled": ("Character_Common", "State Have Chilled Modifier"),
@@ -82,17 +84,51 @@ STATUS_STATES = {
 }
 
 
+#: Statuses no shared entity tracks with a state: the talent gets a Modifier
+#: Listener of its own on the status's stat key, a copy of Character_Common's
+#: "Chilled Modifier Listener", holding a new state (Piper's rat pet listens
+#: for its own modifier this way).
+LISTENED_STATUSES = ("Haste", "Poison", "Concealed")
+_LISTENER_DONOR = "Chilled Modifier Listener"
+
+
 def _status_name(value) -> str:
+    known = (*STATUS_STATES, *LISTENED_STATUSES)
     want = value.strip().lower() if isinstance(value, str) else None
-    hit = next((k for k in STATUS_STATES if k.lower() == want), None)
+    hit = next((k for k in known if k.lower() == want), None)
     if hit is None:
-        raise ConditionError(f"unknown status {value!r}; use one of {', '.join(STATUS_STATES)} "
-                             "(Haste, Poison and Concealed are not tracked by a state)")
+        raise ConditionError(f"unknown status {value!r}; use one of {', '.join(known)}")
     return hit
+
+
+def _listened_status(ctx: Context, status: str) -> P.Link:
+    """A state held on while the hero carries ``status``, while the talent is
+    owned: a copy of Character_Common's Chilled Modifier Listener on the
+    status's stat key, run by the owned state."""
+    from . import entity_graph_edit as GE
+    from .item_modifier import resolve_stat
+    from .talent_add_stat import character_common
+    raw = character_common()
+    if raw is None:
+        raise ConditionError("when.status: Character_Common is not readable; the status "
+                             "listener is copied from it")
+    w, ef = ctx.writer, ctx.writer.ef
+    cc = GE.EntityFile(raw, "Character_Common")
+    donor = cc.component(_LISTENER_DONOR)
+    name, held = f"{ctx.tag} Listener", f"State {ctx.tag} Carried"
+    link = w.state(held, flags=TW.PERSISTENT)
+    ef.clone([f"{donor.group}\\{donor.name}"], rename={donor.name: name},
+             group={donor.group: w.group}, seed=f"{w.seed}:{name}", source=cc)
+    ef.set_value(name, "bytes_3", struct.pack("<I", resolve_stat(status)).hex(" "))
+    ef.set_ref(name, "ref_6", held)
+    ef.add_ref(ctx.owned, "while_active", name)
+    return link
 
 
 def _status(ctx: Context, status: str) -> P.Link:
     from .talent_add_stat import AddStatError, _common_state
+    if status in LISTENED_STATUSES:
+        return _listened_status(ctx, status)
     base, name = STATUS_STATES[status]
     try:
         return _common_state(name, base)

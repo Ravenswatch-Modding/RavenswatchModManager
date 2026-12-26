@@ -1125,10 +1125,35 @@ def test_two_conditions_share_one_state_the_owned_state_holds(beowulf):
     assert EC.check(out, beowulf, name="Hero_Beowulf") == []
 
 
-def test_when_status_refuses_untracked_statuses(wukong):
-    with pytest.raises(TA.AddStatError, match="Haste, Poison and Concealed"):
+@pytest.mark.parametrize("status", ["Haste", "Poison", "Concealed"])
+def test_when_status_listens_for_untracked_statuses(beowulf, status):
+    """Haste, Poison and Concealed: no shared state tracks them, so the talent
+    runs its own Modifier Listener (Character_Common's Chilled one, copied) on
+    the status's stat key, holding a new state the bonus reads (#678)."""
+    from rsmm.engine.item_modifier import resolve_stat
+    out, added = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
+                             values=0.1, when={"status": status.lower()})
+    g = EG.parse(out)
+    by = {c.name: c for c in g.components}
+    tag = f"Skill Attack Flurry Added 15a5cf51 While {status}"
+    lis, held = by[f"{tag} Listener"], f"State {tag} Carried"
+    t = {f.name: f.text for f in EF.fields(lis)}
+    assert lis.cls == "oCEntityCpntModifierListenerSettings"
+    assert bytes.fromhex(t["bytes_3"]) == struct.pack("<I", resolve_stat(status))
+    assert t["ref_6"].endswith("\\" + held)
+    assert "Character_Common\\Base\\Modifier Holder" in t["ref_2"]
+    assert by[held].flags == 0x1
+    owned = next(f.text for f in EF.fields(by["Skill Attack Flurry"]) if f.name == "while_active")
+    assert lis.name in owned
+    cond = next(c for c in g.components if c.guid == comp(out, added.modifier).refs[0].guid)
+    assert cond.refs[0].path.endswith("\\" + held)
+    assert EC.check(out, beowulf, name="Hero_Beowulf") == []
+
+
+def test_when_status_refuses_unknown_statuses(wukong):
+    with pytest.raises(TA.AddStatError, match="unknown status.*Bleed.*Concealed"):
         TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
-                    when={"status": "Haste"})
+                    when={"status": "Sleepy"})
 
 
 def test_every_status_state_exists():
