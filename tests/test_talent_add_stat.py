@@ -1083,3 +1083,163 @@ def test_vitality_points_are_stored_as_a_fraction_and_shown_as_points(wukong):
     slot = GE.EntityFile(out)._format_slots(card)[0][added.slot]
     # the slot's display mode, the u32 before its end mark: 1 = shown x100
     assert struct.unpack_from("<I", card.body, slot.offset + slot.size - 8)[0] == 1
+
+
+def test_when_status_reads_the_shared_status_state(beowulf):
+    """`when.status`: the `during` selector, on the state Character_Common's
+    own listener holds while the status is there (#678)."""
+    out, added = TA.add_stat(beowulf, talent="Attack Flurry",
+                             stat="Attack power basic", values=[0.1, 0.15, 0.2, 0.25],
+                             when={"status": "strength"})
+    g = EG.parse(out)
+    modifier = comp(out, added.modifier)
+    cond = next(c for c in g.components if c.guid == modifier.refs[0].guid)
+    assert cond.refs[0].path.endswith("\\State Has Strength Modifier")
+    assert cond.refs[0].path.startswith("[State] Character_Common\\")
+    assert cond.refs[1].path.endswith(added.selector)
+    assert "While Strength" in added.modifier
+    assert EC.check(out, beowulf, name="Hero_Beowulf") == []
+
+
+def test_when_status_reaches_hero_common_states(beowulf):
+    out, added = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
+                             values=0.1, when={"status": "Cursed"})
+    g = EG.parse(out)
+    cond = next(c for c in g.components if c.guid == comp(out, added.modifier).refs[0].guid)
+    assert cond.refs[0].path.startswith("[State] Hero_Common\\")
+    assert cond.refs[0].path.endswith("\\State Status Cursed")
+
+
+def test_two_conditions_share_one_state_the_owned_state_holds(beowulf):
+    """Two keys in one `when`: a tester held by the talent's owned state needs
+    both states on, and holds the one state the bonus reads (#678)."""
+    out, added = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
+                             values=0.1, when={"status": "Strength", "during": "POWER"})
+    g = EG.parse(out)
+    cond = next(c for c in g.components if c.guid == comp(out, added.modifier).refs[0].guid)
+    held = cond.refs[0].path.rsplit("\\", 1)[-1]
+    assert held.endswith("During POWER While Strength Condition")
+    owned = next(f.text for f in EF.fields(comp(out, "Skill Attack Flurry"))
+                 if f.name == "while_active")
+    assert f"{held} Tester" in owned
+    assert EC.check(out, beowulf, name="Hero_Beowulf") == []
+
+
+@pytest.mark.parametrize("status", ["Haste", "Poison", "Concealed"])
+def test_when_status_listens_for_untracked_statuses(beowulf, status):
+    """Haste, Poison and Concealed: no shared state tracks them, so the talent
+    runs its own Modifier Listener (Character_Common's Chilled one, copied) on
+    the status's stat key, holding a new state the bonus reads (#678)."""
+    from rsmm.engine.item_modifier import resolve_stat
+    out, added = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
+                             values=0.1, when={"status": status.lower()})
+    g = EG.parse(out)
+    by = {c.name: c for c in g.components}
+    tag = f"Skill Attack Flurry Added 15a5cf51 While {status}"
+    lis, held = by[f"{tag} Listener"], f"State {tag} Carried"
+    t = {f.name: f.text for f in EF.fields(lis)}
+    assert lis.cls == "oCEntityCpntModifierListenerSettings"
+    assert bytes.fromhex(t["bytes_3"]) == struct.pack("<I", resolve_stat(status))
+    assert t["ref_6"].endswith("\\" + held)
+    assert "Character_Common\\Base\\Modifier Holder" in t["ref_2"]
+    assert by[held].flags == 0x1
+    owned = next(f.text for f in EF.fields(by["Skill Attack Flurry"]) if f.name == "while_active")
+    assert lis.name in owned
+    cond = next(c for c in g.components if c.guid == comp(out, added.modifier).refs[0].guid)
+    assert cond.refs[0].path.endswith("\\" + held)
+    assert EC.check(out, beowulf, name="Hero_Beowulf") == []
+
+
+def test_when_status_refuses_unknown_statuses(wukong):
+    with pytest.raises(TA.AddStatError, match="unknown status.*Bleed.*Concealed"):
+        TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
+                    when={"status": "Sleepy"})
+
+
+def test_every_status_state_exists():
+    """Each state `when.status` reads is in the shared entity it names."""
+    hero_file("Beowulf")  # skips when no corpus or game install is on disk
+    from rsmm.engine.condition import STATUS_STATES
+    for base, name in STATUS_STATES.values():
+        assert TA._common_state(name, base).path.endswith("\\" + name)
+
+
+def test_near_holds_a_state_while_enough_enemies_are_around(beowulf):
+    """`when.near`: an enemy detector and a tester the owned state runs; the tester
+    holds a new state while the count is above enemies - 1, and the bonus
+    reads that state (#678)."""
+    from rsmm.engine import item_effect as IE
+    out, added = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
+                             values=0.2, when={"near": {"enemies": 3, "radius": 6}})
+    g = EG.parse(out)
+    by = {c.name: c for c in g.components}
+    tag = "Skill Attack Flurry Added 15a5cf51 Near 3 In 6m"
+    det, held, tester = (f"{tag} Enemies Detector", f"State {tag} Enemies Near",
+                         f"{tag} Enemies Near Tester")
+    assert by[det].cls == "oCEntityCpntGpnDetectorSettings"
+    trav = by[f"{tag} Enemies Gpn Traverser"]
+    assert struct.pack("<I", IE.ENEMY_LAYER) in trav.body
+    assert by[held].flags == 0x1
+    t = {f.name: f.text for f in EF.fields(by[tester])}
+    assert held in t["while_true"]
+    owned = next(c for c in g.components if c.name == "Skill Attack Flurry")
+    run = next(f.text for f in EF.fields(owned) if f.name == "while_active")
+    assert det in run and tester in run
+    cond = next(c for c in g.components if c.guid == comp(out, added.modifier).refs[0].guid)
+    assert cond.refs[0].path.endswith("\\" + held)
+    assert EC.check(out, beowulf, name="Hero_Beowulf") == []
+
+
+def test_near_is_checked(wukong):
+    for bad, msg in (({"radius": 5}, "when.near.*it is"), ({"enemies": 0}, "enemies"),
+                     ({"enemies": 2, "radius": 40}, "radius"),
+                     ({"enemies": 2, "x": 1}, "when.near.*it is"),
+                     ({"enemies": True}, "enemies")):
+        with pytest.raises(TA.AddStatError, match=msg):
+            TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
+                        when={"near": bad})
+
+
+#: A sub-object's end marker.
+_END = b'""\xbb\xaa'
+
+
+def test_health_holds_a_state_while_the_hero_is_low(beowulf):
+    """`when.health = {below = R}`: a tester the owned state runs holds a new state
+    while Hit Points' ratio is above 0 and at most R, as Character_Common's
+    Below Half Life First Time Tester tests it; the bonus reads that state
+    (#678)."""
+    out, added = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
+                             values=0.2, when={"health": {"below": 0.4}})
+    g = EG.parse(out)
+    by = {c.name: c for c in g.components}
+    tag = "Skill Attack Flurry Added 15a5cf51 Health Below 0.4"
+    held, tester = f"State {tag} Health", f"{tag} Health Tester"
+    assert by[held].flags == 0x1
+    t = {f.name: f.text for f in EF.fields(by[tester])}
+    assert held in t["while_true"]
+    assert "Character_Common\\Base\\Hit Points" in out.decode("latin-1")
+    assert struct.pack("<f", 0.4) + _END * 2 + struct.pack("<I", 5) in out
+    owned = next(c for c in g.components if c.name == "Skill Attack Flurry")
+    run = next(f.text for f in EF.fields(owned) if f.name == "while_active")
+    assert tester in run
+    cond = next(c for c in g.components if c.guid == comp(out, added.modifier).refs[0].guid)
+    assert cond.refs[0].path.endswith("\\" + held)
+    assert EC.check(out, beowulf, name="Hero_Beowulf") == []
+
+
+def test_health_above_tests_greater(beowulf):
+    out, _ = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
+                         values=0.2, when={"health": {"above": 0.9}})
+    assert struct.pack("<f", 0.9) + _END * 2 + struct.pack("<I", 2) in out
+    assert EC.check(out, beowulf, name="Hero_Beowulf") == []
+
+
+def test_health_is_checked(wukong):
+    for bad, msg in (({"below": 0}, "between 0 and 1"), ({"above": 1}, "between 0 and 1"),
+                     ({"below": 0.5, "above": 0.2}, "when.health.*it is"),
+                     ({"x": 0.5}, "when.health.*it is"),
+                     ({"below": True}, "between"), (0.5, "when.health.*it is")):
+        with pytest.raises(TA.AddStatError, match=msg):
+            TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
+                        when={"health": bad})

@@ -591,10 +591,41 @@ pointing at the old effect.
 button, never by name. A hero whose ability only signals its start (Merlin's POWER,
 DEFENSE and TRAIT) cannot use `during` for it; the editor leaves those out.
 
-<Badge text="Not yet tested in game" variant="caution" /> **Combine conditions with `when`.**
+<Badge text="Tested in game" variant="success" /> **Combine conditions with `when`.**
 The bonus in an `add_stats` entry applies only while every condition in its `when`
-table holds. For now, the only key is `during`. Without a time window,
-`during = "POWER"` is shorthand for `when = { during = "POWER" }`.
+table holds. Without a time window, `during = "POWER"` is shorthand for
+`when = { during = "POWER" }`. The keys are:
+
+| Key | The bonus applies while |
+|---|---|
+| `during = "POWER"` | that ability is in use |
+| `stance = "Ice"` | a frame hero is in that [stance](/guides/first-mod-by-kind/#stances) |
+| `status = "Strength"` | the hero carries that status |
+| `near = { enemies = 3, radius = 5 }` | at least 3 enemies are within 5 m of the hero |
+| `health = { below = 0.5 }` | the hero is alive, at or below half of their max health |
+| `health = { above = 0.8 }` | the hero is above 80% of their max health |
+
+**`status`** reads the State the game itself holds on while a character carries the
+status (Character_Common's "Strength Modifier Listener" holds "State Has Strength
+Modifier"). It takes `Bleed`, `Chilled`, `Cursed`, `Disease`, `Ignite`, `Marked`,
+`Regeneration`, `Resistant`, `Rooted`, `Shield`, `Strength`, `Vulnerable` and `Weak`.
+It also takes `Haste`, `Poison` and `Concealed`, which no shared State tracks. For
+those the talent runs a Modifier Listener of its own, a copy of Character_Common's
+Chilled one, which holds a new State. Played 2026-12-26 with Strength, Haste, Poison
+and Concealed, alone and with a second condition or an `after` window: each bonus came
+and went with its status.
+
+**`near`** searches as Hero_Common's barks do to count the enemies around a hero, with
+the same layer and filter, so Concealed enemies are skipped. A detector counts them,
+and a tester the talent runs holds a new State on while the count is high enough.
+`enemies` is 1 to 50, and `radius` is metres up to 30 (default 5).
+
+**`health`** tests Hit Points as Character_Common's "Below Half Life First Time Tester"
+does. The fraction is above 0 and below 1.
+
+Played 2026-12-26 with 6 enemies within 5 m: `enemies = 6` gave the bonus and
+`enemies = 7` did not. `below = 0.5` came on at exactly 50% health and went off again
+when the hero healed, and `above = 0.8` went off at 79% and came back at 90%.
 
 Use `when` with `after` or `on` to limit the bonus within a time window.
 Here, the bonus applies only while you use POWER in the three seconds after you use DEFENSE.
