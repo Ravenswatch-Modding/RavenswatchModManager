@@ -447,3 +447,136 @@ def test_a_borrow_that_loads_nothing_new_writes_no_cache(tmp_path):
         {"talent": "Attack Speed", "from": "Passive AP Per Internal Damage",
          "hero": "Kintaro"}]}), tmp_path)
     assert not [f for f in files if f.name.endswith(".UsedRscCache.ot")]
+
+
+def test_a_proc_with_a_chance_rolls_before_its_cooldown(wukong):
+    """`chance`: the owned test fires a one-frame roll state, which runs a
+    Basic Random (Aladdin's shape); a pass fires the cooldown gate, so a failed
+    roll does not start the cooldown (#678)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import talent_quest as TQ
+    from rsmm.engine import talent_writer as TW
+    g = EG.parse(wukong)
+    ctl = next(c for c in g.components if c.name == "Skill Controller Trait Fire")
+    owned = TA.owned_state(g, ctl, "Trait Fire").name
+    ef = EntityFile(wukong, "Hero_SunWukong")
+    fires = "Skill Trait Fire Proc"
+    TW.TalentWriter(ef, "s", "Skill Trait Fire").state(fires)
+    name = TQ.proc_trigger(ef, talent="Trait Fire", owned=owned, fires=fires, cooldown=3,
+                           chance=0.25, seed="s")
+    assert name == TQ.trigger_name("Trait Fire", "proc", {"cooldown": 3.0, "chance": 0.25})
+    parts = {c.name: c for c in EG.parse(ef.to_bytes()).components}
+
+    def field(part, f):
+        return next(x.text for x in EF.fields(parts[part]) if x.name == f)
+    tag = "Skill Trait Fire Proc"
+    rnd = parts[f"{tag} Chance Random"]
+    assert rnd.cls == TW.RANDOM and rnd.flags == 0x10001
+    assert field(f"{tag} Chance Random", "chance").startswith("f32 0.25")
+    assert f"{tag} Cooldown Tester" in field(f"{tag} Chance Random", "on_true")
+    assert field(f"{tag} Chance Random", "on_false") == "(none)"
+    assert f"{tag} Chance Random" in field(f"Event {tag} Chance Roll", "activates")
+    assert f"Event {tag} Chance Roll" in field(name, "on_true")
+    assert parts[f"Event {tag} Chance Roll"].flags == TW.EVENT
+
+
+def test_a_proc_chance_is_a_probability():
+    from rsmm.engine import talent_quest as TQ
+    hits = [{"at": 0.1}]
+    assert TQ.parse_proc({"on": "hit", "hits": hits}, "p")["chance"] == 1.0
+    assert TQ.parse_proc({"on": "hit", "when": {"chance": 0.3}, "hits": hits},
+                         "p")["chance"] == 0.3
+    for bad in (0, -0.1, 1.5, True, "25%"):
+        with pytest.raises(TQ.QuestError, match="chance"):
+            TQ.parse_proc({"on": "hit", "when": {"chance": bad}, "hits": hits}, "p")
+
+
+def test_a_procs_when_is_tested_before_its_roll(wukong):
+    """`when` on a proc: a gate on the condition's state fires the owned test,
+    the roll and the cooldown, so a condition that fails stops it first (#678)."""
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import talent_quest as TQ
+    from rsmm.engine import talent_writer as TW
+    hits = [{"at": 0.1}]
+    pr = TQ.parse_proc({"on": "hit", "cooldown": 3, "hits": hits,
+                        "when": {"chance": 0.5, "during": "power"}}, "p")
+    assert pr["when"] == {"during": "POWER"} and pr["chance"] == 0.5
+    g = EG.parse(wukong)
+    ctl = next(c for c in g.components if c.name == "Skill Controller Trait Fire")
+    owned = TA.owned_state(g, ctl, "Trait Fire").name
+    ef = EntityFile(wukong, "Hero_SunWukong")
+    fires = "Skill Trait Fire Proc"
+    TW.TalentWriter(ef, "s", "Skill Trait Fire").state(fires)
+    name = TQ.proc_trigger(ef, talent="Trait Fire", owned=owned, fires=fires, seed="s",
+                           cooldown=pr["cooldown"], chance=pr["chance"], when=pr["when"])
+    assert name == TQ.trigger_name("Trait Fire", "proc", pr) == f"{fires} When Tester"
+    out = ef.to_bytes()
+    part = {c.name: c for c in EG.parse(out).components}[name]
+    then = next(x.text for x in EF.fields(part) if x.name == "on_true")
+    assert f"{fires} Chance Tester" in then
+    assert CK.check(out, wukong, name="Hero_SunWukong") == []
+
+
+def test_a_bonus_refuses_a_chance(wukong):
+    with pytest.raises(TA.AddStatError, match="when.chance.*on a proc"):
+        TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
+                    when={"chance": 0.5})
+
+
+def test_a_proc_every_counts_on_pipers_wrapping_counter(wukong):
+    """`every`: the owned test sends a counter's count-up event; the counter
+    (Piper's Ghost Notes shape: mode 0, wrapping) fires the proc each Nth time,
+    after which a chance roll and the cooldown still apply (#678)."""
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import talent_quest as TQ
+    from rsmm.engine import talent_writer as TW
+    g = EG.parse(wukong)
+    ctl = next(c for c in g.components if c.name == "Skill Controller Trait Fire")
+    owned = TA.owned_state(g, ctl, "Trait Fire").name
+    ef = EntityFile(wukong, "Hero_SunWukong")
+    fires = "Skill Trait Fire Proc"
+    TW.TalentWriter(ef, "s", "Skill Trait Fire").state(fires)
+    spec = {"cooldown": 3.0, "chance": 0.5, "every": 4}
+    name = TQ.proc_trigger(ef, talent="Trait Fire", owned=owned, fires=fires, cooldown=3,
+                           chance=0.5, every=4, scope="Hero_SunWukong", seed="s",
+                           read=CK._corpus_reader)
+    assert name == TQ.trigger_name("Trait Fire", "proc", spec)
+    out = ef.to_bytes()
+    parts = {c.name: c for c in EG.parse(out).components}
+
+    def field(part, f):
+        return next(x.text for x in EF.fields(parts[part]) if x.name == f)
+    tag = "Skill Trait Fire Proc"
+    counter = f"{tag} Every Counter"
+    assert parts[counter].cls == "oCEntityCpntCounterSettings"
+    assert field(counter, "mode") == "0" and field(counter, "bytes_1") == "01"
+    assert field(counter, "value_5") == "int 4"
+    assert field(counter, "ref_3").endswith(f"\\Event {tag} Every")
+    up, _ = TQ._event_names("Hero_SunWukong", "Trait Fire", "E", 36)
+    assert up.encode() in out and field(f"{tag} Every Inc Sender", "event") == up
+    assert f"Event {tag} Chance Roll" in field(f"Event {tag} Every", "activates")
+    # the counter holds at its max: a hit then sends the count-up twice, the
+    # first wrapping it to 0 (Piper's Notify At Max Tester)
+    at_max = f"{tag} Every At Max Tester"
+    assert f"Event {tag} Every Count Max" in field(at_max, "on_true")
+    assert f"Event {tag} Every Count" in field(at_max, "on_false")
+    assert field(f"Event {tag} Every Count Max", "activates").count("Every Inc Sender") == 2
+    assert "[Counter] " in out.decode("latin-1")
+    assert at_max in field(name, "on_true")
+    assert f"{tag} Cooldown Tester" in field(f"{tag} Chance Random", "on_true")
+    assert f"{tag} Every Inc Sender" in field(f"Event {tag} Every Count", "activates")
+    run = next(f.text for f in EF.fields(parts[owned]) if f.name == "while_active")
+    assert counter in run
+    assert CK.check(out, wukong, name="Hero_SunWukong") == []
+
+
+def test_a_proc_every_is_a_count():
+    from rsmm.engine import talent_quest as TQ
+    hits = [{"at": 0.1}]
+    assert TQ.parse_proc({"on": "hit", "hits": hits}, "p")["every"] == 1
+    assert TQ.parse_proc({"on": "hit", "when": {"every": 3}, "hits": hits}, "p")["every"] == 3
+    for bad in (0, 100, 2.5, True, "3"):
+        with pytest.raises(TQ.QuestError, match="every"):
+            TQ.parse_proc({"on": "hit", "when": {"every": bad}, "hits": hits}, "p")

@@ -29,6 +29,9 @@ class Condition:
     normalise: Callable[[Any], Any]
     label: Callable[[Any], str]
     state: Callable[[Context, Any], P.Link]
+    #: Whether a state of the game or the hero already marks it. The others
+    #: need a talent's owned state to run what does.
+    standing: Callable[[Any], bool] = lambda _value: True
 
 
 def _button(value) -> str:
@@ -183,12 +186,106 @@ def _near(ctx: Context, area: tuple[int, float]) -> P.Link:
     return _held_by_tests(ctx, f"{ctx.tag} Enemies Near", [test])
 
 
+def _health_side(value) -> tuple[str, float]:
+    if not isinstance(value, dict) or len(value) != 1 or set(value) - {"below", "above"}:
+        raise ConditionError("it is { below = <fraction> } or { above = <fraction> }")
+    (side, r), = value.items()
+    if not isinstance(r, int | float) or isinstance(r, bool) or not 0 < r < 1:
+        raise ConditionError(f"{side} is a fraction of max health between 0 and 1, got {r!r}")
+    return side, float(r)
+
+
+#: Hit Points' health ratio (0..1), as Character_Common's "Below Half Life
+#: First Time Tester" reads it.
+_HP_RATIO = 0x0FDFE0E1
+#: A float test's operators, as that tester uses them: ``>`` and ``<=``.
+_F_GREATER, _F_AT_MOST = 2, 5
+
+
+def _health(ctx: Context, limit: tuple[str, float]) -> P.Link:
+    """The tests of Character_Common's "Below Half Life First Time Tester":
+    the ratio is above 0 and at most ``below``, or above ``above``."""
+    from .talent_add_stat import AddStatError, _common_state
+    w, (side, ratio) = ctx.writer, limit
+    try:
+        hp = _common_state("Hit Points")
+    except AddStatError as e:
+        raise ConditionError(f"when.health: {e}") from e
+    hp = P.Link(hp.guid, hp.path.replace("[State]", "[Hit Point]", 1))
+
+    def test(op: int, value: float) -> int:
+        a = w.obj(P.VALUE_PICKER, b"\x01\x00" + P.link_bytes(hp, w.ci)
+                  + struct.pack("<I", _HP_RATIO)
+                  + w.obj(P.UNION, struct.pack("<II", P.F32, 0) + bytes(4)))
+        b = w.obj(P.VALUE_PICKER, b"\x00" + w.obj(
+            P.UNION, struct.pack("<II", P.F32, 0) + struct.pack("<f", value)))
+        return w.sub("oCEntityCpntFloatTestSettings", a + b + struct.pack("<I", op))
+
+    tests = ([test(_F_GREATER, 0.0), test(_F_AT_MOST, ratio)] if side == "below"
+             else [test(_F_GREATER, ratio)])
+    return _held_by_tests(ctx, f"{ctx.tag} Health", tests)
+
+
+def _state_name(value) -> str:
+    if not isinstance(value, str) or not value:
+        raise ConditionError(f"the name of a state of the hero, got {value!r}")
+    return value
+
+
+def _own_state(ctx: Context, name: str) -> P.Link:
+    from .hero_ability import own_states
+    valid = own_states(ctx.writer.ef)
+    if name not in valid:
+        raise ConditionError(f"when.state: {name!r} is not a state of this hero; one of "
+                             f"{', '.join(valid)}")
+    return TW.link_to(ctx.writer.ef, name)
+
+
 REGISTRY = {
     "during": Condition(_button, lambda button: f" During {button}", _during),
     "stance": Condition(_stance_name, lambda name: f" In {name}", _stance),
-    "status": Condition(_status_name, lambda status: f" While {status}", _status),
-    "near": Condition(_near_area, lambda a: f" Near {a[0]} In {a[1]:g}m", _near),
+    "status": Condition(_status_name, lambda status: f" While {status}", _status,
+                        lambda status: status in STATUS_STATES),
+    "health": Condition(_health_side, lambda h: f" Health {h[0].title()} {h[1]:g}", _health,
+                        lambda _h: False),
+    "near": Condition(_near_area, lambda a: f" Near {a[0]} In {a[1]:g}m", _near,
+                      lambda _a: False),
+    "state": Condition(_state_name, lambda name: f" On {name}", _own_state),
 }
+
+
+def _probability(value) -> float:
+    if not isinstance(value, int | float) or isinstance(value, bool) or not 0 < value <= 1:
+        raise ConditionError(f"a probability above 0 and up to 1 (0.25 = 25%), got {value!r}")
+    return float(value)
+
+
+def _count(value) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 99:
+        raise ConditionError(f"a count from 1 to 99 (3 = every third time), got {value!r}")
+    return value
+
+
+#: Keys decided once each time an event fires, not held on by a state: they
+#: work only where something fires (a talent's ``proc``).
+EVENT_KEYS = {"every": _count, "chance": _probability}
+
+
+def parse_event(raw) -> tuple[dict, dict]:
+    """A ``when`` where an event fires: ``(its state conditions, its event
+    keys)``, both normalised."""
+    if not isinstance(raw, dict) or not raw:
+        raise ConditionError("when must be a non-empty table with keys from "
+                             f"{', '.join((*REGISTRY, *EVENT_KEYS))}")
+    events = {}
+    for key, normalise in EVENT_KEYS.items():
+        if key in raw:
+            try:
+                events[key] = normalise(raw[key])
+            except ConditionError as e:
+                raise ConditionError(f"when.{key}: {e}") from e
+    states = {k: v for k, v in raw.items() if k not in EVENT_KEYS}
+    return parse(states) if states else {}, events
 
 
 def parse(raw) -> dict:
@@ -197,6 +294,9 @@ def parse(raw) -> dict:
     if not isinstance(raw, dict) or not raw:
         raise ConditionError(f"when must be a non-empty table with keys from {known}")
     for key in raw:
+        if key in EVENT_KEYS:
+            raise ConditionError(f"when.{key} is decided once each time something fires, so it "
+                                 "works on a proc, not here")
         if key not in REGISTRY:
             raise ConditionError(f"unknown when key {key!r}; use one of {known}")
     parsed = {}
@@ -206,6 +306,15 @@ def parse(raw) -> dict:
                 parsed[key] = condition.normalise(raw[key])
             except ConditionError as e:
                 raise ConditionError(f"when.{key}: {e}") from e
+    return parsed
+
+
+def parse_standing(raw) -> dict:
+    """A ``when`` with no talent behind it: one condition a state already marks."""
+    parsed = parse(raw)
+    if len(parsed) != 1 or not all(REGISTRY[k].standing(v) for k, v in parsed.items()):
+        raise ConditionError("when takes one condition here: during, stance, state, or a "
+                             f"status from {', '.join(STATUS_STATES)}")
     return parsed
 
 

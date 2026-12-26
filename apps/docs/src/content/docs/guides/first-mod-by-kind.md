@@ -1845,6 +1845,23 @@ travel_until = 0.35     # seconds; default 55% of the clip
   named `"<mod id>:<Name>"`, also needs `status_duration` (seconds); a status of
   your own takes an optional `status_amount`:
   `{ at = 0.3, radius = 4, damage = 100, status = "mymod:Marked", status_duration = 4 }`.
+- `while_values` changes a hit's numbers while a condition holds. Its `when`
+  takes one of `during`, `stance`, `state` or `status`, as a
+  [stat bonus](/guides/talent-tutorial-advanced/#the-short-way-add_stats) does.
+  The rest are the numbers to use meanwhile, under `damage`, `stun`, `knockback`
+  or `stagger`, each within the range of the plain key. Otherwise the hit keeps
+  its own number. Piper's Defensive reads its pushback this way while Implosive
+  is on. This pulls only while the hit lands during the special:
+  `{ at = 0.3, radius = 4, damage = 100, knockback = 40, while_values = { when = { during = "SPECIAL" }, knockback = -40 } }`.
+  A `status` here is one the game tracks itself, so Haste, Poison and Concealed
+  are refused. So are `near` and `health`, which need a talent to run them.
+- `state` names a state of the hero that stays on once switched on:
+  `State <Button> Ability` for each button written from data, its combo steps
+  `State Attack Ability Step <n>`, a strike `State <Button> Ability Strike`, a
+  passive `State <Button> Ability Passive`, and a talent's own `Skill <Talent>`,
+  on while the player owns it. A name the hero does not have fails the build
+  and lists the valid ones. The one-frame `Event ...` states and those of the
+  base hero and of lent buttons are not offered.
 - `bleed = 30` makes the hit apply Bleed that deals 30, in the same units as
   `damage` (30% of a normal hit at the hero's level), spread over 5 seconds. For
   Poison, or to set the time, write `status = "Bleed"` or `"Poison"` with
@@ -2213,10 +2230,20 @@ the talent is owned. `cooldown` makes it fire at most once every that many
 seconds. Its own hits count as no ability's damage, so they never fire a
 proc or count toward a quest.
 
+A proc's `when` takes the
+[conditions a stat bonus takes](/guides/talent-tutorial-advanced/#the-short-way-add_stats),
+and two of its own. `every = 3` fires on every 3rd hit or kill (1 to 99).
+`chance` is above 0 and up to 1, so `0.25` is 25%. The proc tests the
+conditions first, then counts, then rolls the chance, then checks the cooldown.
+A step that fails leaves the later ones as they are, so a failed roll does not
+start the cooldown. The count is Piper's Ghost Notes counter. Each enemy hit
+counts, even several in one frame, but a proc that passes more than once in a
+frame lands its hits once.
+
 ```toml
 [[content.frame.talents]]
 name = "Attack Echo"
-proc = { on = "hit", by = "attack", cooldown = 3, hits = [ { at = 0.1, radius = 2, damage = 50 } ] }
+proc = { on = "hit", by = "attack", cooldown = 3, when = { chance = 0.25 }, hits = [ { at = 0.1, radius = 2, damage = 50 } ] }
 ```
 
 - `count` (quest) and `on` (proc) are `"hit"` (once for each enemy a hit
@@ -2234,11 +2261,13 @@ proc = { on = "hit", by = "attack", cooldown = 3, hits = [ { at = 0.1, radius = 
   The reward is always on once the quest is done, so `during`, `after` and
   `on` are refused there. So are `Invulnerable`, `Intangible` and
   `Concealed`, which last only for a while.
-- A proc rolls no chance yet.
 
 Both were played 2026-12-12 and 2026-12-17. The procs fired on their button's
 hits and kept to their `cooldown`, and the quests completed and paid their max
-health reward.
+health reward. A proc's `when` was played 2026-12-26 on 80 POWER hits:
+`every = 3` was full 26 times, `chance = 0.25` passed 24 rolls, `every` worked
+with `chance`, `cooldown` and a stance, and `every = 2` fired on the second
+kill.
 
 Its pictures are its own when you give a PNG from the mod; anything left out
 shows the rig's. A value with `\` still names a picture the game ships.
