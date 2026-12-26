@@ -42,8 +42,8 @@ TALENT_KEYS = ("name", "title", "description", "icon", "starter", "show_counter"
                "add_stats", "actions", "quest", "proc")
 ULTIMATE_KEYS = ("title", "description", "icon", "add_stats", "actions")
 #: A talent bonus (hero_frame.talent_effects -> talent_add_stat.add_stat).
-ADD_STAT_KEYS = ("stat", "values", "percent", "during", "after", "on", "seconds",
-                 "cooldown", "next", "while_stance")
+ADD_STAT_KEYS = ("stat", "values", "percent", "when", "during", "after", "on", "seconds",
+                 "cooldown", "next")
 ACTION_KEYS = ("on", "hits", "steps")
 ANIMATION_KEYS = ("source", "clip", "template", "strict")
 SLOT_KEYS = ("clip", "duration", "value", "bone", "texture")
@@ -59,7 +59,8 @@ _ID = re.compile(r"[A-Za-z][A-Za-z0-9]*\Z")
 _REF = re.compile(r"^(anim|fx|own):(.+)$")
 #: A `steps` entry is named by the first of these it has. No `anim`: a hero
 #: written from scratch sets a button's clip with `clip` (heros._refuse_anim).
-STEP_TYPES = ("fire", "hit", "heal", "summon", "stance", "wait", "repeat")
+STEP_TYPES = ("fire", "hit", "zone", "lob", "beam", "target_attack", "teleport", "move",
+              "heal", "summon", "wait", "repeat")
 
 
 # --- what the page picks from ------------------------------------------------------
@@ -110,6 +111,12 @@ def schema() -> dict:
             "weapon": list(WEAPON_KEYS),
             "steps": {t: sorted(HK.STEP_KEYS[t]) for t in STEP_TYPES},
             "step_hit": sorted(HK.HIT_VALUES),
+            "step_zone": sorted(HK.ZONE_VALUES),
+            "step_lob": sorted(HK.LOB_KEYS),
+            "step_target_attack": sorted(HK.TARGET_ATTACK_KEYS),
+            "step_teleport": sorted(HK.TELEPORT_KEYS),
+            "step_move": sorted(HK.MOVE_KEYS),
+            "step_beam": sorted(HK.BEAM_KEYS),
         },
         "enums": {
             "status": list(TS.DONORS),
@@ -611,6 +618,7 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
                 check_steps(st.get("steps"), f"{where}[{n}].steps")
 
     def check_stats(stats, where: str) -> None:
+        from rsmm.engine import condition
         if stats is None:
             return
         if not isinstance(stats, list):
@@ -622,6 +630,11 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
                 continue
             if extra := sorted(set(e) - set(ADD_STAT_KEYS)):
                 say(f"{where}[{n}]: no {', '.join(extra)}")
+            if "when" in e:
+                try:
+                    condition.parse(e["when"])
+                except condition.ConditionError as err:
+                    say(f"{where}[{n}]: {err}")
             if not _stat_ok(e["stat"]):
                 say(f"{where}[{n}]: no stat {e['stat']!r}")
             vals = e.get("values")
@@ -709,17 +722,17 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
     free = f.get("hooks")
     if free is not None:
         if not isinstance(free, list) or not free or not all(isinstance(h, dict) for h in free):
-            say("frame.hooks: a list of { when = <state>, steps = [...] }")
+            say("frame.hooks: a list of { when = <state>, steps = [...] }, "
+                "{ event = <named event>, steps = [...] } or "
+                "{ on = \"hit\" | \"kill\", by = <button>, steps = [...] }")
         else:
             for n, h in enumerate(free):
-                hwhere = f"frame.hooks[{n}]"
-                if (not isinstance(h.get("when"), str) or not h["when"].strip()
-                        or not isinstance(h.get("steps"), list) or not h["steps"]
-                        or set(h) - {"when", "steps"}):
-                    say(f"{hwhere}: {{ when = <state>, steps = [...] }} "
-                        "(a state name and a non-empty list)")
+                try:
+                    heros._hook_name(hid, n, h)
+                except ContentError as e:
+                    say(str(e).removeprefix(f"hero {hid}: "))
                 else:
-                    check_steps(h["steps"], f"{hwhere}.steps")
+                    check_steps(h["steps"], f"frame.hooks[{n}].steps")
 
     names: set[str] = set()
     for n, t in enumerate(f.get("talents") or []):

@@ -46,7 +46,10 @@ Fields (the explicit ``[[content]]`` form)
     ``Avalon/40x40_Avalon_Cauldron_T1``. Browse with ``rsmm poi list``.
 ``chapters`` (list[str], required)
     Which maps get it: ``Dark_Hills``, ``Avalon``, ``Storm_Island``. Baba Yaga
-    is the scripted boss arena and has no tile pool, so it is rejected.
+    is the scripted boss arena and has no tile pool, so it is rejected. ``[]``
+    adds it to no shipped map: the tile is only for a ``map`` clone of the same
+    mod, whose ``pool.add`` names it as ``"@<poi id>"`` (the poi block comes
+    first in the manifest).
 ``weight`` (float, optional)
     The low end of the tile's **tier band** (``TileDef.band_lo``), not a spawn
     rate — see :data:`TIER_WEIGHTS`. The band's high end stays the base
@@ -1065,9 +1068,12 @@ def _validate(defn: ContentDef) -> tuple[str, list[str]]:
         raise SchemaNotMined(f"poi {defn.id}: base {base!r} not found.{hint}")
 
     chapters = f.get("chapters")
-    if not chapters or not isinstance(chapters, (list, tuple)):
+    # `chapters = []` is a tile for this mod's own map clone: no shipped pool
+    # gets it, and a `map` block below names it as pool.add = ["@<id>"].
+    if chapters is None or not isinstance(chapters, (list, tuple)):
         raise ContentError(
-            f"poi {defn.id}: needs 'chapters' — a list of maps to add it to. "
+            f"poi {defn.id}: needs 'chapters' — a list of maps to add it to, or "
+            f"[] for a tile only this mod's map clone draws (pool.add = [\"@{defn.id}\"]). "
             f"Valid: {', '.join(sorted(CHAPTERS))}."
         )
     chapters = list(chapters)

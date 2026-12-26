@@ -19,7 +19,7 @@ event that switches the next stance's state on.
 
 The first stance is on from the start (Hero_Common's "Child Event Initialize
 Hero Common", as a passive button's state). A talent's ``add_stats`` entry
-reads a stance's state with ``while_stance``.
+reads a stance's state with ``when = { stance = "<Name>" }`` (``condition``).
 """
 from __future__ import annotations
 
@@ -112,6 +112,44 @@ def add(ef: EntityFile, hero_common: EntityFile, names: list[str], *, seed: str)
     init = init_event(ef, hero_common, seed)
     ef.add_ref(init, "activates", "Stance State Machine")
     ef.add_ref(init, "activates", state(names[0]))
+
+
+def gate_card(ef: EntityFile, talent: str, name: str, *, seed: str) -> None:
+    """Offer ``talent``'s card only while stance ``name`` is on. A card joins
+    the offers when its controller activates and leaves them when that switches
+    off (``hero_frame.STARTS_ACTIVE``), so it starts off, the stance switches it
+    on as it starts, and off as it ends unless the hero owns the talent: a held
+    controller that switches off takes the talent with it (seen in game
+    2026-12-26, held by the stance's ``while_active`` as Hero_Common's "Skill
+    Ultimate Power 1" holds its upgrades' cards)."""
+    from .hero_frame import set_starts_active
+    ctl = f"Skill Controller {talent}"
+    set_starts_active(ef, ctl, on=False)
+    w = TW.TalentWriter(ef, f"{seed}:stances:{talent}", f"Skill {talent}")
+    withdraw = w.state(f"Event {talent} Card Withdrawn", deactivates=[TW.link_to(ef, ctl)])
+    ends = f"{talent} Card Unowned Tester"
+    w.gate_off(ends, off=TW.link_to(ef, f"Skill {talent}"), then=withdraw)
+    ef.add_ref(state(name), "activates", ctl)
+    ef.add_ref(state(name), "on_exit_activate", ends)
+
+
+def check_cards(stances: list[str], cards: list[tuple[str, str | None]], least: int) -> list[str]:
+    """``cards`` (level-up talent, the stance it is offered in or None) leave
+    every stance a card names at least ``least`` to offer: an empty pick closes
+    at once and blocks every later one. Returns the other stances that fall
+    short, which only matter if the hero can level up in them."""
+    if not any(s for _, s in cards):
+        return []
+    short = []
+    for name in stances:
+        n = sum(s in (None, name) for _, s in cards)
+        if n >= least:
+            continue
+        if any(s == name for _, s in cards):
+            raise StanceError(f"stance {name!r} has {n} level-up talent(s) to offer; it needs at "
+                              f"least {least} (its own and those without a when)")
+        short.append(name)
+    return short
 
 
 def link(ef: EntityFile, name: str) -> P.Link:

@@ -97,7 +97,7 @@ describe('request plumbing', () => {
     const { api, script } = client([json(EMPTY_PAGE)], { getToken: () => 'tok-123' });
     await api.mods.list();
 
-    expect(script.call(0).url).toBe('https://api.example.com/api/mods?');
+    expect(script.call(0).url).toBe('https://api.example.com/api/mods?categories=2');
     const headers = script.call(0).init.headers as Record<string, string>;
     expect(headers['Content-Type']).toBe('application/json');
     expect(headers.Authorization).toBe('Bearer tok-123');
@@ -133,7 +133,7 @@ describe('request plumbing', () => {
   it('escapes a slug rather than letting it alter the path', async () => {
     const { api, script } = client([json({ mod: null, versions: [] })]);
     await api.mods.get('../admin').catch(() => {});
-    expect(script.call(0).url).toBe('https://api.example.com/api/mods/..%2Fadmin');
+    expect(script.call(0).url).toBe('https://api.example.com/api/mods/..%2Fadmin?categories=2');
   });
 
   it.each([true, false, undefined])(

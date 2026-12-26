@@ -69,8 +69,15 @@ _SHIPPED = {
 #: Triggers no shipped ITEM listens for: the shipped listener they were read
 #: from (the barks manager reacts to the basic attack and the trait).
 _BARKS = "EntitySettings/Common_Settings/Barks_Manager.entity.ot.EntitySettingsResource.gen"
+_CC = "EntitySettings/Character_Common/Character_Common.entity.ot.EntitySettingsResource.gen"
+_HC = "EntitySettings/Heroes/Hero_Common/Hero_Common.entity.ot.EntitySettingsResource.gen"
 _SHIPPED_ELSEWHERE = {"attack": (_BARKS, "Practice Game Event Listener"),
-                      "trait": (_BARKS, "Trait Game Event Listener")}
+                      "trait": (_BARKS, "Trait Game Event Listener"),
+                      "dusk_start": (_CC, "Dusk Start Event Listener"),
+                      "dusk_end": (_CC, "Dusk End Event Listener"),
+                      "dawn_start": (_CC, "Dawn Start Event Listener"),
+                      "dawn_end": (_CC, "Dawn End Event Listener"),
+                      "death_door": (_HC, "Self Death Door Event Listener")}
 
 
 def _shield() -> bytes:
