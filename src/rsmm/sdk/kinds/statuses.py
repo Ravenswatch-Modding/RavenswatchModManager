@@ -14,6 +14,8 @@ look, and stacking rules.
     hud_combine = "max"                # same names; the HUD's kind, default = combine
     reapply = "refresh"                # keep extend refresh replace replace_shortest
     max_stacks = 0                     # 0 = unlimited
+    effects = ["Weak"]                 # stats it changes, by its value (optional)
+    fx = "Settings\\FX\\Common_FX\\Character_Chill.vfx.ot"  # drawn on the body (optional)
 
 A status needs two parts that agree on one id, the CRC of ``"<mod id>:<name>"``:
 a table row in ``Common_Settings`` (icon, look, HUD flags; `rsmm apply` merges
@@ -22,6 +24,13 @@ definition the loader registers at boot from ``statuses.json``.
 
 Use ``icon = "./art/frostbite.png"`` to cook a PNG from the mod folder.
 An icon path without ``./`` refers to a texture in the game's ``Ui`` archive.
+
+``effects`` names stats (``data/stat_keys.json``: ``Weak``, ``Vulnerable``,
+``Increase damage taken``, ``Move Speed Ratio``, ...): while a character has
+the status, each stat moves by the status's value, as the shipped status of
+that name does. ``fx`` is a ``.vfx.ot`` the game ships, drawn on the torso for
+as long as it lasts. `rsmm apply` adds both to Character_Common (see
+``engine.status_fx``).
 
 The emit stages two files under ``assets/_pending_statuses/``, neither installed
 as an asset: ``rows.json`` for the table merge and ``statuses.json``, which
@@ -38,6 +47,7 @@ from pathlib import Path
 
 from ...engine import named_id, prop_cook
 from ...engine import status_table as ST
+from ...engine._stat_keys_gen import STAT_KEYS
 from ..content import ContentDef, ContentError, written_this_run
 
 STAGING = "_pending_statuses"
@@ -45,7 +55,7 @@ ROWS_FILE = "rows.json"
 LOADER_FILE = "statuses.json"
 
 _FIELDS = frozenset({"name", "look", "hidden", "icon", "value", "combine",
-                     "hud_combine", "reapply", "max_stacks"})
+                     "hud_combine", "reapply", "max_stacks", "effects", "fx"})
 _NAME_MAX = 64
 
 
@@ -90,6 +100,19 @@ def validate(block: dict) -> list[str]:
     stacks = f.get("max_stacks", 0)
     if isinstance(stacks, bool) or not isinstance(stacks, int) or stacks < 0:
         bad.append("max_stacks must be an integer of 0 or more")
+    effects = f.get("effects", [])
+    if not isinstance(effects, list) or not all(isinstance(e, str) for e in effects):
+        bad.append("effects must be a list of stat names")
+    else:
+        unknown = [e for e in effects if e not in STAT_KEYS]
+        if unknown:
+            bad.append(f"effects: no stat named {', '.join(map(repr, unknown))} "
+                       "(see data/stat_keys.json)")
+        if len(set(effects)) != len(effects):
+            bad.append("effects names a stat twice")
+    fx = f.get("fx", "")
+    if not isinstance(fx, str) or (fx and not fx.endswith(".vfx.ot")) or "\0" in fx:
+        bad.append("fx must be the path of a .vfx.ot the game ships")
     return bad
 
 
@@ -125,7 +148,9 @@ def records(mod_id: str, f: dict) -> tuple[dict, dict]:
     }
     row = {"id": sid, "name": name, "look": f["look"],
            "hidden": bool(f.get("hidden", False)), "combine": hud,
-           "icon": f.get("icon", "")}
+           "icon": f.get("icon", ""),
+           "effects": [STAT_KEYS[e] for e in f.get("effects", [])],
+           "fx": f.get("fx", "")}
     return loader, row
 
 
