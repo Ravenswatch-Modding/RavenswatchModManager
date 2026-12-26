@@ -37,7 +37,7 @@ _DOT = " · "
 
 #: Files `rsmm apply` itself writes inside a mod folder. Watching them made
 #: every save apply twice: once for the edit, once for apply's own bookkeeping.
-_APPLY_OWNED = (".rsmm_emitted.json", ".rsmm_emit_cache.json")
+_APPLY_OWNED = (".rsmm_emitted.json", ".rsmm_emit_cache.json", ".rsmm_fields.json")
 #: Editor swap/backup litter (vim, emacs, JetBrains) — a save, not an edit.
 _EDITOR_LITTER = re.compile(r"(~|\.sw[a-p]|\.tmp|___jb_(tmp|old)___)$|^\.#|^4913$")
 #: Most file names printed per changed mod before "+N more".

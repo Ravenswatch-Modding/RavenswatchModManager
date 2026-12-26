@@ -197,6 +197,31 @@ def test_set_mod_enabled_inserts_when_missing(mods_dir):
     assert "enabled = false" in text
 
 
+def test_set_mod_enabled_keeps_a_trailing_comment(mods_dir):
+    # The comment used to defeat the match, a second `enabled` was inserted,
+    # and the TOML error made the mod disappear from every list.
+    import tomllib
+    root = mods_dir / "M"
+    root.mkdir()
+    (root / "manifest.toml").write_text(
+        '[mod]\nid = "M"\nenabled = false   # dev tool\n', encoding="utf-8")
+    assert CM._states(mods_dir).get("M") is False
+    assert CM.set_mod_enabled(mods_dir, "M", True) == "ok"
+    text = (root / "manifest.toml").read_text(encoding="utf-8")
+    assert tomllib.loads(text)["mod"]["enabled"] is True
+    assert "# dev tool" in text and text.count("enabled") == 1
+    assert CM._states(mods_dir).get("M") is True
+
+
+def test_set_mod_enabled_never_adds_a_second_key(mods_dir):
+    root = mods_dir / "M"
+    root.mkdir()
+    body = '[mod]\nid = "M"\nenabled = "yes"\n'
+    (root / "manifest.toml").write_text(body, encoding="utf-8")
+    assert CM.set_mod_enabled(mods_dir, "M", True) == "unparsed-enabled"
+    assert (root / "manifest.toml").read_text(encoding="utf-8") == body
+
+
 def _requests(game_dir, enable):
     import json
     (game_dir / "mods").mkdir(parents=True, exist_ok=True)

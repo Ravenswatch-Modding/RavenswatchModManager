@@ -210,8 +210,10 @@ end
 -- main thread or they race the engine and crash (proven: a give that crashes
 -- from M.after survives identically from a gameplay-event handler). These queue
 -- onto lists drained by M._main_tick, which rsmm.lua drives off the gameplay
--- bus (those handlers run on the main thread). Requires the gameplay bus
--- (RSMM_ENABLE_GAMEPLAY_EVENTS=1) — the only main-thread heartbeat available.
+-- bus (those handlers run on the main thread) and off "rsmm:main_tick", a
+-- ~20 Hz beat from the game's input poll that keeps running while the player
+-- idles or sits in a menu. Loaders older than that beat drain on gameplay
+-- events only.
 function M.next_main(fn)
     assert(type(fn) == "function", "R.schedule.next_main: fn must be a function")
     table.insert(_main_q, fn)
@@ -229,7 +231,7 @@ function M.pending()
              next_main = #_main_q, main_timers = #_main_timers }
 end
 
--- Main-thread pump. Driven by rsmm.lua from gameplay-bus events only.
+-- Main-thread pump. Driven by rsmm.lua from gameplay-bus events and rsmm:main_tick.
 --
 -- Never re-entered. Main work typically dispatches on that same bus (a grant
 -- fires GIVE_MAGICAL_OBJECT), the dispatch reaches the pump SYNCHRONOUSLY, and

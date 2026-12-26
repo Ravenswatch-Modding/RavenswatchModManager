@@ -186,6 +186,98 @@ def test_object_slot_sells_chosen_items_instead_of_a_random_magical_object(tmp_p
     assert gens["major_object"].weights == _VANILLA_GENS["major_object"][1]
 
 
+def test_magical_objects_can_be_sold_in_object_slots(tmp_path):
+    _require_corpus()
+    from rsmm.engine import cooked
+    from rsmm.engine import entity_append as EA
+
+    voodoo = "Increase_Damage_To_Boss_And_Ignore_Resistance"
+    merlin = "Reduce_All_Abilities_CD"
+    data = SC.load(None, icons=False)
+    assert voodoo in data.items and data.items[voodoo].quality == 0
+    assert data.items[voodoo].group == "Common" and not data.items[voodoo].price_editable
+    assert merlin in data.items and data.items[merlin].quality == 3
+
+    out = {p.name.split(".")[0]: p for p in _emit(tmp_path, slots={
+        "medium_object": {"items": [voodoo], "count": 1},
+        "major_object": {"items": [voodoo, merlin]},
+    })}
+    assert set(out) == {voodoo, merlin, "NPC_Sandman"}
+    v_bytes = out[voodoo].read_bytes()
+    assert S.has_own_flags(v_bytes)
+    assert S.read_flags(v_bytes) == ["RSMM_Shop_medium_object", "RSMM_Shop_major_object"]
+    EA.validate_layout(cooked.parse(v_bytes))
+    assert EA.class_runs_split(v_bytes) == []
+    assert S.read_flags(out[merlin].read_bytes()) == ["Merlin_Quest", "RSMM_Shop_major_object"]
+
+    gens = S.read_offer_gens(out["NPC_Sandman"].read_bytes())
+    assert gens["medium_object"].pool == "RSMM_Shop_medium_object"
+    assert gens["medium_object"].weights == (1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    assert gens["major_object"].pool == "RSMM_Shop_major_object"
+    assert gens["major_object"].weights == (0.5, 0.0, 0.0, 0.5, 0.0, 0.0)
+
+
+def test_slot_weights_match_chosen_qualities():
+    data = SC.ShopData(items={
+        "voodoo": SC.ShopItem("voodoo", "Voodoo", "", "", "Common", "offer", [], 75, False, 0),
+        "ring": SC.ShopItem("ring", "Ring", "", "", "Legendary", "offer", [], 75, False, 3),
+        "heal": SC.ShopItem("heal", "Heal", "", "", "Sandman", "offer", [], 50, True, 5),
+    })
+    assert shops._slot_weights(["voodoo"], data) == (1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    assert shops._slot_weights(["heal"], data) == S.POWERUP_ONLY
+    assert shops._slot_weights(["voodoo", "ring"], data) == (0.5, 0.0, 0.0, 0.5, 0.0, 0.0)
+
+
+def test_lint_validates_shop_blocks(monkeypatch):
+    from rsmm.cli import lint
+
+    fake = SC.ShopData(
+        items={
+            "Increase_Damage_To_Boss_And_Ignore_Resistance": SC.ShopItem(
+                "Increase_Damage_To_Boss_And_Ignore_Resistance", "Voodoo Doll", "", "",
+                "Common", "offer", [], 75, False, 0),
+            "Power_Up_Sandman_Minor_Heal": SC.ShopItem(
+                "Power_Up_Sandman_Minor_Heal", "Heal", "", "",
+                "Sandman", "offer", ["Sandman", "Minor"], 50, True, 5),
+            "Power_Up_Sandman_Minor_Reroll": SC.ShopItem(
+                "Power_Up_Sandman_Minor_Reroll", "Reroll", "", "",
+                "Sandman", "offer", ["Sandman", "Minor"], 50, True, 5),
+        },
+        gens={
+            key: S.OfferGen(key, S.GENERATORS[key], count, tuple(float(w) for w in weights),
+                            pool, 0, (0,) * 6, 0)
+            for key, (count, weights, pool) in _VANILLA_GENS.items()
+        },
+    )
+    monkeypatch.setattr(SC, "load", lambda *_a, **_kw: fake)
+
+    errs, _ = lint._lint_content("ShopMod", [{
+        "kind": "shop", "id": "sandman",
+        "slots": {"medium_object": {
+            "items": ["Increase_Damage_To_Boss_And_Ignore_Resistance"], "count": 1}},
+    }])
+    assert errs == 0
+
+    errs, _ = lint._lint_content("ShopMod", [{
+        "kind": "shop", "id": "sandman",
+        "slots": {"medium_object": {"items": ["Not_A_Real_Item"], "count": 1}},
+    }])
+    assert errs == 1
+
+    errs, _ = lint._lint_content("ShopMod", [{
+        "kind": "shop", "id": "sandman",
+        "slots": {"medium_duplicate": {
+            "items": ["Increase_Damage_To_Boss_And_Ignore_Resistance"]}},
+    }])
+    assert errs == 1
+
+    errs, _ = lint._lint_content("ShopMod", [{
+        "kind": "shop", "id": "sandman",
+        "slots": {"minor": {"count": 1}},
+    }])
+    assert errs == 1
+
+
 def test_a_slot_equal_to_vanilla_writes_nothing(tmp_path):
     _require_corpus()
     vanilla = SC.load(None, icons=False).vanilla_members("major")

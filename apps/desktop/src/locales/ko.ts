@@ -347,7 +347,6 @@ export const ko: Record<string, string> = {
   'Font size': '글꼴 크기',
   'From now on updates install themselves — this is the last time you have to do this.':
     '이제부터 업데이트가 저절로 설치돼요 — 이 작업은 이번이 마지막이에요.',
-  Gallery: '갤러리',
   Game: '게임',
   'Game install': '게임 설치',
   'Game install path': '게임 설치 경로',
@@ -576,6 +575,11 @@ export const ko: Record<string, string> = {
   'Profile names must be 64 characters or fewer.': '프로필 이름은 64자 이하여야 해요.',
   Profiles: '프로필',
   'Put every modified file back to its stock state.': '수정된 모든 파일을 원래 상태로 되돌려요.',
+  'Custom hero': '커스텀 영웅',
+  'Custom skin': '커스텀 스킨',
+  'Gameplay tools': '게임플레이 도구',
+  'Custom items': '커스텀 아이템',
+  Cheats: '치트',
   'Quality of life': '편의 기능',
   'Quit Ravenswatch completely, then press Play.':
     'Ravenswatch를 완전히 종료한 뒤 플레이를 누르세요.',
@@ -727,10 +731,6 @@ export const ko: Record<string, string> = {
   'Sponsored content': '후원 콘텐츠',
   Status: '상태',
   'Stop watching the log file': '로그 파일 감시 중지',
-  'Support on Ko-fi': 'Ko-fi에서 후원',
-  'Not now': '지금은 안 함',
-  'RSMM is free and made by one person. If it saves you time, a coffee keeps it going.':
-    'RSMM은 무료이고 한 사람이 만들어요. 시간을 아껴 줬다면, 커피 한 잔이 개발을 이어가게 해요.',
   'System sans': '시스템 고딕',
   Tags: '태그',
   'That email is already registered. Try signing in instead.':
@@ -853,7 +853,6 @@ export const ko: Record<string, string> = {
   action: '작업',
   'ad slot offline': '광고 영역 오프라인',
   add: '추가',
-  'all installed': '모두 설치됨',
   'all sessions': '모든 세션',
   'and {url} must be in the CSP connect-src (apps/desktop/src-tauri/tauri.conf.json).':
     '그리고 {url}이(가) CSP connect-src에 있어야 해요(apps/desktop/src-tauri/tauri.conf.json).',
@@ -951,7 +950,6 @@ export const ko: Record<string, string> = {
     '{label}은(는) URL이 아니라 파일 시스템 경로여야 해요.',
   '{mod} will load again on the next launch.': '{mod}은(는) 다음 실행 때 다시 불러와져요.',
   '{name} cover': '{name} 커버',
-  '{name} cover art': '{name} 커버 아트',
   '{name} overlay closed.': '{name} 오버레이를 닫았어요.',
   '{name} overlay opened.': '{name} 오버레이를 열었어요.',
   '{name} overlay recentred.': '{name} 오버레이를 가운데로 옮겼어요.',

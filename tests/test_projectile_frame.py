@@ -107,3 +107,97 @@ def test_splash_switches_on_the_base_splash():
                                                          "Splash Radius": "f32 2.5"}
     with pytest.raises(PF.ProjectileError):
         PF.build(_read, splash=-1, **kw)
+
+
+def test_parse_homing_validates_and_rejects_out_of_range():
+    assert PF.parse_homing(None) is None
+    assert PF.parse_homing(False) is None
+    assert PF.parse_homing(True) == PF.HOMING_DEFAULTS
+    assert PF.parse_homing({"range": 20, "turn": 540}) == {
+        "range": 20.0, "turn": 540.0, "speed": PF.HOMING_DEFAULTS["speed"]}
+    for bad in (
+        "fast", 10, ["range"], {"unknown": 1},
+        {"range": True}, {"turn": False}, {"speed": "10"},
+        {"range": 0.5}, {"range": 51},
+        {"turn": 9}, {"turn": 1441},
+        {"speed": 0.5}, {"speed": 101},
+    ):
+        with pytest.raises(PF.ProjectileError):
+            PF.parse_homing(bad)
+
+
+def test_parse_width_validates_and_rejects_out_of_range():
+    assert PF.parse_width(None) is None
+    assert PF.parse_width(3) == 3.0
+    assert PF.parse_width(0.1) == 0.1
+    assert PF.parse_width(20.0) == 20.0
+    for bad in ("wide", True, False, 0.0, -1.0, 20.5):
+        with pytest.raises(PF.ProjectileError):
+            PF.parse_width(bad)
+
+
+@needs_corpus
+def test_width_overrides_projectile_attack_width_slot():
+    """Row 25 (#674): ``width`` fills ``Projectile Attack Width`` on
+    ``Projectile_Model`` (feeding ``GpnProjectileAttack.width``); omitted,
+    the base's slot is not overridden."""
+    def width_val(raw):
+        ef = EntityFile(raw, "P")
+        c = next((x for x in ef.graph().components if x.name == "Projectile Attack Width"), None)
+        if c is None:
+            return None
+        return next(f.text for f in EF.fields(c) if f.name == "value")
+
+    kw = {"stem": "Hero_T_W", "mesh": _RED_MESH, "material": _RED_MAT}
+    assert width_val(PF.build(_read, **kw)) is None
+    assert width_val(PF.build(_read, width=3.5, **kw)) == "f32 3.5"
+
+
+def test_parse_boomerang_validates_and_rejects_bad_values():
+    assert PF.parse_boomerang(None) is None
+    assert PF.parse_boomerang(False) is None
+    assert PF.parse_boomerang(0.5) == {"after": 0.5, "speed": 15.0, "catch": 1.0}
+    assert PF.parse_boomerang({"after": 0.4, "speed": 22, "catch": 0.75}) == {
+        "after": 0.4, "speed": 22.0, "catch": 0.75}
+    for bad in (
+        True, "fast", [0.5], {}, {"speed": 20}, {"after": 0.5, "extra": 1},
+        {"after": True}, {"after": 0.01}, {"after": 61},
+        {"after": 0.5, "speed": 0.5}, {"after": 0.5, "speed": 101},
+        {"after": 0.5, "catch": 0.1}, {"after": 0.5, "catch": 6.0},
+    ):
+        with pytest.raises(PF.ProjectileError):
+            PF.parse_boomerang(bad)
+
+
+@needs_corpus
+def test_boomerang_wires_kintaro_snap_return_and_catch_despawn():
+    """Row 33 (#674): ``boomerang`` clones Kintaro's instant-snap LookAt
+    (``value_6 = True``, direction-to-owner accessor ``0x16a2b3f0``) and
+    distance-to-owner catch tester wired to ``Event Despawn``."""
+    import struct
+
+    kw = {"stem": "Hero_T_Boom", "mesh": _RED_MESH, "material": _RED_MAT, "lifetime": 2.0}
+    raw = PF.build(_read, boomerang={"after": 0.45, "speed": 18, "catch": 1.2}, **kw)
+    assert b"Hero_Kintaro_Thrown_Axe" not in raw
+    ef = EntityFile(raw, "Hero_T_Boom")
+    look = ef.component("Kit Return Default Look At")
+    assert EF.named(look, "value_6").text == "bool True"
+    assert "Kit Return Owner Listener" in EF.named(look, "value_5").text
+    buf = ef.objects[look.index - 1]
+    owner_guid = ef.component("Kit Return Owner Listener").guid
+    pos = bytes(buf).find(owner_guid)
+    path_len = struct.unpack_from("<I", buf, pos + 16)[0]
+    assert struct.unpack_from("<I", buf, pos + 16 + 4 + path_len + 4)[0] == 0x16A2B3F0
+
+    timer = ef.component("Kit Return Timer")
+    assert EF.named(timer, "duration").text == "f32 0.45"
+    assert "Kit Return State" in EF.named(timer, "on_end").text
+    assert EF.named(ef.component("Kit Return Move"), "value_2").text == "f32 18"
+    assert EF.named(ef.component("Kit Return Retrieve Distance"), "value").text == "f32 1.2"
+    tester = ef.component("Kit Return Axe Retrieved Tester")
+    assert "Event Despawn" in EF.named(tester, "on_true").text
+
+    with pytest.raises(PF.ProjectileError, match="below lifetime"):
+        PF.build(_read, boomerang=2.0, **kw)
+    with pytest.raises(PF.ProjectileError, match="choose one"):
+        PF.build(_read, boomerang=0.5, return_after=0.5, **kw)

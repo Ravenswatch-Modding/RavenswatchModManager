@@ -1,4 +1,4 @@
-import { type ModListItem, hasPrivateOnlyTag, isPrivateOnlyTag } from '@rsmm/schemas';
+import { type ModListItem, detailTags, hasPrivateOnlyTag, setPrivateOnlyTag } from '@rsmm/schemas';
 import {
   RegistryBrowseTabs,
   RegistryFilterDialog,
@@ -26,7 +26,7 @@ import {
 import { useT } from '../lib/i18n-react';
 import { useListingViewState } from '../lib/listing-view-state';
 import { installModIntoProfile, resolveInstallTarget } from '../lib/profile-mods';
-import { registryCardLabels } from '../lib/registry-labels';
+import { CATEGORY_LABEL, registryCardLabels } from '../lib/registry-labels';
 import { activeProfile, useApp } from '../store';
 import type { Profile } from '../store';
 
@@ -268,7 +268,7 @@ function BrowsePage() {
                 <RegistryListingCard
                   key={m.id}
                   view={view}
-                  listing={m}
+                  listing={{ ...m, category: m.category && t(CATEGORY_LABEL[m.category]) }}
                   privateOnly={hasPrivateOnlyTag(m.tags)}
                   onOpen={() => navigate({ to: '/mod/$slug', params: { slug: m.slug } })}
                   actions={
@@ -299,18 +299,18 @@ function BrowsePage() {
         <RegistryFilterDialog
           value={{
             category: category ?? '',
-            tags,
+            tags: detailTags(tags),
             minRating,
-            toggles: { hideInstalled, showNsfw },
+            toggles: { hideInstalled, showNsfw, privateOnly: hasPrivateOnlyTag(tags) },
           }}
           categories={facets.categories.map(([name, count]) => ({
             value: name,
-            label: name,
+            label: t(CATEGORY_LABEL[name]),
             count,
           }))}
           tags={facets.tags.map(([name, count]) => ({
             value: name,
-            label: isPrivateOnlyTag(name) ? t('Private games only') : name,
+            label: name,
             count,
           }))}
           ratings={[
@@ -320,6 +320,7 @@ function BrowsePage() {
             { value: 4.5, label: '4.5+' },
           ]}
           toggles={[
+            { id: 'privateOnly', label: t('Private games only'), checked: hasPrivateOnlyTag(tags) },
             { id: 'hideInstalled', label: t('Hide what I already have'), checked: hideInstalled },
             { id: 'showNsfw', label: t('Include mature content'), checked: showNsfw },
           ]}
@@ -336,7 +337,7 @@ function BrowsePage() {
           }}
           onApply={(next) => {
             setCategory(next.category || null);
-            setTags(next.tags);
+            setTags(setPrivateOnlyTag(next.tags, next.toggles.privateOnly ?? false));
             setMinRating(next.minRating);
             setHideInstalled(next.toggles.hideInstalled ?? false);
             update({ showNsfw: next.toggles.showNsfw ?? showNsfw });
@@ -347,7 +348,7 @@ function BrowsePage() {
             category: '',
             tags: [],
             minRating: 0,
-            toggles: { hideInstalled: false, showNsfw },
+            toggles: { hideInstalled: false, showNsfw, privateOnly: false },
           })}
         />
       ) : null}

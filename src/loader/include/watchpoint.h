@@ -75,8 +75,7 @@ struct WatchSlot {
 };
 std::vector<WatchSlot> watch_status();
 
-//: True once the vectored handler is installed. Installed lazily by the first
-//: `watch_set`, so an unused capability costs nothing.
-bool watch_active();
+//: Disarm all watchpoints and remove the vectored exception handler (dynamic unload).
+void watch_shutdown();
 
 }  // namespace rsmm

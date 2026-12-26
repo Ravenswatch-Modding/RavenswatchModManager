@@ -117,13 +117,42 @@ pub const ALL: [Icon; 29] = [
 
 /// A clickable icon. `on` draws it highlighted (a toggled tool).
 pub fn button(ui: &mut Ui, icon: Icon, on: bool, tip: &str) -> Response {
-    let size = vec2(20.0, 20.0);
+    let size = vec2(26.0, 26.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let v = ui.style().interact_selectable(&resp, on);
-    if on || resp.hovered() {
-        ui.painter().rect_filled(rect.expand(1.0), 4.0, v.weak_bg_fill);
+    let accent = ui.visuals().selection.bg_fill;
+    if on {
+        ui.painter().rect_filled(rect, 5.0, accent.gamma_multiply(0.28));
+        ui.painter().rect_stroke(rect, 5.0, Stroke::new(1.0, accent.gamma_multiply(0.7)), egui::StrokeKind::Inside);
+    } else if resp.hovered() {
+        ui.painter().rect_filled(rect, 5.0, v.weak_bg_fill);
     }
-    paint(ui.painter(), rect.shrink(3.0), icon, v.fg_stroke.color);
+    let col = if on { accent } else { v.fg_stroke.color };
+    paint(ui.painter(), rect.shrink(5.0), icon, col);
+    resp.on_hover_text(tip)
+}
+
+/// A toolbar button with its name beside the icon, so nothing is guesswork.
+pub fn tool(ui: &mut Ui, icon: Icon, label: &str, on: bool, tip: &str) -> Response {
+    // A narrow window keeps the icons and drops the words (the tooltip has them).
+    if ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("rsmm_compact"))).unwrap_or(false) {
+        return button(ui, icon, on, &format!("{label}: {tip}"));
+    }
+    let font = egui::FontId::proportional(13.0);
+    let accent = ui.visuals().selection.bg_fill;
+    let probe = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), Color32::PLACEHOLDER);
+    let size = vec2(8.0 + 18.0 + 5.0 + probe.size().x + 8.0, 26.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let v = ui.style().interact_selectable(&resp, on);
+    if on {
+        ui.painter().rect_filled(rect, 5.0, accent.gamma_multiply(0.28));
+        ui.painter().rect_stroke(rect, 5.0, Stroke::new(1.0, accent.gamma_multiply(0.7)), egui::StrokeKind::Inside);
+    } else if resp.hovered() {
+        ui.painter().rect_filled(rect, 5.0, v.weak_bg_fill);
+    }
+    let col = if on { accent } else { v.fg_stroke.color };
+    paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 8.0 + 9.0, rect.center().y), vec2(18.0, 18.0)), icon, col);
+    ui.painter().text(pos2(rect.left() + 8.0 + 18.0 + 5.0, rect.center().y), egui::Align2::LEFT_CENTER, label, font, col);
     resp.on_hover_text(tip)
 }
 

@@ -1,9 +1,8 @@
-import { type Collection, type ModListItem, hasPrivateOnlyTag } from '@rsmm/schemas';
+import { type Collection, type ModListItem, categoryLabel, hasPrivateOnlyTag } from '@rsmm/schemas';
 import { RegistryListingCard } from '@rsmm/ui';
-import { Edit2, ExternalLink } from 'lucide-react';
+import { Edit2, ExternalLink, EyeOff } from 'lucide-react';
 import type { Route } from 'next';
 import Link from 'next/link';
-import { REGISTRY_CATEGORIES } from '../../lib/registry-query';
 
 type CardMod = Pick<
   ModListItem,
@@ -13,6 +12,7 @@ type CardMod = Pick<
     category?: string | null;
     ratingCount?: number;
     role?: 'owner' | 'coauthor';
+    takedownStatus?: 'active' | 'unlisted' | 'hidden' | 'removed';
   };
 
 type CardCollection = Pick<
@@ -35,8 +35,7 @@ export function ListingCard(props: ListingCardProps) {
     collection ? `/c/${slug}` : manage ? `/my-mods/${slug}` : `/registry/${slug}`
   ) as Route;
   const privateOnly = hasPrivateOnlyTag(mod?.tags);
-  const category =
-    REGISTRY_CATEGORIES.find(({ id }) => id === mod?.category)?.label ?? mod?.category;
+  const category = categoryLabel(mod?.category);
   const listing =
     props.kind === 'collection'
       ? { ...props.item, author: props.item.ownerName }
@@ -52,6 +51,16 @@ export function ListingCard(props: ListingCardProps) {
         mod && manage ? (
           <div className="space-y-3">
             <div className="space-y-1 text-xs text-muted-foreground">
+              {mod.takedownStatus && mod.takedownStatus !== 'active' ? (
+                <p
+                  className={`flex items-center gap-1.5 ${mod.takedownStatus === 'unlisted' ? 'text-parchment' : 'text-danger'}`}
+                >
+                  <EyeOff className="h-3.5 w-3.5" aria-hidden />
+                  {mod.takedownStatus === 'unlisted'
+                    ? 'Hidden from the store'
+                    : `${mod.takedownStatus === 'removed' ? 'Removed' : 'Hidden'} by a moderator`}
+                </p>
+              ) : null}
               {!mod.latestVersion ? (
                 <p className="text-amber-500">No version published yet</p>
               ) : null}

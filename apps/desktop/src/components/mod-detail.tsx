@@ -1,5 +1,5 @@
 import { ApiError } from '@rsmm/api-client';
-import { hasPrivateOnlyTag, isPrivateOnlyTag } from '@rsmm/schemas';
+import { detailTags, hasPrivateOnlyTag } from '@rsmm/schemas';
 import {
   ListingAuthors,
   ModReport,
@@ -19,7 +19,7 @@ import { LIBRARY_PREVIEW } from '../lib/browser-preview';
 import { useT } from '../lib/i18n-react';
 import { inTauri } from '../lib/platform';
 import { installModIntoProfile, resolveInstallTarget } from '../lib/profile-mods';
-import { registryGalleryLabels, registryMediaLabels } from '../lib/registry-labels';
+import { CATEGORY_LABEL, registryGalleryLabels, registryMediaLabels } from '../lib/registry-labels';
 import {
   disableHookWarning,
   installModVersion,
@@ -223,7 +223,7 @@ export function ModDetail({ slug }: { slug: string }) {
   const category = apiMod?.category ?? liveBySlug?.category ?? null;
   const tags = apiMod?.tags ?? liveBySlug?.tags ?? [];
   const privateOnly = hasPrivateOnlyTag(tags);
-  const ordinaryTags = tags.filter((tag) => !isPrivateOnlyTag(tag));
+  const ordinaryTags = detailTags(tags);
   const rating = apiMod?.rating ?? null;
   const downloads = apiMod?.downloads ?? 0;
   const imageUrl = apiMod?.imageUrl ?? liveBySlug?.image ?? null;
@@ -283,7 +283,7 @@ export function ModDetail({ slug }: { slug: string }) {
             {category ? (
               <>
                 <span aria-hidden>/</span>
-                <span className="capitalize">{category}</span>
+                <span>{t(CATEGORY_LABEL[category])}</span>
               </>
             ) : null}
           </>

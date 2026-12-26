@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 // Bump whenever a section changes materially. Shown at the top so a returning
 // reader can tell at a glance whether anything moved since they last agreed.
-const LAST_UPDATED = '4 December 2026';
+const LAST_UPDATED = '8 December 2026';
 
 export default async function PrivacyPage() {
   const impressum = await getImpressum();
@@ -312,8 +312,10 @@ export default async function PrivacyPage() {
           Account and content data, reports, moderation messages and follows are processed to
           provide the service you asked for (Art. 6(1)(b) GDPR). Session records, server logs,
           rate-limit counters and malware scanning rest on our legitimate interest in keeping the
-          service running and secure; cookie-free page statistics rest on our legitimate interest in
-          knowing which pages work (both Art. 6(1)(f)). Usage and crash reports, announcement email
+          service running and secure; contribution records are processed to carry out the payment
+          you asked for (Art. 6(1)(b)) and kept because tax and commercial law requires it (Art.
+          6(1)(c)); cookie-free page statistics rest on our legitimate interest in knowing which
+          pages work (both Art. 6(1)(f)). Usage and crash reports, announcement email
           {ADS_ENABLED ? ' and advertising cookies' : ''} rest on your consent (Art. 6(1)(a) GDPR,
           and §25(1) TDDDG for anything stored in your browser). Cookies strictly needed for sign-in
           need no consent (§25(2) TDDDG).
@@ -336,8 +338,10 @@ export default async function PrivacyPage() {
           Account data is kept until you delete your account. Mod files stay available until removed
           by their author or by a moderator. Session records are deleted once the session expires
           (after 30 days without use) or when you sign out. Usage and crash reports are kept for 12
-          months and then deleted. Logs you share by link are deleted 30 days after upload. Download
-          counters are day-buckets with no identifier and are kept indefinitely.
+          months and then deleted. Logs you share by link are deleted 30 days after upload.
+          Contribution records are kept for as long as German tax and commercial law requires
+          (generally up to 10 years). Download counters are day-buckets with no identifier and are
+          kept indefinitely.
         </p>
         <p>
           <strong className="text-foreground">When you delete your account</strong>, your profile,
@@ -407,12 +411,12 @@ export default async function PrivacyPage() {
         )}
         <p>
           The only cookies the site itself sets are the sign-in session cookies, which exist only
-          while you are signed in. The site also keeps two small settings in your browser&apos;s
-          local storage (the registry list layout and a marker used to show your own edits straight
-          away); neither leaves your browser. Essential cookies required for sign-in and security
-          are always set; you can disable all cookies in your browser settings, though parts of the
-          site may stop working. The desktop application shows no ads and sets no advertising
-          cookies.
+          while you are signed in. The site also keeps a few small settings in your browser&apos;s
+          local storage: the registry list layout, and a marker used to show your own edits straight
+          away. None of them leaves your browser. Essential cookies required for sign-in and
+          security are always set; you can disable all cookies in your browser settings, though
+          parts of the site may stop working. The desktop application shows no ads and sets no
+          advertising cookies.
         </p>
       </LegalSection>
 

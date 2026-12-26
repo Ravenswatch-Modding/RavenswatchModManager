@@ -1,6 +1,109 @@
 {
-  "generated": "2026-12-04",
+  "generated": "2026-12-22",
   "entries": [
+    {
+      "version": "6.3.0",
+      "date": "2026-12-22",
+      "summary": "Custom heroes can do much more, mods have clearer categories, and applying mods after an update is faster.",
+      "highlights": [
+        "Browse and Library have new mod categories: Cheats, Custom hero, Custom skin, Gameplay tools, and Custom items.",
+        "Custom heroes can use lasting zones, homing and lobbed shots, chained hits, teleports, pets, and companions.",
+        "The hero editor has a form for every step type.",
+        "Mods can replace game sounds, and show bars and text on the in-run HUD.",
+        "Disabling or reinstalling a custom hero mod keeps that hero's save progress.",
+        "The first apply after an RSMM update uses less processing time.",
+        "RSMM no longer asks you for contributions while you use the app."
+      ],
+      "loader_version": 70
+    },
+    {
+      "version": "",
+      "date": "2026-12-21",
+      "summary": "Custom heroes get many more kinds of attacks, and new mods are published with a category.",
+      "highlights": [
+        "Frame heroes can use lasting zones, homing and lobbed shots, chained hits, teleports, pets, and companions.",
+        "Items and talents can trigger at dusk, dawn, and death's door.",
+        "The hero editor has a form for every step type.",
+        "`rsmm publish` takes `--category`, which a new mod listing now requires.",
+        "The first apply after an RSMM update uses less processing time."
+      ],
+      "cli_version": 61
+    },
+    {
+      "version": "",
+      "date": "2026-12-21",
+      "summary": "Mods can show text on the in-run HUD, and modders can record and test a hero in a running game.",
+      "highlights": [
+        "`R.ui.hud.gauge` with `bar = false` shows text without a bar.",
+        "`rsmm observe` records a hero in play and checks each button.",
+        "`rsmm agent` can start a run, press buttons, and play a scripted check.",
+        "The local hero's total damage now reads correctly."
+      ],
+      "loader_version": 70
+    },
+    {
+      "version": "",
+      "date": "2026-12-11",
+      "summary": "Frame heroes: copy named donor weapon parts, text slots on cards, button gauge cost, and fixes for lent talents and lent spawners.",
+      "highlights": [
+        "Frame hero buttons can spend a gauge with cost = { <Resource> = <amount> }.",
+        "frame.weapon.parts copies a donor hero's named weapon parts.",
+        "Frame hero cards take text slots, and a {N} placeholder with no slot is a build error.",
+        "Lent talents keep their bonuses, and a lent Beowulf Primary no longer burns on every cast."
+      ],
+      "cli_version": 60
+    },
+    {
+      "version": "",
+      "date": "2026-12-10",
+      "summary": "Mods can show a bar on the in-run HUD and fill a frame hero's own resource gauge.",
+      "highlights": [
+        "Mods can show a gauge on the in-run HUD.",
+        "A frame hero's resource gauge under the life bar now fills."
+      ],
+      "loader_version": 69
+    },
+    {
+      "version": "",
+      "date": "2026-12-08",
+      "summary": "Frame heroes with frame.entities build again when frame.edits re-points their links (#602). New round step writes card display mode 2 (#599).",
+      "highlights": [
+        "A frame hero's own entities are checked after frame.edits runs, so heroes like Blood Wolf build again.",
+        "New round step rounds a card's number display (display mode 2)."
+      ],
+      "cli_version": 59
+    },
+    {
+      "version": "",
+      "date": "2026-12-08",
+      "summary": "Frame hero fixes, game sound replacement, shop magical objects, and safer save and file handling.",
+      "highlights": [
+        "Frame heroes: fixed combos, animation slots, resource gauges, migration and projectiles",
+        "Frame buttons stay on for their whole duration when it outlasts the clip",
+        "Integer talent_number selectors now use the right selector mode",
+        "New sound kind replaces game sounds; R.audio plays events",
+        "Magical objects allowed in shop slots, and lint checks them",
+        "R.entity.send, an idle main tick and local_only stat modifies",
+        "Mod root overlays can no longer touch player saves",
+        "Hero Editor reads only files inside the hero's folder",
+        "Install path protection now catches 8.3 short names",
+        "The CLI reports the same version as its channel manifest"
+      ],
+      "cli_version": 58
+    },
+    {
+      "version": "",
+      "date": "2026-12-06",
+      "summary": "Additive hero upgrades (lent button fixes, frame counterparts for clone fields, custom hit statuses, and resource gauges), preserved hero save progress on disable, hand-written POI editing in the map editor, and override GUID linking fixes.",
+      "highlights": [
+        "Frame heroes (written from scratch) gain frame counterparts for clone fields (frame.hooks, none buttons, frame.edits lend, and any shipped effect) plus custom hit statuses and resource gauges.",
+        "Lent buttons now keep spawned-entity owner reads, follow their new slot's input (including alt-form buttons), repeat while held on attack, support cast-on-release, and keep spawned-entity listeners; hero bodies get one material slot per sub-mesh.",
+        "Disabling or reinstalling a custom hero mod now keeps the hero's save progress records instead of dropping them.",
+        "The map editor can open and edit hand-written POIs.",
+        "Override parts in entity edits now link by the base GUID they override."
+      ],
+      "cli_version": 57
+    },
     {
       "version": "6.2.2",
       "date": "2026-12-04",
@@ -436,83 +539,6 @@
         "Mods can add their own keybinds to the Controls menu; players see and rebind them next to the game's keys."
       ],
       "loader_version": 56
-    },
-    {
-      "version": "",
-      "date": "2026-11-11",
-      "summary": "Gameplay-mod detection now checks SDK access per Lua token and scope, and treats access it cannot follow as gameplay.",
-      "highlights": [
-        "Gameplay-mod detection now checks SDK access per Lua token and scope, and treats access it cannot follow as gameplay."
-      ],
-      "cli_version": 28
-    },
-    {
-      "version": "",
-      "date": "2026-11-11",
-      "summary": "Public matchmaking is blocked while gameplay-changing mods are applied; private lobbies still work.",
-      "highlights": [
-        "Public matchmaking is blocked while gameplay-changing mods are applied; private lobbies still work."
-      ],
-      "loader_version": 55
-    },
-    {
-      "version": "",
-      "date": "2026-11-10",
-      "summary": "Skigim Input V.10",
-      "highlights": [
-        "Skigim Input V.10"
-      ],
-      "loader_version": 54
-    },
-    {
-      "version": "5.9.31",
-      "date": "2026-11-09",
-      "summary": "Paid content stays paid, plus a tidier repo and docs.",
-      "highlights": [
-        "Paid DLC heroes can't be cloned or have their art borrowed, and the save editor no longer changes outfit or achievement locks.",
-        "Example mods moved to examples/; ExampleSeedPin now uses the SDK instead of raw addresses.",
-        "New contributing guide, security policy and bug report form."
-      ],
-      "loader_version": 53
-    },
-    {
-      "version": "",
-      "date": "2026-11-09",
-      "summary": "Paid content stays paid: the hero-unlock helper no longer opens the DLC ownership gate, and the skin filter only shows outfit packs the loader itself created.",
-      "highlights": [
-        "Paid content stays paid: the hero-unlock helper no longer opens the DLC ownership gate, and the skin filter only shows outfit packs the loader itself created."
-      ],
-      "loader_version": 53
-    },
-    {
-      "version": "",
-      "date": "2026-11-09",
-      "summary": "Camera mods: pitch, distance and look height now carry to every hero camera; cameras that appear after the first scan (or that a hero ships its own of) are picked up; the camera search runs in slices so it no longer stalls.",
-      "highlights": [
-        "Camera mods: pitch, distance and look height now carry to every hero camera; cameras that appear after the first scan (or that a hero ships its own of) are picked up; the camera search runs in slices so it no longer stalls."
-      ],
-      "loader_version": 52
-    },
-    {
-      "version": "",
-      "date": "2026-11-06",
-      "summary": "fmod-sounds config picker: mute any in-game sound from a mod's config (categories, folders, one list per hero); multiselect config fixes",
-      "highlights": [
-        "New fmod-sounds config option source: lists every sound from the installed game, including one list per hero",
-        "Multi-choice mod settings are no longer lost when a mod saves another setting"
-      ],
-      "cli_version": 26
-    },
-    {
-      "version": "5.9.30",
-      "date": "2026-11-06",
-      "summary": "Mute any in-game sound you want, from a mod's config.",
-      "highlights": [
-        "New R.audio SDK: mute everything, a mixer category (music, voices, menus), a sound folder, or single sounds",
-        "New fmod-sounds config picker lists every sound from the installed game, including one list per hero",
-        "Multi-choice mod settings now reach a mod's Lua and are no longer lost when a mod saves another setting"
-      ],
-      "loader_version": 51
     }
   ]
 }

@@ -280,13 +280,38 @@ def has_own_flags(item_bytes: bytes) -> bool:
     return True
 
 
+#: Override target for a magical object's ``Flag Value`` component — the
+#: ``Flags`` node on ``Magical_Objects_Model`` (GUID identical across all 48
+#: shipped items that override it).
+_MODEL_FLAGS_GUID = bytes.fromhex("669ee55bf7cd1240844cb35d4571cd20")
+_MODEL_FLAGS_LABEL = "[Value] Magical_Objects_Model\\Flags"
+#: Fixed tail after the lstr in a type-5 string ``Flag Value`` union.
+_FLAG_UNION_TAIL = b"\x03\x00\x00\x00" + b"\x00" * 8 + b"\xff\xff\xff\xff" + b"\x00" * 4
+
+
 def set_flags(item_bytes: bytes, flags: list[str]) -> bytes:
-    """Rewrite an item's own flag list, joined the way the game writes it."""
-    off, old = _flags_union(item_bytes)
-    new = "; ".join(flags).encode("utf-8")
-    ed = EntityEdit(item_bytes)
-    ed.queue(off, 4 + len(old.encode("utf-8")), struct.pack("<I", len(new)) + new)
-    return ed.emit()
+    """Rewrite an item's flag list, appending a ``Flag Value`` override when
+    the item inherits its flags from ``Magical_Objects_Model``."""
+    text = "; ".join(flags)
+    if has_own_flags(item_bytes):
+        off, old = _flags_union(item_bytes)
+        new = text.encode("utf-8")
+        ed = EntityEdit(item_bytes)
+        ed.queue(off, 4 + len(old.encode("utf-8")), struct.pack("<I", len(new)) + new)
+        return ed.emit()
+    import hashlib
+
+    from . import entity_parts as P
+    from .entity_graph_edit import EntityFile
+
+    salt = hashlib.sha256(item_bytes).hexdigest()[:16]
+    ef = EntityFile(item_bytes, salt)
+    w = P.PartWriter(ef, f"shop-flags:{salt}")
+    raw_str = text.encode("utf-8")
+    val = P.Num(_T_STR, struct.pack("<I", len(raw_str)) + raw_str + _FLAG_UNION_TAIL)
+    w.add("oCEntityCpntValueSettings", _FLAGS_LABEL, {"value": val, "flag": 0},
+          flags=0x101, override=P.Link(_MODEL_FLAGS_GUID, _MODEL_FLAGS_LABEL))
+    return ef.to_bytes()
 
 
 def read_price(item_bytes: bytes) -> int:

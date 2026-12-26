@@ -100,3 +100,12 @@ def test_json_schema_has_a_branch_per_kind_and_patch():
     patch = sch["properties"]["patch"]["items"]
     assert sorted(patch["properties"]["kind"]["enum"]) == sorted(S.PATCH_FIELDS)
     assert set(sch["properties"]["mod"]["properties"]) == set(S.MOD_FIELDS)
+
+
+def test_json_schema_describes_hero_fields():
+    content = S.json_schema()["properties"]["content"]["items"]
+    hero = next(b["then"] for b in content["allOf"]
+                if b["if"]["properties"]["kind"]["const"] == "hero")
+    for field in ("abilities", "kit", "talents", "skills", "borrow", "values"):
+        assert hero["properties"][field]["description"]
+    assert set(S.CONTENT_FIELD_DOCS["hero"]) == set(S.CONTENT_FIELDS["hero"])

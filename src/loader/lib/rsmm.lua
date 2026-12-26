@@ -14,9 +14,21 @@
 -- reverse-engineered. The API shape is fixed; the implementation lands
 -- as the engine work catches up.
 
+local _, _priv = ...
 local native = rawget(_G, "rsmm")
 assert(native, "rsmm.lua: native bindings missing (loader did not run)")
-local I = native._internal or native
+local _raw_allowed = (native.hook ~= nil)
+local I
+if _raw_allowed then
+    I = native._internal or native
+else
+    I = {}
+    local src = native._internal or native
+    for k, v in pairs(src) do I[k] = v end
+    if type(_priv) == "table" then
+        for k, v in pairs(_priv) do I[k] = v end
+    end
+end
 
 local R = {}
 
@@ -743,8 +755,17 @@ local _disp_off_seen = {}        -- candidate offset -> hero it came from
 
 local function _learn_dispatcher_offset(disp)
     if _DISPATCHER_ENTITY_OFF or type(disp) ~= "number" then return end
-    local hero = R.entity and R.entity.hero and R.entity.hero()
+    -- R.entity.hero() is the hero's CONTROLLER component; the dispatcher is
+    -- a sub-object of its owning oCEntity ([controller + 0x08]). Those are
+    -- separate allocations, so `disp - controller` was no layout constant:
+    -- in co-op both dispatchers sat below the controller and nothing was
+    -- ever learned, leaving the ally filter dormant. Same entity + RTTI test
+    -- as the interaction path.
+    local ctrl = R.entity and R.entity.hero and R.entity.hero()
+    if type(ctrl) ~= "number" or ctrl == 0 then return end
+    local hero = I.read_u64(ctrl + 0x08)
     if type(hero) ~= "number" or hero == 0 or disp <= hero then return end
+    if not (R.rtti and R.rtti.name and R.rtti.name(hero) == "oCEntity") then return end
     local off = disp - hero
     if off > _DISP_OFF_MAX or off % 8 ~= 0 then return end
     -- Both ends must look live before their difference means anything. The
@@ -849,23 +870,22 @@ local function _dispatcher_is_local(d)
     if not _DISPATCHER_ENTITY_OFF then return nil end
     local e = d - _DISPATCHER_ENTITY_OFF
     if not _ptr_plausible(e) then return nil end
-    -- The engine's OWN is-local byte, read directly.
-    --
-    -- Not Entity_GetNetComponent: that walks the entity component map with no
-    -- guard, and on an object whose store slot holds the -1 sentinel it took
-    -- the whole game down (2026-08-15, dump a97c76fe — AV reading
-    -- 0xffff…ffff at +0x62). Probing is safe; handing a probed pointer to
-    -- engine code is not.
-    --
-    -- Not the HUD mirror either, which was the first replacement: a live probe
-    -- showed an ALLY (is-local byte 0) carrying a non-null mirror pointer, so
-    -- "has a mirror" is not the same question. The byte at +0x1d88 is what the
-    -- engine itself branches on (hero vs ally kill streak in the damage
-    -- bookkeeping), and reading it costs one guarded byte.
-    local flag = I.read_u8(e + ENTITY_ISLOCAL_OFF)
-    if flag == 1 then return true end
-    if flag == 0 then return false end
-    return nil                                   -- unreadable: cannot tell
+    -- Compare with the LOCAL hero's own entity. The is-local byte
+    -- (ENTITY_ISLOCAL_OFF) is a CONTROLLER field — entity.lua reads it on
+    -- R.entity.hero(), and HeroStats_OnDamageDealt gates on it with the
+    -- controller as `this` — so reading it at `e + off` read the wrong
+    -- object as soon as the offset was learned as a true entity offset.
+    -- Only a local hero can be captured (the plausibility gate), so "is this
+    -- our captured hero's entity" is the same question, asked of the right
+    -- object. An engine call (Entity_GetNetComponent) is still out: it
+    -- crashed on a -1 store slot (2026-08-15, dump a97c76fe).
+    -- local_only: R.entity.hero() falls back to an ally while no candidate
+    -- reads is-local 1, and comparing against an ally would invert the test.
+    local ctrl = R.entity and R.entity.hero and R.entity.hero({ local_only = true })
+    if type(ctrl) ~= "number" or ctrl == 0 then return nil end   -- cannot tell
+    local mine = I.read_u64(ctrl + 0x08)
+    if type(mine) ~= "number" or not _ptr_plausible(mine) then return nil end
+    return e == mine
 end
 
 R.on("*", function(ev, name)
@@ -987,8 +1007,8 @@ function R.give.by_guid(lo, hi)
             .. " — the pattern resolved to a sibling event's ctor on this build; refusing")
         return false
     end
-    I.poke(ev + 0x50, lo or 0, 8)
-    I.poke(ev + 0x58, hi or 0, 8)
+    I.write_u64(ev + 0x50, lo or 0)
+    I.write_u64(ev + 0x58, hi or 0)
     -- Validate the dispatcher AT THE CALL, not just when it was captured.
     -- `_give_hero` is a raw engine pointer that outlives nothing: a run ending
     -- or a character switch frees the hero, and the capture is only refreshed
@@ -1979,6 +1999,9 @@ _submodule_fn("progression", {
     end,
     _ev_ctx           = _ev_ctx,
     _ctx_chain_ok     = _ctx_chain_ok,
+    -- true / false / nil (cannot tell): is this dispatcher the LOCAL hero's?
+    -- For R.stat.modify{ local_only = true }.
+    _dispatcher_is_local = function(d) return _dispatcher_is_local(d) end,
 })
 
 -- R.game — the run-level half of the entity-value system.
@@ -2700,6 +2723,20 @@ function R.hero.entity_is(stem)
     return n == stem or n:sub(1, #stem + 1) == stem .. "_"
 end
 
+-- Where the live hero stands: { x, y, z } in world metres (the hero's entity
+-- has no parent), read the way R.spawn.near reads it. nil until a hero is
+-- captured, or when the read is not a finite position. Lets a playtest check
+-- that the hero started where the test map puts it.
+function R.hero.position()
+    local h = R.entity and R.entity.hero and R.entity.hero()
+    if not h or not (R.spawn and R.spawn.position_of) then return nil end
+    local x, y, z = R.spawn.position_of(h)
+    for _, v in ipairs({ x, y, z }) do
+        if type(v) ~= "number" or v ~= v or v - v ~= 0 then return nil end
+    end
+    return { x, y, z }
+end
+
 -- Dump the distinctive (non-generic) events seen for the current hero this
 -- session — the raw material for seeding _HERO_SIGNATURES. Play one hero, fire
 -- its abilities, then call this; the hero-exclusive lines become its signature.
@@ -2921,8 +2958,8 @@ end
 
 -- hooks (low-level escape valve; users should prefer R.* abstractions) -
 
-R.hook   = native.hook
-R.unhook = native.unhook
+R.hook   = I.hook or native.hook
+R.unhook = I.unhook or native.unhook
 
 -- Hero-capture is armed lazily on first R.entity / R.combat use (see
 -- R.entity.hero) — NOT eagerly here. Arming touches R.hook, which can fail on
@@ -3134,6 +3171,62 @@ do
     if ok and type(x) == "table" then R.ui = x end
 end
 
+-- Lives in rsmm/agent.lua. The rsmm-agent mod's request loop: a coding agent
+-- drives a run through `rsmm agent call ...` (allowlisted R.* calls only).
+--
+--   R.agent.serve() -> true | false, why
+do
+    local ok, x = _submodule_fn("agent", { R = R, I = I, hero_folder = _hero_folder })
+    if ok and type(x) == "table" then R.agent = x end
+end
+
+-- Lives in rsmm/trace.lua. Which of the hero's parts switched on or off, and
+-- when, from the same component runners (the loader queues; the tick drains).
+--
+--   R.trace.start(pattern | {names} | nil[, {log = false}]) -> count | nil, why
+--   R.trace.events() / .stop() / .watching() / .available()
+do
+    local ok, x = _submodule_fn("trace", { R = R, I = I })
+    if ok and type(x) == "table" then
+        R.trace = x
+        R.on("rsmm:main_tick", function() x._poll() end)
+    end
+end
+
+-- Lives in rsmm/observe.lua. A flight recorder for a hero: its parts, the
+-- enemies it hits (their parts), damage, bus events (modifiers decoded), stats
+-- and value parts, on one clock, appended to <game>/rsmm/observe/<name>.jsonl.
+-- The RSMM_OBSERVE loader flag records every run with no agent.
+--
+--   R.observe.start([{name, parts}]) -> name | nil, why
+--   R.observe.take([since_seq]) / .stop() / .status()
+do
+    local ok, x = _submodule_fn("observe", { R = R, I = I })
+    if ok and type(x) == "table" and R.trace then
+        R.observe = x
+        x._auto()
+    end
+end
+
+-- Lives in rsmm/plan.lua. A timed list of presses the loader plays on the
+-- game's main thread, so an agent sends a whole plan instead of pressing at
+-- agent speed.
+--
+--   R.plan.play(steps[, {name}]) -> name | nil, why
+--   R.plan.status() / .stop()
+--
+-- Played on "rsmm:main_tick" (the input poll's 20 Hz beat on the main thread),
+-- not "tick": "tick" comes from the loader's background thread every 500 ms,
+-- and a reset_cooldown step dispatches an engine event, which must happen on
+-- the main thread (seen 2026-12-17: a plan's CLEAR_CD went out from "tick").
+do
+    local ok, x = _submodule_fn("plan", { R = R, I = I })
+    if ok and type(x) == "table" then
+        R.plan = x
+        R.on("rsmm:main_tick", function() x._poll() end)
+    end
+end
+
 -- Lives in rsmm/ui_menus.lua. The game's book menu pages: a Settings entry that
 -- opens a page of categories and rows built from Lua data. Soft-fails to
 -- available() == false on a loader without I.ui_menus_*.
@@ -3143,6 +3236,17 @@ end
 if R.ui then
     local ok, x = _submodule_fn("ui_menus", { R = R, I = I })
     if ok and type(x) == "table" then R.ui.menus = x end
+end
+
+-- Lives in rsmm/hud.lua. Bars mods draw on the in-run HUD; the loader hides them
+-- outside a run. Soft-fails to available() == false on a loader without
+-- I.ui_hud_*.
+--
+--   local g = R.ui.hud.gauge{ x, y, w, h, color = "#rrggbb", show_value = true }
+--   g:set(cur, max) / g:show() / g:hide() / g:remove()
+if R.ui then
+    local ok, x = _submodule_fn("hud", { R = R, I = I })
+    if ok and type(x) == "table" then R.ui.hud = x end
 end
 
 -- Lives in rsmm/mods_menu.lua. The Settings > Mods page (installed mods, their
@@ -3210,6 +3314,64 @@ do
     })
     if ok and type(ne) == "table" then
         _named_event = ne
+        --- R.entity.send(name [, opts]) — send a named event INTO an entity,
+        --- so data authored on it (a state machine listening for `name`)
+        --- reacts: the Lua -> entity half of the gameplay:<NAME> bus.
+        ---   opts.entity  an oCEntity pointer; default the local hero
+        ---   opts.value   number or boolean the event carries (default true);
+        ---                an integer goes as int, a float as f32
+        --- Queued to the game's main thread (R.schedule.next_main) and sent
+        --- there; returns true once queued, false (logged) when refused.
+        --- The engine's own event names are refused: their handlers read the
+        --- payload of another event class, which this one does not carry.
+        function R.entity.send(name, opts)
+            opts = opts or {}
+            if type(name) ~= "string" or not name:match("^[%w_]+$") or #name > 64 then
+                R.log("[rsmm.entity.send] name must be letters, digits or _ (max 64): "
+                      .. tostring(name)); return false
+            end
+            for _, n in ipairs(R.events.known("gameplay")) do
+                if n == name then
+                    R.log("[rsmm.entity.send] '" .. name .. "' is one of the game's own "
+                          .. "events; send your own name (or use the R.* call that wraps it)")
+                    return false
+                end
+            end
+            local v = opts.value
+            if v == nil then v = true end
+            local vt
+            if type(v) == "boolean" then vt = ne.T_BOOL
+            elseif math.type(v) == "integer" then vt = ne.T_INT
+            elseif type(v) == "number" then vt = ne.T_F32
+            else R.log("[rsmm.entity.send] opts.value must be a number or boolean"); return false end
+            local ent = opts.entity
+            if ent ~= nil and (math.type(ent) ~= "integer" or not _ptr_plausible(ent)) then
+                R.log("[rsmm.entity.send] opts.entity is not a plausible pointer"); return false
+            end
+            R.schedule.next_main(function()
+                if ent == nil then
+                    -- An ally's dispatcher is never "the local hero".
+                    if _give_hero and _dispatcher_is_local(_give_hero) == false then
+                        R.log("[rsmm.entity.send] captured dispatcher is an ally's — refusing")
+                        return
+                    end
+                    ne.send_value("R.entity.send", name, vt, v)
+                    return
+                end
+                -- Re-checked here, on the main thread: it may have died since.
+                if not _DISPATCHER_ENTITY_OFF then
+                    R.log("[rsmm.entity.send] dispatcher offset not learned yet (the "
+                          .. "hero must interact with something once) — refusing")
+                    return
+                end
+                if not (R.rtti and R.rtti.name and R.rtti.name(ent) == "oCEntity") then
+                    R.log(string.format("[rsmm.entity.send] 0x%x is not a live oCEntity — refusing", ent))
+                    return
+                end
+                ne.send_value("R.entity.send", name, vt, v, ent + _DISPATCHER_ENTITY_OFF)
+            end)
+            return true
+        end
         local ok_a, a = _submodule_fn("ability", { R = R, I = I, named_event = ne })
         if ok_a and type(a) == "table" then R.ability = a end
         local ok_r, r = _submodule_fn("resources", { R = R, I = I, named_event = ne })
@@ -3916,6 +4078,11 @@ if R.schedule and R.schedule._main_tick then
     R.on("*", function(ev)
         if ev and ev.source == "gameplay" then R.schedule._main_tick() end
     end)
+    -- The idle heartbeat: hook_input.cpp emits this ~20 times a second from
+    -- Input_Poll, on the game's main thread, menus and standing still
+    -- included. Without it the queue waited for the next gameplay event.
+    -- An older loader never emits it and the bus above still drives the pump.
+    R.on("rsmm:main_tick", function() R.schedule._main_tick() end)
 end
 
 -- R.mods — installed mod list -------------------------------------------
@@ -6001,6 +6168,10 @@ _submodule_fn("damage", {
 R.run = {}
 
 local _last_hero, _last_menu, _run_active = nil, nil, false
+-- Main menu entered since run:start. A run left without the analytics
+-- run_end (quit to menu) used to leave _run_active stuck, and the NEXT run's
+-- run:start was swallowed: per-run resets only ran every other run.
+local _menu_since_start = false
 
 local function _derived_poll()
     local ok, hero = pcall(R.entity.hero)
@@ -6017,7 +6188,13 @@ local function _derived_poll()
     end
 
     local in_menu = false
-    if I.is_in_main_menu then
+    local flag_ok, flag_v = false, nil
+    if R.game and R.game.flag then
+        flag_ok, flag_v = pcall(R.game.flag, "is_in_main_menu")
+    end
+    if flag_ok and flag_v ~= nil then
+        in_menu = (flag_v == true)
+    elseif I.is_in_main_menu then
         local o, v = pcall(I.is_in_main_menu)
         in_menu = (o and v) or false
     end
@@ -6025,6 +6202,7 @@ local function _derived_poll()
         _last_menu = in_menu            -- first poll establishes the baseline
     elseif in_menu ~= _last_menu then
         _last_menu = in_menu
+        if in_menu and _run_active then _menu_since_start = true end
         _publish(in_menu and "menu:enter" or "menu:leave", {})
     end
 end
@@ -6070,6 +6248,15 @@ end)
 -- events can repeat per chapter).
 R.on("run_start", function()
     R.run._signalled = true
+    -- The last run went back to the main menu without a run_end: close it
+    -- now, so its run:end still fires and this run:start is not swallowed.
+    -- Not closed AT menu:enter: a real run_end may still follow it, and that
+    -- one carries the result payload.
+    if _run_active and _menu_since_start then
+        _run_active = false
+        _publish("run:end", { reason = "menu" })
+    end
+    _menu_since_start = false
     if not _run_active then
         _run_active = true
         if I.now then
@@ -6082,6 +6269,7 @@ end)
 R.on("run_end", function(ev)
     R.run._signalled = true
     R.run._started_at = nil
+    _menu_since_start = false
     if _run_active then
         _run_active = false
         local copy = {}
@@ -6121,7 +6309,8 @@ function R.run.playing()
 end
 
 -- True between run:start and run:end.
-function R.run.active() return _run_active end
+-- False back in the main menu even when no run_end arrived (quit to menu).
+function R.run.active() return _run_active and not _menu_since_start end
 
 --- Has this process ever seen a run boundary at all?
 ---
@@ -6639,8 +6828,45 @@ end)()
 --
 -- Last-resort access to the raw engine bindings. Not part of the
 -- contract: function names, signatures, and presence may change.
+-- Gated behind RSMM_ALLOW_RAW_NATIVE=1 so untrusted mods only receive the
+-- high-level R.* API while internal SDK closures keep using lexical R / I.
 
-R._internal = I
+if _raw_allowed then
+    R._internal = I
+    return R
+end
+
+local function _raw_disabled()
+    error("raw native access disabled (set RSMM_ALLOW_RAW_NATIVE=1 to opt in)", 2)
+end
+
+local function _gate_table(tbl)
+    local out = {}
+    for k, v in pairs(tbl) do
+        out[k] = (type(v) == "function") and _raw_disabled or v
+    end
+    return out
+end
+
+local PUB = {}
+for k, v in pairs(R) do
+    if k ~= "_internal" then PUB[k] = v end
+end
+PUB.hook = _raw_disabled
+PUB.unhook = _raw_disabled
+PUB._mem_find_slice = _raw_disabled
+if R.engine then
+    local eng = {}
+    for k, v in pairs(R.engine) do eng[k] = v end
+    eng.call       = _raw_disabled
+    eng.call_raw   = _raw_disabled
+    eng.call_safe  = _raw_disabled
+    eng.resolve    = _raw_disabled
+    eng.event_name = _raw_disabled
+    PUB.engine = eng
+end
+if R.debug then PUB.debug = _gate_table(R.debug) end
+if R.watch then PUB.watch = _gate_table(R.watch) end
 
 -- The SDK build stamp is printed by the LOADER (loader.cpp), not from here.
 -- It was briefly done in Lua via debug.getinfo + io.open, which broke every
@@ -6648,4 +6874,4 @@ R._internal = I
 -- so the SDK raised at load and damage-meter never initialised. Anything the
 -- SDK needs from the host filesystem has to come through `I.<binding>`.
 
-return R
+return PUB

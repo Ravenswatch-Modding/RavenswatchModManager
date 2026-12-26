@@ -1,6 +1,6 @@
 'use client';
 import { ApiError, isRateLimited } from '@rsmm/api-client';
-import { Button, Input, ProgressBar, Spinner, buttonVariants } from '@rsmm/ui';
+import { Button, Input, ProgressBar, buttonVariants } from '@rsmm/ui';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowLeft, ImageIcon, Loader2, Upload, X } from 'lucide-react';
 import type { Route } from 'next';
@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { api } from '../../../lib/api';
 import { useSession } from '../../../lib/auth-client';
 import { MDEditor } from '../../components/md-editor';
+import { SessionLoading, SignInGate } from '../../components/session-gate';
 
 function describeApiError(err: unknown): string {
   if (isRateLimited(err)) {
@@ -93,24 +94,10 @@ export default function NewCollectionPage() {
   });
 
   if (isPending) {
-    return (
-      <main className="container mx-auto flex items-center justify-center px-6 py-24">
-        <Spinner />
-      </main>
-    );
+    return <SessionLoading />;
   }
   if (!session?.user) {
-    return (
-      <main className="container mx-auto space-y-4 px-6 py-12">
-        <p className="text-muted-foreground">
-          You need to{' '}
-          <Link href="/auth/signin" className="underline">
-            sign in
-          </Link>{' '}
-          to create a collection.
-        </p>
-      </main>
-    );
+    return <SignInGate title="Sign in to create a collection" />;
   }
 
   return (

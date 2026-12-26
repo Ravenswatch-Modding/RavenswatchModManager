@@ -61,6 +61,7 @@ def test_a_status_with_effects_and_fx_gets_its_chain():
     held = sorted(i.text.rsplit("\\", 1)[1] for i in state["while_active"].items)
     assert held == [f"{pre} Effect 1", f"{pre} Effect 2", f"{pre} Fx"]
     assert not state["activates"].items             # Merlin's zone sounds dropped
+    assert not state["on_exit_activate"].items
     for n, stat in ((1, "Weak"), (2, "Increase damage taken")):
         mod = _fields(parts[f"{pre} Effect {n}"])
         assert int(mod["modifier_id"].text.split()[-1]) == STAT_KEYS[stat]

@@ -70,8 +70,10 @@ def _chapter(name: str) -> ME.Chapter:
 
 
 def _state(req: Request) -> dict:
+    # And every mod with POIs (File > Open opens each in a tile tab).
+    pois = [{"id": m["id"], "poi": True} for m in _tiles._tile_mods(req.ctx.mods_dir)]
     return {"chapters": [{"key": c.key, "label": c.label} for c in ME.chapters()],
-            "mods": _editor_mods(req.ctx.mods_dir)}
+            "mods": _editor_mods(req.ctx.mods_dir) + pois}
 
 
 def _recipe(req: Request) -> dict:

@@ -45,4 +45,7 @@ bool mods_menu_set(const std::string& mod_id, const std::string& row_id, int ind
 // open page. Never throws; on failure the old values stay.
 void mods_menu_refresh();
 
+// Stop the persistence watcher thread before dynamic DLL unload.
+void settings_menu_shutdown();
+
 } // namespace rsmm

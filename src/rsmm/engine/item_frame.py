@@ -93,8 +93,8 @@ def build(read) -> bytes:
 
 
 _STATE = "oCEntityCpntStateSettings"
-_LISTS = ("activates", "deactivates?", "list_2", "on_exit?", "disables_while_active?",
-          "on_enter?", "while_active")
+_LISTS = ("activates", "on_enter_deactivate", "on_spawn_activate", "no_spawn_activate",
+          "on_exit_activate", "on_exit_deactivate", "while_active")
 #: The model's super-effect slots: the state the model switches on once the
 #: hero holds enough copies of the item (``item_effect.SUPER_COPIES``),
 #: and the card's super text. A shipped item with a super effect overrides one

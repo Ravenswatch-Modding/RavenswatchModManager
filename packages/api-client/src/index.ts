@@ -347,6 +347,8 @@ export function createApiClient(options: ApiClientOptions) {
     category: z.string().nullable(),
     authorName: z.string().nullable(),
     imageUrl: z.string().nullable(),
+    // Optional: older servers omit it.
+    takedownStatus: z.enum(['active', 'unlisted', 'hidden', 'removed']).optional(),
     updatedAt: z.string(),
     createdAt: z.string(),
     latestVersion: z.string().nullable(),
@@ -608,6 +610,7 @@ export function createApiClient(options: ApiClientOptions) {
         } = {},
       ) => {
         const qs = new URLSearchParams();
+        qs.set('categories', '2');
         if (params.q) qs.set('q', params.q);
         if (params.slugs?.length) qs.set('slugs', params.slugs.join(','));
         if (params.tag) qs.set('tag', params.tag);
@@ -634,7 +637,7 @@ export function createApiClient(options: ApiClientOptions) {
       },
       get: (slug: string) =>
         request(
-          `/api/mods/${encodeURIComponent(slug)}`,
+          `/api/mods/${encodeURIComponent(slug)}?categories=2`,
           { method: 'GET' },
           modDetailResponseSchema,
         ),
@@ -941,7 +944,7 @@ export function createApiClient(options: ApiClientOptions) {
     users: {
       profile: (idOrHandle: string) =>
         request(
-          `/api/users/${encodeURIComponent(idOrHandle)}`,
+          `/api/users/${encodeURIComponent(idOrHandle)}?categories=2`,
           { method: 'GET' },
           userProfileResponseSchema,
         ),
@@ -961,7 +964,7 @@ export function createApiClient(options: ApiClientOptions) {
         ),
       get: (slug: string) =>
         request(
-          `/api/collections/${encodeURIComponent(slug)}`,
+          `/api/collections/${encodeURIComponent(slug)}?categories=2`,
           { method: 'GET' },
           collectionDetailSchema,
         ),

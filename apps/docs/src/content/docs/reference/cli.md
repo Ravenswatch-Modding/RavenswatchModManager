@@ -125,6 +125,7 @@ Launch Ravenswatch from the CLI.
 ```sh
 ./rsmm run
 ./rsmm run --game-dir /custom/path
+./rsmm run --observe               # also record the run (sets RSMM_OBSERVE; see `rsmm observe`)
 ```
 
 ### `rsmm watch`
@@ -163,6 +164,44 @@ Read the loader log file (`<game>/mods/_log.txt`).
 ./rsmm log --grep lua              # Filter (case-insensitive)
 ./rsmm log --clear                 # Clear the log before a fresh launch
 ```
+
+### `rsmm agent`
+
+Act on a running game and read the answer: for checking a mod in game without
+a person playing it. See [Driving a run from the command line](/reference/mod-authoring/#driving-a-run-from-the-command-line).
+
+```sh
+./rsmm agent on                        # plant the rsmm-agent mod, then start the game
+./rsmm agent call state                # hero, HP, level, run, open menus
+./rsmm agent call give.by_name Some_Item
+./rsmm agent call input.press BasicAttack 0.5
+./rsmm agent trace "^Kit " --seconds 10
+./rsmm agent call calls                # the calls it accepts
+./rsmm agent off
+```
+
+### `rsmm observe`
+
+Record a hero while a person plays it, then check each button against what its
+mod built. See [Recording a session while you play](/reference/mod-authoring/#recording-a-session-while-you-play).
+
+```sh
+./rsmm observe on                      # the RSMM_OBSERVE loader flag: record every run
+./rsmm observe list                    # sessions in <game>/rsmm/observe/, newest first
+./rsmm observe report [session] [--mod <id>] [--json]
+./rsmm observe compare <before> <after>
+./rsmm observe start | stop            # one session now, through `rsmm agent`
+./rsmm observe off
+```
+
+`rsmm run --observe` and `rsmm playtest --observe` switch recording on as they
+start the game. The report checks each button's hits, damage, stuns and
+statuses, and also its looks: every effect, sound, indicator and spawner the
+button reaches must start when it is pressed. A look that started but did not
+show in game points at its asset, not its wiring. Shots are matched to the
+button that fired them, even when their damage carries another button's type.
+A session that recorded no play is marked `(empty)` and skipped by default.
+`observe on` also sets `RSMM_ENABLE_HERO_CAPTURE`, which recording needs.
 
 ### `rsmm overlay`
 
@@ -212,6 +251,16 @@ current value, so the scaffold applies without hand-editing:
     --name "Iron Crab Hide" --desc "Bonus armor per rare object."
 ```
 
+For `--kind hero`, `--base` names the shipped hero whose body the new hero
+takes (default `Kintaro`; a paid DLC hero can't be one). The hero is written
+from scratch, not copied: its clips, icons, 22 talents and 7 memoir pages
+become the mod's own, with a hit on each button. It builds as it stands, and
+`rsmm checklist <id>` lists what is still a stand-in:
+
+```sh
+./rsmm new jack --kind hero --base Kintaro --name "Jack"
+```
+
 | Flag | Meaning |
 |------|---------|
 | `--base ID` | Vanilla id to clone. Bare (`Armor_Per_Object`) or rarity-qualified (`Common/Armor_Per_Object`). Omit it at a terminal to get a searchable picker. |
@@ -259,6 +308,16 @@ clean, so you can close the terminal; add `--wait` to stay and see the verdict.
 A version can only be downloaded once its scan is clean; that gate is on the
 server and a token cannot skip it.
 
+For a new listing, pass `--category` with one of `gameplay`, `balance`, `cosmetic`,
+`qol`, `audio`, `difficulty`, `speedrun`, `utility`, `custom-hero`, `custom-skin`,
+`gameplay-tools`, `items`, or `cheats`. Later versions keep the listing's category.
+Use tags for details like `carmilla` or `rework`. The registry removes category
+names from listing tags.
+
+Choose **Cheats** for direct advantages such as revealing the whole map or
+bypassing reroll costs. Cheats always carry **Private games only**. Other mods,
+including custom heroes, can also require private games.
+
 The first publish seeds the store's summary, description, license, tags,
 repository link and homepage from the manifest. Edit those fields on the
 listing. Later uploads preserve those edits and may add the protected
@@ -267,7 +326,7 @@ listing. Later uploads preserve those edits and may add the protected
 ```sh
 ./rsmm publish login        # paste a token from rsmm.me/account (input hidden)
 ./rsmm publish whoami       # which account the token publishes as
-./rsmm publish MyMod        # pack, upload, queue the scan, return
+./rsmm publish MyMod --category custom-hero  # first upload
 ./rsmm publish MyMod --wait # ...and stay until the scan says it is live
 ./rsmm publish logout
 ```
@@ -417,6 +476,8 @@ exits, for scripts and agents (`--call GET /routes` lists them all), and
 `rsmm playtest <mod>` checks in game that a map's pinned tiles each place
 once: see
 [Driving it from a script or an agent](/guides/map-editor/#driving-it-from-a-script-or-an-agent).
+With `--script checks.toml` it runs a script of presses and checks instead: see
+[A scripted playtest](/reference/mod-authoring/#a-scripted-playtest).
 
 The tab bar names the install the editor reads. When none is found, every tab
 says so and shows the `--game-dir` command to start it with; the folder can be
@@ -452,6 +513,30 @@ Every shipped hero button a hero written from scratch can lend whole with
 
 A button's clips are what `clips` swaps and its numbers are what `values`
 sets.
+
+### `rsmm suggest <id>`
+
+Points at hand-built edits in a mod's manifest that a shorter frame hero key
+covers, with the line numbers. It only prints and never changes the manifest.
+`rsmm lint` says how many lines match.
+
+```sh
+./rsmm suggest BloodWolf           # each pattern, its key and its lines
+./rsmm suggest BloodWolf --json    # the same, for a script
+```
+
+| Pattern | Key |
+|---|---|
+| A debuff copied onto a hit (`add_subobject` / `replace_subobject` on `bytes_36`, a cloned `Remote Damage Owner` or bleed modifier) | a status on a hit ([#626](https://github.com/Ravenswatch-Modding/RavenswatchModManager/issues/626)) |
+| A cloned quest counter, tester or state | `quest` ([#627](https://github.com/Ravenswatch-Modding/RavenswatchModManager/issues/627)) |
+| A cloned cooldown timer | `proc` ([#627](https://github.com/Ravenswatch-Modding/RavenswatchModManager/issues/627)) |
+| The same edit on several of the hero's own entities | one shared edit ([#629](https://github.com/Ravenswatch-Modding/RavenswatchModManager/issues/629)) |
+| `value_N`, `ref_N`, `bytes_N`, `obj_N`, `accessor = N` | the field's readable name ([#628](https://github.com/Ravenswatch-Modding/RavenswatchModManager/issues/628)) |
+
+A pattern is pointed at only when the build has its key. The frame hero keys
+are on the Additive heroes branch first, so on `main` only the readable field
+names show until they land. Each row links to its issue until the key ships,
+then to its docs section. An edit written over several lines is not read.
 
 ### Numeric values and texture swaps
 

@@ -984,7 +984,7 @@ function itemView() {
     v.append(el("div", { class: "sect", text: `Graph steps (${E.steps.length})` }));
     v.append(el("div", { class: "hint", style: "margin-bottom:6px",
       text: "Kept exactly as the manifest writes them; edit them in manifest.toml." }));
-    const op = s => ["clone", "set", "link", "add_link", "remove_link", "percent"].find(k => k in s) || "?";
+    const op = s => ["clone", "set", "link", "add_link", "remove_link", "percent", "round"].find(k => k in s) || "?";
     for (const s of E.steps) v.append(el("div", { class: "muted", text: `${op(s)} ${[].concat(s[op(s)] ?? "").join(", ")}${"from" in s ? " from " + s.from : ""}${"to" in s ? " \u2192 " + s.to : ""}${"value" in s ? " = " + JSON.stringify(s.value) : ""}` }));
   }
   v.append(effectsForm(E, blank, "superEffects"));

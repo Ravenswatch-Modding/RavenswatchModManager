@@ -55,6 +55,41 @@ def test_subtree_sees_an_in_place_edit_of_the_same_length():
 
 
 @needs
+def test_a_scan_shared_by_two_loads_of_one_file_does_not_leak_an_edit():
+    """Scans are shared across EntityFile instances of the same bytes (a kit
+    reloads the same entities hundreds of times); an edit to one load must
+    not reach the other, and the shared answer must be the fresh one."""
+    import struct
+
+    a, b = _piper(), _piper()
+    assert a.pointers() == b.pointers() == a._scan_pointers()
+    owned, _ = a.pointers()
+    x, ptr = min(owned.items())
+    struct.pack_into("<I", a.objects[ptr.owner], ptr.offset, a.component_ids[0])
+    assert x not in a.pointers()[0]
+    assert x in b.pointers()[0] and x in b.subtree({ptr.owner})
+    assert a.pointers() == a._scan_pointers()
+
+
+@needs
+def test_writing_with_the_emitted_cf_matches_a_reparse_and_leaves_it_alone():
+    from rsmm.engine import cooked
+    from rsmm.engine.entity_append import place_new_components
+
+    ef = _piper()
+    names = [c.name for c in ef.graph().groups()["Ability Secondary"]]
+    ef.clone(names, rename={n: n + " B" for n in names},
+             group={"Ability Secondary": "Ability Secondary B"}, seed="t")
+    names = {c.index - 1: c.name for c in ef.graph().components}
+    raw = ef._emit()
+    trailer = bytes(ef.cf.sections[-1].payload)
+    emitted = cooked.emit(ef.cf)
+    assert place_new_components(emitted, ef._first_new, names, cf=ef.cf) == raw
+    assert place_new_components(emitted, ef._first_new, names) == raw
+    assert bytes(ef.cf.sections[-1].payload) == trailer
+
+
+@needs
 def test_a_cloned_ability_links_to_its_copies_and_owns_its_own_sub_objects():
     ef = _piper()
     n0 = len(ef.objects)
@@ -332,3 +367,78 @@ def test_get_value_reads_an_object_literal_by_index():
     assert ef.get_value(spawner, "transform[8]") == 1.0
     with pytest.raises(EE.EntityEditError, match="no index 11"):
         ef.get_value(spawner, "transform[11]")
+
+
+@needs
+def test_clone_renames_duplicate_names_by_path():
+    """Two components in different groups can share a name; path-keyed
+    ``rename`` renames each independently without overwriting the other."""
+    src = _piper()
+    c1 = src.component("Primary Ability Shots Delay")
+    c2 = next(c for c in src.graph().components
+              if c.group and c.group != c1.group and c.cls == c1.cls)
+    assert c1.group != c2.group
+    src.objects[c2.index - 1][:] = EE._rewrite_header(
+        bytes(src.objects[c2.index - 1]), c1.name, c2.group)
+    src = EE.EntityFile(src.to_bytes(), "Hero_Piper")
+    p1 = f"{c1.group}\\{c1.name}"
+    p2 = f"{c2.group}\\{c1.name}"
+
+    dst = _piper()
+    paths = dst.clone([p1, p2], rename={p1: "Dup A", p2: "Dup B"}, seed="dup", source=src)
+    assert paths == {p1: f"{c1.group}\\Dup A", p2: f"{c2.group}\\Dup B"}
+    back = EE.EntityFile(dst.to_bytes(), "Hero_Piper")
+    assert back.component("Dup A").group == c1.group
+    assert back.component("Dup B").group == c2.group
+
+
+@needs
+def test_a_link_to_an_override_part_carries_the_guid_it_overrides():
+    """Piper's Base\\Mesh Skeleton overrides Character_Common's; the engine
+    registers it only under that GUID, so a link must use it. Re-pointing the
+    physics skeleton at it rewrites the shipped bytes exactly."""
+    raw = corpus.read(PIPER)
+    ef = EE.EntityFile(raw, "Hero_Piper")
+    ef.set_ref("Piper PHYSIC", "ref_5", "Mesh Skeleton")
+    assert ef.to_bytes() == raw
+
+
+@needs
+def test_accessors_know_an_override_part_by_the_guid_it_overrides():
+    """A value picker links an override part by the GUID it overrides, so the
+    accessor tables must answer for that GUID too, or repointing a picker at
+    one raises "no value picker in this file reads a None"."""
+    from rsmm.engine import cooked
+    from rsmm.engine import entity_append as EA
+    from rsmm.engine import entity_graph as EG
+
+    raw = corpus.read(PIPER)
+    acc = EA._Accessors(cooked.parse(raw))
+    overrides = [c for c in EG.parse(raw, "Hero_Piper").components
+                 if c.override is not None and any(c.override.guid)]
+    assert overrides
+    for c in overrides:
+        assert acc.cls_of[c.override.guid] == c.cls
+        assert acc.value_type(c.override.guid) == acc.value_type(c.guid)
+
+
+@needs_red
+def test_a_prepended_selector_entry_keeps_its_siblings_switch_mode():
+    """An entry's last byte: 1 = picked again when a condition changes, 0 =
+    kept until its target signals. Every shipped controller selector entry
+    is 1; a 0 there kept the button on the first stance it picked (RW Mod
+    Studio, 2026-12-08). Clip selectors are mostly 0 and stay that way."""
+    from rsmm.engine import cooked
+
+    def first_mode(ef, sel):
+        c = ef.component(sel)
+        _c, f, at = ef._field(sel, "bytes_1")
+        p = bytes(ef.objects[c.index - 1])
+        end = cooked._find_section_end(p, at + f.offset + 4 + len(EE._B))
+        return p[end - len(EE._E) - 1]
+
+    ef = _red()
+    for sel, mode in (("Other Move Selector", 1), ("Wolf Basic Attack Clip Selector 2", 0)):
+        assert first_mode(ef, sel) == mode
+        ef.prepend_selector_entry(sel, "Wolf Basic Attack Clip 1", "Skill Basic Cleave")
+        assert first_mode(ef, sel) == mode

@@ -598,6 +598,53 @@ def test_plan_apply_refuses_manager_owned_root_files(tmp_path, capsys, rel):
     assert "file owned by the mod manager" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("rel", [
+    "_root/_SAVE/example.ob",
+    "_root/DarkTalesResources/UsedRscList.ot",
+    "_root/DARKTA~1/USEDRS~1.OT",
+])
+def test_plan_apply_refuses_protected_root_files(tmp_path, capsys, rel):
+    adds, _rms, _regs, _syn = _plan_root(tmp_path, rel)
+    assert adds == []
+    assert "protected game file" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("rel", [
+    "DARKTA~1\\USEDRS~1.OT",
+    "x\\..\\_Save\\a.ob",
+])
+def test_root_refusal_blocks_short_names_and_dot_segments(rel):
+    assert apply_mods._root_refusal(apply_mods.ROOT_PREFIX + rel) == "protected game file"
+
+
+@pytest.mark.parametrize("tracked", [False, True])
+def test_restore_preserves_legacy_save_and_backup(install, monkeypatch, tracked):
+    monkeypatch.setattr(apply_mods, "clear_steam_launch_options_for_vanilla", lambda _: 1)
+    rel = Path("_Save/example.ob")
+    overlay = install.repo / "mods" / "TestMod" / "assets" / "_root" / rel
+    overlay.parent.mkdir(parents=True)
+    overlay.write_bytes(b"previous overlay")
+    dest = install.game_dir / rel
+    dest.parent.mkdir()
+    current = b"new progress" if tracked else overlay.read_bytes()
+    dest.write_bytes(current)
+    backup = dest.with_name(dest.name + apply_mods.BACKUP_SUFFIX)
+    backup.write_bytes(b"previous save")
+    if tracked:
+        state = apply_mods.State(install.cooking)
+        state.active[apply_mods.ROOT_PREFIX + "_Save\\example.ob"] = {
+            "mod": "TestMod",
+            "src_sha256": apply_mods.sha256(overlay),
+            "orig_sha256": apply_mods.sha256(backup),
+        }
+        state.save()
+
+    args = SimpleNamespace(dry_run=False, purge_known_overrides=True)
+    assert apply_mods.cmd_restore_all(args, install.repo, install.cooking, install.game_dir) == 0
+    assert dest.read_bytes() == current
+    assert backup.read_bytes() == b"previous save"
+
+
 def test_apply_one_refuses_the_lua_sdk(tmp_path):
     src = tmp_path / "x"
     src.write_bytes(b"-- planted")

@@ -18,7 +18,12 @@ desktop app to use it. Installing the mod it gives you still takes one of those.
    works too.
 3. Your browser asks whether to "upload" the folder. That is its standard
    wording for letting a page read a folder: the files are read on your
-   computer and are never sent anywhere.
+   computer and are never sent anywhere. In Chrome and Edge, *Choose the folder
+   and remember it* reopens the folder with one click next time. If the browser
+   says the folder "contains system files", use *Choose Ravenswatch folder*
+   instead. Chrome and Edge refuse to remember folders in protected places, and
+   Steam installs into one by default: `Program Files` on Windows, and
+   `~/.local/share` (or `~/.var/app` for the Flatpak) on Linux.
 4. Make your changes. Where the local editor says *Add to mod*, the web
    editor saves the mod and hands it to you as a `.zip`.
 5. Unzip it into your mods folder and apply it with the desktop app, or with

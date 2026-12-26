@@ -129,8 +129,10 @@ The compiled `winhttp.dll` appears in `dist/`.
 ## Testing
 
 ```sh
-# Python tests
-pytest -q                                    # From repo root
+# Python tests (from repo root)
+pip install -e ".[dev]"
+pnpm test:python:changed                     # Only the tests your change affects
+pnpm test:python:fast                        # The whole suite without the slow tests
 
 # Regenerate dev artifacts (optional, not committed)
 pip install --user texture2ddecoder Pillow capstone
@@ -140,6 +142,8 @@ bash docs/_re/run_dump_symbols.sh             # Ghidra symbol dump
 python3 scripts/gen_function_patterns.py      # Pattern DB
 python3 scripts/test_pattern_resolve.py --all # Validate patterns
 ```
+
+On Windows, the `rsmm.cmd` launcher in the repo root runs the `rsmm` script with `py -3`, or with `python` if `py` is missing. It does not use `.venv`. If `rsmm.cmd` comes before `.venv\Scripts` on your PATH, `rsmm install-loader` can report `No module named 'capstone'` even when `capstone` is installed in `.venv`. Run `.venv\Scripts\rsmm.exe install-loader` instead.
 
 ## IDE setup
 

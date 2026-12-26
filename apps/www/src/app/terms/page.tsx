@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 // Bump whenever a section changes. Material changes are announced in advance
 // (section 14), so the date here is the date the current text took effect.
-const LAST_UPDATED = '5 December 2026';
+const LAST_UPDATED = '8 December 2026';
 
 const link = 'underline underline-offset-2 hover:text-foreground';
 
@@ -25,7 +25,7 @@ const TOC = [
   { id: 'moderation', title: '7. Moderation' },
   { id: 'the-game', title: '8. Ravenswatch and its publisher' },
   { id: 'software', title: '9. The desktop app and source code' },
-  { id: 'availability', title: '10. Availability and changes to the service' },
+  { id: 'availability', title: '10. Availability, contributions and changes to the service' },
   { id: 'liability', title: '11. Liability' },
   { id: 'claims', title: '12. Claims about your content' },
   { id: 'ending', title: '13. Ending your account' },
@@ -262,6 +262,13 @@ export default function TermsPage() {
           available at any particular time or with any particular feature. We may change, limit or
           end features, or the whole service, at any time. Before we shut the registry down, we will
           announce it at least 30 days in advance where we can, so you can download your content.
+        </p>
+        <p>
+          RSMM does not accept contributions at the moment. The{' '}
+          <a href="/support" className={link}>
+            Support page
+          </a>{' '}
+          shows what the service costs to run.
         </p>
       </LegalSection>
 

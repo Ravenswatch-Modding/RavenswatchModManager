@@ -1,8 +1,15 @@
 'use client';
 
 import { ApiError } from '@rsmm/api-client';
-import { type ModCategory, parseModManifest } from '@rsmm/schemas';
+import {
+  type ModCategory,
+  REGISTRY_CATEGORIES,
+  detailTags,
+  hasPrivateOnlyTag,
+  parseModManifest,
+} from '@rsmm/schemas';
 import { Badge, Button, Input, ProgressBar, Spinner } from '@rsmm/ui';
+import { SessionLoading, SignInGate } from '../components/session-gate';
 
 function Label({
   htmlFor,
@@ -34,28 +41,6 @@ import { MDEditor } from '../components/md-editor';
 // react-md-editor pulls in `navigator` at module top-level; load it on
 // the client only. The non-SSR import keeps the page renderable.
 
-const CATEGORIES: ModCategory[] = [
-  'gameplay',
-  'balance',
-  'cosmetic',
-  'qol',
-  'audio',
-  'difficulty',
-  'speedrun',
-  'utility',
-];
-
-const CATEGORY_LABELS: Record<ModCategory, string> = {
-  gameplay: 'Gameplay',
-  balance: 'Balance',
-  cosmetic: 'Cosmetic',
-  qol: 'Quality of life',
-  audio: 'Audio',
-  difficulty: 'Difficulty',
-  speedrun: 'Speedrun',
-  utility: 'Utility',
-};
-
 const SLUG_RE = /^[a-z0-9][a-z0-9-_]*$/;
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:[-+][\w.]+)?$/;
 
@@ -82,7 +67,7 @@ export default function PublishPage() {
   const [author, setAuthor] = useState('');
   const [summary, setSummary] = useState('');
   const [description, setDescription] = useState<string | undefined>('');
-  const [category, setCategory] = useState<ModCategory>('gameplay');
+  const [category, setCategory] = useState<ModCategory | ''>('');
   const [tags, setTags] = useState('');
   const [license, setLicense] = useState('');
   const [repoUrl, setRepoUrl] = useState('');
@@ -93,7 +78,10 @@ export default function PublishPage() {
   // What choosing the archive did to the form: nothing to read, or which fields
   // it filled (and which it declined because the manifest's value is unusable).
   const [fromManifest, setFromManifest] = useState<
-    { kind: 'reading' } | { kind: 'none' } | { kind: 'filled'; filled: string[]; declined: string[] } | null
+    | { kind: 'reading' }
+    | { kind: 'none' }
+    | { kind: 'filled'; filled: string[]; declined: string[] }
+    | null
   >(null);
   // The form as it is NOW, for the async prefill below: it must only touch
   // fields the user has not already filled, judged after the archive is read.
@@ -150,17 +138,18 @@ export default function PublishPage() {
     );
   }
   if (!nameValid) blockers.push('enter a display name');
-  const canSubmit = !!zip && slugValid && versionValid && nameValid && !busy;
-
+  if (!category) blockers.push('choose a category');
   const tagList = useMemo(
     () =>
       tags
         .split(',')
         .map((t) => t.trim())
-        .filter(Boolean)
-        .slice(0, 16),
+        .filter(Boolean),
     [tags],
   );
+  const details = detailTags(tagList);
+  if (tagList.length > 16) blockers.push('use at most 16 tags');
+  const canSubmit = !!zip && versionValid && blockers.length === 0 && !busy;
 
   /**
    * Choose the archive, then fill in what its own `manifest.toml` already says
@@ -233,7 +222,7 @@ export default function PublishPage() {
   }
 
   async function publish() {
-    if (!zip || !canSubmit) return;
+    if (!zip || !category || !canSubmit) return;
     try {
       setPhase({ kind: 'hashing' });
       const sha = await sha256Hex(zip);
@@ -252,6 +241,7 @@ export default function PublishPage() {
         tags: tagList.length > 0 ? tagList : undefined,
       };
       const presigned = await api.mods.upload({
+        category,
         slug,
         version,
         manifest,
@@ -289,12 +279,9 @@ export default function PublishPage() {
         imageUrl = imgPresigned.publicUrl;
       }
 
-      // The /upload route writes manifest-shaped metadata only; category,
-      // nsfw, and imageUrl live on the mod row and require a follow-up PATCH.
-      if (imageUrl || category || nsfw) {
+      if (imageUrl || nsfw) {
         setPhase({ kind: 'patching' });
         await api.mods.patch(slug, {
-          category,
           nsfw,
           ...(imageUrl ? { imageUrl } : {}),
         });
@@ -325,31 +312,14 @@ export default function PublishPage() {
   }
 
   if (isPending) {
-    return (
-      <main className="container mx-auto px-6 py-16">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Checking session…
-        </div>
-      </main>
-    );
+    return <SessionLoading />;
   }
 
   if (!session) {
     return (
-      <main className="container mx-auto px-6 py-16">
-        <div className="mx-auto max-w-md text-center">
-          <h1 className="text-3xl font-bold tracking-tight">Sign in to publish</h1>
-          <p className="mt-3 text-sm text-muted-foreground">
-            Publishing a mod requires an account so you can manage it later.
-          </p>
-          <Link
-            href={{ pathname: '/auth/signin' }}
-            className="mt-6 inline-flex h-10 items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            Sign in
-          </Link>
-        </div>
-      </main>
+      <SignInGate title="Sign in to publish">
+        Publishing a mod requires an account so you can manage it later.
+      </SignInGate>
     );
   }
 
@@ -472,9 +442,13 @@ export default function PublishPage() {
                 id="version"
                 value={version}
                 readOnly
-                placeholder={fromManifest?.kind === 'reading' ? 'Reading archive…' : 'From manifest.toml'}
+                placeholder={
+                  fromManifest?.kind === 'reading' ? 'Reading archive…' : 'From manifest.toml'
+                }
                 aria-describedby="publish-version-hint"
-                aria-invalid={zip && fromManifest?.kind !== 'reading' && !versionValid ? true : undefined}
+                aria-invalid={
+                  zip && fromManifest?.kind !== 'reading' && !versionValid ? true : undefined
+                }
               />
               <p id="publish-version-hint" className="text-xs text-muted-foreground">
                 The registry uses the version from your archive.
@@ -502,16 +476,25 @@ export default function PublishPage() {
               <Label htmlFor="category">Category</Label>
               <select
                 id="category"
+                required
                 value={category}
                 onChange={(e) => setCategory(e.target.value as ModCategory)}
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {CATEGORY_LABELS[c]}
+                <option value="" disabled>
+                  Choose a category
+                </option>
+                {REGISTRY_CATEGORIES.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {label}
                   </option>
                 ))}
               </select>
+              {category === 'cheats' ? (
+                <p className="text-sm text-muted-foreground">
+                  Cheats are for private games only. Only an admin can remove that restriction.
+                </p>
+              ) : null}
             </div>
           </div>
         </section>
@@ -546,11 +529,20 @@ export default function PublishPage() {
               id="tags"
               value={tags}
               onChange={(e) => setTags(e.target.value)}
-              placeholder="cosmetic, visual, hud"
+              placeholder="carmilla, rework, talents"
             />
-            {tagList.length > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Use specific details like hero names or mechanics. Category names are omitted from
+              tags.
+            </p>
+            {hasPrivateOnlyTag(tagList) && category !== 'cheats' ? (
+              <p className="text-sm text-muted-foreground">
+                These tags mark the mod as private games only.
+              </p>
+            ) : null}
+            {details.length > 0 ? (
               <div className="flex flex-wrap gap-1">
-                {tagList.map((t) => (
+                {details.map((t) => (
                   <Badge key={t} variant="outline">
                     {t}
                   </Badge>

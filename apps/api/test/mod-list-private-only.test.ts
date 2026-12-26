@@ -79,7 +79,12 @@ describe('private-only browse preference', () => {
       expect(state.queries).toHaveLength(4);
       for (const query of state.queries) {
         expect(query.text).not.toContain('private_tag');
-        expect(query.params).not.toContain('private-only');
+        if (query.text.includes('lateral unnest')) {
+          // Protected labels never consume a slot in the top detail tags.
+          expect(query.params).toEqual(expect.arrayContaining(PRIVATE_ONLY_TAG_ALIASES));
+        } else {
+          expect(query.params).not.toContain('private-only');
+        }
       }
     },
   );

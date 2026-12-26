@@ -67,6 +67,7 @@ export const env = {
   // and stay hidden by the fail-closed serve gate. The cron is the guaranteed
   // heartbeat that drains the queue. Empty in dev (endpoint is then disabled).
   cronSecret: process.env.CRON_SECRET ?? '',
+
   // Public URL of the marketing site — the origin every user-facing link the
   // API hands out is built from (a shared log's /l/<id>, email landing pages).
   //

@@ -1,12 +1,12 @@
 'use client';
 import { Button, Spinner } from '@rsmm/ui';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Bell, Check, Trash2, X } from 'lucide-react';
+import { Check, Trash2, X } from 'lucide-react';
 import type { Route } from 'next';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api } from '../../lib/api';
 import { useSession } from '../../lib/auth-client';
+import { SessionLoading, SignInGate } from '../components/session-gate';
 
 export default function NotificationsPage() {
   const { data: session, isPending } = useSession();
@@ -34,24 +34,10 @@ export default function NotificationsPage() {
   });
 
   if (isPending) {
-    return (
-      <main className="container mx-auto flex justify-center px-6 py-24">
-        <Spinner />
-      </main>
-    );
+    return <SessionLoading />;
   }
   if (!session) {
-    return (
-      <main className="container mx-auto px-6 py-12">
-        <p className="text-muted-foreground">
-          Please{' '}
-          <Link href="/auth/signin" className="underline">
-            sign in
-          </Link>{' '}
-          to see your notifications.
-        </p>
-      </main>
-    );
+    return <SignInGate title="Sign in to see your notifications" />;
   }
 
   const items = q.data?.pages.flatMap((p) => p.items) ?? [];
@@ -60,9 +46,7 @@ export default function NotificationsPage() {
   return (
     <main className="container mx-auto space-y-6 px-6 py-10">
       <div className="flex items-center justify-between">
-        <h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight">
-          <Bell className="h-6 w-6" /> Notifications
-        </h1>
+        <h1 className="font-display text-5xl text-parchment">Notifications</h1>
         <div className="flex gap-2">
           {unread > 0 && (
             <Button size="sm" variant="outline" onClick={() => markRead.mutate(undefined)}>

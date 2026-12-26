@@ -650,6 +650,10 @@ def main() -> int:
     ap.add_argument("--no-watch", action="store_true",
                     help="don't start the background watcher that restores the "
                          "original files when the game exits")
+    ap.add_argument("--observe", action="store_true",
+                    help="record this and every later run to <game>/rsmm/observe/ "
+                         "(sets RSMM_OBSERVE; `rsmm observe off` clears it, "
+                         "`rsmm observe report` reads it)")
     args = ap.parse_args()
 
     def launch(url: str) -> int:
@@ -700,6 +704,13 @@ def main() -> int:
             print("Restoring original files...", file=sys.stderr)
             _rsmm_subcommand(["restore"])
             return 1
+        if args.observe:
+            game_dir = find_game_dir()
+            if game_dir is None:
+                print("--observe: game folder not found; recording stays off", file=sys.stderr)
+            else:
+                from rsmm.cli.cmd_observe import set_flag
+                set_flag(game_dir, True)
 
     url = f"steam://rungameid/{args.app_id}"
 

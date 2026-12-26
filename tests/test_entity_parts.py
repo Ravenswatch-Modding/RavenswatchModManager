@@ -69,8 +69,15 @@ _SHIPPED = {
 #: Triggers no shipped ITEM listens for: the shipped listener they were read
 #: from (the barks manager reacts to the basic attack and the trait).
 _BARKS = "EntitySettings/Common_Settings/Barks_Manager.entity.ot.EntitySettingsResource.gen"
+_CC = "EntitySettings/Character_Common/Character_Common.entity.ot.EntitySettingsResource.gen"
+_HC = "EntitySettings/Heroes/Hero_Common/Hero_Common.entity.ot.EntitySettingsResource.gen"
 _SHIPPED_ELSEWHERE = {"attack": (_BARKS, "Practice Game Event Listener"),
-                      "trait": (_BARKS, "Trait Game Event Listener")}
+                      "trait": (_BARKS, "Trait Game Event Listener"),
+                      "dusk_start": (_CC, "Dusk Start Event Listener"),
+                      "dusk_end": (_CC, "Dusk End Event Listener"),
+                      "dawn_start": (_CC, "Dawn Start Event Listener"),
+                      "dawn_end": (_CC, "Dawn End Event Listener"),
+                      "death_door": (_HC, "Self Death Door Event Listener")}
 
 
 def _shield() -> bytes:
@@ -287,6 +294,26 @@ def test_no_allies_parts_match_the_shipped_ones():
     assert found and shipped.endswith(struct.pack("<I", 2))
     assert _objects(built, "oCEntityCpntIntTestSettings") == [
         head + limit(1) + tail + struct.pack("<I", IE._AT_MOST)]
+
+
+def test_no_allies_height_adds_wukongs_height_tester():
+    """The engine reads a search's height only from a Gpn Height Tester: the
+    default (Holy Grail's) has none, ``height`` adds one shaped as Wukong's."""
+    cls = "oCEntityGpnHeightTesterSettings"
+    flat = _build([{"stat": "Crit chance", "amount": 0.2, "during": "no_allies_nearby"}])
+    assert _objects(flat, cls) == []
+    banded = _build([{"stat": "Crit chance", "amount": 0.2, "during": "no_allies_nearby",
+                      "height": [-1, 2]}])
+    (ours,) = _objects(banded, cls)
+    (theirs, *_) = _objects(_shipped_entity(_WUKONG), cls)
+
+    def floats(o: bytes) -> list[float]:
+        tag = P.UNION.encode() + struct.pack("<I", P.F32)
+        return [struct.unpack_from("<f", o, i + len(tag) + 4)[0]
+                for i in range(len(o)) if o.startswith(tag, i)]
+    assert floats(ours) == [2.0, -1.0] and floats(theirs) == [1.5, -0.5]
+    picker = b"oCEntityCpntValuePicker"         # on, invert, above, below
+    assert ours.count(picker) == theirs.count(picker) == 4
 
 
 # --- super effects ---------------------------------------------------------------

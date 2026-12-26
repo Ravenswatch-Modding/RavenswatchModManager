@@ -12,14 +12,14 @@ import {
   Spinner,
 } from '@rsmm/ui';
 import { useMutation } from '@tanstack/react-query';
-import { AlertTriangle, KeyRound, Loader2, Mail, Save, Trash2 } from 'lucide-react';
-import Link from 'next/link';
+import { AlertTriangle, KeyRound, Mail, Save, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { authClient, useSession } from '../../lib/auth-client';
 import { putFile } from '../../lib/upload';
 import { FileDrop } from '../components/file-drop';
+import { SessionLoading, SignInGate } from '../components/session-gate';
 import { ApiTokensPanel } from './api-tokens-panel';
 import { PrivacyPanel } from './privacy-panel';
 
@@ -153,29 +153,11 @@ export default function AccountPage() {
   });
 
   if (isPending) {
-    return (
-      <main className="container mx-auto px-6 py-16">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Checking session…
-        </div>
-      </main>
-    );
+    return <SessionLoading />;
   }
 
   if (!session) {
-    return (
-      <main className="container mx-auto px-6 py-16">
-        <div className="mx-auto max-w-md text-center">
-          <h1 className="text-3xl font-bold tracking-tight">Sign in required</h1>
-          <Link
-            href={{ pathname: '/auth/signin' }}
-            className="mt-6 inline-flex h-10 items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            Sign in
-          </Link>
-        </div>
-      </main>
-    );
+    return <SignInGate title="Sign in to manage your account" />;
   }
 
   const user = session.user;

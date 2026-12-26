@@ -307,8 +307,23 @@ moderationRouter.patch(
     const rows = await getDb()
       .update(schema.mods)
       .set({ tags: setStoredPrivateOnlyTag(privateOnly), updatedAt: new Date() })
-      .where(eq(schema.mods.slug, slug))
+      .where(
+        and(
+          eq(schema.mods.slug, slug),
+          privateOnly ? undefined : sql`${schema.mods.category} IS DISTINCT FROM 'cheats'`,
+        ),
+      )
       .returning({ tags: schema.mods.tags });
+    if (
+      !rows[0] &&
+      !privateOnly &&
+      (await getDb().query.mods.findFirst({ where: eq(schema.mods.slug, slug) }))
+    ) {
+      return c.json(
+        { error: 'Change the Cheats category before removing the private label.' },
+        409,
+      );
+    }
     if (!rows[0]) return c.json({ error: 'not found' }, 404);
     return c.json({ ok: true, tags: rows[0].tags ?? [] });
   },

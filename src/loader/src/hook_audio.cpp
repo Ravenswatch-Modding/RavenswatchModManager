@@ -1,4 +1,4 @@
-// Selective + master audio mute through FMOD's exports — see hook_audio.h.
+// Selective + master audio mute, and event playback, through FMOD's exports — see hook_audio.h.
 
 #include <windows.h>
 
@@ -9,6 +9,8 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "MinHook.h"
@@ -41,6 +43,12 @@ using SetVolumeFn    = int (*)(void* inst, float volume);
 using GetDescFn      = int (*)(void* inst, void** out_desc);
 using GetPathFn      = int (*)(void* desc, char* path, int size, int* retrieved);
 using InstValidFn    = bool (*)(void* inst);
+// Playback (audio_play / audio_stop).
+using GetEventFn     = int (*)(void* system, const char* path, void** out_desc);
+using CreateInstFn   = int (*)(void* desc, void** out_inst);
+using ReleaseFn      = int (*)(void* inst);
+using StopFn         = int (*)(void* inst, int mode);   // 0 ALLOWFADEOUT, 1 IMMEDIATE
+using SetParamFn     = int (*)(void* inst, const char* name, float value, bool ignore_seek);
 
 CoreUpdateFn   g_orig_core_update = nullptr;
 GetMasterCgFn  g_get_master = nullptr;
@@ -56,6 +64,12 @@ SetVolumeFn    g_orig_set_volume = nullptr;
 GetDescFn      g_get_desc = nullptr;
 GetPathFn      g_get_path = nullptr;
 InstValidFn    g_inst_valid = nullptr;
+GetEventFn     g_get_event = nullptr;
+CreateInstFn   g_create_inst = nullptr;
+ReleaseFn      g_release = nullptr;
+StopFn         g_stop = nullptr;
+SetParamFn     g_set_param = nullptr;
+std::atomic<bool> g_can_play{false};
 
 std::atomic<bool>               g_hooked{false};
 std::atomic<bool>               g_studio_hooked{false};
@@ -289,7 +303,105 @@ void prune_instances() {
     for (void* d : dead) g_inst.erase(d);
 }
 
+// =========================================================================
+// Playback: R.audio.play / R.audio.stop
+// =========================================================================
+//
+// Lua only queues; the drain runs at the top of the Studio update detour, on
+// the thread that owns the Studio system. Same locking rule as above: g_mx is
+// never held across an FMOD call.
+
+struct PlayOp {
+    int id = 0;                 // play: new handle; stop: handle (0 = all)
+    bool stop = false;
+    bool immediate = false;
+    std::string path;
+    float volume = 1.0f;
+    std::vector<std::pair<std::string, float>> params;
+};
+constexpr size_t kMaxQueued = 64;           // a mod spamming play() drops, not grows
+std::vector<PlayOp> g_ops;                  // guarded by g_mx
+std::unordered_map<int, void*> g_playing;   // handle -> instance, guarded by g_mx
+std::unordered_set<std::string> g_play_missed; // paths already logged, guarded by g_mx
+std::atomic<int> g_next_id{0};
+std::atomic<unsigned long long> g_plays{0};
+std::atomic<int> g_play_errors{0};
+
+void play_failed(const std::string& path, const char* step, int r) {
+    note_err(r);
+    g_play_errors.fetch_add(1, std::memory_order_relaxed);
+    bool first = false;
+    {
+        std::lock_guard<std::mutex> lk(g_mx);
+        first = g_play_missed.insert(path).second;
+    }
+    if (first)
+        Loader::get().log_warn("[audio] play " + path + ": " + step + " failed (FMOD "
+                               + std::to_string(r) + "; is its bank loaded?)");
+}
+
+void run_play(void* sys, const PlayOp& op) {
+    void* desc = nullptr;
+    int r = g_get_event(sys, op.path.c_str(), &desc);
+    if (r != kFmodOk || !desc) { play_failed(op.path, "getEvent", r); return; }
+    void* inst = nullptr;
+    r = g_create_inst(desc, &inst);
+    if (r != kFmodOk || !inst) { play_failed(op.path, "createInstance", r); return; }
+    for (const auto& [name, value] : op.params) note_err(g_set_param(inst, name.c_str(), value, false));
+    // Through the detours, so an R.audio.select mute applies to our sounds too
+    // and the requested volume is what an un-mute restores.
+    r = detour_start(inst);
+    if (r != kFmodOk) { play_failed(op.path, "start", r); g_release(inst); return; }
+    if (op.volume != 1.0f) detour_set_volume(inst, op.volume);
+    note_err(g_release(inst));   // frees itself once it stops
+    g_plays.fetch_add(1, std::memory_order_relaxed);
+    std::lock_guard<std::mutex> lk(g_mx);
+    g_playing[op.id] = inst;
+}
+
+void run_stop(const PlayOp& op) {
+    std::vector<void*> insts;
+    {
+        std::lock_guard<std::mutex> lk(g_mx);
+        if (op.id == 0) {
+            for (const auto& kv : g_playing) insts.push_back(kv.second);
+            g_playing.clear();
+        } else if (auto it = g_playing.find(op.id); it != g_playing.end()) {
+            insts.push_back(it->second);
+            g_playing.erase(it);
+        }
+    }
+    for (void* inst : insts)
+        if (g_inst_valid(inst)) note_err(g_stop(inst, op.immediate ? 1 : 0));
+}
+
+void drain_plays(void* sys, unsigned long long tick) {
+    std::vector<PlayOp> ops;
+    {
+        std::lock_guard<std::mutex> lk(g_mx);
+        ops.swap(g_ops);
+    }
+    for (const auto& op : ops) {
+        if (op.stop) run_stop(op);
+        else run_play(sys, op);
+    }
+    if ((tick % 120) != 0) return;
+    std::vector<std::pair<int, void*>> live;
+    {
+        std::lock_guard<std::mutex> lk(g_mx);
+        live.assign(g_playing.begin(), g_playing.end());
+    }
+    std::vector<int> dead;
+    for (const auto& [id, inst] : live) if (!g_inst_valid(inst)) dead.push_back(id);
+    std::lock_guard<std::mutex> lk(g_mx);
+    for (int id : dead) g_playing.erase(id);
+}
+
+std::atomic<unsigned long long> g_studio_ticks{0};
+
 int detour_studio_update(void* sys) {
+    const unsigned long long tick = g_studio_ticks.fetch_add(1, std::memory_order_relaxed);
+    if (sys && g_can_play.load(std::memory_order_acquire)) drain_plays(sys, tick);
     if (sys && g_tracking.load(std::memory_order_acquire)) {
         ++g_studio_updates;
         bool changed = false;
@@ -356,6 +468,13 @@ bool install_studio() {
         || !resolve(m, "?getPath@EventDescription@Studio@FMOD@@QEBA?AW4FMOD_RESULT@@PEADHPEAH@Z", &g_get_path)
         || !resolve(m, "?isValid@EventInstance@Studio@FMOD@@QEBA_NXZ", &g_inst_valid))
         return false;
+    // Playback is optional: a missing export turns off R.audio.play only.
+    const bool play =
+        resolve(m, "?getEvent@System@Studio@FMOD@@QEBA?AW4FMOD_RESULT@@PEBDPEAPEAVEventDescription@23@@Z", &g_get_event)
+        && resolve(m, "?createInstance@EventDescription@Studio@FMOD@@QEBA?AW4FMOD_RESULT@@PEAPEAVEventInstance@23@@Z", &g_create_inst)
+        && resolve(m, "?release@EventInstance@Studio@FMOD@@QEAA?AW4FMOD_RESULT@@XZ", &g_release)
+        && resolve(m, "?stop@EventInstance@Studio@FMOD@@QEAA?AW4FMOD_RESULT@@W4FMOD_STUDIO_STOP_MODE@@@Z", &g_stop)
+        && resolve(m, "?setParameterByName@EventInstance@Studio@FMOD@@QEAA?AW4FMOD_RESULT@@PEBDM_N@Z", &g_set_param);
     // setVolume before start: start's mute calls the ORIGINAL setVolume through
     // the trampoline, which must exist first.
     if (!hook("FMOD Studio EventInstance::setVolume", set_volume,
@@ -368,6 +487,7 @@ bool install_studio() {
               reinterpret_cast<void*>(&detour_studio_update), &g_orig_studio_update))
         return false;
     g_studio_hooked.store(true, std::memory_order_release);
+    g_can_play.store(play, std::memory_order_release);
     return true;
 }
 
@@ -410,6 +530,31 @@ void audio_set_targets(const std::vector<std::string>& paths) {
                       + std::to_string(g_event_targets.size()) + " event group(s)");
 }
 
+int audio_play(const std::string& path, float volume,
+               const std::vector<std::pair<std::string, float>>& params) {
+    if (!g_can_play.load(std::memory_order_acquire) || path.empty()) return 0;
+    PlayOp op;
+    op.path = path;
+    op.volume = volume < 0.0f ? 0.0f : volume;
+    op.params = params;
+    std::lock_guard<std::mutex> lk(g_mx);
+    if (g_ops.size() >= kMaxQueued) return 0;
+    op.id = g_next_id.fetch_add(1, std::memory_order_relaxed) + 1;
+    const int id = op.id;
+    g_ops.push_back(std::move(op));
+    return id;
+}
+
+void audio_stop(int id, bool immediate) {
+    if (!g_can_play.load(std::memory_order_acquire)) return;
+    PlayOp op;
+    op.id = id < 0 ? 0 : id;
+    op.stop = true;
+    op.immediate = immediate;
+    std::lock_guard<std::mutex> lk(g_mx);
+    if (g_ops.size() < kMaxQueued) g_ops.push_back(std::move(op));
+}
+
 AudioStatus audio_status() {
     AudioStatus st{};
     st.hooked = g_hooked.load(std::memory_order_acquire);
@@ -418,12 +563,16 @@ AudioStatus audio_status() {
     st.systems = g_sys_n.load(std::memory_order_acquire);
     st.updates = g_updates.load(std::memory_order_relaxed);
     st.last_error = g_last_error.load(std::memory_order_relaxed);
+    st.can_play = g_can_play.load(std::memory_order_acquire);
+    st.plays = g_plays.load(std::memory_order_relaxed);
+    st.play_errors = g_play_errors.load(std::memory_order_relaxed);
     std::lock_guard<std::mutex> lk(g_mx);
     st.buses = static_cast<int>(g_bus_targets.size());
     st.buses_muted = static_cast<int>(g_bus_mine.size());
     st.events = static_cast<int>(g_event_targets.size());
     st.instances = static_cast<int>(g_inst.size());
     for (const auto& kv : g_inst) st.instances_muted += kv.second.muted ? 1 : 0;
+    st.playing = static_cast<int>(g_playing.size());
     return st;
 }
 

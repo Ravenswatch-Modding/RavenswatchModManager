@@ -53,14 +53,10 @@ int env_seconds(const char* name, int lo, int hi) {
 
 // <game>/mods/<file> exists (the game dir is where our winhttp.dll lives).
 bool mods_marker_present(const char* file) {
-    char buf[MAX_PATH];
-    if (!GetModuleFileNameA(GetModuleHandleA("winhttp.dll"), buf, sizeof(buf))) return false;
-    std::string p(buf);
-    auto slash = p.find_last_of("\\/");
-    if (slash == std::string::npos) return false;
-    std::string marker = p.substr(0, slash) + "\\mods\\" + file;
-    DWORD attr = GetFileAttributesA(marker.c_str());
-    return attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
+    const auto dir = Loader::get().game_dir();
+    if (dir.empty()) return false;
+    std::error_code ec;
+    return std::filesystem::is_regular_file(dir / "mods" / file, ec);
 }
 
 // Resolve an anchor symbol: its pattern names the PARENT function; the site is

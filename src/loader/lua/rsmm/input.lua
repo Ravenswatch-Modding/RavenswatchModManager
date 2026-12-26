@@ -38,10 +38,29 @@
 --   R.input.middle_bindings()  --> { {action=, key="middle", slot="primary"|"pad"}, ... } | nil, reason
 --   R.input.middle_free()      --> true | false, action | nil, reason
 --
+--   R.input.actions()          --> { {action="Menu::Validate", key=, pad=}, ... } | nil, reason
+--   R.input.press(action, seconds)  --> true | nil, reason
+--
 --   R.input.mouse_look_available()  --> true | false, reason
 --   R.input.mouse_look(on, opts)    --> true | nil, reason; opts.hide (default false)
 --   R.input.mouse_look_state()      --> { requested, active, paused, hidden } | nil, reason
 --   R.input.on_mouse_move(fn)       --> handle; fn(dx, dy, ev)
+--
+-- PRESSING A BUTTON. press("BasicAttack", 0.5) holds the key the player bound
+-- to that action for half a second of game time, as a person would. The loader
+-- writes the key's record in the input poll (hook_input.cpp): at the first
+-- input-action update, so menus see it, and again after the poll when none ran.
+-- Everything that reads the record later in the frame (the hero's button
+-- checks) sees the key go down, stay held and come up. 0 seconds (the default)
+-- is a one-frame tap; at most 30. The action is one of the 31 key options,
+-- the 21 Menu:: ones (Validate, Cancel, Up, Down, PageNext, PauseMenu, ...) and
+-- the 10 Explo:: ones (BasicAttack, DashAbility, ...); actions() lists them with
+-- their keys. The prefix is optional. The keyboard binding is pressed, or the
+-- pad one when the keyboard slot is empty. A key a person holds at the same
+-- time is let go when the press ends. A menu press needs the InputAction_Update
+-- symbol in the pattern DB (`rsmm update-data`); without it only in-run reads
+-- see a press. Made for an agent's playtest
+-- (`rsmm agent call input.press Validate`, R.ui.page() to see where it went).
 --
 -- `steps` is the net number of notches since the last delivery, positive for
 -- wheel up. `ev` also carries `up`, `down` (totals) and `blocked` (the game had
@@ -375,6 +394,84 @@ function M.middle_free()
     local list, why = M.middle_bindings()
     if not list then return nil, why end
     if list[1] then return false, list[1].action end
+    return true
+end
+
+local NO_KEY = 0x107
+-- {keyboard array, pad array} per family: Menu:: (21) and Explo:: (10).
+local FAMILIES = { { ARRAYS[1], ARRAYS[2] }, { ARRAYS[3], ARRAYS[4] } }
+
+--- Every key action and its keys: { {action = "Explo::BasicAttack", key = 85,
+--- pad = 0}, ... }, the 21 Menu:: actions then the 10 Explo:: ones (key ids as
+--- in the key table; 0 = none). nil + reason when the options registry cannot
+--- be read or its layout moved.
+function M.actions()
+    local obj = options_obj and options_obj()
+    if not obj then return nil, "options registry not readable" end
+    local out = {}
+    for _, fam in ipairs(FAMILIES) do
+        local kb, pad_arr = fam[1], fam[2]
+        for i = 0, kb.n - 1 do
+            local name = _name(obj, kb.names, i)
+            if not name or name:sub(1, #kb.prefix) ~= kb.prefix then
+                return nil, "key options moved"
+            end
+            local key = I.read_u32(obj + kb.off + i * SLOT + KEY)
+            local pad = I.read_u32(obj + pad_arr.off + i * SLOT + KEY)
+            if key == nil or pad == nil then return nil, "key options moved" end
+            if key == NO_KEY then key = 0 end
+            if pad == NO_KEY then pad = 0 end
+            if key > KEY_MAX or pad > KEY_MAX then return nil, "key options moved" end
+            out[#out + 1] = { action = name, key = key, pad = pad }
+        end
+    end
+    return out
+end
+
+--- Hold the key bound to action `action` for `seconds` of game time (default
+--- 0: a one-frame tap; 0..30). `action` is a name from actions(), with or
+--- without its "Menu::" / "Explo::" prefix ("BasicAttack", "Validate").
+--- `device` "pad" presses the gamepad binding (the game then navigates menus
+--- the gamepad way, by focus, not by what the mouse is over), "key" the
+--- keyboard one; default: keyboard, or the pad when no keyboard key is bound.
+--- true, or nil + reason.
+function M.press(action, seconds, device)
+    if type(action) ~= "string" or action == "" then
+        return nil, "press(action, seconds): action is a name, see R.input.actions()"
+    end
+    if device ~= nil and device ~= "key" and device ~= "pad" then
+        return nil, "press: device is \"key\" or \"pad\""
+    end
+    seconds = seconds == nil and 0 or tonumber(seconds)
+    if not seconds or seconds ~= seconds or seconds < 0 or seconds > 30 then
+        return nil, "press: seconds is 0..30"
+    end
+    if not (I and I.input_press) then return nil, "press needs a newer loader (update the loader)" end
+    if not (I.input_armed and I.input_armed()) then return nil, "the input hook is not live" end
+    local list, why = M.actions()
+    if not list then return nil, why end
+    local names, hit = {}, {}
+    for _, a in ipairs(list) do
+        local short = a.action:match("::(.+)$") or a.action
+        if a.action == action or short == action then hit[#hit + 1] = a end
+        names[#names + 1] = short
+    end
+    if #hit == 0 then
+        return nil, "no key action " .. action .. "; one of " .. table.concat(names, ", ")
+    end
+    if #hit > 1 then
+        return nil, action .. " is " .. hit[1].action .. " and " .. hit[2].action .. ": give the prefix"
+    end
+    local a = hit[1]
+    local key
+    if device == "pad" then key = a.pad
+    elseif device == "key" then key = a.key
+    else key = a.key ~= 0 and a.key or a.pad end
+    if key == 0 then
+        return nil, a.action .. " has no " .. (device == "pad" and "pad " or device == "key"
+            and "keyboard " or "") .. "key bound"
+    end
+    if not I.input_press(key, seconds) then return nil, "the loader refused key " .. key end
     return true
 end
 

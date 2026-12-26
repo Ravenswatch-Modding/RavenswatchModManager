@@ -43,6 +43,38 @@ pub fn leaf(dir: &str) -> &str {
     dir.rsplit('/').next().unwrap_or(dir)
 }
 
+/// A folder's name as the author reads it: "Assets" → "My models",
+/// "SceneryObjects_DarkHills" → "Dark Hills props", "BabaYagaHouse" → "Baba Yaga House".
+pub fn display(name: &str) -> String {
+    match name {
+        ASSETS => return "My models".into(),
+        GAME => return "Game props".into(),
+        _ => {}
+    }
+    let (base, props) = match name.strip_prefix("SceneryObjects_") {
+        Some(rest) => (rest, true),
+        None => (name, false),
+    };
+    let mut out = String::new();
+    let mut prev_lower = false;
+    for c in base.chars() {
+        if c == '_' {
+            out.push(' ');
+            prev_lower = false;
+            continue;
+        }
+        if c.is_uppercase() && prev_lower {
+            out.push(' ');
+        }
+        prev_lower = c.is_lowercase();
+        out.push(c);
+    }
+    if props {
+        out.push_str(" props");
+    }
+    out
+}
+
 /// The folder above `dir`, if any.
 pub fn parent(dir: &str) -> Option<&str> {
     dir.rsplit_once('/').map(|(p, _)| p)
@@ -103,5 +135,9 @@ mod tests {
         assert!(all.contains(ASSETS));
         assert_eq!(parent("Game/DarkHills"), Some("Game"));
         assert_eq!(leaf("Game/DarkHills"), "DarkHills");
+        assert_eq!(display("Assets"), "My models");
+        assert_eq!(display("SceneryObjects_DarkHills"), "Dark Hills props");
+        assert_eq!(display("Baba_Yaga_House"), "Baba Yaga House");
+        assert_eq!(display("BabaYagaHouse"), "Baba Yaga House");
     }
 }

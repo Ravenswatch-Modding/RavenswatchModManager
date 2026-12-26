@@ -88,6 +88,9 @@ pub struct Prefs {
     pub exposure: Option<f32>,
     #[serde(default)]
     pub fly_speed: Option<f32>,
+    /// The start screen has been shown once.
+    #[serde(default)]
+    pub welcomed: bool,
     /// The tool in hand and its settings.
     #[serde(default)]
     pub tools: Option<ToolPrefs>,

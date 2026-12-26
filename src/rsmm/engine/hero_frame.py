@@ -250,6 +250,11 @@ def fill_sound(ef: EntityFile, base: EntityFile, slot: str, donor: EntityFile,
     return slot
 
 
+def _is_shared_scope(scope: str) -> bool:
+    return (scope in (*BASES, "Hero_Alt_Form_Common")
+            or scope.endswith("_Common") or scope.startswith("Hero_Common"))
+
+
 def rig_sounds(read, rig: str) -> dict[str, str]:
     """``{slot: "<entity ref> | <part>"}`` for every shared SOUND slot the rig
     hero fills, as :func:`rig_slots` lends its clips: its alt-form twin first
@@ -271,7 +276,7 @@ def rig_sounds(read, rig: str) -> dict[str, str]:
                 continue
             base = c.override.path.split("] ", 1)[-1]
             scope, _, path = base.partition("\\")
-            if scope not in (*BASES, "Hero_Alt_Form_Common"):
+            if not _is_shared_scope(scope):
                 continue
             name = path.rsplit("\\", 1)[-1]
             if c.name != name:                 # a skill's variant of the slot
@@ -297,7 +302,7 @@ _BONES = "bytes_7"
 def _field_span(ef: EntityFile, part: str, field: str) -> tuple[bytearray, int, int]:
     from . import entity_fields as EF
     c = ef.component(part)
-    f = next((x for x in EF.fields(c) if x.name == field), None)
+    f = EF.named(c, field)
     if f is None:
         raise FrameError(f"{part!r} has no field {field!r}")
     p = ef.objects[c.index - 1]
@@ -429,7 +434,7 @@ def _set_clips(ef: EntityFile, slot: str, clips: list[str]) -> None:
     field, skip, count = _CLIPS[c.cls]
     if len(clips) != count:
         raise FrameError(f"slot {slot!r} takes {count} clip(s), got {len(clips)}")
-    f = next((x for x in EF.fields(c) if x.name == field), None)
+    f = EF.named(c, field)
     empty = (P._lstr("") + P._lstr("")) * count
     at = f.offset + skip if f is not None else -1
     if f is None or c.body[at:at + len(empty)] != empty:
@@ -541,7 +546,7 @@ def source_resource(ef: EntityFile, slot: str, field: str, target: str) -> None:
     (the mesh's material: the skin overrides that Value)."""
     from . import entity_fields as EF
     c = ef.component(slot)
-    f = next((x for x in EF.fields(c) if x.name == field), None)
+    f = EF.named(c, field)
     if f is None or f.kind != "value":
         raise FrameError(f"slot {slot!r} has no value field {field!r}")
     w = P.PartWriter(ef, "source")
@@ -568,7 +573,8 @@ _BASE_MESH = "Characters\\Heroes\\RED\\RED_Human_GEO.fbx"
 
 
 def fill_body(ef: EntityFile, character_common: EntityFile, *, mesh: str, material: str,
-              acc_material: str | None = None, seed: str = "") -> None:
+              acc_material: str | None = None, seed: str = "",
+              submeshes: int | None = None) -> None:
     """The hero's body: ``Character Mesh`` and ``Mesh Skeleton`` (Character_Common
     slots) on ``mesh``, the mesh's materials read from two Value parts of the
     hero's own, as every shipped hero's are (its skins override those)."""
@@ -580,6 +586,52 @@ def fill_body(ef: EntityFile, character_common: EntityFile, *, mesh: str, materi
                               "value_16")):
         resource_value(ef, name, "3D", mat, group="Base", seed=seed)
         source_resource(ef, "Character Mesh", field, name)
+    n = submeshes if submeshes is not None else mesh_slots(mesh)
+    if n is not None and n > _BASE_SLOTS:
+        _more_material_slots(ef, mesh, n)
+
+
+#: The base slot's material count (Scarlet's mesh: two submeshes).
+_BASE_SLOTS = 2
+
+
+def geometry_submeshes(raw: bytes) -> int:
+    """The submesh count of cooked Geometry bytes."""
+    from .cooked_schemas import geometry as G
+    secs = cooked.parse(raw).sections
+    return G.parse_payload(b"".join(s.payload for s in secs),
+                           [len(s.payload) for s in secs]).submesh_count
+
+
+def mesh_slots(mesh: str) -> int | None:
+    """How many materials a shipped ``mesh`` takes: one per submesh, as all 21
+    shipped hero body meshes are written (None if the game ships no such mesh)."""
+    from . import corpus
+    raw = corpus.read("3D/" + mesh.replace("\\", "/") + ".Geometry.gen")
+    return None if raw is None else geometry_submeshes(raw)
+
+
+def _more_material_slots(ef: EntityFile, mesh: str, n: int) -> None:
+    """Give ``Character Mesh`` ``n`` material slots, the extras reading the main
+    material as Merlin's third does. With the base's two, Merlin's mesh drew
+    its third submesh with no material: an unanimated dark head, coat and arms
+    behind the hero (Mix and Match, 0.0.1)."""
+    from . import entity_fields as EF
+    c = ef.component("Character Mesh")
+    fields = {f.name: f for f in EF.fields(c)}
+    main, acc = fields["value_15"], fields["value_16"]
+    p = ef.objects[c.index - 1]
+    head = len(p) - len(c.body)
+    found = bytes(p).find(P._lstr(mesh), head)
+    if found < 0:
+        raise FrameError(f"Character Mesh does not name the mesh {mesh}")
+    at = found + len(P._lstr(mesh))
+    if struct.unpack_from("<I", p, at)[0] != _BASE_SLOTS:
+        raise FrameError(f"Character Mesh: expected {_BASE_SLOTS} material slots after {mesh}")
+    extra = bytes(p[head + main.offset:head + main.offset + main.size]) * (n - _BASE_SLOTS)
+    end = head + acc.offset + acc.size
+    p[end:end] = extra
+    struct.pack_into("<I", p, at, n)
 
 
 #: The shared hero controller every shipped talent links: Hero_Common's ORIGINAL
@@ -639,9 +691,29 @@ def set_starts_active(ef: EntityFile, name: str, on: bool = True) -> None:
     struct.pack_into("<I", p, at, (v | STARTS_ACTIVE) if on else (v & ~STARTS_ACTIVE))
 
 
+#: Ability tags stored in ``Skill Controller.obj_11`` (used by items like Moonstone).
+_ABILITY_TAGS = {"attack": 0, "power": 1, "special": 2, "defense": 3,
+                 "trait": 4, "ultimate": 5, "dash": 6}
+
+
+def _set_ability_tags(ef: EntityFile, ctl: str, tags: list[int]) -> None:
+    """Populate ``obj_11`` ability tag vector on skill controller ``ctl``."""
+    from . import cooked
+    from . import entity_fields as EF
+    c = ef.component(ctl)
+    f = next((x for x in EF.fields(c) if x.name == "obj_11"), None)
+    if f is None or f.size < 16:
+        raise FrameError(f"{ctl!r}: cannot locate obj_11 ability tags")
+    p = ef.objects[c.index - 1]
+    at = len(p) - len(c.body) + f.offset
+    header = bytes(p[at:at + 8])
+    p[at:at + f.size] = header + struct.pack(f"<I{len(tags)}I", len(tags), *tags) + cooked.MARK_END
+
+
 def add_talent(ef: EntityFile, hero_common: EntityFile, talent: str, *, bank: str,
                name_key: str, desc_key: str, icon: str, seed: str = "",
-               pool: int = POOL_LEVEL_UP, show_counter: bool = False) -> str:
+               pool: int = POOL_LEVEL_UP, show_counter: bool = False,
+               tags: list[int] | None = None) -> str:
     """One talent card of the hero's own: its owned state (``Skill <T>``, what
     the talent's effect hangs off; ``talent_add_stat`` builds on it), its
     controller (``Skill Controller <T>``: the row the herodef lists, by GUID)
@@ -670,6 +742,11 @@ def add_talent(ef: EntityFile, hero_common: EntityFile, talent: str, *, bank: st
         replace_in_slot(ef, ctl, old_icon, icon)
         if show_counter:
             _show_counter(ef, ctl, icon)
+        if tags is None:
+            head = talent.split(None, 1)[0].lower() if talent else ""
+            tags = [_ABILITY_TAGS[head]] if head in _ABILITY_TAGS else []
+        if tags:
+            _set_ability_tags(ef, ctl, tags)
     except EntityEditError as e:
         raise FrameError(f"talent {talent!r}: {e}") from e
     return ctl
@@ -721,6 +798,7 @@ def fill_ultimate(ef: EntityFile, hero_common: EntityFile, name: str, *, bank: s
             state = f"Skill {name}"
             TW.TalentWriter(ef, f"{seed}:{name}", state).state(state, mode=2, flags=TW.PERSISTENT)
             ef.set_ref(ctl, "ref_3", state)
+            _set_ability_tags(ef, ctl, [_ABILITY_TAGS["ultimate"]])
         if icon:
             import re
             found = re.search(rb"[ -~]+?\.png", bytes(ef.objects[ef.component(ctl).index - 1]))
@@ -747,9 +825,19 @@ WEAPON_SLOT = "Weapon In Right Hand Mesh"
 PREVIEW_STATE = "Child Behaviour Preview"
 
 
+def weapon_parts(donor: EntityFile) -> list[str]:
+    """The donor's other weapon parts ``add_weapon`` can copy with ``parts``:
+    3D objects of its own (not overrides of a base part) in its ``Weapons``
+    group, such as Beowulf's ``Weapon Shield Back Mesh`` and Aladdin's
+    ``Lamp Mesh``."""
+    return [c.name for c in donor.graph().components
+            if c.cls == "oCEntityCpnt3dGraphicObjectSettings" and c.group == "Weapons"
+            and c.override is None]
+
+
 def add_weapon(ef: EntityFile, donor: EntityFile, character_common: EntityFile, *,
                mesh: str = "", material: str = "", seed: str = "",
-               hero_common: EntityFile | None = None) -> str:
+               hero_common: EntityFile | None = None, parts: list[str] | tuple = ()) -> str:
     """``donor``'s own hand-weapon override (a shipped hero's) copied in, its
     parent re-pointed from the donor's body mesh to the shared base's
     ``Character Mesh`` (the bone it hangs on is kept), and its mesh swapped
@@ -757,82 +845,109 @@ def add_weapon(ef: EntityFile, donor: EntityFile, character_common: EntityFile, 
     resolved, or the weapon draws nothing (playtest 2026-11-07: no axe): one to
     an override of a base part goes to that base part; the material link
     (the donor's "Weapon In Right Hand Material", which its skins override)
-    reads a material Value of the hero's own holding ``material``."""
-    from . import entity_fields as EF
+    reads a material Value of the hero's own holding ``material``.
+
+    ``parts`` names more of the donor's weapon parts (``weapon_parts``) to
+    copy the same way, each with its own material Value and switched on from
+    the start: Beowulf's shield on his back is ``Weapon Shield Back Mesh``.
+    ``mesh`` and ``material`` apply to the hand weapon only."""
     try:
-        d = donor.component(WEAPON_SLOT)
-        ef.clone([d.path], seed=f"{seed}:weapon", source=donor)
-        body = character_common.component("Character Mesh")
-        # Most hang off the donor's body mesh; Geppetto's has no such link and
-        # hangs off the skeleton alone, which is copied as shipped.
-        parent = next((r for r in d.refs if r.path.startswith("[3d graphic object]")
-                       and "Weapons" not in r.path), None)
-        if parent is not None:
-            ef.retarget_external(WEAPON_SLOT, parent.guid, body.guid,
-                                 f"[3d graphic object] {character_common.name}\\{body.path}")
-        own = {c.guid: c for c in donor.graph().components}
-        base_by_name = {c.name: c for c in character_common.graph().components}
-        for r in d.refs:
-            if parent is not None and r.guid == parent.guid:
-                continue
-            t = own.get(r.guid)
-            if t is not None and t.override is not None:
-                ef.retarget_external(WEAPON_SLOT, r.guid, t.override.guid, t.override.path)
-            elif r.path.startswith("[Value]") and "Material" in r.path:
-                continue                    # the material Value: re-sourced below
-            elif r.path.split("] ", 1)[-1].startswith(donor.name + "\\"):
-                # A part of the donor's own (Aladdin's "Weapons Emissive Mix
-                # Shader Param") or of a file only it inherits (Kintaro's
-                # Bear_Common): the shared base's part of that name, which the
-                # hero inherits too -- else a link into a file the hero never
-                # loads, and the weapon draws nothing.
-                name = r.path.rsplit("\\", 1)[-1]
-                # Heroes prefix their weapon's copy: Aladdin "Weapons ", Romeo "WPN ".
-                b = (base_by_name.get(name) or base_by_name.get(name.removeprefix("Weapons "))
-                     or base_by_name.get(name.removeprefix("WPN ")))
-                if b is None and r.path.startswith("[Shader Param]"):
-                    # A tint only the donor drives (Juliet "WPN Emissive Mul",
-                    # Wukong "Staff Fresnel", Geppetto "Fresnel R Weapon"):
-                    # dropped, so the weapon draws with the material's own
-                    # values. Left in, it links a file the hero never loads
-                    # and the weapon draws nothing.
-                    ef.set_ref(WEAPON_SLOT, _ref_field(ef, WEAPON_SLOT, r.path), None)
-                    print(f"note: weapon: {donor.name}'s {name!r} is its own; "
-                          "left out (the weapon keeps its material's look)", file=sys.stderr)
-                    continue
-                if b is None:
-                    raise FrameError(f"weapon links {r.path}, which the hero cannot reach")
-                kind = r.path.split("] ", 1)[0]
-                ef.retarget_external(WEAPON_SLOT, r.guid, b.guid,
-                                     f"{kind}] {character_common.name}\\{b.path}")
-        # the material: the donor's skin's own, unless one is given
-        # The field reading the material Value, whatever the donor named it
-        # (Kintaro "Weapon In Right Hand Material", Aladdin "Weapon Mesh
-        # Material Value"); left on the donor's own Value it links into a file
-        # the hero does not inherit and the weapon draws nothing.
-        mat_field = next((f.name for f in EF.fields(ef.component(WEAPON_SLOT))
-                          if f.kind == "value" and "[Value]" in f.text
-                          and "Material" in f.text), None)
-        if mat_field is not None:
-            if not material:
-                material = _donor_weapon_material(donor)
-            if not material:
-                raise FrameError(f"{donor.name}'s weapon material is not known; give one")
-            resource_value(ef, "Weapon In Right Hand Material Value", "3D", material,
-                           group="Weapons", seed=seed)
-            source_resource(ef, WEAPON_SLOT, mat_field, "Weapon In Right Hand Material Value")
+        d = _copy_weapon_part(ef, donor, character_common, WEAPON_SLOT,
+                              "Weapon In Right Hand Material Value", material=material,
+                              clone_seed=f"{seed}:weapon", seed=seed)
         if mesh:
             import re
             old = re.search(rb"[ -~]+?\.fbx", d.body)
             if old is None:
                 raise FrameError(f"{donor.name}'s weapon names no mesh")
             replace_in_slot(ef, WEAPON_SLOT, old.group(0).decode(), mesh)
+        have = weapon_parts(donor)
+        for part in parts:
+            if part not in have:
+                raise FrameError(f"{donor.name} has no weapon part {part!r}; have: "
+                                 f"{', '.join(have) or 'none'}")
+            _copy_weapon_part(ef, donor, character_common, part, f"{part} Material Value",
+                              clone_seed=f"{seed}:weapon:{part}", seed=seed)
+            # Some start off and a state of the donor's shows them (Red's gun
+            # on his back); the hero has no such state, so it shows them always.
+            set_starts_active(ef, part)
         if hero_common is not None:
             fill_slot(ef, hero_common, PREVIEW_STATE, seed=seed)
-            ef.add_ref(PREVIEW_STATE, "while_active", WEAPON_SLOT)
+            for part in (WEAPON_SLOT, *parts):
+                ef.add_ref(PREVIEW_STATE, "while_active", part)
     except (EntityEditError, StopIteration) as e:
         raise FrameError(f"weapon: {e}") from e
     return WEAPON_SLOT
+
+
+def _copy_weapon_part(ef: EntityFile, donor: EntityFile, character_common: EntityFile,
+                      part: str, value_name: str, *, material: str = "",
+                      clone_seed: str, seed: str):
+    """One weapon part of ``donor`` copied in and re-linked (see ``add_weapon``);
+    its material read from a Value ``value_name`` of the hero's own. Returns the
+    donor's part."""
+    from . import entity_fields as EF
+    d = donor.component(part)
+    ef.clone([d.path], seed=clone_seed, source=donor)
+    body = character_common.component("Character Mesh")
+    # Most hang off the donor's body mesh; Geppetto's has no such link and
+    # hangs off the skeleton alone, which is copied as shipped.
+    parent = next((r for r in d.refs if r.path.startswith("[3d graphic object]")
+                   and "Weapons" not in r.path), None)
+    if parent is not None:
+        ef.retarget_external(part, parent.guid, body.guid,
+                             f"[3d graphic object] {character_common.name}\\{body.path}")
+    own = {c.guid: c for c in donor.graph().components}
+    base_by_name = {c.name: c for c in character_common.graph().components}
+    for r in d.refs:
+        if parent is not None and r.guid == parent.guid:
+            continue
+        t = own.get(r.guid)
+        if t is not None and t.override is not None:
+            ef.retarget_external(part, r.guid, t.override.guid, t.override.path)
+        elif r.path.startswith("[Value]") and "Material" in r.path:
+            continue                    # the material Value: re-sourced below
+        elif r.path.split("] ", 1)[-1].startswith(donor.name + "\\"):
+            # A part of the donor's own (Aladdin's "Weapons Emissive Mix
+            # Shader Param") or of a file only it inherits (Kintaro's
+            # Bear_Common): the shared base's part of that name, which the
+            # hero inherits too -- else a link into a file the hero never
+            # loads, and the weapon draws nothing.
+            name = r.path.rsplit("\\", 1)[-1]
+            # Heroes prefix their weapon's copy: Aladdin "Weapons ", Romeo "WPN ".
+            b = (base_by_name.get(name) or base_by_name.get(name.removeprefix("Weapons "))
+                 or base_by_name.get(name.removeprefix("WPN ")))
+            if b is None and r.path.startswith("[Shader Param]"):
+                # A tint only the donor drives (Juliet "WPN Emissive Mul",
+                # Wukong "Staff Fresnel", Geppetto "Fresnel R Weapon"):
+                # dropped, so the weapon draws with the material's own
+                # values. Left in, it links a file the hero never loads
+                # and the weapon draws nothing.
+                ef.set_ref(part, _ref_field(ef, part, r.path), None)
+                print(f"note: weapon: {donor.name}'s {name!r} is its own; "
+                      "left out (the weapon keeps its material's look)", file=sys.stderr)
+                continue
+            if b is None:
+                raise FrameError(f"weapon links {r.path}, which the hero cannot reach")
+            kind = r.path.split("] ", 1)[0]
+            ef.retarget_external(part, r.guid, b.guid,
+                                 f"{kind}] {character_common.name}\\{b.path}")
+    # the material: the donor's skin's own, unless one is given
+    # The field reading the material Value, whatever the donor named it
+    # (Kintaro "Weapon In Right Hand Material", Aladdin "Weapon Mesh
+    # Material Value"); left on the donor's own Value it links into a file
+    # the hero does not inherit and the weapon draws nothing.
+    mat_field = next((f.name for f in EF.fields(ef.component(part))
+                      if f.kind == "value" and "[Value]" in f.text
+                      and "Material" in f.text), None)
+    if mat_field is not None:
+        if not material:
+            material = _donor_weapon_material(donor, part)
+        if not material:
+            raise FrameError(f"{donor.name}'s {part!r} material is not known; give one")
+        resource_value(ef, value_name, "3D", material, group="Weapons", seed=seed)
+        source_resource(ef, part, mat_field, value_name)
+    return d
 
 
 def _ref_field(ef: EntityFile, comp: str, path: str) -> str:
@@ -844,8 +959,8 @@ def _ref_field(ef: EntityFile, comp: str, path: str) -> str:
     raise FrameError(f"{comp}: no single link to {path}")
 
 
-def _donor_weapon_material(donor: EntityFile) -> str:
-    """The material the donor's default skin gives its hand weapon (Kintaro:
+def _donor_weapon_material(donor: EntityFile, part: str = WEAPON_SLOT) -> str:
+    """The material the donor's default skin gives its weapon ``part`` (Kintaro:
     M_KintaroAxe.mat.ot), else its own Value's."""
     import re
 
@@ -854,9 +969,9 @@ def _donor_weapon_material(donor: EntityFile) -> str:
     # The weapon names its material Value by link; heroes name it differently
     # (Kintaro "Weapon In Right Hand Material", Aladdin "Weapon Mesh Material
     # Value"), and the skin overrides that Value with the real material.
-    names = {"Weapon In Right Hand Material"}
+    names = {"Weapon In Right Hand Material"} if part == WEAPON_SLOT else set()
     try:
-        names |= {r.path.rsplit("\\", 1)[-1] for r in donor.component(WEAPON_SLOT).refs
+        names |= {r.path.rsplit("\\", 1)[-1] for r in donor.component(part).refs
                   if r.path.startswith("[Value]") and "Material" in r.path}
     except EntityEditError:
         pass
@@ -909,6 +1024,15 @@ def _set_duration(ef: EntityFile, slot: str, seconds: float) -> None:
     struct.pack_into("<f", p, pos + 12 + 4 * count, seconds)
 
 
+def _lists(raw: bytes, scope: str, state: str) -> dict[str, list[str]]:
+    """State ``state``'s part lists (``activates``, ``while_active``, ...): the
+    ``[Kind] path`` label of each entry (a part of another file too, as the
+    TRAIT charge's Hero_Common senders are)."""
+    from . import entity_fields as EF
+    return {f.name: [x.text.strip().removeprefix("<- ") for x in f.items]
+            for f in EF.fields(EntityFile(raw, scope).component(state)) if f.kind == "ref[]"}
+
+
 def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict], *,
                    scope: str, seed: str) -> bytes:
     """Each talent's effect, written onto its owned state (``talent_add_stat``):
@@ -916,18 +1040,77 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
     ``during``/``after`` an ability, ``on`` a game event) and ``actions``
     (``{on, hits}``: each time game event ``on`` fires while the talent is
     owned, area hits as the buttons' are written)."""
+    from . import entity_check as CK
     from . import hero_ability as HA
     from . import talent_add_stat as TA
+    from . import talent_quest as TQ
     from . import talent_writer as TW
     for talent, spec in effects.items():
         try:
+            if spec.get("quest"):
+                # Red's quest; its reward's stats hang off its complete state
+                q = spec["quest"]
+                ef = EntityFile(raw, scope)
+                g = ef.graph()
+                ctl = next(c for c in g.components if c.name == f"Skill Controller {talent}")
+                owned = TA.owned_state(g, ctl, talent).name
+                done = TQ.add_complete_state(ef, hero_common, talent, f"{seed}:{talent}")
+                TQ.quest(ef, hero_common, talent=talent, owned=owned, times=q["times"],
+                         scope=scope, seed=f"{seed}:{talent}", read=CK._corpus_reader)
+                raw = ef.to_bytes()
+                for e in q["add_stats"]:
+                    # written as any stat (its rarity number, its card slot),
+                    # then what it hung on the owned state moves to the same
+                    # list of the complete one: every list, not only what it
+                    # holds (a charge's sender sits in `activates`, and left on
+                    # the owned state it paid out when the talent was picked).
+                    # Stats that test the owned state where they are read
+                    # (Bleed's, crit-to-damage) test the complete one too.
+                    before = _lists(raw, scope, owned)
+                    raw, _added = TA.add_stat(
+                        raw, talent=talent, stat=e["stat"], values=e.get("values"),
+                        percent=e.get("percent", True), seed=f"{seed}:{talent}:reward",
+                        requires=done)
+                    ef = EntityFile(raw, scope)
+                    guid = {r.path.strip(): r.guid for r in ef.component(owned).refs}
+                    for fld, labels in _lists(raw, scope, owned).items():
+                        for i, label in reversed(list(enumerate(labels))):
+                            if label not in before.get(fld, []):
+                                ef.remove_ref(owned, fld, i)
+                                ef.add_external_ref(done, fld, guid[label], label)
+                    raw = ef.to_bytes()
+            if spec.get("proc"):
+                # its hits, on an event state of their own; the source (edit
+                # steps, talent_quest.source_steps) fires the trigger
+                pr = spec["proc"]
+                ef = EntityFile(raw, scope)
+                g = ef.graph()
+                ctl = next(c for c in g.components if c.name == f"Skill Controller {talent}")
+                owned = TA.owned_state(g, ctl, talent).name
+                group = f"Skill {talent}"
+                w = TW.TalentWriter(ef, f"{seed}:{talent}:proc", group)
+                fires = f"Skill {talent} Proc"
+                w.state(fires)
+                todo = HA.parse_hits(pr["hits"], f"talent {talent} proc")
+                # its hits count as no ability's, so no proc or quest hears them
+                for t in HA.hits(ef, hero_common, w, todo, tag=f"{talent} Proc", group=group,
+                                 seed=f"{seed}:{talent}:proc"):
+                    ef.add_ref(fires, "activates", t)
+                HA.resolve_conditions(ef)
+                HA.statuses(ef, todo, tag=f"{talent} Proc", switch=owned,
+                            seed=f"{seed}:{talent}:proc")
+                TQ.proc_trigger(ef, talent=talent, owned=owned, fires=fires,
+                                cooldown=pr["cooldown"], chance=pr.get("chance", 1.0),
+                                when=pr.get("when"), every=pr.get("every", 1), scope=scope,
+                                seed=f"{seed}:{talent}", read=CK._corpus_reader)
+                raw = ef.to_bytes()
             for e in spec.get("add_stats") or []:
                 raw, _added = TA.add_stat(
                     raw, talent=talent, stat=e["stat"], values=e.get("values"),
                     percent=e.get("percent", True), seed=f"{seed}:{talent}",
                     during=e.get("during"), after=e.get("after"), seconds=e.get("seconds"),
                     cooldown=e.get("cooldown"), next_ability=e.get("next"), on=e.get("on"),
-                    state_name=spec.get("state"))
+                    state_name=spec.get("state"), when=e.get("when"))
             from . import entity_graph as EG
             for n, a in enumerate(spec.get("actions") or [], 1):
                 raw, state = TA.add_action_trigger(raw, talent=talent, on=str(a["on"]), n=n,
@@ -942,6 +1125,7 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                                  group=group, seed=f"{seed}:{talent}:action{n}",
                                  kind=str(a["on"])):
                     ef.add_ref(state, "activates", t)
+                HA.resolve_conditions(ef)
                 # the trigger is a one-frame event; hits land 0.3-1.5 s later,
                 # so their status is switched by the talent's owned state
                 g = EG.parse(raw)
@@ -950,7 +1134,8 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                             switch=TA.owned_state(g, ctl, talent).name,
                             seed=f"{seed}:{talent}:action{n}")
                 raw = ef.to_bytes()
-        except (TA.AddStatError, HA.AbilityError, EntityEditError, KeyError) as e:
+        except (TA.AddStatError, HA.AbilityError, TQ.QuestError, EntityEditError,
+                KeyError) as e:
             raise FrameError(f"talent {talent!r}: {e}") from e
     return raw
 
@@ -965,30 +1150,22 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
 #: turns with the hero, so shots go where the button turned him: the buttons'
 #: look-at (hero_ability.LOOK_AT) is what aims them.
 KIT_DONORS: list[dict] = [
-    # The aim: a node whose yaw READS A VALUE, the only way a fan turns. Shots
-    # through Hero_Common's Divine Revive node (yaw inline, no value) all flew
-    # the same way (Jack's 6-bean whirl, playtest 2026-11-12); Piper's notes
-    # fan through her node's "Y Angle" value (Cross Quake, PROVEN 2026-09-26).
-    # So Piper's straight-ahead node lends the LAYOUT only: its yaw reads a
-    # value of the hero's own (each shot re-points it at its angle,
-    # hero_kit.expand), her release-direction and X-offset selectors are
-    # unlinked (literal forward, 0), and the shared projectile Y offset stays.
-    {"clone": ["Attack Shoot 3d Node 01"], "from": "Heroes/Hero_Piper/Hero_Piper",
-     "rename": {"Attack Shoot 3d Node 01": "Kit Aim"}},
+    # The aim: a node with entity-facing direction mode (00 00 00 00, so
+    # forward/offsets move with the hero's facing instead of world +Z) whose
+    # yaw READS A VALUE (the only way a fan turns: Hero_Common's Divine Revive
+    # node has inline yaw and shots through it all flew the same way). Piper's
+    # Attack Shoot 3d Node Random lends that layout: entity-facing, inline X/Z
+    # translation (literals 3 and 5), shared Y offset (ref 2), and Y angle
+    # (ref 3), which is re-pointed at Kit Aim Y Angle (and zeroed on forward).
+    {"clone": ["Attack Shoot 3d Node Random"], "from": "Heroes/Hero_Piper/Hero_Piper",
+     "rename": {"Attack Shoot 3d Node Random": "Kit Aim"}},
     {"clone": ["AP Basic Value"], "from": "Heroes/Hero_Common/Hero_Common",
      "rename": {"AP Basic Value": "Kit Aim Y Angle"}},
     {"set": "Kit Aim Y Angle.value", "value": 0.0},
-    {"clone": ["AP Basic Value"], "from": "Heroes/Hero_Common/Hero_Common",
-     "rename": {"AP Basic Value": "Kit Aim X Offset"}},
-    {"set": "Kit Aim X Offset.value", "value": 0.0},
-    # link slots, empty ones counted: 2 release direction, 3 X offset,
-    # 4 Y offset (shared), 5 Y angle. Yaw AND side offset read values of the
-    # hero's own, so `angles` and `offsets` each re-point them per shot (an
-    # inline number on the node is ignored by the game).
-    {"link": "Kit Aim.obj_4[5]", "to": "Kit Aim Y Angle"},
-    {"link": "Kit Aim.obj_4[3]", "to": "Kit Aim X Offset"},
-    {"link": "Kit Aim.obj_4[2]", "to": ""},
-    {"set": "Kit Aim.obj_4[8]", "value": 0.0},
+    # link slot 3 is the Y angle; literal slot 5 is the inline Z (forward)
+    # offset (Piper's node defaults to 0.5 m).
+    {"link": "Kit Aim.obj_4[3]", "to": "Kit Aim Y Angle"},
+    {"set": "Kit Aim.obj_4[5]", "value": 0.0},
     # The shared base's own attack spawner (Update 5's melody zone): every
     # field Kintaro's Ultimate 2 projectile spawner has, except the template,
     # aim and values each shot re-sets; no hero's spawner is copied.
@@ -996,6 +1173,7 @@ KIT_DONORS: list[dict] = [
      "from": "Heroes/Hero_Common/Hero_Common_Update5",
      "rename": {"Melody Deal Damage Around Attack Zone Spawner": "Kit Projectile Spawner"}},
     {"link": "Kit Projectile Spawner.position[0]", "to": "Kit Aim"},
+    {"link": "Kit Projectile Spawner.launch_direction[0]", "to": "Kit Aim"},
     {"remove_link": "Kit Projectile Spawner.spawner_values[0]"},
     {"clone": ["Bean Gain Spawner Value"], "from": "Heroes/Hero_Common/Hero_Common",
      "rename": {"Bean Gain Spawner Value": "Kit Spawner Value"}},
@@ -1058,7 +1236,7 @@ def rig_slots(read, rig: str) -> dict[str, dict]:
                 continue
             base = c.override.path.split("] ", 1)[-1]
             scope, _, path = base.partition("\\")
-            if scope not in (*BASES, "Hero_Alt_Form_Common"):
+            if not _is_shared_scope(scope):
                 continue
             name = path.rsplit("\\", 1)[-1]
             alt = scope == "Hero_Alt_Form_Common"
@@ -1099,7 +1277,10 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
                sounds: dict[str, str] | None = None, level_up: str = "",
                rig: str | None = None, bones: int = 0,
                own_bones: list[tuple[str, int]] | None = None,
-               split: str = "") -> tuple[bytes, bytes, list[tuple]]:
+               split: str = "", off: list[str] | None = None,
+               submeshes: int | None = None,
+               resources: dict[str, float] | None = None,
+               stances: list[str] | None = None) -> tuple[bytes, bytes, list[tuple]]:
     """A hero written from scratch: ``(main entity, FX entity, skin values)``.
 
     ``slots``: shared slot -> its fill (``fill_slot``'s ``clip``/``duration``/
@@ -1107,11 +1288,14 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
     ``(name, row GUID, card)`` per herodef row, the controller written with
     that GUID so the herodef's row reaches it (``card``: ``bank``,
     ``name_key``, ``desc_key``, ``icon``). The skin values are what a skin
-    overrides (``skin_frame``)."""
+    overrides (``skin_frame``). ``off``: button slots (``dash``) left empty.
+    ``resources``: name -> maximum, gauges the buttons' hits fill
+    (``hero_resource``); written before the buttons, whose hits name them.
+    ``stances``: names of modes, one on at a time (``hero_stance``)."""
     hc, cc = common(read, "Hero_Common"), common(read, "Character_Common")
     fx = fx_frame(common_alias, guid(scope, "fx"))
     ef = EntityFile(main_frame(fx_ref, guid(scope, "main")), scope)
-    fill_body(ef, cc, mesh=mesh, material=material, seed=seed)
+    fill_body(ef, cc, mesh=mesh, material=material, seed=seed, submeshes=submeshes)
     for slot, fill in sorted(slots.items()):
         if slot in ("Mesh Skeleton", "Character Mesh"):
             continue
@@ -1146,18 +1330,52 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
             donors[ref] = EntityFile(raw, ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot"))
         fill_sound(ef, base, slot, donors[ref], part, seed=seed)
     from . import hero_ability as HA
+    from . import hero_resource as HR
+    if resources:
+        try:
+            for res, spec in sorted(resources.items()):
+                maximum = spec.maximum if isinstance(spec, HR.ResourceSpec) else spec
+                HR.add(ef, res, maximum, seed=seed)
+            HR.use_life_bar(ef, hc, scope, seed=seed)    # its gauge (HR.life_bar)
+        except HR.ResourceError as e:
+            raise FrameError(str(e)) from e
+    from . import hero_stance as HS
+    if stances:
+        HS.add(ef, hc, stances, seed=seed)
     for ab in abilities or []:
         HA.build(ef, hc, ab, seed=seed, with_indicator=indicators, read=read)
+    for ab in abilities or []:
+        variants = [v for v in abilities if v.stance and v.slot == ab.slot]
+        if variants and not ab.stance:
+            HA.add_variants(ef, hc, ab, variants, seed=seed)
+    for slot in off or []:
+        # The controller as the base's empty slots are (`ref_2` = none): the
+        # button does nothing. Hero_Common's dash points at its dash state.
+        ctl = HA.CONTROLLERS[slot]
+        fill_slot(ef, hc, ctl, seed=seed)
+        ef.set_ref(ctl, "ref_2", None)
     for name, row, card in talents:
+        card = dict(card)
+        stance = card.pop("stance", None)
         ctl = add_talent(ef, hc, name, seed=seed, **card)
         c = ef.component(ctl)
         p = ef.objects[c.index - 1]
         p[:] = bytes(p).replace(c.guid, row)
+        if stance is not None:
+            HS.gate_card(ef, name, stance, seed=seed)    # after the row's GUID is in
     for name, card in ultimates or []:
         fill_ultimate(ef, hc, name, seed=seed, **card)
     if weapon is not None:
-        donor, mesh_ref, mat_ref = (*weapon, "")[:3]
-        add_weapon(ef, donor, cc, mesh=mesh_ref, material=mat_ref, seed=seed, hero_common=hc)
+        # (donor, mesh, material, parts), the last ones optional
+        donor, mesh_ref, mat_ref, w_parts = (*weapon, *("", "", ())[len(weapon) - 1:])
+        add_weapon(ef, donor, cc, mesh=mesh_ref, material=mat_ref, seed=seed, hero_common=hc,
+                   parts=w_parts)
+    # a hit's conditional value reads a state that may be another button's or a
+    # talent's: written now that every one of them exists
+    try:
+        HA.resolve_conditions(ef)
+    except HA.AbilityError as e:
+        raise FrameError(str(e)) from e
     out = ef.to_bytes()
     out = talent_effects(out, hc, effects or {}, scope=scope, seed=seed)
     from . import entity_graph as EG

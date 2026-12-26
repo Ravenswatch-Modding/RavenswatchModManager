@@ -104,6 +104,41 @@ struct InputLookState {
 // Fills `out` and returns true when armed.
 bool input_look_state(InputLookState* out);
 
+// Hold key `key` (a key record id, 1..262: keyboard, mouse, pad) for `seconds`
+// of game time, as if a person held it (R.input.press). Any thread; the game
+// thread applies it right after each Input_Poll, so everything that reads the
+// key table later in the frame (the hero's button testers among them) sees the
+// key go down, stay held and come up. The poll also updates the input actions
+// (menus) right after it reads the devices, so the press is written at the
+// first action update (InputAction_Update detour), before any action reads it,
+// and after the poll when no action ran. 0 seconds is a one-frame tap. Pressing
+// a key that is already held restarts its time. Returns false when the poll
+// detour is not live or the key is out of range.
+bool input_press(std::uint32_t key, float seconds);
+
+// The key edge log: every key record going down or coming up, a person's or a
+// press of ours (R.observe records them, so a report knows each press of a
+// button exactly). Off until turned on: the game thread then compares every
+// key record's held bit after each poll (and after a press of ours is
+// written) with the last poll's, and keeps the newest kEdgeLogSize edges.
+struct InputEdge {
+    std::uint32_t seq;    // 1, 2, ... since the loader started; never reused
+    std::uint16_t key;    // key record id (as input_press takes it)
+    bool down;            // went down (true) or came up (false)
+    bool ours;            // a press of ours (input_press) held it down
+    double t;             // script_now_seconds() when the poll saw it
+};
+constexpr int kEdgeLogSize = 512;
+void input_edges_enable(bool on);
+// Copies the edges with seq > `since`, oldest first, into `out` (at most
+// `max`) and returns how many. Any thread.
+int input_edges_since(std::uint32_t since, InputEdge* out, int max);
+
+// Ask the game to close, as Alt+F4 does: posts WM_CLOSE to its window, so the
+// game runs its own shutdown (and finishes its save) instead of being killed.
+// False when no game window was found. Any thread. (`rsmm playtest --launch`.)
+bool game_close();
+
 // Unload: asks the game thread (next poll) to release - lock byte 0, cursor shown -
 // and waits up to 250 ms; falls back to clearing the byte from the caller.
 void input_look_shutdown();

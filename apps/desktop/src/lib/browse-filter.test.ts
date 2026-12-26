@@ -150,6 +150,19 @@ describe('computeFacets', () => {
     ]);
   });
 
+  it('keeps categories and private-only labels out of tags and filters them independently', () => {
+    const mods = [
+      mod({ slug: 'map', category: 'cheats', tags: ['private-only', 'minimap'] }),
+      mod({ slug: 'wolf', category: 'custom-hero', tags: ['CHEATS', 'Gameplay', 'wolf'] }),
+    ];
+    expect(computeFacets(mods, true).tags).toEqual([
+      ['minimap', 1],
+      ['wolf', 1],
+    ]);
+    expect(slugs(filterMods(mods, { ...BASE, tags: ['private-only'] }))).toEqual(['map', 'wolf']);
+    expect(slugs(filterMods(mods, { ...BASE, category: 'cheats' }))).toEqual(['map']);
+  });
+
   it('leaves a mod with no category out of the category facets entirely', () => {
     expect(computeFacets([mod({ slug: 'd' })], true).categories).toEqual([]);
   });

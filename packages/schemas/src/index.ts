@@ -13,3 +13,4 @@ export * from './report';
 export * from './review';
 export * from './telemetry';
 export * from './url';
+export * from './categories';

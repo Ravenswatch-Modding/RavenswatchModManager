@@ -141,8 +141,8 @@ return function(env)
         -- vftable is inert here. The MO GUID is zeroed regardless: a
         -- zero-GUID lookup is a documented graceful no-op, so even if a give
         -- handler did run it would grant nothing.
-        I.poke(ev + 0x50, 0, 8)
-        I.poke(ev + 0x58, 0, 8)
+        I.write_u64(ev + 0x50, 0)
+        I.write_u64(ev + 0x58, 0)
 
         local tail = buf + 0x60
         for i = 1, #EVENT do I.write_u8(tail + i - 1, EVENT:byte(i)) end

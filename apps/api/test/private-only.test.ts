@@ -18,7 +18,9 @@ const mod = () => ({ id: 'sample-id', slug: 'sample', ownerId: 'owner', tags: st
 vi.mock('@rsmm/db', () => {
   const db = {
     query: { mods: { findFirst: async () => (state.exists ? mod() : undefined) } },
-    select: () => ({ from: () => ({ where: () => ({ for: async () => [mod()] }) }) }),
+    select: () => ({
+      from: () => ({ where: () => ({ for: async () => (state.exists ? [mod()] : []) }) }),
+    }),
     update: () => ({
       set: (values: Record<string, unknown>) => {
         state.updates.push(values);
@@ -196,6 +198,54 @@ describe('Private games only permission boundary', () => {
       (await request('admin', '/api/moderation/mods/sample/private-only', { privateOnly: false }))
         .status,
     ).toBe(404);
+  });
+
+  it('requires a category on first upload and seeds only detail tags plus the safety label', async () => {
+    state.exists = false;
+    const upload = (category?: string) =>
+      request(
+        'owner',
+        '/api/mods/upload',
+        {
+          slug: 'sample',
+          category,
+          version: '1.0.0',
+          sha256: 'c'.repeat(64),
+          sizeBytes: 100,
+          manifest: { id: 'sample', name: 'Sample', version: '1.0.0', tags: ['qol', 'map'] },
+        },
+        'POST',
+      );
+    expect((await upload()).status).toBe(400);
+    expect((await upload('invalid')).status).toBe(400);
+    expect(state.inserts).toHaveLength(0);
+    expect((await upload('cheats')).status).toBe(200);
+    expect(state.inserts[0]).toMatchObject({ category: 'cheats', tags: ['map', 'private-only'] });
+    expect(state.conflicts[0]).not.toHaveProperty('category');
+  });
+
+  it('protects category-only edits and forbids clearing the category', async () => {
+    state.tags = ['map'];
+    expect((await request('owner', '/api/mods/sample/edit', { category: null })).status).toBe(400);
+    expect((await request('owner', '/api/mods/sample/edit', { category: 'cheats' })).status).toBe(
+      200,
+    );
+    expect(state.updates[0]?.tags).toHaveProperty('queryChunks');
+    expect(
+      (
+        await request('admin', '/api/mods/sample/edit', {
+          category: 'cheats',
+          tags: ['map', 'Gameplay'],
+        })
+      ).status,
+    ).toBe(200);
+    expect(state.updates[1]?.tags).toEqual(['map', 'private-only']);
+    state.updateMatches = false;
+    expect(
+      (await request('admin', '/api/moderation/mods/sample/private-only', { privateOnly: false }))
+        .status,
+    ).toBe(409);
+    expect((await request('admin', '/api/mods/sample/edit', { tags: ['map'] })).status).toBe(409);
   });
 
   it('allows only the protected tag to change on a later upload', async () => {

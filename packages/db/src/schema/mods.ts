@@ -2,6 +2,7 @@ import { relations, sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  check,
   date,
   index,
   integer,
@@ -27,6 +28,11 @@ export const modCategoryEnum = pgEnum('mod_category', [
   'difficulty',
   'speedrun',
   'utility',
+  'custom-hero',
+  'custom-skin',
+  'gameplay-tools',
+  'items',
+  'cheats',
 ]);
 
 export const mods = pgTable(
@@ -66,6 +72,10 @@ export const mods = pgTable(
   (table) => ({
     slugIdx: uniqueIndex('mods_slug_idx').on(table.slug),
     ownerIdx: index('mods_owner_idx').on(table.ownerId),
+    cheatsPrivate: check(
+      'mods_cheats_private',
+      sql`${table.category}::text IS DISTINCT FROM 'cheats' OR coalesce('private-only' = ANY(${table.tags}), false)`,
+    ),
     categoryIdx: index('mods_category_idx').on(table.category),
     featuredIdx: index('mods_featured_idx').on(table.featured),
     takedownIdx: index('mods_takedown_idx').on(table.takedownStatus),

@@ -25,7 +25,7 @@ corpus (survives game updates); **va** = base-relative absolute (data globals);
 Functions tagged `callable` have a typed C++ accessor in `engine::` and a Lua
 resolver entry. See [CLAUDE.md] for the workflow.
 
-Total: **512** symbols across 29 categories.
+Total: **515** symbols across 29 categories.
 
 ## analytics
 
@@ -157,6 +157,7 @@ Total: **512** symbols across 29 categories.
 | `EnemyController_Ctor` | `0x140392340` | ✅ ok | ✔ | oCDtEntityCpntEnemyController*(oCDtEntityCpntEnemyController* self) |
 | `EnemyController_vftable` | `0x140f36f40` | 📍 va |  | Vftable of oCDtEntityCpntEnemyController. Derived from MSVC RTTI (type descriptor .?AVo… |
 | `EntityComponentSettings_ResolveDisplayName` | `0x140710ef0` | ❓ unverified |  | void*(void* settings) |
+| `EntityCpntValue_Evaluate` | `0x140759fa0` | ✅ ok | ✔ | oCEntityValueUnion*(oCEntityCpntValue* cpnt, oCEntityValueUnion* out, void*, void*) |
 | `EntityPool_AllocNode` | `0x14068fbb0` | ✅ ok |  | void*(void* pool) |
 | `EntitySpawner_InstantiateRecord` | `0x14072fd80` | ✅ ok |  | void(oCEntityCpntEntitySpawner* self, void* spawnRecord) |
 | `EntitySpawner_SpawnOne` | `0x14072ef50` | ✅ ok |  | void(oCEntityCpntEntitySpawner* self) |
@@ -282,6 +283,7 @@ Total: **512** symbols across 29 categories.
 | name | address | status | callable | signature / note |
 |------|---------|--------|----------|------------------|
 | `InputActionMap_Add` | `0x140471260` | ✅ ok | ✔ | ActionEntry*(void* map, const oCString* name, const u32 keyboard[4], const u32 pad[4]) |
+| `InputAction_Update` | `0x140681300` | ✅ ok |  | void(void* action, const void* frameTime) |
 | `Input_Poll` | `0x14067e400` | ✅ ok |  | void(void* inputManager, const void* frameTime) |
 | `g_CursorLockCentre` | `0x141474d00` | 📍 va |  | [2026-11-19: relocated 0x14146d9c0 -> 0x141474d00 for the 2026-11-17 patch (2a88a3bd564… |
 | `g_CursorLockFlag` | `0x14146eea7` | 📍 va |  | [2026-11-19: relocated 0x141467b67 -> 0x14146eea7 for the 2026-11-17 patch (2a88a3bd564… |
@@ -637,6 +639,7 @@ Total: **512** symbols across 29 categories.
 | `UiController_OnHide` | `0x14034d510` | ✅ ok |  | void(void* uiController) |
 | `UiController_OnShow` | `0x14034d470` | ✅ ok |  | void(void* uiController) |
 | `UiController_UnbindComponent` | `0x140346bd0` | ❓ unverified |  | void(void* uiController) |
+| `UiGauge_New` | `0x14057df90` | ✅ ok |  | void*() |
 | `UiLabel_MeasureWrapped` | `0x140564700` | ✅ ok | ✔ | float* (void* label, float out[2]) |
 | `UiLabel_New` | `0x14056e200` | ✅ ok | ✔ | oCUILabel* () |
 | `UiLayouter_ApplyPositions` | `0x1407e3f50` | ✅ ok | ✔ | void(void* layouterCpnt, uint32_t cols, uint32_t rows) |

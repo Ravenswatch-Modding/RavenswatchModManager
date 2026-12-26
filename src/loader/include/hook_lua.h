@@ -25,10 +25,6 @@ extern "C" {
 
 namespace rsmm {
 
-// Initialize the global hook table. Idempotent. Returns false if MinHook
-// is not initialized (caller is expected to have called MH_Initialize).
-bool hook_lua_init();
-
 // Tear down: disable + remove every hook this module installed. Called
 // from dllmain DLL_PROCESS_DETACH.
 void hook_lua_shutdown();
@@ -49,8 +45,9 @@ int hook_lua_install(std::uintptr_t target_va,
                      int cb_ref,
                      std::string mod_id);
 
-// Remove a previously installed hook. Idempotent.
-bool hook_lua_uninstall(int slot);
+// Remove a previously installed hook by handle. Idempotent.
+// When `caller` is non-null, refuses to uninstall a hook owned by another VM.
+bool hook_lua_uninstall(int handle, lua_State* caller = nullptr);
 
 // Number of slots currently in use, for diagnostics.
 std::size_t hook_lua_active_count();

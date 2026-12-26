@@ -1,6 +1,6 @@
 import type { ModListItem, ModVersion } from '@rsmm/schemas';
-import { getRegistryMedia } from '@rsmm/ui/registry-media';
 import type { RegistryMedia } from '@rsmm/ui';
+import { getRegistryMedia } from '@rsmm/ui/registry-media';
 
 export type ModMedia = RegistryMedia;
 

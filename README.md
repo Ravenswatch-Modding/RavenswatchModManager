@@ -228,12 +228,6 @@ differently, email [contact@rsmm.me](mailto:contact@rsmm.me) or
 follow any modding guidelines you publish, and takedown requests are handled as
 described on [rsmm.me/dmca](https://rsmm.me/dmca).
 
-## Support
-
-RSMM is free and open source. If you'd like to support it:
-
-<a href="https://ko-fi.com/W7W41FW3YE"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support on Ko-fi"></a>
-
 ---
 
 <sub>MIT licensed, see [LICENSE](LICENSE). The loader includes MinHook, Lua 5.4, nlohmann/json and

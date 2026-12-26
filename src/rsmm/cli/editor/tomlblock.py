@@ -572,6 +572,39 @@ def set_block(text: str, kind: str, block_id: str, block: dict) -> str:
     return new
 
 
+_WRAP = ["[[content]]\n", 'kind = "doc"\n', 'id = "doc"\n']
+_IN = re.compile(r"^(\s*\[\[?)")
+_OUT = re.compile(r"^(\s*\[\[?)content\.")
+
+
+def set_doc(text: str, doc: dict) -> str:
+    """A whole TOML document (a hand-written ``poi.toml``) made ``doc``, every
+    untouched line kept, comments included. Its tables are moved under one
+    ``[[content]]`` block so :func:`set_block` can do the work, then moved back.
+    Raises :class:`BlockError` unless the result parses to exactly ``doc``."""
+    doc = _clean(doc)
+    lines = text.splitlines(keepends=True)
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    for i, _p, _a in _headers(lines):
+        lines[i] = _IN.sub(r"\1content.", lines[i], count=1)
+    out = set_block("".join(_WRAP + lines), "doc", "doc", {"kind": "doc", "id": "doc", **doc})
+    lines = out.splitlines(keepends=True)
+    if lines[:3] != _WRAP:
+        raise BlockError("could not write the file back cleanly; edit it by hand")
+    lines = lines[3:]
+    for i, _p, _a in _headers(lines):
+        lines[i] = _OUT.sub(r"\1", lines[i], count=1)
+    new = "".join(lines)
+    try:
+        ok = tomllib.loads(new) == doc
+    except tomllib.TOMLDecodeError:
+        ok = False
+    if not ok:
+        raise BlockError("could not write the file back cleanly; edit it by hand")
+    return new
+
+
 def add_block(text: str, block: dict) -> str:
     """``text`` with ``block`` appended. Refuses an id its kind already uses."""
     block = _clean(block)

@@ -147,6 +147,7 @@ dialog pre { white-space: pre-wrap; font-size: 12px; max-height: 60vh; overflow:
 <datalist id="dl-rigclip"></datalist>
 <datalist id="dl-slot"></datalist>
 <datalist id="dl-stat"></datalist>
+<datalist id="dl-status"></datalist>
 <datalist id="dl-template"></datalist>
 <datalist id="dl-ui"></datalist>
 <datalist id="dl-enemy"></datalist>
@@ -257,9 +258,12 @@ const ENUM = (e, hint) => ({ t: "enum", e, hint });
 const SPEC = {
   hit: { at: num("s", "seconds after the press"), radius: num("m"), damage: num("%", "% of a hit"),
     stun: num("s", "seconds the enemy is stunned (0..10)"), knockback: num("", "push strength (0..200)"),
-    stagger: num("", "stagger power (0..100)"), status: ENUM("status", "a status put on whoever it hits"),
+    stagger: num("", "stagger power (0..100)"), status: { t: "text", list: "dl-status", hint: 'a status put on whoever it hits, or one of a mod\'s own: "mymod:Marked"' },
+    status_duration: num("s", "Marked or a mod's own status: how long it lasts"),
+    status_amount: num("", "a mod's own status: its amount"),
     fx: FX, impact: { ...FX, hint: "played ON each enemy hit" }, shake: ENUM("shake", "camera shake"),
-    sound: SOUND, arc: num("°", "a cone ahead of the hero; 0 = all round") },
+    sound: SOUND, arc: num("°", "a cone ahead of the hero; 0 = all round"),
+    gain: { t: "json", hint: '{ "Energy": 2 }: fills a gauge declared in Everything else → resources (or frame.resources in manifest.toml) per enemy hit' } },
   indicator: { radius: num("m", "0.2..30"), forward: num("m", "how far ahead (-30..30)"), color: { t: "color" } },
   buff: { stat: { t: "text", list: "dl-stat" }, value: txt('as a talent writes it: "+20%", "+10"'), seconds: num("s", "0..120") },
   strike: { clip: CLIP, duration: num("s", "0..10"), after: num("s", "an enemy already in reach is struck this long in (default 0.25)") },
@@ -281,6 +285,8 @@ const SPEC = {
     hits: { t: "hits" }, indicator: { t: "rec", spec: "indicator" }, buffs: { t: "list", of: "buff", title: (b) => b.stat || "buff" },
     strike: { t: "rec", spec: "strike" }, combo: { t: "combo" }, steps: { t: "steps" },
     add_stats: { t: "stats" }, template: { t: "text", list: "dl-template", hint: '"<Hero>: <button>", a shipped button lent whole' },
+    cost: { t: "json", hint: '{ "Energy": 10 }: gauge the button takes; it starts only while the gauge holds that much' },
+    release: { t: "text", hint: "a copied state that letting the button go starts (not on the attack)" },
     values: { t: "map", vt: "num", kph: "a part of the template", hint: "a number of the lent button to change: its name, then the new value" },
     clips: { t: "map", klist: "dl-tclip", vlist: "dl-anim", kph: "the template's clip", vph: "the clip to play instead",
       hint: "swap a clip of the lent button: pick the template's clip, then the one to play" } },
@@ -289,12 +295,21 @@ const SPEC = {
     on: ENUM("trigger", "for `seconds` after this event"), seconds: num("s"), cooldown: num("s", "at most once every so many seconds"),
     next: ENUM("ability", "until the next use of this ability") },
   action: { on: ENUM("trigger", "fires each time this happens while the talent is owned"), hits: { t: "hits" }, steps: { t: "steps" } },
+  quest: { count: ENUM("quest_event", "what counts: a hit lands on an enemy, or a hit kills one"),
+    by: ENUM("quest_by", "whose hits count: a button's, or Bleed's (default: every button)"),
+    times: { t: "int", init: 10, hint: "how many to complete it (1..9999)" }, reward: { t: "rec", spec: "quest_reward" } },
+  quest_reward: { add_stats: { t: "stats" } },
+  proc: { on: ENUM("quest_event", "a hit lands on an enemy, or a hit kills one"),
+    by: ENUM("quest_by", "whose hits (default: every button)"),
+    cooldown: num("s", "at most once every so many seconds (0: every time)"), hits: { t: "hits" } },
   talent: { title: txt("the card's title"), description: { t: "area", hint: "{0} = the number, &…~ scales with rarity, #WORD@ highlights" },
     icon: UI, starter: { t: "bool", hint: "in the pick at the start of a run" },
     show_counter: { t: "bool", hint: "the number badge quest and stack talents show" },
     unlock_rank: { t: "int", init: 2, hint: "hero rank 0..9 it opens at in the book; 0 = always open. Leave the field out to open from the start" },
     add_stats: { t: "stats" },
-    actions: { t: "list", of: "action", title: (a) => a.on ? "on " + a.on : "action" } },
+    actions: { t: "list", of: "action", title: (a) => a.on ? "on " + a.on : "action" },
+    quest: { t: "rec", spec: "quest", hint: "count something while owned; at `times` the reward's stats apply" },
+    proc: { t: "rec", spec: "proc", hint: "hits that fire when the hero's hits land or kill" } },
   ultimate: { title: txt(), description: { t: "area" }, icon: UI, add_stats: { t: "stats" },
     actions: { t: "list", of: "action", title: (a) => a.on ? "on " + a.on : "action" } },
   projectile: { model: GLB("art/props", "a .glb in the mod, flying along +Y", "projectile"), albedo: { ...PNG("art/props"), starter: "projectile" },
@@ -321,22 +336,58 @@ const SPEC = {
   memoir: { title: txt(), text: { t: "area" },
     unlock_rank: { t: "int", init: 2, hint: "hero rank 0..9 the page opens at; 0 = always open. Leave the field out for 2,4,6,8,9,9,9" } },
 };
-// Step blocks: a step is named by its first key.
+// Step blocks
+const FORWARD = num("m", "how far ahead (-30..30, negative is behind)");
 const STEP_SPEC = {
   fire: { fire: { t: "text", list: "dl-own", hint: "own:<projectile>, or a shipped one" }, angles: { t: "nums", hint: "a fan, degrees (0 = facing)" },
+    auto_aim: { t: "bool", hint: "aim at the nearest enemy within 10 m. Leave out angles and spread." },
     offsets: { t: "nums", hint: "side by side, metres" }, speed: num("m/s"), damage: num("%"), lifetime: num("s"), size: num("×"),
-    knockback: num(""), stagger: num(""), explode: num("m", "burst radius"), forward: num("m", "metres ahead it starts"),
+    knockback: num(""), stagger: num(""), explode: num("m", "burst radius"), forward: FORWARD,
     burn: num("s"), poison: num("s"), root: num("s"), curse: { t: "bool" }, vulnerable: { t: "bool" },
     ricochet: { t: "int" }, ricochet_damage: num("%"), reads: { t: "map", kph: "name", vph: "value", hint: "extra values the projectile reads, by name" } },
-  hit: { hit: { t: "rec", spec: "stephit" }, forward: num("m", "metres ahead it lands") },
+  hit: { hit: { t: "rec", spec: "stephit" }, forward: FORWARD },
+  zone: { zone: { t: "rec", spec: "stepzone" }, forward: FORWARD,
+    clamp: { t: "bool", hint: "stop at the first wall. Set forward above 0." } },
+  lob: { lob: { t: "rec", spec: "steplob" } },
+  beam: { beam: { t: "rec", spec: "stepbeam" }, forward: FORWARD },
+  target_attack: { target_attack: { t: "rec", spec: "steptarget" } },
+  teleport: { teleport: { t: "rec", spec: "stepteleport" } },
+  move: { move: { t: "rec", spec: "stepmove" } },
   heal: { heal: num("", "in the hero's own heal units") },
   summon: { summon: txt("an enemy (Enemies/Wolves/Standard_Wolf_Timber)", "dl-enemy") },
-  anim: { anim: CLIP },
   wait: { wait: num("s") },
   repeat: { repeat: { t: "int", hint: "how many times" }, every: num("s"), steps: { t: "steps" } },
 };
 SPEC.stephit = { radius: num("m"), damage: num("%"), delay: num("s") };
-const STEP_DEFAULT = { fire: "", hit: { radius: 3, damage: 100 }, heal: 10, summon: "", anim: "", wait: 0.2, repeat: 2 };
+SPEC.stepzone = { radius: num("m", "0.5..30"), damage: num("%", "per tick (0..5000)") };
+SPEC.steplob = { distance: num("m", "1..30. For a held button, replace distance with min_distance and max_distance."),
+  min_distance: num("m", "distance on a tap (1..30)"), max_distance: num("m", "full hold (1..30, above min_distance)"),
+  hold_time: { ...num("s", "time to reach max_distance (0.1..10, needs both distances)"), init: 1 },
+  radius: num("m", "blast radius (0.5..30)"), damage: num("%", "0..5000") };
+SPEC.stepbeam = { range: num("m", "1..50"), width: num("m", "0.2..10"), damage: num("%", "per tick (0..5000)"),
+  duration: num("s", "0.05..30"), tick: num("s", "time between hits (0.05..5)") };
+SPEC.steptarget = { range: num("m", "nearest enemy within this distance (0.5..30)"), damage: num("%", "0..5000"),
+  chain: { t: "int", init: 1, hint: "jumps (0..20). Set at least 1 to use the other chain fields." },
+  chain_range: { ...num("m", "from the last hit (0.5..30, defaults to range)"), init: 10 },
+  chain_delay: { ...num("s", "time between jumps (0..5)"), init: 0.15 },
+  chain_damage: { ...num("%", "per jump (0..5000, defaults to damage)"), init: 100 } };
+SPEC.stepteleport = { target: { t: "enum", options: ["forward", "enemy"] }, distance: num("m", "0.5..30") };
+SPEC.stepmove = { speed: num("m/s", "0.5..30"), duration: num("s", "0.05..10"),
+  direction: { t: "enum", options: ["facing", "aim"], hint: "aim turns toward the cursor when the move starts" } };
+const STEP_DEFAULT = {
+  fire: "",
+  hit: { radius: 3, damage: 100 },
+  zone: { radius: 5, damage: 25 },
+  lob: { distance: 8, radius: 4, damage: 100 },
+  beam: { range: 15, width: 1.5, damage: 25, duration: 1, tick: 0.2 },
+  target_attack: { range: 10, damage: 100 },
+  teleport: { target: "forward", distance: 8 },
+  move: { speed: 9, duration: 0.3, direction: "facing" },
+  heal: 10,
+  summon: "",
+  wait: 0.2,
+  repeat: 2,
+};
 
 // ---- generic editors ---------------------------------------------------------------------
 // Each edits `obj[key]` in place; an emptied field deletes the key, so the
@@ -366,7 +417,7 @@ function input(obj, key, sp) {
     return [i, sp.unit ? el("span", { class: "unit", text: sp.unit }) : null];
   }
   if (t === "enum") {
-    const opts = sp.e === "hero" ? S.schema.hero_folders || S.schema.rigs.map(r => r.replace(/^Hero_/, "")) : S.schema.enums[sp.e] || [];
+    const opts = sp.e === "hero" ? S.schema.hero_folders || S.schema.rigs.map(r => r.replace(/^Hero_/, "")) : sp.options || S.schema.enums[sp.e] || [];
     const s = el("select", { onchange: () => setKey(obj, key, s.value || undefined) },
       el("option", { value: "", text: "—" }), ...opts.map(o => el("option", { value: o, text: o })));
     if (v && !opts.includes(v)) s.append(el("option", { value: v, text: v }));
@@ -634,7 +685,7 @@ function nested(obj, k, sp) {
     title: (st, n) => `Step ${n + 1}` + (st.hit_at !== undefined ? ` · hit at ${st.hit_at} s` : ""),
     body: (st) => record(st, S.schema.keys.combo, SPEC.combo, { always: ["clip", "hit_at", "hits"] }),
     make: () => ({ clip: "", hit_at: 0.3, link_at: 0.4, exit_at: 0.5, hits: [{ radius: 2.5, damage: 140 }] }),
-    add: "+ combo step", max: S.schema.combo.max });
+    add: "+ combo step" });
   if (sp.t === "list") return list(obj[k], { title: sp.title || (() => "item"),
     body: (x) => record(x, S.schema.keys[sp.of === "buff" ? "buff" : sp.of], SPEC[sp.of], { always: sp.of === "buff" ? ["stat", "value", "seconds"] : sp.of === "action" ? ["on"] : [] }),
     make: () => sp.of === "buff" ? { stat: "", value: "+10%", seconds: 5 } : sp.of === "action" ? { on: "power" } : {}, add: "+ " + sp.of });
@@ -707,29 +758,37 @@ function named(obj, o) {
   draw();
   return wrap;
 }
-// `steps`: a timeline of blocks (fire, hit, heal, summon, anim, wait, repeat).
+// A newer schema may offer a step before this page has a form for it.
 function stepsEditor(arr) {
-  const types = Object.keys(STEP_SPEC);
-  const kindOf = (st) => types.find(t => st && t in st) || "wait";
+  const steps = S.schema.keys.steps;
+  const types = Object.keys(steps);
+  const kindOf = (st) => types.find(t => st && Object.hasOwn(st, t));
+  const initial = (k) => Object.hasOwn(STEP_DEFAULT, k) ? clone(STEP_DEFAULT[k]) : {};
+  function fields(st, k) {
+    const keys = [k, ...steps[k].filter(x => x !== k)];
+    const spec = Object.hasOwn(STEP_SPEC, k) ? STEP_SPEC[k] : Object.fromEntries(keys.map(x => [x, { t: "json" }]));
+    return record(st, keys, spec, { always: [k] });
+  }
   return list(arr, {
-    title: (st) => { const k = kindOf(st), v = st[k];
+    title: (st) => {
+      const k = kindOf(st);
+      if (!k) return (Object.keys(st || {}).join(", ") || "Unknown step") + " (read-only)";
+      const v = st[k];
       return k + (v === "" || typeof v === "object" ? "" : " " + v) + (k === "fire" && st.angles ? ` ×${st.angles.length}` : ""); },
     body: (st) => {
       const k = kindOf(st);
+      if (!k) return el("textarea", { class: "code", readonly: true, value: JSON.stringify(st, null, 2) });
       const sel = el("select", { "aria-label": "Block" }, ...types.map(t => el("option", { value: t, text: t })));
       sel.value = k;
-      const box = el("div");
-      const keys = (S.schema.keys.steps[k] || []).filter(x => x !== k);
-      box.append(record(st, [k, ...keys], STEP_SPEC[k], { always: [k] }));
+      const box = el("div", {}, fields(st, k));
       sel.addEventListener("change", () => {
         for (const x of Object.keys(st)) delete st[x];
-        st[sel.value] = clone(STEP_DEFAULT[sel.value]); changed();
-        box.replaceChildren(record(st, [sel.value, ...(S.schema.keys.steps[sel.value] || []).filter(x => x !== sel.value)],
-          STEP_SPEC[sel.value], { always: [sel.value] }));
+        st[sel.value] = initial(sel.value); changed();
+        box.replaceChildren(fields(st, sel.value));
       });
       return el("div", {}, el("div", { class: "add", style: "margin:0 0 6px" }, el("span", { class: "unit", text: "Block" }), sel), box);
     },
-    make: () => ({ wait: 0.2 }), add: "+ step" });
+    make: () => ({ wait: initial("wait") }), add: "+ step" });
 }
 
 // ---- sections ------------------------------------------------------------------------------
@@ -747,7 +806,7 @@ const F = () => S.hero.frame;
 
 function count(sec) {
   const f = F(); if (!f) return "";
-  const n = { buttons: Object.keys(f.abilities || {}).length, talents: (f.talents || []).length,
+  const n = { buttons: Object.values(f.abilities || {}).filter(b => b && b !== "none").length, talents: (f.talents || []).length,
     ultimates: Object.keys(f.ultimates || {}).length, projectiles: Object.keys(f.projectiles || {}).length,
     effects: Object.keys(f.effects || {}).length, animations: Object.keys(f.animations || {}).length,
     slots: Object.keys(f.slots || {}).length, memoirs: (S.hero.memoirs || []).length,
@@ -854,7 +913,7 @@ function draw() {
     memoirs: () => [card("Memoirs", "The pages of your hero's book, in order.",
       list(S.hero.memoirs ||= [], { add: "+ page", title: (m, n) => `${n + 1}. ${m.title || "untitled"}`,
         body: (m) => record(m, S.schema.keys.memoir, SPEC.memoir, { always: ["title", "text"] }), make: () => ({ title: "", text: "" }) }))],
-    advanced: () => [card("Everything else", "Frame keys with no form of their own (sounds, entities, pets, edits, book, codex …), as JSON. They are saved exactly as written here.",
+    advanced: () => [card("Everything else", "Frame keys with no form of their own (resources, hooks, sounds, entities, pets, edits, book, codex …), as JSON. They are saved exactly as written here.",
       record(f, S.schema.keys.frame.filter(k => !OWNED.has(k)),
         Object.fromEntries(S.schema.keys.frame.map(k => [k, { t: "json" }])), { skip: [...OWNED] }))],
   }[S.section]();
@@ -1263,17 +1322,19 @@ function buttonsCard() {
   const f = F(); const ab = f.abilities ||= {};
   const slots = S.schema.slots;
   if (!slots.includes(S.slot)) S.slot = slots[0];
+  const on = (s) => ab[s] && ab[s] !== "none";
   const tabs = el("div", { class: "tabs", role: "tablist" }, ...slots.map(s => el("button", { type: "button",
-    class: (S.slot === s ? "on" : "") + (s in ab ? "" : " off"), title: s in ab ? "" : "Not written: the shared base's empty slot",
+    class: (S.slot === s ? "on" : "") + (on(s) ? "" : " off"),
+    title: on(s) ? "" : ab[s] === "none" ? 'Set to "none": the button does nothing' : "Not written: the shared base's empty slot",
     text: SLOT_LABEL[s] || s, onclick: () => { S.slot = s; draw(); } })));
   const slot = S.slot, b = ab[slot];
   const kids = [tabs];
-  if (!b) {
-    kids.push(el("p", { class: "lead", text: `${SLOT_LABEL[slot] || slot} is not written: the button does nothing. Write it from data (a clip, hits at set times, steps), or lend a shipped hero's button whole.` }),
+  if (!b || b === "none") {
+    kids.push(el("p", { class: "lead", text: `${SLOT_LABEL[slot] || slot} ${b ? 'is set to "none"' : "is not written"}: the button does nothing. Write it from data (a clip, hits at set times, steps), or lend a shipped hero's button whole.` }),
       el("div", { class: "add" },
         el("button", { type: "button", class: "primary", text: "Write it from data", onclick: () => {
           ab[slot] = slot === "attack"
-            ? { cooldown: 0.1, combo: [{ clip: "", hit_at: 0.3, link_at: 0.4, exit_at: 0.5, hits: [{ radius: 2.5, damage: 140 }] },
+            ? { combo: [{ clip: "", hit_at: 0.3, link_at: 0.4, exit_at: 0.5, hits: [{ radius: 2.5, damage: 140 }] },
                 { clip: "", hit_at: 0.3, link_at: 0.4, exit_at: 0.5, hits: [{ radius: 2.8, damage: 180 }] }] }
             : { clip: "", cooldown: slot.startsWith("ultimate") ? 60 : 6, hits: [{ at: 0.4, radius: 3, damage: 200 }] };
           changed(); draw(); } }),
@@ -1283,15 +1344,15 @@ function buttonsCard() {
   const isTpl = b.template !== undefined;
   let keys = isTpl ? S.schema.keys.template : S.schema.keys.button;
   const hide = [];
-  if (!S.schema.hold_slots.includes(slot)) hide.push("hold");
+  if (!S.schema.hold_slots.includes(slot)) hide.push("hold", "release");
   if (!S.schema.charge_slots.includes(slot)) hide.push("charges");
   if (slot !== "attack") hide.push("combo");
   keys = keys.filter(k => !hide.includes(k) || k in b);
   const always = isTpl ? ["template", "name", "description", "cooldown"]
-    : b.combo ? ["name", "description", "icon", "cooldown", "combo"] : ["name", "description", "icon", "clip", "cooldown", "hits"];
+    : b.combo ? ["name", "description", "icon", "combo"] : ["name", "description", "icon", "clip", "cooldown", "hits"];
   kids.push(el("p", { class: "lead", text: isTpl
       ? "Lent whole: the donor's states, timing, effects and hit logic, exactly as the game plays them. Tune it with values (its parts' numbers) and clips."
-      : slot === "attack" ? "The basic attack as shipped heroes build it: a combo of 2–4 steps, each its own clip whose timeline lands the hit, opens the next press and lets the hero move again."
+      : slot === "attack" ? `A combo takes at least ${S.schema.combo.min} steps. Set each step's hit, link, and exit times on its clip. Use the last step's exit time to delay a restart.`
       : "A clip, how long it holds the hero, its cooldown, and hits: bursts of radius m around the hero at set times. Steps add projectiles, ground hits, heals and summons on a timeline." }),
     record(b, keys, SPEC.button, { always }),
     el("div", { class: "add" },
@@ -1545,6 +1606,7 @@ $("remove").addEventListener("click", async () => {
     if (!SECTIONS.some(([id]) => id === S.section)) S.section = "hero";
     S.schema = await api("api/schema");
     opts("dl-stat", S.schema.enums.stat);
+    opts("dl-status", S.schema.enums.status);
     try { S.mod = localStorage.getItem("hb-mod") || NEW; } catch (e) {}
     await loadMods();
     await loadHeroes();

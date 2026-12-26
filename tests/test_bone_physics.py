@@ -96,3 +96,29 @@ def test_header_numbers_that_look_like_pointers_stay_put():
     after = _main(EntityFile(out, "Hero_Juliet_Carnival"))
     assert after.head == before.head and after.tail == before.tail
     assert not list(CK.errors(CK.check(out, raw, name="Hero_Juliet_Carnival")))
+
+
+
+def test_a_body_at_object_256_can_be_removed():
+    """The PHYSIC part's ``_legacy`` (0) and ``mode`` (1) read one byte off are
+    256. Once a body sat at #256 and left the lists, that was its only
+    "pointer", and removing the bone failed: "object #256 is still
+    referenced" (RW Mod Studio, a hero with 79 bodies)."""
+    rel = next((r for r in corpus.rels("EntitySettings/", ".entity.ot.EntitySettingsResource.gen")
+                if r.endswith("/NPC_Sandman.entity.ot.EntitySettingsResource.gen")), None)
+    if rel is None:
+        pytest.skip("no NPC_Sandman entity")
+    raw = corpus.read(rel)
+    ef = EntityFile(raw, "NPC_Sandman")
+    parent = BP.physics(ef)[0].volumes[0].bone
+    at_256 = None
+    for i in range(60):
+        BP.add_bone(ef, f"DEF.T{i}", parent)
+        at_256 = next((v.bone for v in BP.physics(ef)[0].volumes
+                       if v.obj == 256 and v.bone.startswith("DEF.T")), None)
+        if at_256:
+            break
+    assert at_256, "no added body landed at #256"
+    BP.remove_bone(ef, at_256)
+    assert BP.physics(ef)[0].volume(at_256) is None
+    assert not list(CK.errors(CK.check(ef.to_bytes(), raw, name="NPC_Sandman")))

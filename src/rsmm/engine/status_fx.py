@@ -35,7 +35,7 @@ STATE = "State Buff Merlin DMG Zone Active"
 MODIFIER = "Buff Merlin DMG Zone DMG Bonus Modifier"
 FX = "Fx Buff Merlin DMG Zone"
 #: Its sounds (in / out), not copied: the state's links to them are dropped.
-_SOUND_LISTS = ("activates", "disables_while_active?")
+_SOUND_LISTS = ("activates", "on_exit_activate")
 
 
 class StatusFxError(ValueError):

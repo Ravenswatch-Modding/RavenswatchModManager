@@ -42,6 +42,7 @@ local _hero_plausible   = env._hero_plausible
 local _ev_ctx           = env._ev_ctx
 local _ctx_chain_ok     = env._ctx_chain_ok
 local _hero_dispatcher  = env._hero_dispatcher   -- optional: older parents lack it
+local _dispatcher_is_local = env._dispatcher_is_local  -- optional: older parents lack it
 
 -- stats (generic keyed value store — read/grant any per-hero stat) -------
 --
@@ -563,6 +564,9 @@ local _mod_serial = 0
 -- R.stat.modify(name, amount [, duration [, opts]])
 --   duration: seconds; nil or < 0 = permanent (lasts the run, across chapters).
 --   opts.route: "bus" (default) or "direct" — see "HOW A MODIFIER IS DELIVERED".
+--   opts.local_only: true = this machine's hero or nothing. Returns false
+--     (never hits an ally) until the hero and its dispatcher are provably
+--     local. The co-op-safe way to grant from an anchor-event handler.
 -- The bus route needs the hero's dispatcher, which exists once the hero has
 -- acted (R.give captures it). Until then it returns false: call again later.
 -- It also returns false when called from inside its own dispatch — our event
@@ -586,7 +590,17 @@ function R.stat.modify(name, amount, duration, opts)
         return false
     end
     if not _va_ok("R.stat.modify") then return false end
-    local e = R.entity.hero()
+    -- local_only: this machine's hero or nothing. Without it, the bus route
+    -- follows R.give's captured dispatcher, which in co-op can belong to an
+    -- ally until the dispatcher offset is learned (MoreChoices gave the host
+    -- AND the friend +18 talent choices, 2026-11-07).
+    local local_only = type(opts) == "table" and opts.local_only == true
+    local e = R.entity.hero(local_only and { local_only = true } or nil)
+    if local_only and not e then
+        _log_throttled("stat.nolocal",
+            "[rsmm.stat] modify local_only: no hero flagged as this machine's — refusing")
+        return false
+    end
     if e and not _hero_plausible(e) then
         R.log("[rsmm.stat] hero reads implausible — refusing"); return false
     end
@@ -666,6 +680,15 @@ function R.stat.modify(name, amount, duration, opts)
             return false
         end
         local disp = _hero_dispatcher and _hero_dispatcher()
+        -- Only a POSITIVE answer passes: nil means "cannot tell", and an
+        -- ally is exactly what the caller asked never to touch.
+        if disp and local_only
+                and not (_dispatcher_is_local and _dispatcher_is_local(disp) == true) then
+            _log_throttled("stat.notlocal",
+                "[rsmm.stat] modify local_only: the captured dispatcher is not provably "
+                .. "this machine's hero yet — refusing")
+            return false
+        end
         if not disp or not R.engine.resolve("NamedEvent_Dispatch")
                 or not R.engine.resolve("NamedEvent_Id_FromCrc") then
             _log_throttled("stat.nodisp",

@@ -181,9 +181,8 @@ export default function ModdingGuidePage() {
               <Link href="/registry" className="underline hover:text-foreground">
                 registry
               </Link>{' '}
-              lets you search and filter by category — gameplay, balance, cosmetic, quality-of-life,
-              audio, difficulty, speedrun, and utility — and sort by popularity, recency, or rating.
-              For curated sets, browse{' '}
+              lets you filter by category and tags, then sort by popularity, recency, or rating. For
+              curated sets, browse{' '}
               <Link href="/c" className="underline hover:text-foreground">
                 collections
               </Link>

@@ -30,6 +30,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -300,14 +301,7 @@ void write_requests(const std::vector<RequestRow>& rows) {
     const fs::path dst = Loader::get().mods_dir() / kMenuRequests;
     std::error_code ec;
     if (enable.empty()) { fs::remove(dst, ec); return; }
-    const fs::path tmp = dst.string() + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::trunc);
-        if (!f) return;
-        f << nlohmann::json{{"enable", enable}}.dump(2) << "\n";
-    }
-    fs::rename(tmp, dst, ec);
-    if (ec) fs::remove(tmp, ec);
+    atomic_write_file(dst, nlohmann::json{{"enable", enable}}.dump(2) + "\n");
 }
 
 struct ValuesCopy {
@@ -321,7 +315,6 @@ struct ValuesCopy {
 // the delta the menu set, so a mod's own writes to other keys survive.
 bool write_values(const ValuesCopy& m) {
     const fs::path dst = m.root / "config.toml";
-    const fs::path tmp = m.root / "config.toml.tmp";
     toml::table doc;
     std::error_code ec;
     if (fs::exists(dst, ec)) {
@@ -346,25 +339,30 @@ bool write_values(const ValuesCopy& m) {
     }
     toml::table out;
     out.insert("config", std::move(section));
-    {
-        std::ofstream f(tmp, std::ios::trunc);
-        if (!f) return false;
-        f << out << "\n";
-    }
-    fs::rename(tmp, dst, ec);
-    if (ec) {
-        fs::remove(tmp, ec);
+    std::ostringstream oss;
+    oss << out << "\n";
+    if (!atomic_write_file(dst, oss.str())) {
         Loader::get().log_warn("[native-menu] " + m.id + ": could not write config.toml");
         return false;
     }
     return true;
 }
 
+std::atomic<bool> g_watch_stop{false};
+HANDLE g_watch_stop_ev = nullptr;
+HANDLE g_watch_idle_ev = nullptr;
+
 // ponytail: polling, because mods_menu_set must not do file IO (it can run on
 // the game thread); 200 ms is below what a click can notice.
 DWORD WINAPI watch_dirty(LPVOID) {
-    for (;;) {
-        Sleep(200);
+    while (!g_watch_stop.load(std::memory_order_acquire)) {
+        if (g_watch_stop_ev) {
+            if (WaitForSingleObject(g_watch_stop_ev, 200) == WAIT_OBJECT_0) break;
+        } else {
+            Sleep(200);
+        }
+        if (g_watch_stop.load(std::memory_order_acquire)) break;
+        if (g_watch_idle_ev) ResetEvent(g_watch_idle_ev);
         std::vector<RequestRow> requests;
         bool write_req = false;
         std::vector<ValuesCopy> values;
@@ -396,12 +394,17 @@ DWORD WINAPI watch_dirty(LPVOID) {
             }
         }
         for (const auto& l : logs) Loader::get().log(l);
+        if (g_watch_idle_ev) SetEvent(g_watch_idle_ev);
     }
+    if (g_watch_idle_ev) SetEvent(g_watch_idle_ev);
+    return 0;
 }
 
 void ensure_model() {
     std::call_once(g_model_once, [] {
         build_model();
+        g_watch_stop_ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        g_watch_idle_ev = CreateEventW(nullptr, TRUE, TRUE, nullptr);
         if (HANDLE t = CreateThread(nullptr, 0, watch_dirty, nullptr, 0, nullptr)) CloseHandle(t);
     });
 }
@@ -613,6 +616,20 @@ bool install_settings_menu_hooks() {
     }
     Loader::get().log("[native-menu] armed: Mods page via Settings");
     return true;
+}
+
+void settings_menu_shutdown() {
+    g_watch_stop.store(true, std::memory_order_release);
+    if (HANDLE stop = g_watch_stop_ev) SetEvent(stop);
+    if (HANDLE idle = g_watch_idle_ev) {
+        g_watch_idle_ev = nullptr;
+        WaitForSingleObject(idle, 2000);
+        CloseHandle(idle);
+    }
+    if (HANDLE stop = g_watch_stop_ev) {
+        g_watch_stop_ev = nullptr;
+        CloseHandle(stop);
+    }
 }
 
 } // namespace rsmm

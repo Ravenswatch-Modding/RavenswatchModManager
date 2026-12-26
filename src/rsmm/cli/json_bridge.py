@@ -1696,6 +1696,7 @@ def cmd_conflicts() -> int:
     merged = (is_text_bank, is_map_def, is_rsc_cache, is_app_settings)
 
     tracked_paths: dict[str, list[str]] = {}
+    sources: dict[str, list[Path]] = {}
     try:
         if MODS_DIR.is_dir():
             for entry in sorted(MODS_DIR.iterdir()):
@@ -1716,10 +1717,22 @@ def cmd_conflicts() -> int:
                             if is_skippable_asset(rel) or any(m(rel) for m in merged):
                                 continue
                             tracked_paths.setdefault(rel, []).append(mod_id)
+                            sources.setdefault(rel, []).append(f)
     except (OSError, PermissionError):
         pass
+
+    def same_bytes(files: list[Path]) -> bool:
+        """Every mod ships the identical file (the SDK writes some shared ones,
+        RSMM_No_Effect into every frame hero): whichever wins, nothing changes."""
+        try:
+            first = files[0].read_bytes()
+            return all(f.stat().st_size == len(first) and f.read_bytes() == first
+                       for f in files[1:])
+        except OSError:
+            return False
+
     for path, mod_ids in tracked_paths.items():
-        if len(mod_ids) > 1:
+        if len(mod_ids) > 1 and not same_bytes(sources[path]):
             conflicts.append({
                 "type": "file",
                 "path": path,

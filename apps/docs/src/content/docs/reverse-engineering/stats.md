@@ -277,6 +277,12 @@ once) and returns `false` until then. The dispatch reaches `R.on("*")` handlers
 **synchronously**, so a mod that calls `modify` from an event handler must latch before
 calling; the SDK refuses a nested call (steamroller once recursed 99 deep without it).
 
+In co-op, pass `{ local_only = true }` to make sure the modifier lands on this
+machine's hero. The call returns `false` until the hero is flagged as local and
+the captured dispatcher is provably that hero's, and it never falls back to
+whichever hero acted last. Use it when granting from an anchor-event handler,
+because allies fire those events too.
+
 `route = "direct"` calls `ApplyModifierEvent` itself (works from the value context alone).
 Its defects are why it is not the default: a permanent `-1` is counted **twice** (the
 `-1`-only branch at `0x14074ba3c` also records it in the run's persistent store), so on this

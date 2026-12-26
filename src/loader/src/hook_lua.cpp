@@ -100,6 +100,14 @@ struct Slot {
     std::string    mod_id;
     unsigned       shape = 0;
     bool           installed = false;
+    // Generation counter (1..0x7fffff) bumped on every install and preserved
+    // across uninstalls so handles and `next` closures never suffer slot-ABA.
+    std::uint32_t  gen = 0;
+    // Preserved across uninstall so a thread already inside detour_t when
+    // MH_RemoveHook restores the target replays the original function instead
+    // of silently dropping the call and returning 0.
+    std::uintptr_t last_target_va = 0;
+    unsigned       last_shape = 0;
     // Consecutive callback errors, and the latch that stops the spam. A hook
     // whose callback raises EVERY call used to log once per fire — thousands
     // of lines on a hot function — while the mod author learned nothing and
@@ -117,6 +125,18 @@ struct Slot {
 // enough that a genuinely broken callback stops early.
 constexpr int kCallbackErrorLimit = 20;
 
+// Encode/decode a generation-tagged hook handle that fits in non-negative int.
+constexpr std::uint32_t kGenMask = 0x7fffffu;
+inline int encode_handle(int slot, std::uint32_t gen) {
+    return static_cast<int>((gen << 8) | (static_cast<std::uint32_t>(slot) & 0xffu));
+}
+inline bool decode_handle(int handle, int& slot, std::uint32_t& gen) {
+    if (handle < 0) return false;
+    slot = handle & 0xff;
+    gen  = static_cast<std::uint32_t>(handle) >> 8;
+    return slot >= 0 && slot < MAX_SLOTS && gen != 0;
+}
+
 // What a detour actually needs from a slot, with no heap in it.
 //
 // Both dispatch paths used to copy the whole `Slot`, whose two std::strings
@@ -126,24 +146,30 @@ constexpr int kCallbackErrorLimit = 20;
 // signature is bounded at 9 characters by sig_validate so it fits inline.
 struct SlotView {
     std::uintptr_t target_va = 0;   // perf label only
-    void*      trampoline = nullptr;
-    lua_State* L = nullptr;
-    int        cb_ref = LUA_NOREF;
-    unsigned   shape = 0;
-    bool       installed = false;
-    bool       cb_disabled = false;
-    int        err_streak = 0;
-    char       sig[10] = {};
+    std::uintptr_t last_target_va = 0;
+    void*          trampoline = nullptr;
+    lua_State*     L = nullptr;
+    int            cb_ref = LUA_NOREF;
+    unsigned       shape = 0;
+    unsigned       last_shape = 0;
+    std::uint32_t  gen = 0;
+    bool           installed = false;
+    bool           cb_disabled = false;
+    int            err_streak = 0;
+    char           sig[10] = {};
 };
 
 // Caller must hold g_slots_mu.
 SlotView view_of_locked(const Slot& s) {
     SlotView v;
     v.target_va = s.target_va;
+    v.last_target_va = s.last_target_va;
     v.trampoline = s.trampoline;
     v.L = s.L;
     v.cb_ref = s.cb_ref;
     v.shape = s.shape;
+    v.last_shape = s.last_shape;
+    v.gen = s.gen;
     v.installed = s.installed;
     v.cb_disabled = s.cb_disabled;
     v.err_streak = s.err_streak;
@@ -284,11 +310,58 @@ std::uint64_t pull_arg(lua_State* L, int idx, char t) {
     }
 }
 
-// Push a return value from Lua onto the stack so the dispatcher can
-// pack it into RAX.
-std::uint64_t pull_ret(lua_State* L, int idx, char t) {
-    if (lua_isnoneornil(L, idx)) return 0;
-    return pull_arg(L, idx, t);
+// Pull a return value from Lua WITHOUT longjmping.
+// dispatch() holds lock_guard<recursive_mutex>(script_lua_mutex()) and calls
+// this after lua_pcall_traced returns: calling luaL_check* here would longjmp
+// past the lock_guard destructor (Lua is compiled as C) and permanently
+// deadlock the shared Lua mutex, or call lua_atpanic and abort the game.
+std::uint64_t pull_ret(lua_State* L, int idx, char t, bool* ok_out) {
+    if (ok_out) *ok_out = true;
+    if (lua_isnoneornil(L, idx) || t == 'v') return 0;
+    switch (t) {
+        case 'i': {
+            int isnum = 0;
+            const lua_Integer v = lua_tointegerx(L, idx, &isnum);
+            if (!isnum) { if (ok_out) *ok_out = false; return 0; }
+            return static_cast<std::uint64_t>(static_cast<std::int32_t>(v));
+        }
+        case 'u': {
+            int isnum = 0;
+            const lua_Integer v = lua_tointegerx(L, idx, &isnum);
+            if (!isnum) { if (ok_out) *ok_out = false; return 0; }
+            return static_cast<std::uint64_t>(static_cast<std::uint32_t>(v));
+        }
+        case 'l':
+        case 'p': {
+            int isnum = 0;
+            const lua_Integer v = lua_tointegerx(L, idx, &isnum);
+            if (!isnum) { if (ok_out) *ok_out = false; return 0; }
+            return static_cast<std::uint64_t>(v);
+        }
+        case 'f': {
+            int isnum = 0;
+            const lua_Number n = lua_tonumberx(L, idx, &isnum);
+            if (!isnum) { if (ok_out) *ok_out = false; return 0; }
+            const float f = static_cast<float>(n);
+            std::uint32_t bits; std::memcpy(&bits, &f, sizeof(bits));
+            return static_cast<std::uint64_t>(bits);
+        }
+        case 'd': {
+            int isnum = 0;
+            const double d = lua_tonumberx(L, idx, &isnum);
+            if (!isnum) { if (ok_out) *ok_out = false; return 0; }
+            std::uint64_t r; std::memcpy(&r, &d, sizeof(r));
+            return r;
+        }
+        case 's': {
+            if (lua_type(L, idx) != LUA_TSTRING) {
+                if (ok_out) *ok_out = false;
+                return 0;
+            }
+            return reinterpret_cast<std::uint64_t>(lua_tostring(L, idx));
+        }
+        default: return 0;
+    }
 }
 
 // --- the `next` closure ---------------------------------------------------
@@ -311,9 +384,10 @@ thread_local std::uint64_t tl_next_us = 0;
 
 int lua_hook_next(lua_State* L) {
     const int slot = static_cast<int>(lua_tointeger(L, lua_upvalueindex(1)));
+    const auto want_gen = static_cast<std::uint32_t>(lua_tointeger(L, lua_upvalueindex(2)));
     // COPY the slot under the lock. The old code kept a `Slot*` and read
     // `s->sig` / `s->trampoline` after unlocking, so a concurrent uninstall
-    // (which assigns `s = Slot{}` and frees the trampoline) could pull the
+    // (which clears the slot and frees the trampoline) could pull the
     // signature string out from under this call.
     // ⚠ Range-check BEFORE taking the lock. Lua is compiled as C in this
     // build (CMakeLists builds lua54 from .c), so luaL_error longjmps — it
@@ -326,7 +400,7 @@ int lua_hook_next(lua_State* L) {
         std::lock_guard<std::mutex> g(g_slots_mu);
         snap = view_of_locked(g_slots[slot]);
     }
-    if (!snap.installed || !snap.trampoline) {
+    if (!snap.installed || !snap.trampoline || snap.gen != want_gen) {
         return luaL_error(L, "rsmm.hook.next: slot not installed");
     }
     const char  ret_t = snap.sig[0];
@@ -355,7 +429,7 @@ std::uint64_t dispatch(int slot, std::uint64_t* a) {
     // is script -> slots everywhere, so this cannot deadlock against install /
     // uninstall / next, all of which are entered from Lua.
     const auto wait_from = perf_now_us();
-    std::lock_guard<std::recursive_mutex> g(script_lua_mutex());
+    std::unique_lock<std::recursive_mutex> g(script_lua_mutex());
     perf_note_wait(perf_now_us() - wait_from);
     SlotView snap;
     {
@@ -364,7 +438,18 @@ std::uint64_t dispatch(int slot, std::uint64_t* a) {
         snap = view_of_locked(g_slots[slot]);
         if (snap.installed) g_slots[slot].fires++;
     }
-    if (!snap.installed) return 0;
+    if (!snap.installed) {
+        // A thread that entered detour_t right before hook_lua_uninstall
+        // removed the patch wakes up here after target_va has been restored.
+        // Release the Lua lock and replay the restored original function so
+        // the call is not silently dropped.
+        g.unlock();
+        if (snap.last_target_va != 0) {
+            return call_trampoline(snap.last_shape,
+                                   reinterpret_cast<void*>(snap.last_target_va), a);
+        }
+        return 0;
+    }
     // Latched off after too many consecutive raises: run the ORIGINAL and
     // nothing else, so the game behaves exactly as if this mod had never
     // hooked the function.
@@ -385,9 +470,10 @@ std::uint64_t dispatch(int slot, std::uint64_t* a) {
     for (int i = 0; i < n_args && i < 8; i++) {
         push_arg(L, args_sv[i], a[i]);
     }
-    // `next` upvalue = slot id; closure replays the trampoline.
+    // `next` upvalues = (slot id, generation); closure replays the trampoline.
     lua_pushinteger(L, slot);
-    lua_pushcclosure(L, &lua_hook_next, 1);
+    lua_pushinteger(L, static_cast<lua_Integer>(snap.gen));
+    lua_pushcclosure(L, &lua_hook_next, 2);
 
     const int total = n_args + 1;
     // A hooked function can call another hooked function, so this frame's
@@ -462,7 +548,13 @@ std::uint64_t dispatch(int slot, std::uint64_t* a) {
         lua_pop(L, 1);
         r = next_called ? 0 : call_trampoline(snap.shape, snap.trampoline, a);
     } else {
-        r = pull_ret(L, -1, ret_t);
+        bool ret_ok = true;
+        r = pull_ret(L, -1, ret_t, &ret_ok);
+        if (!ret_ok) {
+            Loader::get().log_err(std::string("[hook] slot ") + std::to_string(slot)
+                                  + " callback returned " + luaL_typename(L, -1)
+                                  + " for return code '" + ret_t + "'; returning 0");
+        }
         lua_pop(L, 1);
     }
     lua_settop(L, base);
@@ -518,10 +610,6 @@ bool sig_validate(std::string_view sig) {
 
 } // namespace
 
-bool hook_lua_init() {
-    return true;   // nothing to do; slots are zero-initialized.
-}
-
 int hook_lua_install(std::uintptr_t target_va,
                      std::string_view sig,
                      lua_State* L,
@@ -543,12 +631,23 @@ int hook_lua_install(std::uintptr_t target_va,
         return -1;
     }
     Slot& s = g_slots[slot];
+    const std::uint32_t prev_gen = s.gen;
+    const std::uintptr_t prev_last_va = s.last_target_va;
+    const unsigned prev_last_shape = s.last_shape;
+    auto rollback_slot = [&]() {
+        s = Slot{};
+        s.gen = prev_gen;
+        s.last_target_va = prev_last_va;
+        s.last_shape = prev_last_shape;
+    };
+
     s.target_va = target_va;
     s.L         = L;
     s.cb_ref    = cb_ref;
     s.sig.assign(sig);
     s.mod_id    = std::move(mod_id);
     s.shape     = sig_shape(s.sig);
+    s.gen       = (prev_gen % kGenMask) + 1u;
 
     // Mods hand us a raw address, so this is where a bad one becomes a jump
     // spliced into the middle of a live function. Warn rather than refuse: x64
@@ -565,7 +664,7 @@ int hook_lua_install(std::uintptr_t target_va,
             snprintf(b, sizeof(b), "%llx", (unsigned long long)target_va);
             return std::string(b);
         }();
-        s = Slot{};
+        rollback_slot();
         // ALREADY_CREATED is not a failure, it is the NORMAL outcome when more
         // than one mod wants the same engine hook: every mod runs in its own
         // lua_State and each arms the SDK's shared capture hooks, so the first
@@ -593,24 +692,31 @@ int hook_lua_install(std::uintptr_t target_va,
     if (er != MH_OK) {
         Loader::get().log("[hook] MH_EnableHook rc=" + std::to_string(static_cast<int>(er)));
         MH_RemoveHook(reinterpret_cast<LPVOID>(target_va));
-        s = Slot{};
+        rollback_slot();
         return -1;
     }
+    const int handle = encode_handle(slot, s.gen);
     Loader::get().log("[hook] slot " + std::to_string(slot) + " installed va=0x"
                       + [&]{char b[32]; snprintf(b,sizeof(b),"%llx",(unsigned long long)target_va); return std::string(b);}()
                       + " sig=" + s.sig + " mod=" + s.mod_id);
-    return slot;
+    return handle;
 }
 
-bool hook_lua_uninstall(int slot) {
+bool hook_lua_uninstall(int handle, lua_State* caller) {
     // Script lock first (see dispatch): it is what guarantees no detour is
     // mid-callback on this slot when we free its trampoline and drop the
     // callback ref. Lock order everywhere is script -> slots.
     std::lock_guard<std::recursive_mutex> gl(script_lua_mutex());
     std::lock_guard<std::mutex> g(g_slots_mu);
-    if (slot < 0 || slot >= MAX_SLOTS) return false;
+    int slot = -1;
+    std::uint32_t want_gen = 0;
+    if (!decode_handle(handle, slot, want_gen)) return false;
     Slot& s = g_slots[slot];
-    if (!s.installed) return false;
+    if (!s.installed || s.gen != want_gen) return false;
+    if (caller && s.L != caller) return false;
+    const std::uint32_t prev_gen = s.gen;
+    const std::uintptr_t prev_va = s.target_va;
+    const unsigned prev_shape = s.shape;
     MH_DisableHook(reinterpret_cast<LPVOID>(s.target_va));
     MH_RemoveHook(reinterpret_cast<LPVOID>(s.target_va));
     // Free the Lua registry ref if we still have a live state.
@@ -619,6 +725,9 @@ bool hook_lua_uninstall(int slot) {
     }
     Loader::get().log("[hook] slot " + std::to_string(slot) + " uninstalled");
     s = Slot{};
+    s.gen = prev_gen;
+    s.last_target_va = prev_va;
+    s.last_shape = prev_shape;
     return true;
 }
 
@@ -630,21 +739,30 @@ std::size_t hook_lua_active_count() {
 }
 
 void hook_lua_unregister_mod(const std::string& mod_id) {
-    // Collect slots to uninstall first (uninstall takes the same lock).
+    // Collect handles to uninstall first (uninstall takes the same lock).
     std::vector<int> victims;
     {
         std::lock_guard<std::mutex> g(g_slots_mu);
         for (int i = 0; i < MAX_SLOTS; i++) {
             if (g_slots[i].installed && g_slots[i].mod_id == mod_id) {
-                victims.push_back(i);
+                victims.push_back(encode_handle(i, g_slots[i].gen));
             }
         }
     }
-    for (int i : victims) hook_lua_uninstall(i);
+    for (int h : victims) hook_lua_uninstall(h);
 }
 
 void hook_lua_shutdown() {
-    for (int i = 0; i < MAX_SLOTS; i++) hook_lua_uninstall(i);
+    std::vector<int> victims;
+    {
+        std::lock_guard<std::mutex> g(g_slots_mu);
+        for (int i = 0; i < MAX_SLOTS; i++) {
+            if (g_slots[i].installed) {
+                victims.push_back(encode_handle(i, g_slots[i].gen));
+            }
+        }
+    }
+    for (int h : victims) hook_lua_uninstall(h);
 }
 
 } // namespace rsmm

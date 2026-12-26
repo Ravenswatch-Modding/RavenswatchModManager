@@ -9,11 +9,12 @@ Which items qualify is decided by the engine rules traced in
 
 * the item must be in the LiveOps catalog, or it is never in the pool the
   generators search;
-* it must carry a flag node of its own, because slot membership is written by
-  appending a pool tag to that node (an item that inherits its flags has no
-  node to edit, and adding one is a component insertion this does not attempt);
-* its quality must resolve to ``powerup``, because every Sandman slot's weights
-  sit on that quality alone.
+* its quality must resolve to one of the six engine qualities (Common through
+  PowerUp);
+* powerups without their own flag node (map pickups such as ``Power_Up_Heal``)
+  are excluded, while magical objects inherit empty flags from
+  ``Magical_Objects_Model`` and get a ``Flag Value`` override appended when
+  tagged for a slot.
 
 Name, description, icon, quality and price are resolved through the item's
 parent chain (``Power_Up_Grimoire_Armor_High`` -> ``..._Armor_Model`` ->
@@ -34,6 +35,8 @@ from . import sandman_shop as S
 _log = logging.getLogger(__name__)
 
 POWERUP_QUALITY: Final = 5
+#: Subfolders under ``Objects/Magical_Objects`` that hold catalogued items.
+_RARITY_DIRS: Final = ("Common", "Rare", "Epic", "Legendary", "Cursed", "Powerups")
 #: Generators whose item list can be edited, in the shop's own order.
 EDITABLE: Final = ("minor", "medium", "medium_duplicate", "medium_object",
                    "major", "major_duplicate", "major_object")
@@ -61,6 +64,8 @@ class ShopItem:
     flags: list[str]
     price: int
     price_editable: bool
+    quality: int = POWERUP_QUALITY
+    decoded: str = ""
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -80,8 +85,9 @@ class ShopData:
         # offers magical objects by rarity — none of these powerups.
         if key in OBJECT_SLOTS:
             return []
-        pool = self.gens[key].pool
-        return sorted(i.id for i in self.items.values() if S.pool_matches(pool, i.flags))
+        gen = self.gens[key]
+        return sorted(i.id for i in self.items.values()
+                      if gen.weights[i.quality] > 0 and S.pool_matches(gen.pool, i.flags))
 
 
 # --- reading vanilla bytes ---------------------------------------------------
@@ -168,7 +174,8 @@ def load(game_dir: Path | None, *, icons: bool = True, lang: str = "EN") -> Shop
 
     if game_dir is not None:
         text = IC._text_values(game_dir, A.load_asset_map(), lang)
-        ids = [i.id for i in IC.catalog(game_dir, lang=lang) if i.rarity == "Powerups"]
+        entries = [(i.id, i.rarity) for i in IC.catalog(game_dir, lang=lang)
+                   if i.rarity in _RARITY_DIRS]
     else:
         # No install: an authoring checkout's mirror stands in for the catalog
         # (minus the `_Model` templates it lists and the catalog never offers),
@@ -176,21 +183,28 @@ def load(game_dir: Path | None, *, icons: bool = True, lang: str = "EN") -> Shop
         from .paths import DATA_DIR
 
         text, icons = {}, False
-        mirror = DATA_DIR / "uncooked" / Path(*S.ITEM_DIR_ASSET.split("/"))
-        ids = sorted(p.name.removesuffix(S.ITEM_SUFFIX)
-                     for p in mirror.glob(f"*{S.ITEM_SUFFIX}")
-                     if not p.name.removesuffix(S.ITEM_SUFFIX).endswith("_Model"))
-    for item_id in ids:
-        ref = f"Objects\\Magical_Objects\\Powerups\\{item_id}.entity.ot"
-        own = vanilla_bytes(_entity_decoded(ref), game_dir)
-        if own is None or not S.has_own_flags(own):
+        base = DATA_DIR / "uncooked" / "EntitySettings" / "Objects" / "Magical_Objects"
+        entries = [
+            (p.name.removesuffix(S.ITEM_SUFFIX), rarity)
+            for rarity in _RARITY_DIRS
+            for p in sorted((base / rarity).glob(f"*{S.ITEM_SUFFIX}"))
+            if not p.name.removesuffix(S.ITEM_SUFFIX).endswith("_Model")
+        ]
+    for item_id, rarity in entries:
+        ref = f"Objects\\Magical_Objects\\{rarity}\\{item_id}.entity.ot"
+        decoded = _entity_decoded(ref)
+        own = vanilla_bytes(decoded, game_dir)
+        if own is None:
             continue
+        has_flags = S.has_own_flags(own)
         chain = _chain(own, game_dir, ref)
         quality, _ = _first_int(chain, "Quality Value")
-        if quality != POWERUP_QUALITY:
+        if quality is None or not 0 <= quality < len(S.QUALITIES):
+            continue
+        if quality == POWERUP_QUALITY and not has_flags:
             continue
         price, own_price = _first_int(chain, "Powerup Price")
-        flags = S.read_flags(own)
+        flags = S.read_flags(own) if has_flags else []
 
         name = desc = icon_ref = None
         for d in chain:
@@ -202,8 +216,11 @@ def load(game_dir: Path | None, *, icons: bool = True, lang: str = "EN") -> Shop
         tier = next((t for t in _TIER_FLAGS if t in flags), None)
         if tier and "Sandman" not in flags and not label.endswith(tier):
             label = f"{label} ({tier})"
-        group = next((g for g in ("Sandman", "Grimoire", "Astral") if g in flags),
-                     "Wishing Well" if "WishingWell" in flags else "Other")
+        if quality == POWERUP_QUALITY:
+            group = next((g for g in ("Sandman", "Grimoire", "Astral") if g in flags),
+                         "Wishing Well" if "WishingWell" in flags else "Other")
+        else:
+            group = rarity
 
         icon = ""
         if icons and game_dir is not None and icon_ref:
@@ -215,7 +232,7 @@ def load(game_dir: Path | None, *, icons: bool = True, lang: str = "EN") -> Shop
             id=item_id, label=label, description=IC._plain(desc) or "", icon=icon,
             group=group, role="duplicate" if "_Duplicate_" in item_id else "offer",
             flags=flags, price=price if price is not None else 0,
-            price_editable=own_price,
+            price_editable=own_price, quality=quality, decoded=decoded,
         )
     return data
 

@@ -20,11 +20,13 @@ Clone heroes (``base = ...``) are the Abilities tab's.
 
 from __future__ import annotations
 
+import os
 import re
 from functools import cache
 from pathlib import Path
 
 from rsmm.cli.editor.app import Request
+from rsmm.sdk.archive import safe_dir_name
 
 MOUNT = "hero"
 PAGE = "hero.html"
@@ -37,17 +39,17 @@ BUTTON_EXTRA = ("name", "description", "icon", "icon_disabled", "steps", "add_st
 #: Ability.parse keys the SDK fills itself, or that are temporary: not offered.
 BUTTON_HIDDEN = frozenset({"bank", "name_key", "desc_key", "variant"})
 TALENT_KEYS = ("name", "title", "description", "icon", "starter", "show_counter", "unlock_rank",
-               "add_stats", "actions")
+               "add_stats", "actions", "quest", "proc")
 ULTIMATE_KEYS = ("title", "description", "icon", "add_stats", "actions")
 #: A talent bonus (hero_frame.talent_effects -> talent_add_stat.add_stat).
-ADD_STAT_KEYS = ("stat", "values", "percent", "during", "after", "on", "seconds",
+ADD_STAT_KEYS = ("stat", "values", "percent", "when", "during", "after", "on", "seconds",
                  "cooldown", "next")
 ACTION_KEYS = ("on", "hits", "steps")
 ANIMATION_KEYS = ("source", "clip", "template", "strict")
 SLOT_KEYS = ("clip", "duration", "value", "bone", "texture")
 LAYER_EXTRA = ("texture", "soft")
 MEMOIR_KEYS = ("title", "text", "unlock_rank")
-WEAPON_KEYS = ("from", "model", "albedo", "mesh", "material")
+WEAPON_KEYS = ("from", "model", "albedo", "mesh", "material", "parts")
 #: Hero_Common's six ultimate controllers: the cards every hero fills.
 ULTIMATE_CARDS = ("Ultimate Power 1", "Ultimate 1 Upgrade 1", "Ultimate 1 Upgrade 2",
                   "Ultimate Power 2", "Ultimate 2 Upgrade 1", "Ultimate 2 Upgrade 2")
@@ -55,8 +57,10 @@ ULTIMATE_CARDS = ("Ultimate Power 1", "Ultimate 1 Upgrade 1", "Ultimate 1 Upgrad
 COLUMNS = ("Attack", "Power", "Special", "Defense", "Trait", "Dash", "Passive")
 _ID = re.compile(r"[A-Za-z][A-Za-z0-9]*\Z")
 _REF = re.compile(r"^(anim|fx|own):(.+)$")
-#: A `steps` entry is named by the first of these it has.
-STEP_TYPES = ("fire", "hit", "heal", "summon", "anim", "wait", "repeat")
+#: A `steps` entry is named by the first of these it has. No `anim`: a hero
+#: written from scratch sets a button's clip with `clip` (heros._refuse_anim).
+STEP_TYPES = ("fire", "hit", "zone", "lob", "beam", "target_attack", "teleport", "move",
+              "heal", "summon", "wait", "repeat")
 
 
 # --- what the page picks from ------------------------------------------------------
@@ -70,6 +74,7 @@ def schema() -> dict:
     from rsmm.engine import hero_kit as HK
     from rsmm.engine import projectile_frame as PF
     from rsmm.engine import talent_add_stat as TA
+    from rsmm.engine import talent_quest as TQ
     from rsmm.engine import talent_status as TS
     from rsmm.engine import vfx_writer as VW
     from rsmm.engine._stat_keys_gen import STAT_KEYS
@@ -79,7 +84,7 @@ def schema() -> dict:
         "slots": list(HA.CONTROLLERS),
         "hold_slots": list(HA.RELEASE_INPUT),
         "charge_slots": list(HA.CHARGE_COUNTERS),
-        "combo": {"min": HA.COMBO_STEPS, "max": HA.COMBO_MAX},
+        "combo": {"min": HA.COMBO_STEPS},
         "keys": {
             "top": list(TOP_KEYS),
             "frame": sorted(heros._SCRATCH_FIELDS),
@@ -95,6 +100,9 @@ def schema() -> dict:
             "ultimate": list(ULTIMATE_KEYS),
             "add_stat": list(ADD_STAT_KEYS),
             "action": list(ACTION_KEYS),
+            "quest": sorted(TQ.QUEST_KEYS),
+            "quest_reward": sorted(TQ.REWARD_KEYS),
+            "proc": sorted(TQ.PROC_KEYS),
             "animation": list(ANIMATION_KEYS),
             "slot": list(SLOT_KEYS),
             "layer": sorted(VW.LAYER_KEYS | set(LAYER_EXTRA)),
@@ -103,13 +111,21 @@ def schema() -> dict:
             "weapon": list(WEAPON_KEYS),
             "steps": {t: sorted(HK.STEP_KEYS[t]) for t in STEP_TYPES},
             "step_hit": sorted(HK.HIT_VALUES),
+            "step_zone": sorted(HK.ZONE_VALUES),
+            "step_lob": sorted(HK.LOB_KEYS),
+            "step_target_attack": sorted(HK.TARGET_ATTACK_KEYS),
+            "step_teleport": sorted(HK.TELEPORT_KEYS),
+            "step_move": sorted(HK.MOVE_KEYS),
+            "step_beam": sorted(HK.BEAM_KEYS),
         },
         "enums": {
-            "status": list(TS.STATUSES),
+            "status": list(TS.DONORS),
             "shake": list(HA.SHAKES),
             "stat": sorted({*STAT_KEYS, *_pseudo_stats()}, key=str.lower),
             "trigger": [*HA.CONTROLLERS, *TA.TRIGGERS],
             "ability": list(TA.ABILITIES),
+            "quest_event": list(TQ.EVENTS),
+            "quest_by": list(TQ.BY),
         },
         "ultimates": list(ULTIMATE_CARDS),
         "columns": list(COLUMNS),
@@ -392,28 +408,51 @@ def _mod_root(req: Request, mod_id: str) -> Path:
         raise ValueError(str(e)) from None
 
 
-def _files(req: Request) -> dict:
-    """The mod's own source files a frame can name (``art/x.png``, a ``.glb``)
-    (the page's draft folder's before there is a mod; listing makes none)."""
-    if not req.arg("mod"):
+def _source_root(req: Request) -> Path:
+    mod = req.arg("mod") or str(req.body.get("mod") or "")
+    mods_dir = req.ctx.mods_dir
+    if mod:
+        root = _mod_root(req, mod)
+    else:
         from rsmm.cli.editor import herostarter as HS
         try:
-            root = HS.draft_dir(req.ctx.mods_dir, req.arg("draft"))
+            draft = req.arg("draft") or str(req.body.get("draft") or "")
+            root = HS.draft_dir(mods_dir, draft)
         except HS.StarterError as e:
             raise ValueError(str(e)) from None
-        if not root.is_dir():
-            return {"files": []}
-    else:
-        root = _mod_root(req, req.arg("mod"))
-    out = []
-    for p in sorted(root.rglob("*")):
-        rel = p.relative_to(root)
-        if not p.is_file() or rel.parts[0] in ("assets",) or any(
-                s.startswith(".") for s in rel.parts):
-            continue
-        if p.suffix.lower() in FILE_TYPES:
-            out.append(rel.as_posix())
-    return {"files": out, "sizes": {f: (root / f).stat().st_size for f in out}}
+    try:
+        expected = mods_dir.resolve() / root.relative_to(mods_dir)
+        if root.resolve() == expected:
+            return expected
+    except (OSError, RuntimeError) as e:
+        raise ValueError("cannot resolve the mod or draft folder") from e
+    raise ValueError("cannot use a linked mod or draft folder")
+
+
+def _files(req: Request) -> dict:
+    """The mod or draft source files a frame can name. Listing makes no draft."""
+    root = _source_root(req)
+    if not root.is_dir():
+        return {"files": []}
+    sizes = {}
+    for folder, dirs, names in os.walk(root):
+        here = Path(folder)
+        # Windows junctions can be traversed even when os.walk skips symlinks.
+        for name in dirs[:]:
+            try:
+                _source_path(root, (here / name).relative_to(root).as_posix(), directory=True)
+            except ValueError:
+                dirs.remove(name)
+        for name in names:
+            rel = (here / name).relative_to(root).as_posix()
+            try:
+                f = _source_path(root, rel)
+                if f.is_file():
+                    sizes[rel] = f.stat().st_size
+            except (OSError, ValueError):
+                continue
+    files = sorted(sizes, key=Path)
+    return {"files": files, "sizes": {f: sizes[f] for f in files}}
 
 
 #: What the Files panel lists and serves, by extension.
@@ -421,23 +460,25 @@ FILE_TYPES = {".png": "image/png", ".glb": "model/gltf-binary", ".gltf": "model/
               ".fbx": "application/octet-stream", ".blend": "application/octet-stream"}
 
 
-def _file_path(req: Request, rel: str) -> Path:
-    """``rel`` inside the mod (or the page's draft): never outside it, never
-    the manifest or the cooked ``assets/``."""
-    if not req.arg("mod") and not req.body.get("mod"):
-        from rsmm.cli.editor import herostarter as HS
-        try:
-            draft = req.arg("draft") or str(req.body.get("draft") or "")
-            root = HS.draft_dir(req.ctx.mods_dir, draft)
-        except HS.StarterError as e:
-            raise ValueError(str(e)) from None
-    else:
-        root = _mod_root(req, req.arg("mod") or str(req.body.get("mod") or ""))
+def _source_path(root: Path, rel: str, *, directory: bool = False) -> Path:
+    """Check a source path relative to a resolved mod or draft folder."""
     parts = rel.replace("\\", "/").split("/")
-    if not rel or any(x in ("", ".", "..") or x.startswith(".") for x in parts) \
-            or parts[0] == "assets" or Path(rel).suffix.lower() not in FILE_TYPES:
+    if (any(part.startswith(".") for part in parts) or parts[0].lower() == "assets"
+            or (not directory and Path(parts[-1]).suffix.lower() not in FILE_TYPES)):
         raise ValueError(f"not a file of the mod: {rel!r}")
-    return root.joinpath(*parts)
+    for part in parts:
+        safe_dir_name(part, what="source path component")
+    f = root.joinpath(*parts)
+    try:
+        if f.resolve() == f:
+            return f
+    except (OSError, RuntimeError) as e:
+        raise ValueError(f"cannot resolve source file: {rel!r}") from e
+    raise ValueError(f"cannot use a linked source file: {rel!r}")
+
+
+def _file_path(req: Request, rel: str) -> Path:
+    return _source_path(_source_root(req), rel)
 
 
 def _file(req: Request):
@@ -508,6 +549,7 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
     """What ``rsmm apply`` would refuse about ``hero``, found without building."""
     from rsmm.engine import hero_ability as HA
     from rsmm.engine import hero_kit as HK
+    from rsmm.engine import hero_resource as HR
     from rsmm.sdk.content import ContentError
     from rsmm.sdk.kinds import heros
     out: list[str] = []
@@ -538,6 +580,12 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             say(f"frame.{k}: needed (pick a rig to fill the body in)")
     if f.get("rig") and f["rig"] not in sch["rigs"]:
         say(f"frame.rig: {f['rig']!r} is not a shipped hero")
+    raw_res = f.get("resources")
+    try:
+        declared_resources = set(HR.parse(raw_res))
+    except HR.ResourceError as e:
+        say(f"frame.{e}")
+        declared_resources = set(raw_res) if isinstance(raw_res, dict) else set()
 
     named = {"anim": set(f.get("animations") or {}), "fx": set(f.get("effects") or {}),
              "own": set(f.get("projectiles") or {}) | set(f.get("entities") or {})}
@@ -556,6 +604,10 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             say(f"{where}: a list of steps")
             return
         for n, st in enumerate(steps):
+            if isinstance(st, dict) and "anim" in st:
+                say(f"{where}[{n}]: an anim step does nothing on a hero written from "
+                    "scratch; set the button's clip instead")
+                continue
             kind = next((t for t in STEP_TYPES if isinstance(st, dict) and t in st), None)
             if kind is None:
                 say(f"{where}[{n}]: one of {', '.join(STEP_TYPES)}")
@@ -566,6 +618,7 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
                 check_steps(st.get("steps"), f"{where}[{n}].steps")
 
     def check_stats(stats, where: str) -> None:
+        from rsmm.engine import condition
         if stats is None:
             return
         if not isinstance(stats, list):
@@ -577,11 +630,23 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
                 continue
             if extra := sorted(set(e) - set(ADD_STAT_KEYS)):
                 say(f"{where}[{n}]: no {', '.join(extra)}")
+            if "when" in e:
+                try:
+                    condition.parse(e["when"])
+                except condition.ConditionError as err:
+                    say(f"{where}[{n}]: {err}")
             if not _stat_ok(e["stat"]):
                 say(f"{where}[{n}]: no stat {e['stat']!r}")
             vals = e.get("values")
             if isinstance(vals, list) and len(vals) != 4:
                 say(f"{where}[{n}]: values are 4, one per rarity (or one number for all)")
+
+    def check_hit_gains(hits_list, where: str) -> None:
+        for n, hit in enumerate(hits_list, 1):
+            for res in sorted(hit.gain):
+                if res not in declared_resources:
+                    say(f"{where}: hits[{n}].gain: no resource {res!r}; "
+                        "declare it in frame.resources")
 
     def check_actions(actions, where: str) -> None:
         for n, a in enumerate(actions or []):
@@ -591,10 +656,25 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             if extra := sorted(set(a) - set(ACTION_KEYS)):
                 say(f"{where}[{n}]: no {', '.join(extra)}")
             try:
-                HA.parse_hits(placeholder(a.get("hits")), f"{where}[{n}]")
+                parsed_hits = HA.parse_hits(placeholder(a.get("hits")), f"{where}[{n}]")
             except HA.AbilityError as e:
                 say(str(e))
+            else:
+                check_hit_gains(parsed_hits, f"{where}[{n}]")
             check_steps(a.get("steps"), f"{where}[{n}].steps")
+
+    def check_quest(t: dict, where: str) -> None:
+        from rsmm.engine import talent_quest as TQ
+        try:
+            if t.get("quest") is not None:
+                q = TQ.parse_quest(t["quest"], f"{where}.quest")
+                check_stats(q["add_stats"], f"{where}.quest.reward.add_stats")
+            if t.get("proc") is not None:
+                p = TQ.parse_proc(t["proc"], f"{where}.proc")
+                parsed_hits = HA.parse_hits(placeholder(p["hits"]), f"{where}.proc")
+                check_hit_gains(parsed_hits, f"{where}.proc")
+        except (TQ.QuestError, HA.AbilityError) as e:
+            say(str(e))
 
     def placeholder(v):
         """``anim:<name>`` / ``fx:<name>`` as the parser sees them once the
@@ -614,22 +694,45 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
         if slot not in HA.CONTROLLERS:
             say(f"{where}: no button {slot!r} ({', '.join(HA.CONTROLLERS)})")
             continue
+        if raw == "none":          # the button is switched off
+            continue
         if not isinstance(raw, dict):
-            say(f"{where}: a table")
+            say(f"{where}: a table, or \"none\"")
             continue
         if raw.get("add_stats") and not raw.get("passive"):
             say(f"{where}: add_stats needs passive = true")
         check_stats(raw.get("add_stats"), f"{where}.add_stats")
         check_steps(raw.get("steps"), f"{where}.steps")
         parsed = placeholder({k: v for k, v in raw.items() if k not in BUTTON_EXTRA})
-        if parsed.get("template") is not None:
-            if not _is_template(parsed["template"]):
-                say(f"{where}.template: no shipped button {parsed['template']!r}")
+        if parsed.get("template") is not None and not _is_template(parsed["template"]):
+            say(f"{where}.template: no shipped button {parsed['template']!r}")
             continue
         try:
-            HA.Ability.parse(slot, parsed)
+            ab = HA.Ability.parse(slot, parsed)
         except HA.AbilityError as e:
             say(str(e))
+        else:
+            check_hit_gains(ab.hits, where)
+            for res in sorted(ab.cost):
+                if res not in declared_resources:
+                    say(f"{where}: cost.{res}: no resource {res!r}; declare it in frame.resources")
+            for sn, st in enumerate(ab.combo, 1):
+                check_hit_gains(HA._step_hits(st, f"{where}.combo[{sn}]"),
+                                f"{where}.combo[{sn}]")
+    free = f.get("hooks")
+    if free is not None:
+        if not isinstance(free, list) or not free or not all(isinstance(h, dict) for h in free):
+            say("frame.hooks: a list of { when = <state>, steps = [...] }, "
+                "{ event = <named event>, steps = [...] } or "
+                "{ on = \"hit\" | \"kill\", by = <button>, steps = [...] }")
+        else:
+            for n, h in enumerate(free):
+                try:
+                    heros._hook_name(hid, n, h)
+                except ContentError as e:
+                    say(str(e).removeprefix(f"hero {hid}: "))
+                else:
+                    check_steps(h["steps"], f"frame.hooks[{n}].steps")
 
     names: set[str] = set()
     for n, t in enumerate(f.get("talents") or []):
@@ -648,6 +751,7 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
         check_rank(t, where)
         check_stats(t.get("add_stats"), f"{where}.add_stats")
         check_actions(t.get("actions"), f"{where}.actions")
+        check_quest(t, where)
     for uname, u in (f.get("ultimates") or {}).items():
         where = f"frame.ultimates.{uname}"
         if uname not in ULTIMATE_CARDS:
@@ -847,6 +951,41 @@ def _import(req: Request) -> dict:
 #: browser (the shipped lists take seconds there).
 CACHED = frozenset({"/api/schema", "/api/rig", "/api/clips", "/api/templates",
                     "/api/projectiles", "/api/shipped"})
+
+#: What each route takes, for `rsmm editor --call GET /routes` (agents read it).
+#: A hero body is the content block as a table: {"mod": <id>, "hero": {id, name,
+#: description, frame: {...}, memoirs: [...]}}.
+HELP = {
+    ("GET", "/api/schema"): "every frame key and choice the Hero tab offers",
+    ("GET", "/api/rig"): "?rig=Hero_Kintaro: that rig's body mesh, material, portrait",
+    ("GET", "/api/clips"): "?mesh=<rig mesh>: the clips beside it, for `clip` / `anim:`",
+    ("GET", "/api/templates"): "every shipped button `template` can lend (rsmm templates)",
+    ("GET", "/api/projectiles"): "shipped entities a `fire` step can shoot",
+    ("GET", "/api/shipped"): "shipped names a text field can take (sounds, effects ...)",
+    ("GET", "/api/files"): "?mod=<id>: the mod's art/ files a frame can name",
+    ("GET", "/api/mods"): "mods under mods/",
+    ("GET", "/api/heroes"): "?mod=<id>: the mod's heroes written from scratch, whole",
+    ("POST", "/api/check"): "{mod, hero}: what apply would refuse, without building (fast)",
+    ("POST", "/api/build"): "{mod, hero}: the real build into a throwaway folder: ok, "
+                            "files, notes, or why it fails (~10 s)",
+    ("POST", "/api/save"): "{mod, hero, create?}: write the hero block into the mod's "
+                           "manifest (other lines kept)",
+    ("POST", "/api/delete"): "{mod, block}: remove a hero block",
+    ("POST", "/api/newmod"): "{mod, meta?}: an empty mod to save into",
+    ("POST", "/api/import"): "a saved mod folder, art/ included (the web editor's)",
+    ("GET", "/api/file"): "?mod=<id>&path=art/...: one of the mod's files",
+    ("POST", "/api/delete_file"): "{mod, path}: delete one of the mod's art/ files",
+    ("GET", "/static/*"): "the page's scripts",
+    ("POST", "/api/upload"): "{mod, name, data: base64}: a file into the mod's art/",
+    ("POST", "/api/starter"): "{mod, what, mesh?, material?, template?}: one starter file "
+                              "(body, texture, a clip as anim:) into art/",
+    ("POST", "/api/starter_hero"): "{mod, rig}: a starter hero on that rig: {frame, memoirs, "
+                                   "hero}; save it as {mod, hero: {...hero, frame, memoirs}}",
+    ("POST", "/api/recreate_hero"): "{mod, rig}: a shipped hero rebuilt from scratch (body, "
+                                    "own clips, icons, 22 talents, 7 pages): {frame, memoirs, "
+                                    "hero, notes}; `rsmm new <id> --kind hero --base <Hero>` "
+                                    "does this and saves it",
+}
 
 ROUTES = {
     ("GET", "/api/schema"): lambda req: schema(),

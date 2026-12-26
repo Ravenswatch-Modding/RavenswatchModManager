@@ -39,12 +39,9 @@ std::atomic<bool> g_logged{false};
 
 // <game>/mods/.rsmm_gameplay contents; empty when absent.
 std::string read_marker() {
-    char buf[MAX_PATH];
-    if (!GetModuleFileNameA(GetModuleHandleA("winhttp.dll"), buf, sizeof(buf))) return {};
-    std::string p(buf);
-    auto slash = p.find_last_of("\\/");
-    if (slash == std::string::npos) return {};
-    std::ifstream f(p.substr(0, slash) + "\\mods\\.rsmm_gameplay");
+    const auto dir = Loader::get().game_dir();
+    if (dir.empty()) return {};
+    std::ifstream f(dir / "mods" / ".rsmm_gameplay");
     if (!f) return {};
     std::stringstream ss;
     ss << f.rdbuf();

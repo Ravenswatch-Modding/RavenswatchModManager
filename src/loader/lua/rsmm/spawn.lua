@@ -63,6 +63,9 @@
 --     R.spawn.at(template, pos, opts)  -> true | false, why   (queued to main)
 --     R.spawn.near(template, opts)     -> same, at the hero (+ opts.offset)
 --     R.spawn.copy(entity, opts)       -> same, another of entity's template
+--     R.spawn.named(path, opts)        -> same, the entity at `path` (loaded first)
+--     R.spawn.ring(path, opts)         -> count queued | false, why: `path` on a
+--                                         circle around the hero (opts.radius, count)
 --     R.spawn.now(template, pos, opts) -> entity | nil, why   (main thread ONLY)
 --     R.spawn.entities()               -> { {entity, template}, ... }  (read-only)
 --     R.spawn.enemies()                -> { {template, entity, count, name}, ... }
@@ -628,6 +631,47 @@ return function(env)
             if r then M.near(r, opts) end
         end)
         return true
+    end
+
+    local RING_MAX, RING_RADIUS_MAX = 32, 100
+
+    --- Queue `count` spawns of the entity at `path` on a circle around the
+    --- hero: opts.radius metres out (required), opts.count of them (default 8),
+    --- the first at opts.start_deg (default 0, the world +x axis), going
+    --- counter-clockwise seen from above. Each goes through M.named, so it is
+    --- queued like one: the hero's position is read when each one is placed.
+    --- Returns how many were queued, or false + reason. Nothing is queued
+    --- unless every argument checks out.
+    function M.ring(path, opts)
+        opts = opts or {}
+        local r, n = opts.radius, opts.count or 8
+        if type(path) ~= "string" then _why = "path must be a string"; return false, _why end
+        if type(r) ~= "number" or r ~= r or r <= 0 or r > RING_RADIUS_MAX then
+            _why = ("radius must be a number above 0, up to %d"):format(RING_RADIUS_MAX)
+            return false, _why
+        end
+        if math.type(n) ~= "integer" and not (type(n) == "number" and n == math.floor(n)) then
+            _why = "count must be a whole number"; return false, _why
+        end
+        if n < 1 or n > RING_MAX then
+            _why = ("count must be from 1 to %d"):format(RING_MAX); return false, _why
+        end
+        local start = opts.start_deg or 0
+        if type(start) ~= "number" or start ~= start then
+            _why = "start_deg must be a number"; return false, _why
+        end
+        local queued = 0
+        for i = 0, n - 1 do
+            local a = math.rad(start + 360 * i / n)
+            local ok, why = M.named(path, { offset = { r * math.cos(a), 0, r * math.sin(a) } })
+            if not ok then
+                _why = why
+                if queued == 0 then return false, why end
+                break
+            end
+            queued = queued + 1
+        end
+        return queued
     end
 
     return M

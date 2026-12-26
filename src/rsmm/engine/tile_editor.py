@@ -431,3 +431,156 @@ def read_edit(text: str) -> tuple[str, dict]:
         "remove": clear.get("remove", []) if isinstance(clear, dict) and not blank else [],
         "move": data.get("move") or [],
         **({"blank": blank} if blank else {})})
+
+
+# --------------------------------------------------------------------------
+# a poi.toml written by hand (or by another tool): opened and edited in place
+# --------------------------------------------------------------------------
+
+def tile_of(data: dict) -> str:
+    """The tile a poi.toml's ``base`` names, as a pool path."""
+    base = data.get("base")
+    if not isinstance(base, str) or "/" not in base:
+        raise TileEditError("poi.toml has no base = \"<Biome>/<Name>\" to open")
+    biome, stem = base.split("/", 1)
+    return f"Tiles\\{biome}\\{stem}.tiledef.ot"
+
+
+def _hits(objs: list[dict], entity: str, at=None) -> list[int]:
+    """Indexes of the objects a poi entry names (``poi._is_placement``'s rule)."""
+    want = str(entity).lower()
+    return [i for i, o in enumerate(objs)
+            if want in (o["entity"].lower(), o["entity"].rsplit("\\", 1)[-1].lower())
+            and (at is None or math.dist(o["pos"], at) <= _anchor_tol())]
+
+
+def _editable(p) -> bool:
+    """A place the editor can draw and move: a shipped entity at a position.
+    Anything else (the mod's own ``@prop``, an ``ingredient:`` pile) stays as written."""
+    return (isinstance(p, dict) and isinstance(p.get("entity"), str)
+            and bool(_ENTITY_RE.match(p["entity"])) and isinstance(p.get("pos"), list))
+
+
+def _removed(data: dict, objs: list[dict]) -> list[int]:
+    """What the file's ``clear`` sinks, as ``poi._clear_level`` decides it."""
+    spec = data.get("clear")
+    if not spec:
+        return []
+    remove = spec.get("remove") or [] if isinstance(spec, dict) else []
+    if remove:
+        out = set()
+        for r in remove:
+            ent, at = (r, None) if isinstance(r, str) else (r.get("entity"), r.get("at"))
+            out |= set(_hits(objs, ent, at))
+        return sorted(out)
+    keep = spec.get("keep", _poi().CLEAR_KEEP) if isinstance(spec, dict) else _poi().CLEAR_KEEP
+    return [i for i, o in enumerate(objs)
+            if not any(k.lower() in o["entity"].lower() for k in keep)]
+
+
+def _moves(data: dict, objs: list[dict]) -> dict[int, dict]:
+    out = {}
+    for m in data.get("move") or []:
+        if not isinstance(m, dict):
+            continue
+        for i in _hits(objs, m.get("entity"), m.get("at")):
+            out[i] = {k: m[k] for k in ("pos", "quat", "scale") if k in m}
+    return out
+
+
+def open_poi(data: dict) -> dict:
+    """A poi.toml as the native editor opens it: the tile, the places it can
+    edit, and the tile's objects it removes or moves, by index into
+    :func:`objects_json`'s list."""
+    tile = tile_of(data)
+    objs = objects_json(tile)["objects"]
+    places = [p for p in data.get("places") or [] if _editable(p)]
+    return {"tile": tile,
+            "places": clean_places(places) if places else [],
+            "removed": _removed(data, objs),
+            "moves": [{"index": i, **m} for i, m in sorted(_moves(data, objs).items())],
+            "locked": len(data.get("places") or []) - len(places)}
+
+
+def _key(m: dict) -> tuple:
+    r = lambda v, n: tuple(round(x, n) for x in v) if isinstance(v, list) else v  # noqa: E731
+    return r(m.get("pos"), 3), r(m.get("quat"), 4), r(m.get("scale"), 3)
+
+
+def merge_poi(data: dict, body: dict) -> dict:
+    """``data`` (a parsed poi.toml) with the editor's places, removes and moves
+    in place of its own; every other key as it was. A key whose meaning the
+    editor did not change is kept exactly as written."""
+    tile = tile_of(data)
+    objs = objects_json(tile)["objects"]
+    now = open_poi(data)
+    new = dict(data)
+    raw = body.get("places") or []
+    places = clean_places(raw) if raw else []
+    if places != now["places"]:
+        # Each place the editor still has stays as written, where it was; the
+        # ones it dropped go, the new ones go last.
+        left = list(places)
+        mine = []
+        for p in data.get("places") or []:
+            if not _editable(p):
+                mine.append(p)
+            elif (c := clean_places([p])[0]) in left:
+                left.remove(c)
+                mine.append(p)
+        mine += left
+        if mine:
+            new["places"] = mine
+        else:
+            new.pop("places", None)
+
+    def one(item, what: str) -> int:
+        a = _anchor(item, what)
+        hit = _hits(objs, a["entity"], a["at"])
+        if len(hit) != 1:
+            raise TileEditError(f"{what}: no single {a['entity']} stands at {a['at']}")
+        return hit[0]
+
+    own = bool(data.get("own_level"))
+    rm = {one(r, f"removed object {n + 1}") for n, r in enumerate(body.get("remove") or [])}
+    if rm != set(now["removed"]):
+        spec = data.get("clear")
+        if not own:
+            raise TileEditError("removing the game's objects needs own_level = true in poi.toml")
+        if spec and not (isinstance(spec, dict) and spec.get("remove")):
+            raise TileEditError("this poi.toml's `clear` sinks everything but its keep list: "
+                                "change which objects stay there by hand")
+        spec = dict(spec) if isinstance(spec, dict) else {}
+        entries = []
+        # A name that removes every one of its placements stays a name.
+        for r in spec.get("remove") or []:
+            if isinstance(r, str) and (got := set(_hits(objs, r))) and got <= rm:
+                entries.append(r)
+                rm -= got
+        entries += [{"entity": _name(objs[i]["entity"]) + ".entity.ot",
+                     "at": [round(v, 4) for v in objs[i]["pos"]]} for i in sorted(rm)]
+        spec.pop("remove", None)
+        if entries:
+            spec["remove"] = entries
+        if spec:
+            new["clear"] = spec
+        else:
+            new.pop("clear", None)
+
+    mv = {}
+    for n, m in enumerate(body.get("move") or []):
+        what = f"moved object {n + 1}"
+        i = one(m, what)
+        mv[i] = {"pos": _xyz(m.get("pos"), f"{what} pos"),
+                 **_xf({k: m[k] for k in ("quat", "scale") if k in m}, what, default_scale=False)}
+    old = {i: _key(m) for i, m in _moves(data, objs).items()}
+    if {i: _key(m) for i, m in mv.items()} != old:
+        if not own:
+            raise TileEditError("moving the game's objects needs own_level = true in poi.toml")
+        moves = [{"entity": _name(objs[i]["entity"]) + ".entity.ot",
+                  "at": [round(v, 4) for v in objs[i]["pos"]], **m} for i, m in sorted(mv.items())]
+        if moves:
+            new["move"] = moves
+        else:
+            new.pop("move", None)
+    return new

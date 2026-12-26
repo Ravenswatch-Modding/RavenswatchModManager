@@ -1,10 +1,14 @@
 name: CI
 
 on:
+  # feat/additive-heroes is the pre-release branch for the Additive heroes
+  # milestone, and feat/additive-heroes-p2 holds its Phase 2 work. Pieces
+  # merge there and are play-tested before moving up, so PRs into either
+  # need the same `ci ok` gate as main.
   push:
-    branches: [main]
+    branches: [main, feat/additive-heroes, feat/additive-heroes-p2]
   pull_request:
-    branches: [main]
+    branches: [main, feat/additive-heroes, feat/additive-heroes-p2]
   # Run everything, whatever changed.
   workflow_dispatch:
 
@@ -86,6 +90,8 @@ jobs:
             loader:
               - 'src/loader/**'
               - 'tests/lua/**'
+              - 'tests/cpp/**'
+              - 'tests/test_loader_runtime.py'
               - 'data/symbols.json'
               - 'scripts/validate_loader_dll.py'
               - 'data/contracts/r_surface.txt'
@@ -141,6 +147,14 @@ jobs:
       - name: Install Lua (luac)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y lua5.4
+
+      # Fetch vendored C/C++ deps on Windows when loader files changed so
+      # tests/test_loader_runtime.py builds and runs test_loader_runtime.exe
+      # natively instead of skipping.
+      - name: Fetch loader third_party deps (for C++ runtime tests)
+        if: runner.os == 'Windows' && needs.changes.outputs.loader == 'true'
+        shell: bash
+        run: bash src/loader/fetch_deps.sh
 
       - name: ruff
         run: ruff check src/ tests/ scripts/
@@ -324,6 +338,8 @@ jobs:
           # deployed — which is exactly when the link first needs to pass CI.
           # Nothing is lost by skipping them: a missing endpoint fails the
           # site build, not the link check.
+          # rsmm.me/support is excluded for the same reason: the docs link to
+          # it from the PR that adds the page, before that page is deployed.
           # The VS Code Marketplace answers automated requests with 503 (the
           # whole site, from the runner and from curl, 2026-10-06), so its
           # state says nothing about our docs: excluded rather than accepting
@@ -336,6 +352,7 @@ jobs:
             --exclude '^file://' --exclude-path 'node_modules'
             --exclude '^https?://(localhost|127\.0\.0\.1|example\.com)'
             --exclude '^https?://([a-z]+\.)?rsmm\.me/llms[a-z-]*\.txt$'
+            --exclude '^https://rsmm\.me/support$'
             --exclude '^https://marketplace\.visualstudio\.com/'
             --exclude '^https://github\.com/Ravenswatch-Modding/RavenswatchModManager/(blob|tree)/'
             --accept 200,206,403,429 --max-retries 2 --max-concurrency 4

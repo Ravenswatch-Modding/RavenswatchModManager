@@ -11,17 +11,18 @@ Every `rsmm` subcommand, auto-generated from the dispatch table (`rsmm.cli._disp
 Do not edit by hand — run `rsmm docs-gen` after adding or renaming a subcommand. For task-oriented prose, see the [CLI guide](/reference/cli/).
 :::
 
-**66 commands.**
+**72 commands.**
 
 | Command | Module | Summary |
 |---|---|---|
 | `rsmm ability-editor` | `rsmm.cli.cmd_editor` | `rsmm editor` — items, talents, heroes and abilities in one local page. |
+| `rsmm agent` | `rsmm.cli.cmd_agent` | rsmm agent — drive a running game from the command line. |
 | `rsmm apply` | `rsmm.cli.apply_mods` | Ravenswatch Mod Manager — install-time mod applier. |
 | `rsmm assets` | `rsmm.cli.cmd_assets` | `rsmm assets` — find a cooked asset by its readable path. |
 | `rsmm backend` | `rsmm.cli.cmd_backend` | rsmm backend - point the game at a self-hosted online backend. |
 | `rsmm build` | `rsmm.cli.build` | rsmm build — full pipeline. |
 | `rsmm changelog` | `rsmm.cli.cmd_changelog` | `rsmm changelog` — read the release-notes channel. |
-| `rsmm cmd` | `rsmm.cli.console_cmd` | rsmm cmd — send /commands to the in-game console runtime. |
+| `rsmm checklist` | `rsmm.cli.cmd_checklist` | `rsmm checklist <mod>` — what to press in game, and what should happen. |
 | `rsmm collection` | `rsmm.cli.cmd_collection` | rsmm collection <subcommand> — manage mod collections. |
 | `rsmm compat` | `rsmm.cli.compat` | Manifest compatibility graph. |
 | `rsmm completion` | `rsmm.cli.cmd_completion` | rsmm completion — emit a shell tab-completion script. |
@@ -52,6 +53,8 @@ Do not edit by hand — run `rsmm docs-gen` after adding or renaming a subcomman
 | `rsmm merge` | `rsmm.cli.merge` | Patch-merge layer. |
 | `rsmm modpack` | `rsmm.cli.cmd_modpack` | rsmm modpack — the identity of this install's applied mod set. |
 | `rsmm new` | `rsmm.cli.cmd_new` | rsmm new — scaffold a mod directory. |
+| `rsmm numbers` | `rsmm.cli.cmd_numbers` | `rsmm numbers [<Hero>]` — a shipped hero's cooldowns, damage and radii. |
+| `rsmm observe` | `rsmm.cli.cmd_observe` | rsmm observe — record what a hero does while a person plays, then explain it. |
 | `rsmm overlay` | `rsmm.cli.cmd_overlay` | rsmm overlay — read the live HUD data a mod publishes. |
 | `rsmm pack` | `rsmm.cli.cmd_pack` | rsmm pack — bundle a mod for distribution. |
 | `rsmm playtest` | `rsmm.cli.cmd_playtest` | `rsmm playtest <mod>` — did the game place the mod's pinned tiles, once each? |
@@ -67,11 +70,14 @@ Do not edit by hand — run `rsmm docs-gen` after adding or renaming a subcomman
 | `rsmm schema` | `rsmm.cli.cmd_schema` | rsmm schema — list the vanilla ids a content kind's ``base`` accepts. |
 | `rsmm sdk-doctor` | `rsmm.cli.sdk_doctor` | `rsmm sdk-doctor` — SDK v3 self-check. |
 | `rsmm sign` | `rsmm.cli.repo_cmd` | `rsmm repo`, `rsmm sign`, `rsmm verify`, `rsmm keygen`. |
+| `rsmm sound` | `rsmm.cli.cmd_sound` | `rsmm sound` — find the game's sound events, export them, check your .ogg. |
+| `rsmm suggest` | `rsmm.cli.cmd_suggest` | `rsmm suggest <mod>` — hand-built patterns a frame hero key replaces. |
 | `rsmm symbols` | `rsmm.cli.cmd_symbols` | ``rsmm symbols`` — the engine symbol map (Minecraft-style mappings). |
 | `rsmm talent-editor` | `rsmm.cli.cmd_editor` | `rsmm editor` — items, talents, heroes and abilities in one local page. |
 | `rsmm talents` | `rsmm.cli.cmd_talents` | `rsmm talents` — discover + edit hero talent ("Skill") values. |
 | `rsmm templates` | `rsmm.cli.cmd_templates` | `rsmm templates` — every shipped button a hero written from scratch can lend. |
 | `rsmm test` | `rsmm.cli.test` | rsmm test — diff a mod's patch plan against a checked-in fixture. |
+| `rsmm timings` | `rsmm.cli.cmd_timings` | `rsmm timings <Hero>` — when things happen in a shipped hero's moves. |
 | `rsmm uncook` | `rsmm.cli.uncook` | rsmm uncook — extract a cooked asset to an editable source-format file. |
 | `rsmm unify` | `rsmm.cli.unify` | rsmm unify — assemble one Blender-loadable GLB per hero. |
 | `rsmm update` | `rsmm.cli.update_cmd` | `rsmm update` — pull updates for installed mods from configured repos. |

@@ -1,9 +1,8 @@
 name: Core review audit
 
-# Opens an issue, assigned to the owners other than the author, for a PR that
-# merged into main needing owner review (scripts/core_review.py `required`)
-# without an owner's approval of its head: a `core-bypass` merge, or anything
-# else that got past the check. It reads the PR's diff, not the label.
+# Opens a post-merge issue for core changes or CODEOWNERS paths that still
+# need owner feedback. The issue goes to the owners other than the PR author.
+# The repository's Actions policy allows pull_request_target for this file.
 #
 # pull_request_target runs from the base branch with a write token. The only
 # checkout is the merge commit, which is already on main, so nothing from an
@@ -46,5 +45,5 @@ jobs:
       - name: Fetch the PR head
         run: git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
 
-      - name: Open an issue if this merged without the review it needed
+      - name: Open a follow-up issue for unreviewed changes
         run: python3 scripts/core_review.py audit --repo "$REPO" --pr "$PR_NUMBER" --base "$BASE_SHA" --head "$HEAD_SHA"

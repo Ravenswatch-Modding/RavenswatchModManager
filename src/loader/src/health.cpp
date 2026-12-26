@@ -101,16 +101,7 @@ void save_locked() {
         }
     }
 
-    const auto tmp = g_path.string() + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::trunc);
-        if (!f) return;
-        f << out.dump(2) << "\n";
-        if (!f.good()) return;
-    }
-    std::error_code ec;
-    fs::rename(tmp, g_path, ec);
-    if (ec) fs::remove(tmp, ec);
+    atomic_write_file(g_path, out.dump(2) + "\n");
 }
 
 void set_canary_locked(bool open, const std::string& step) {

@@ -54,6 +54,8 @@ CLIENT_NAMESPACES: frozenset[str] = frozenset({
 CLIENT_CALLS: frozenset[str] = frozenset({
     "entity.hero", "entity.ready", "entity.capture_enabled",
     "entity.hp", "entity.hp_frac", "entity.max_hp",
+    # Evaluates one of the hero's value parts and returns it; changes nothing.
+    "entity.part",
     "stat.get", "stat.cached", "stat.keys", "stat.names", "stat.key",
     "hp.get", "hp.frac", "hp.max",
     "events.known", "events.count", "events.category",

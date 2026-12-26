@@ -8,4 +8,7 @@ namespace rsmm {
 // step; this only reports the configuration once the loader log is up.
 bool install_backend_redirect();
 
+// Restore any patched ISteamUser vtable slot before dynamic DLL unload.
+void backend_shutdown();
+
 } // namespace rsmm

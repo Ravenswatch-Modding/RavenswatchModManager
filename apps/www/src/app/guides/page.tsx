@@ -15,9 +15,9 @@ type GuideSort = 'recent' | 'rating' | 'popular' | 'title';
 
 const SORTS: GuideSort[] = ['recent', 'rating', 'popular', 'title'];
 const SORT_LABEL: Record<GuideSort, string> = {
-  recent: 'recent',
-  rating: 'top rated',
-  popular: 'most reviewed',
+  recent: 'Recent',
+  rating: 'Top rated',
+  popular: 'Most reviewed',
   title: 'A–Z',
 };
 

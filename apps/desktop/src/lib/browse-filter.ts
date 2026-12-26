@@ -1,4 +1,11 @@
-import type { Collection, ModListItem } from '@rsmm/schemas';
+import {
+  type Collection,
+  type ModCategory,
+  type ModListItem,
+  detailTags,
+  hasPrivateOnlyTag,
+  isPrivateOnlyTag,
+} from '@rsmm/schemas';
 
 /**
  * The browse page's search, facet and sort rules.
@@ -17,7 +24,7 @@ export const TAG_FACET_LIMIT = 12;
 
 export interface BrowseFacets {
   /** `[name, count]`, most-used first, then alphabetical. */
-  categories: [string, number][];
+  categories: [ModCategory, number][];
   tags: [string, number][];
 }
 
@@ -51,12 +58,12 @@ function matches(needle: string, ...fields: (string | null | undefined)[]): bool
  * contribute a count either, or the bar advertises results the list cannot show.
  */
 export function computeFacets(items: ModListItem[], showNsfw: boolean): BrowseFacets {
-  const categories = new Map<string, number>();
+  const categories = new Map<ModCategory, number>();
   const tagCounts = new Map<string, number>();
   for (const m of items) {
     if (!showNsfw && m.nsfw) continue;
     if (m.category) categories.set(m.category, (categories.get(m.category) ?? 0) + 1);
-    for (const t of m.tags) tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
+    for (const t of detailTags(m.tags)) tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
   }
   const rank = (a: [string, number], b: [string, number]) =>
     b[1] - a[1] || a[0].localeCompare(b[0]);
@@ -77,7 +84,9 @@ export function filterMods(items: ModListItem[], f: ModFilter): ModListItem[] {
       .filter((m) => (f.category ? m.category === f.category : true))
       // EVERY selected tag must be present, not any of them. Picking two tags to
       // widen a search is not what anyone means by it.
-      .filter((m) => f.tags.every((t) => m.tags.includes(t)))
+      .filter((m) =>
+        f.tags.every((t) => (isPrivateOnlyTag(t) ? hasPrivateOnlyTag(m.tags) : m.tags.includes(t))),
+      )
       // An unrated mod has no rating to compare, so it drops out as soon as a
       // minimum is set rather than counting as zero-and-therefore-bad.
       .filter((m) => (f.minRating > 0 ? (m.rating ?? 0) >= f.minRating : true))

@@ -9,6 +9,7 @@
 //                           loader doesn't need ANY symbol knowledge.
 
 #include "fn_resolver.h"
+#include "json.hpp"
 #include "loader.h"
 #include "mem_safe.h"
 
@@ -134,11 +135,11 @@ std::filesystem::path locate_patterns_file() {
     }
     // Fall back to <game>/rsmm/data/function_patterns.json, planted by
     // install-loader / a future packaging step.
-    char buf[MAX_PATH];
-    if (GetModuleFileNameA(GetModuleHandleA("winhttp.dll"), buf, sizeof(buf))) {
-        std::filesystem::path p(buf);
-        p = p.parent_path() / "rsmm" / "data" / "function_patterns.json";
-        if (std::filesystem::exists(p)) return p;
+    const auto game_dir = Loader::get().game_dir();
+    if (!game_dir.empty()) {
+        const auto p = game_dir / "rsmm" / "data" / "function_patterns.json";
+        std::error_code ec;
+        if (std::filesystem::exists(p, ec)) return p;
     }
     return {};
 }
@@ -164,65 +165,37 @@ bool fn_resolver_init() {
         Loader::get().log_err("[fn] failed to open " + pf.string());
         return false;
     }
-    // Minimal hand-rolled JSON parse: the file is a flat array of
-    // objects with known keys. We avoid a JSON-lib dep in the loader.
-    // Each object: { "name": "...", "addr": "0x...", "size": N,
-    //                "pattern": "...", "used_bytes": N, "match_index": N }
-    std::string body((std::istreambuf_iterator<char>(in)),
-                     std::istreambuf_iterator<char>());
-    std::size_t pos = 0;
-    // Locate `"key":` strictly INSIDE the current object. Both helpers used to
-    // do `body.find(':', p) + 1` without checking for npos (which wraps to 0
-    // and then parses from the top of the file) and find_int never bounded its
-    // hit by obj_end, so a record missing "match_index" silently picked up the
-    // NEXT record's index — resolving that symbol to the wrong function.
-    auto value_start = [&](const std::string& key, std::size_t obj_end)
-            -> std::size_t {
-        const std::string needle = "\"" + key + "\"";
-        auto p = body.find(needle, pos);
-        if (p == std::string::npos || p >= obj_end) return std::string::npos;
-        auto colon = body.find(':', p + needle.size());
-        if (colon == std::string::npos || colon >= obj_end) return std::string::npos;
-        auto v = colon + 1;
-        while (v < obj_end && std::isspace((unsigned char)body[v])) v++;
-        return v < obj_end ? v : std::string::npos;
-    };
-    auto find_str = [&](const std::string& key, std::size_t obj_end) -> std::string {
-        auto p = value_start(key, obj_end);
-        if (p == std::string::npos || body[p] != '"') return {};
-        p++;
-        auto end = body.find('"', p);
-        if (end == std::string::npos || end > obj_end) return {};
-        return body.substr(p, end - p);
-    };
-    auto find_int = [&](const std::string& key, std::size_t obj_end,
-                        long long fallback) -> long long {
-        auto p = value_start(key, obj_end);
-        if (p == std::string::npos) return fallback;
-        return std::strtoll(body.c_str() + p, nullptr, 10);
-    };
+    const auto doc = nlohmann::json::parse(in, nullptr, false);
+    if (!doc.is_array()) {
+        Loader::get().log_err("[fn] malformed JSON in " + pf.string());
+        return false;
+    }
     std::size_t malformed = 0;
-    while (pos < body.size()) {
-        auto open = body.find('{', pos);
-        if (open == std::string::npos) break;
-        auto close = body.find('}', open);
-        if (close == std::string::npos) break;
-        pos = open;
-        auto name = find_str("name", close);
-        auto pat = find_str("pattern", close);
-        // A record with no match_index means "the pattern is unique" (index 0).
-        // Defaulting to 0 explicitly beats inheriting a neighbour's value.
-        auto idx = static_cast<int>(find_int("match_index", close, 0));
-        if (!name.empty() && !pat.empty()) {
-            PatEntry& e = g_patterns[name];
-            if (!parse_pattern(pat, e.bytes, e.mask)) {
-                g_patterns.erase(name);
-                ++malformed;
-            } else {
-                e.match_index = idx;
-            }
+    for (const auto& item : doc) {
+        if (!item.is_object()) { ++malformed; continue; }
+        const auto name_it = item.find("name");
+        const auto pat_it  = item.find("pattern");
+        if (name_it == item.end() || !name_it->is_string()
+            || pat_it == item.end() || !pat_it->is_string()) {
+            ++malformed;
+            continue;
         }
-        pos = close + 1;
+        const std::string name = name_it->get<std::string>();
+        const std::string pat  = pat_it->get<std::string>();
+        // A record with no match_index means "the pattern is unique" (index 0).
+        int idx = 0;
+        if (const auto idx_it = item.find("match_index");
+            idx_it != item.end() && idx_it->is_number_integer()) {
+            idx = idx_it->get<int>();
+        }
+        if (name.empty() || pat.empty()) { ++malformed; continue; }
+        PatEntry& e = g_patterns[name];
+        if (!parse_pattern(pat, e.bytes, e.mask)) {
+            g_patterns.erase(name);
+            ++malformed;
+        } else {
+            e.match_index = idx;
+        }
     }
     if (malformed) {
         Loader::get().log("[fn] dropped " + std::to_string(malformed)
@@ -290,7 +263,10 @@ bool fn_is_function_start(std::uintptr_t va) {
 
     const auto* fns = reinterpret_cast<const RUNTIME_FUNCTION*>(table_addr);
     const std::size_t n = dir.Size / sizeof(RUNTIME_FUNCTION);
-    if (va < base) return false;
+    // Reject addresses outside the image BEFORE narrowing (va - base) to 32-bit
+    // RVA; otherwise any address at base + 0x100000000 + valid_rva wraps and
+    // aliases a real .pdata entry.
+    if (va < base || (va - base) >= nt->OptionalHeader.SizeOfImage) return false;
     const auto rva = static_cast<std::uint32_t>(va - base);
 
     std::size_t lo = 0, hi = n;
@@ -304,15 +280,12 @@ bool fn_is_function_start(std::uintptr_t va) {
     return false;
 }
 
-size_t fn_resolver_pattern_count() { return g_patterns.size(); }
-
-size_t fn_resolver_resolved_count() {
-    size_t n = 0;
-    for (auto& [_, e] : g_patterns) {
-        auto v = e.resolved.load(std::memory_order_relaxed);
-        if (v != 0 && v != static_cast<std::uintptr_t>(-1)) n++;
+bool fn_in_text_section(std::uintptr_t va) {
+    if (g_text_base == 0) {
+        std::lock_guard<std::mutex> g(g_mu);
+        if (g_text_base == 0) locate_text_section();
     }
-    return n;
+    return g_text_base != 0 && va >= g_text_base && (va - g_text_base) < g_text_size;
 }
 
 size_t fn_resolver_dump_resolved(const std::string& path) {

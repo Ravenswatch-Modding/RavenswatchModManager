@@ -14,7 +14,6 @@ import { getPlatform } from '../lib/platform';
 import { getLoaderFlags, restoreAll, runModded, runVanilla } from '../lib/rsmm';
 import { useApp } from '../store';
 import { LaunchOptionsDialog } from './launch-options-dialog';
-import { noteModdedLaunch } from './support-nudge';
 
 /**
  * The single owner of "launch the game".
@@ -213,7 +212,6 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
           return result;
         }
         setRunning(mode);
-        if (mode === 'modded') noteModdedLaunch();
         await appendLauncherLog('info', `Launch handoff complete: ${mode} (running state set)`);
         trackGameLifecycle(mode, seq, launchProfileId);
         return result;

@@ -17,7 +17,6 @@
     "@fontsource/alegreya": "5",
     "@fontsource/alegreya-sans": "5",
     "@fontsource/jetbrains-mono": "5",
-    "@fontsource/unifrakturcook": "5",
     "@rsmm/api-client": "workspace:*",
     "@rsmm/schemas": "workspace:*",
     "@rsmm/ui": "workspace:*",

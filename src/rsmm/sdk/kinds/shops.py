@@ -174,6 +174,15 @@ def _price_edits(defn: ContentDef, fields: dict, data: SC.ShopData,
     return out
 
 
+def _slot_weights(chosen: list[str], data: SC.ShopData) -> tuple[float, ...]:
+    """Quality weights proportional to the chosen items' qualities."""
+    counts = [0] * len(S.QUALITIES)
+    for item_id in chosen:
+        counts[data.items[item_id].quality] += 1
+    total = len(chosen)
+    return tuple(round(c / total, 4) for c in counts)
+
+
 def _slot_edits(defn: ContentDef, fields: dict, data: SC.ShopData
                 ) -> tuple[dict[str, dict], dict[str, list[str]]]:
     """``(generator edits, item id -> pool tags to add)`` for ``slots``."""
@@ -200,13 +209,12 @@ def _slot_edits(defn: ContentDef, fields: dict, data: SC.ShopData
                 raise ContentError(
                     f"shop {defn.id}: slots.{key} only takes "
                     f"{'object-copying' if wanted_role == 'duplicate' else 'non-copying'} "
-                    f"powerups; {', '.join(wrong)} is not one")
+                    f"items; {', '.join(wrong)} is not one")
             if chosen != data.vanilla_members(key):
                 gen_edits.setdefault(key, {})["pool"] = S.row_tag(key)
-                if key in SC.OBJECT_SLOTS:
-                    # It shipped rolling random magical objects by rarity; the
-                    # chosen powerups are only ever found at `powerup`.
-                    gen_edits[key]["weights"] = S.POWERUP_ONLY
+                weights = _slot_weights(chosen, data)
+                if weights != gen.weights:
+                    gen_edits[key]["weights"] = weights
                 for item_id in chosen:
                     tags.setdefault(item_id, []).append(S.row_tag(key))
         if "count" in slot:
@@ -234,8 +242,10 @@ def _check_rollable(defn: ContentDef, data: SC.ShopData, gen_edits: dict[str, di
         edit = gen_edits.get(key, {})
         count = edit.get("count", data.gens[key].count)
         pool = edit.get("pool", data.gens[key].pool)
+        weights = edit.get("weights", data.gens[key].weights)
         matching = [i for i in data.items.values()
-                    if S.pool_matches(pool, i.flags + tags.get(i.id, []))]
+                    if weights[i.quality] > 0
+                    and S.pool_matches(pool, i.flags + tags.get(i.id, []))]
         if count < low or len(matching) < low:
             raise ContentError(
                 f"shop {defn.id}: the {key} slot must offer at least {low} items "
@@ -300,8 +310,12 @@ def _write(out_dir: Path, decoded: str, blob: bytes) -> Path:
     return dest
 
 
-def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
-    """Materialize one shop def into the mod's ``assets/`` tree."""
+def _plan(defn: ContentDef, mod_root: Path | None, game_dir: Path | None,
+          *, require_corpus: bool = True
+          ) -> tuple[SC.ShopData, dict[str, int], dict[str, dict], dict[str, list[str]]] | None:
+    """Validate one shop def and return ``(data, prices, gen_edits, tags)``,
+    or None for a no-op (untouched config editor, or unreadable corpus when
+    ``require_corpus=False``)."""
     C.validate_id("shop", defn.id)
     unknown = set(defn.fields) - _FIELDS
     if unknown:
@@ -313,42 +327,68 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     if config_name is not None:
         if not isinstance(config_name, str):
             raise ContentError(f"shop {defn.id}: config must name a config field")
-        fields.update(config_fields(defn, out_dir.parent, config_name))
+        if mod_root is not None:
+            fields.update(config_fields(defn, mod_root, config_name))
     if not any(fields.get(k) for k in ("slots", "prices", "offers")) \
             and fields.get("price_scale") is None:
         if config_name is not None:
-            return []                           # an untouched editor is the vanilla shop
+            return None                         # an untouched editor is the vanilla shop
         raise ContentError(f"shop {defn.id}: no slots, prices, price_scale or offers given")
 
+    data = SC.load(game_dir, icons=False)
+    if not data.gens:
+        if not require_corpus:
+            return None
+        raise ContentError(
+            f"shop {defn.id}: the Sandman is not readable — no install found and "
+            f"no data/uncooked mirror")
+    prices = _price_edits(defn, fields, data, game_dir)
+    slot_gens, tags = _slot_edits(defn, fields, data)
+    offer_gens = _offer_edits(defn, fields, data.gens)
+    for key in set(slot_gens) & set(offer_gens):
+        clash = set(slot_gens[key]) & set(offer_gens[key])
+        if clash:
+            raise ContentError(
+                f"shop {defn.id}: {key} sets {sorted(clash)} in both slots and offers")
+        offer_gens[key] = {**offer_gens[key], **slot_gens.pop(key)}
+    gen_edits = {**slot_gens, **offer_gens}
+    _check_rollable(defn, data, gen_edits, tags)
+    return data, prices, gen_edits, tags
+
+
+def validate(block: dict[str, Any], *, mod_root: Path | None = None) -> list[str]:
+    """Validate one manifest ``[[content]] kind = 'shop'`` block for ``rsmm lint``."""
+    cid = str(block.get("id") or "sandman")
+    fields = {k: v for k, v in block.items() if k not in ("kind", "id")}
+    try:
+        _plan(ContentDef(kind="shop", id=cid, fields=fields), mod_root,
+              _game_dir(), require_corpus=False)
+    except (ContentError, ValueError) as e:
+        return [str(e)]
+    return []
+
+
+def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
+    """Materialize one shop def into the mod's ``assets/`` tree."""
     game_dir = _game_dir()
     try:
-        data = SC.load(game_dir, icons=False)
-        if not data.gens:
-            raise ContentError(
-                f"shop {defn.id}: the Sandman is not readable — no install found and "
-                f"no data/uncooked mirror")
-        prices = _price_edits(defn, fields, data, game_dir)
-        slot_gens, tags = _slot_edits(defn, fields, data)
-        offer_gens = _offer_edits(defn, fields, data.gens)
-        for key in set(slot_gens) & set(offer_gens):
-            clash = set(slot_gens[key]) & set(offer_gens[key])
-            if clash:
-                raise ContentError(
-                    f"shop {defn.id}: {key} sets {sorted(clash)} in both slots and offers")
-            offer_gens[key] = {**offer_gens[key], **slot_gens.pop(key)}
-        gen_edits = {**slot_gens, **offer_gens}
-        _check_rollable(defn, data, gen_edits, tags)
+        plan = _plan(defn, out_dir.parent, game_dir, require_corpus=True)
+        if plan is None:
+            return []
+        data, prices, gen_edits, tags = plan
 
         written: list[Path] = []
         for item_id in sorted(set(prices) | set(tags)):
-            blob = SC.vanilla_bytes(_item_decoded(item_id), game_dir)
+            decoded = data.items[item_id].decoded or _item_decoded(item_id)
+            blob = SC.vanilla_bytes(decoded, game_dir)
             if blob is None:
                 raise ContentError(f"shop {defn.id}: {item_id} is not readable")
             if item_id in tags:
-                blob = S.set_flags(blob, S.read_flags(blob) + tags[item_id])
+                existing = S.read_flags(blob) if S.has_own_flags(blob) else []
+                blob = S.set_flags(blob, existing + tags[item_id])
             if item_id in prices:
                 blob = S.set_price(blob, prices[item_id])
-            written.append(_write(out_dir, _item_decoded(item_id), blob))
+            written.append(_write(out_dir, decoded, blob))
 
         if gen_edits:
             npc = SC.vanilla_bytes(S.NPC_ASSET, game_dir)

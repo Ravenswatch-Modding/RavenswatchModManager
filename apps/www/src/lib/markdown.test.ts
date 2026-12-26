@@ -29,7 +29,9 @@ describe('renderMarkdown — sanitization', () => {
         /<script|<iframe|<style|<form|<input|<svg|<object|<base|on[a-z]+=|javascript:|data:text\/html/i,
       );
       // evil.tld may survive as link TEXT; it must never survive as a target.
-      expect(html).not.toMatch(/(href|src|action|data)\s*=\s*["']?(\/\/|[a-z]+:)?[^"'>]*evil\.tld/i);
+      expect(html).not.toMatch(
+        /(href|src|action|data)\s*=\s*["']?(\/\/|[a-z]+:)?[^"'>]*evil\.tld/i,
+      );
     });
   }
 

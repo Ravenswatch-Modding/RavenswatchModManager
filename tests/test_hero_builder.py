@@ -3,7 +3,10 @@ from scratch, listed, checked and saved without losing a hand-written line."""
 
 from __future__ import annotations
 
+import os
+import re
 import tomllib
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -65,6 +68,85 @@ def _req(mods, body=None, **query):
 def _block(mods, hid="Nyx") -> dict:
     text = (mods / "m" / "manifest.toml").read_text(encoding="utf-8")
     return next(c for c in tomllib.loads(text)["content"] if c.get("id") == hid)
+
+
+@pytest.mark.parametrize("draft", [False, True])
+def test_source_files_are_listed_read_and_deleted_in_mods_and_drafts(mods, draft):
+    root = mods / ".hero-drafts" / "draft123" if draft else mods / "m"
+    query = {"draft": "draft123"} if draft else {"mod": "m"}
+    if draft:
+        assert HB._files(_req(mods, **query)) == {"files": []}
+        assert not root.exists()
+    art = root / "art"
+    art.mkdir(parents=True, exist_ok=True)
+    icon = art / "icon.PNG"
+    icon.write_bytes(b"png")
+
+    assert HB._files(_req(mods, **query))["sizes"]["art/icon.PNG"] == 3
+    assert HB._file(_req(mods, **query, path="art\\icon.PNG")).data == b"png"
+    assert HB._delete_file(_req(mods, {**query, "path": "art/icon.PNG"})) == {
+        "deleted": "art/icon.PNG",
+    }
+    assert not icon.exists()
+
+
+@pytest.mark.parametrize(("path", "why"), [
+    ("Assets/icon.PNG", "not a file of the mod"),
+    ("art/icon.PNG:preview", "not a file of the mod"),
+    ("art/AUX.PNG", "reserved device name"),
+    ("C:art/chop.glb", "path separator or reserved char"),
+])
+def test_source_file_routes_reject_cooked_and_unsafe_windows_names(mods, path, why):
+    cooked = mods / "m" / "Assets" / "icon.PNG"
+    cooked.parent.mkdir()
+    cooked.write_bytes(b"cooked")
+
+    assert HB._files(_req(mods, mod="m"))["files"] == ["art/chop.glb"]
+    with pytest.raises(ValueError, match=why):
+        HB._file(_req(mods, mod="m", path=path))
+    with pytest.raises(ValueError, match=why):
+        HB._delete_file(_req(mods, {"mod": "m", "path": path}))
+    assert cooked.read_bytes() == b"cooked"
+
+
+def test_source_file_routes_do_not_follow_file_links(mods):
+    root = mods / "m"
+    source = root / "art" / "chop.glb"
+    alias = root / "art" / "alias.glb"
+    try:
+        alias.symlink_to(source)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unavailable")
+
+    assert HB._files(_req(mods, mod="m"))["files"] == ["art/chop.glb"]
+    with pytest.raises(ValueError, match="linked source file"):
+        HB._file(_req(mods, mod="m", path="art/alias.glb"))
+    with pytest.raises(ValueError, match="linked source file"):
+        HB._delete_file(_req(mods, {"mod": "m", "path": "art/alias.glb"}))
+    assert alias.is_symlink() and source.read_bytes() == b"glTF"
+
+
+def test_source_file_routes_do_not_follow_linked_directories(mods):
+    root = mods / "m"
+    linked_mod = mods / "linked"
+    linked_art = root / "linked-art"
+    try:
+        if os.name == "nt":
+            from _winapi import CreateJunction
+            CreateJunction(str(root), str(linked_mod))
+            CreateJunction(str(root / "art"), str(linked_art))
+        else:
+            linked_mod.symlink_to(root, target_is_directory=True)
+            linked_art.symlink_to(root / "art", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("directory links unavailable")
+
+    assert HB._files(_req(mods, mod="m"))["files"] == ["art/chop.glb"]
+    with pytest.raises(ValueError, match="linked source file"):
+        HB._delete_file(_req(mods, {"mod": "m", "path": "linked-art/chop.glb"}))
+    with pytest.raises(ValueError, match="linked mod or draft"):
+        HB._files(_req(mods, mod="linked"))
+    assert (root / "art" / "chop.glb").read_bytes() == b"glTF"
 
 
 def test_the_tab_lists_heroes_written_from_scratch_and_names_the_others(mods):
@@ -152,6 +234,16 @@ def test_the_page_is_offered_the_mods_own_art(mods):
     assert HB._files(_req(mods, mod="m"))["files"] == ["art/chop.glb"]
 
 
+def test_every_step_in_the_schema_has_a_form_and_a_default():
+    page = Path(HB.__file__).parent / "pages" / HB.PAGE
+    html = page.read_text(encoding="utf-8")
+    types = set(HB.schema()["keys"]["steps"])
+    for name in ("STEP_SPEC", "STEP_DEFAULT"):
+        table = html.split(f"const {name} = {{", 1)[1].split("\n};", 1)[0]
+        entries = set(re.findall(r"^  (\w+):", table, re.MULTILINE))
+        assert types <= entries, f"{name} is missing {types - entries}"
+
+
 @needs_corpus
 def test_the_schema_is_the_engines_own():
     from rsmm.engine import hero_ability as HA
@@ -159,7 +251,10 @@ def test_the_schema_is_the_engines_own():
     s = HB.schema()
     assert set(s["keys"]["button"]) >= {"hold", "charges", "buffs", "combo", "steps", "icon"}
     assert "variant" not in s["keys"]["button"]
+    assert {"quest", "proc"} <= set(s["keys"]["talent"])
+    assert s["enums"]["quest_by"][-1] == "bleed"
     assert s["slots"] == list(HA.CONTROLLERS) and "Hero_Kintaro" in s["rigs"]
+    assert s["combo"] == {"min": HA.COMBO_STEPS}
     assert "Invulnerable" in s["enums"]["stat"] and "Crit chance basic" in s["enums"]["stat"]
 
 
@@ -215,3 +310,149 @@ def test_a_saved_hero_is_handed_to_the_web_editor_as_a_download(mods):
     got = HB._save(_req(mods, {"mod": "m", "block": "Nyx", "hero": _block(mods)}))
     assert got["mod"] == "m"
     assert got["saved"] == str(mods / "m" / "manifest.toml")    # <mods>/<id>/manifest.toml
+
+
+def test_a_none_button_passes_the_check_and_survives_a_save(mods):
+    nyx = _block(mods)
+    nyx["frame"]["abilities"]["dash"] = "none"
+    assert HB.problems(nyx, mods / "m") == []
+    HB._save(_req(mods, {"mod": "m", "block": "Nyx", "hero": nyx}))
+    assert _block(mods)["frame"]["abilities"]["dash"] == "none"
+    again = HB._heroes(_req(mods, mod="m"))["heroes"][0]
+    assert again["frame"]["abilities"]["dash"] == "none"
+    nyx["frame"]["abilities"]["dash"] = 3
+    assert any("dash" in p and "none" in p for p in HB.problems(nyx, mods / "m"))
+
+
+def test_the_check_refuses_anim_steps_and_a_release_on_the_attack(mods, monkeypatch):
+    """A scratch hero's build refuses `anim` steps and a lent attack's `release`,
+    so the check names both before Build check does."""
+    monkeypatch.setattr(HB, "_is_template", lambda spec: True)
+    nyx = _block(mods)
+    nyx["frame"]["abilities"]["power"]["steps"] = [{"anim": "anim:Chop"}]
+    nyx["frame"]["abilities"]["attack"] = {"template": "Piper: Attack", "release": "State X"}
+    nyx["frame"]["abilities"]["special"] = {"template": "Piper: Secondary", "nope": 1}
+    got = "\n".join(HB.problems(nyx, mods / "m"))
+    assert "frame.abilities.power.steps[0]: an anim step" in got
+    assert "ability attack: release" in got
+    assert "ability special: a template button takes" in got and "not nope" in got
+    nyx["frame"]["abilities"]["power"]["steps"] = [{"wait": 0.2}]
+    nyx["frame"]["abilities"]["attack"] = {"template": "Piper: Attack"}
+    nyx["frame"]["abilities"]["special"] = {"template": "Piper: Secondary",
+                                            "release": "State X", "cooldown": 4}
+    assert HB.problems(nyx, mods / "m") == []
+    assert "anim" not in HB.STEP_TYPES
+
+
+def test_the_check_validates_resources_hit_gains_and_hooks(mods):
+    nyx = _block(mods)
+    nyx["frame"]["resources"] = {" Energy ": {"max": True}}
+    nyx["frame"]["abilities"]["power"]["hits"][0]["gain"] = {"Rage": 2}
+    nyx["frame"]["hooks"] = [{"when": "", "steps": []}]
+    got = "\n".join(HB.problems(nyx, mods / "m"))
+    assert "frame.resource" in got
+    assert "no resource 'Rage'" in got
+    assert "frame.hooks[0]" in got
+
+    nyx["frame"]["resources"] = {"Energy": {"max": 30}}
+    nyx["frame"]["abilities"]["power"]["hits"][0]["gain"] = {"Energy": 2}
+    nyx["frame"]["abilities"]["attack"] = {"combo": [
+        {"clip": "anim:Chop", "hits": [{"gain": {"Missing": 1}}]},
+        {"clip": "anim:Chop", "hits": [{"gain": {"Energy": 1}}]},
+    ]}
+    nyx["frame"]["talents"] = [{"name": "Attack Surge", "actions": [
+        {"on": "power", "hits": [{"at": 0.1, "gain": {"Ghost": 1}}]}]}]
+    nyx["frame"]["ultimates"] = {"Ultimate Power 1": {"actions": [
+        {"on": "power", "hits": [{"at": 0.1, "gain": {"Energy": 3}}]}]}}
+    nyx["frame"]["hooks"] = [{"when": "State Power Ability", "steps": [{"anim": "anim:Chop"}]}]
+    got = "\n".join(HB.problems(nyx, mods / "m"))
+    assert "frame.abilities.attack.combo[1]: hits[1].gain: no resource 'Missing'" in got
+    assert "frame.talents[0].actions[0]: hits[1].gain: no resource 'Ghost'" in got
+    assert "frame.hooks[0].steps[0]: an anim step" in got
+    assert "Energy" not in got
+
+    nyx["frame"]["abilities"]["attack"]["combo"][0]["hits"][0]["gain"] = {"Energy": 1}
+    nyx["frame"]["talents"][0]["actions"][0]["hits"][0]["gain"] = {"Energy": 1}
+    nyx["frame"]["hooks"] = [{"when": "State Power Ability", "steps": [{"wait": 0.2}]}]
+    assert HB.problems(nyx, mods / "m") == []
+
+
+def test_a_hook_needs_one_state_or_event_and_checks_its_steps(mods):
+    nyx = _block(mods)
+    hook = {"event": "Burst", "steps": [{"heal": 10}]}
+    nyx["frame"]["hooks"] = [hook]
+    assert HB.problems(nyx, mods / "m") == []
+
+    hook["when"] = "State Power Ability"
+    assert any("frame.hooks[0]" in p for p in HB.problems(nyx, mods / "m"))
+    del hook["when"], hook["event"]
+    assert any("frame.hooks[0]" in p for p in HB.problems(nyx, mods / "m"))
+
+    hook["event"] = "Burst"
+    hook["steps"] = [{"anim": "anim:Chop"}]
+    assert any("frame.hooks[0].steps[0]: an anim step" in p for p in HB.problems(nyx, mods / "m"))
+
+
+def test_opening_and_saving_keeps_kit_steps_and_an_event_hook(mods):
+    from rsmm.engine import hero_kit as HK
+
+    text = MANIFEST.replace("[content.frame]", """[content.frame]
+hooks = [{ event = "Burst", steps = [{ fire = "Bolt", auto_aim = true }] }]""")
+    text = text.replace("[content.frame.abilities.power]", """[content.frame.abilities.power]
+steps = [
+  { zone = { radius = 5, damage = 25 }, forward = 4, clamp = true },
+  { lob = { distance = 8, radius = 4, damage = 100 } },
+  { beam = { range = 15, width = 1.5, damage = 25, duration = 1, tick = 0.2 }, forward = -1 },
+  { target_attack = { range = 10, damage = 100, chain = 2, chain_delay = 0.15 } },
+  { teleport = { target = "enemy", distance = 6 } },
+  { move = { direction = "aim", speed = 9, duration = 0.3 } },
+]""")
+    (mods / "m" / "manifest.toml").write_text(text, encoding="utf-8")
+    frame = _block(mods)["frame"]
+    steps = frame["abilities"]["power"]["steps"]
+    assert len(HK.timeline(steps)) == 6
+    nyx = HB._heroes(_req(mods, mod="m"))["heroes"][0]
+    assert nyx["frame"] == frame
+    nyx["frame"]["abilities"]["power"]["cooldown"] = 8
+    saved = HB._save(_req(mods, {"mod": "m", "block": "Nyx", "hero": nyx}))
+    assert saved["problems"] == []
+    again = HB._heroes(_req(mods, mod="m"))["heroes"][0]["frame"]
+    assert again["abilities"]["power"]["steps"] == steps
+    assert again["hooks"] == frame["hooks"]
+    assert again["abilities"]["power"]["cooldown"] == 8
+
+
+def test_the_check_parses_when_on_a_stat_bonus(mods):
+    nyx = _block(mods)
+    stat = {"stat": "Max health", "values": 0.1, "when": {"during": "power"}}
+    nyx["frame"]["talents"] = [{"name": "Power Edge", "add_stats": [stat]}]
+    assert HB.problems(nyx, mods / "m") == []
+    stat["when"] = {"during": "JUMP"}
+    got = "\n".join(HB.problems(nyx, mods / "m"))
+    assert "frame.talents[0].add_stats[0]: when.during: unknown ability 'JUMP'" in got
+
+
+def test_the_check_reads_quest_and_proc_talents(mods):
+    """`quest` / `proc` (#627): the check names what the build would refuse,
+    the schema offers both (test_the_schema_is_the_engines_own)."""
+    nyx = _block(mods)
+    nyx["frame"]["talents"] = [
+        {"name": "Power Hunger", "quest": {"count": "kill", "by": "nope", "times": 5}},
+        {"name": "Attack Echo", "proc": {"on": "hit", "cooldown": 3}},
+        {"name": "Attack Late", "quest": {"count": "kill", "times": 5, "reward": {
+            "add_stats": [{"stat": "Max health", "values": 0.1, "seconds": 3}]}}},
+        {"name": "Attack Safe", "quest": {"count": "kill", "times": 5, "reward": {
+            "add_stats": [{"stat": "Invulnerable", "values": 1}]}}}]
+    got = "\n".join(HB.problems(nyx, mods / "m"))
+    assert "frame.talents[0].quest.by is one of" in got
+    assert "frame.talents[1].proc needs hits" in got
+    assert "always on once the quest is done; no seconds" in got
+    assert ("frame.talents[3].quest.reward.add_stats: Invulnerable is held only for a while"
+            in got)
+    nyx["frame"]["talents"] = [
+        {"name": "Power Hunger", "quest": {"count": "kill", "by": ["power", "bleed"], "times": 5,
+                                           "reward": {"add_stats": [{"stat": "Max health",
+                                                                     "values": 0.1}]}}},
+        {"name": "Attack Echo", "proc": {"on": "hit", "by": "attack", "cooldown": 3,
+                                         "hits": [{"at": 0.1, "radius": 2}]}}]
+    assert HB.problems(nyx, mods / "m") == []

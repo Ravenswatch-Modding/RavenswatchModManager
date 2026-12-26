@@ -133,6 +133,7 @@ from rsmm.sdk.archive import (
     DANGEROUS_EXTENSIONS,
     ROOT_OVERLAY_DIR,
     ArchiveError,
+    protected_game_path,
     windows_name,
 )
 from rsmm.sdk.manifest import include_names, include_paths, load_manifest
@@ -810,6 +811,65 @@ ROOT_PREFIX = "_root\\"
 _CACHE_ENC_TOKEN = cipher.encode("UsedRscCache")
 
 
+#: Shipped hero states whose name and kind disagree (7 of 2516 in Heroes/):
+#: a lent copy of one keeps the donor's kind and must not warn.
+_STATE_NAME_EXCEPTIONS = frozenset({
+    "Event Initialize Skill Vacuum", "State Skill Passive Taunt Play Anim",
+    "Event GameModifiers Initialize", "Event Self Destruct", "State Attack Active 2",
+    "Event Skill Bomber Initialize"})
+
+
+def audit_states(assets: Path) -> list[str]:
+    """States a built mod named for one kind and made the other. ``State ...``
+    stays on while something holds it (a button running); ``Event ...`` is
+    on for one frame (a trigger). A running state built as an event ends the
+    button the frame it starts; a trigger built as a state fires once and
+    stays on, so a second press does nothing (Blood Wolf, 2026-11-13).
+
+    Only hero files (``EntitySettings/Heroes/``) are checked: that is where
+    RSMM writes states of its own, and where the exceptions above were
+    measured. Other kinds clone shipped parts, which keep their kind, and
+    about 75 shipped states elsewhere (game UIs, enemies, objects) disagree
+    with their names by design: warning on them sent agents to "fix" vanilla
+    wiring."""
+    from rsmm.engine import entity_graph as EG
+    out = []
+    for f in sorted((assets / "EntitySettings" / "Heroes").rglob(
+            "*.entity.ot.EntitySettingsResource.gen")):
+        try:
+            g = EG.parse(f.read_bytes(), f.name.split(".", 1)[0])
+        except Exception:   # noqa: BLE001 — the build check owns unreadable files
+            continue
+        for c in g.components:
+            if c.cls != "oCEntityCpntStateSettings" or c.name in _STATE_NAME_EXCEPTIONS:
+                continue
+            if c.name.startswith("State ") and c.is_event:
+                out.append(f"{g.name}: '{c.name}' is built as a one-frame event: whatever "
+                           "it runs switches off the frame it starts")
+            elif c.name.startswith("Event ") and not c.is_event:
+                out.append(f"{g.name}: '{c.name}' is built as a lasting state: it fires "
+                           "once and stays on, so switching it on again does nothing")
+    return out
+
+
+def unplaceable(assets: Path) -> list[str]:
+    """Files under ``assets`` that ``apply`` would skip: no game path, and no
+    shipped file in their folder to place a new one beside (a folder the game
+    doesn't ship). ``apply`` only warns on these, so a hero missing one part
+    applies and then misbehaves in game."""
+    dec2enc = load_asset_map()
+    index = PrefixIndex(dec2enc)
+    out = []
+    for f in sorted(assets.rglob("*")):
+        decoded = f.relative_to(assets).as_posix()
+        if not f.is_file() or is_skippable_asset(decoded):
+            continue
+        if not (dec2enc.get(decoded) or resolve_special(decoded, dec2enc, index=index)
+                or synthesize_encoded(decoded, dec2enc, index=index)):
+            out.append(decoded)
+    return out
+
+
 def synthesize_encoded(decoded: str, dec2enc: dict[str, str], *,
                        index: PrefixIndex | None = None) -> str | None:
     """Derive the `_Cooking` encoded path for a *new* decoded asset that
@@ -1299,9 +1359,25 @@ def emit_content_blocks(mods: list[Mod], game_dir: Path | None = None) -> int:
         from rsmm.engine.cook_memo import _Capture
         cap = _Capture()
         logging.getLogger("rsmm").addHandler(cap)
+        from rsmm.engine import ability_edit as _AE
+        _AE.HINTS.clear()
         try:
             written = cr.emit(out_dir)
+            for msg in audit_states(out_dir):
+                logging.getLogger("rsmm.hero").warning(msg)
             total += len(written)
+            # Positional field names with a readable one, for `rsmm lint`:
+            # only those the mod's own files spell (steps RSMM writes for a
+            # kit or a building block are not the author's to rename). A kept
+            # emit keeps the file from the run that wrote it.
+            try:
+                own = "".join(p.read_text(encoding="utf-8", errors="replace")
+                              for p in m.root.rglob("*.toml"))
+                hints = sorted(h for h in _AE.HINTS if h.split(" -> ")[0] in own)
+                (m.root / ".rsmm_fields.json").write_text(
+                    json.dumps(hints, indent=2), encoding="utf-8")
+            except OSError:
+                pass
             new_rel = sorted(
                 str(p.relative_to(out_dir).as_posix()) for p in written
                 if out_dir in p.parents
@@ -1673,10 +1749,16 @@ _MANAGER_ROOT_FILES = frozenset({
 })
 
 
+def _protected_root_overlay(enc: str) -> bool:
+    return enc.startswith(ROOT_PREFIX) and protected_game_path(enc[len(ROOT_PREFIX):])
+
+
 def _root_refusal(enc: str) -> str | None:
     """Why a `_root` overlay may not write `enc`, or None when it may."""
     if not enc.startswith(ROOT_PREFIX):
         return None
+    if _protected_root_overlay(enc):
+        return "protected game file"
     parts = [windows_name(p).lower() for p in enc[len(ROOT_PREFIX):].split("\\")]
     name = parts[-1]
     if Path(name).suffix in _DANGEROUS_ROOT_EXTS:
@@ -1854,6 +1936,13 @@ def restore_one(enc: str, cooking: Path, game_dir: Path,
     Returns True if the file was fully handled (restored / dropped / skipped),
     False if the operation failed and the state entry should be kept for retry.
     """
+    if _protected_root_overlay(enc):
+        # An older version may have recorded this overlay before the game
+        # updated the live file. Preserve both the live file and its backup.
+        print(f"  [WARN] skipping legacy overlay cleanup for protected game file {enc}",
+              file=sys.stderr)
+        state.active.pop(enc, None)
+        return True
     dest = encoded_to_dest(enc, cooking, game_dir)
     bak = dest.parent / (dest.name + BACKUP_SUFFIX)
     entry = state.active.get(enc) or {}
@@ -2499,7 +2588,7 @@ def clear_runtime_mods(game_dir: Path, dry_run: bool = False) -> int:
 
 
 # `<game>/rsmm/` children that survive `restore --all` (see clear_loader_artifacts).
-_KEEP_ON_RESTORE = ("logs", "cache")
+_KEEP_ON_RESTORE = ("logs", "cache", "observe")   # observe: R.observe sessions (rsmm observe)
 
 
 def clear_loader_artifacts(game_dir: Path, dry_run: bool = False) -> int:
@@ -3236,7 +3325,7 @@ def cmd_restore_all(args, repo: Path, cooking: Path, game_dir: Path) -> int:
         for mod in mods:
             for src, decoded in mod.files():
                 enc = dec2enc.get(decoded) or resolve_special(decoded, dec2enc, index=index)
-                if not enc:
+                if not enc or _protected_root_overlay(enc):
                     continue
                 dest = encoded_to_dest(enc, cooking, game_dir)
                 if not dest.exists() or not src.exists():
@@ -3287,7 +3376,7 @@ def cmd_restore_all(args, repo: Path, cooking: Path, game_dir: Path) -> int:
                 for src, decoded in mod.files():
                     enc = dec2enc.get(decoded) or resolve_special(decoded, dec2enc, index=index)
                     key = (enc or "", str(src))
-                    if not enc or key in seen:
+                    if not enc or key in seen or _protected_root_overlay(enc):
                         continue
                     seen.add(key)
                     dest = encoded_to_dest(enc, cooking, game_dir)
@@ -3327,7 +3416,7 @@ def cmd_restore_all(args, repo: Path, cooking: Path, game_dir: Path) -> int:
         for mod in mods:
             for src, decoded in mod.files():
                 enc = dec2enc.get(decoded) or resolve_special(decoded, dec2enc, index=index)
-                if not enc:
+                if not enc or _protected_root_overlay(enc):
                     continue
                 dest = encoded_to_dest(enc, cooking, game_dir)
                 if not dest.exists() or not src.exists():
@@ -3569,6 +3658,8 @@ def main() -> int:
         os.environ["RSMM_NO_COOK_CACHE"] = "1"      # read by both caches
     global _VERBOSE
     _VERBOSE = _VERBOSE or args.verbose
+    if _VERBOSE:
+        os.environ["RSMM_VERBOSE"] = "1"    # engine read-backs (talent_add_stat)
     _install_warning_handler()
 
     repo = REPO_DIR

@@ -350,7 +350,6 @@ export const es: Record<string, string> = {
   'Font size': 'Tamaño de fuente',
   'From now on updates install themselves — this is the last time you have to do this.':
     'A partir de ahora las actualizaciones se instalan solas: es la última vez que tienes que hacer esto.',
-  Gallery: 'Galería',
   Game: 'Juego',
   'Game install': 'Instalación del juego',
   'Game install path': 'Ruta de instalación del juego',
@@ -586,6 +585,11 @@ export const es: Record<string, string> = {
   Profiles: 'Perfiles',
   'Put every modified file back to its stock state.':
     'Devolver cada archivo modificado a su estado original.',
+  'Custom hero': 'Héroe personalizado',
+  'Custom skin': 'Aspecto personalizado',
+  'Gameplay tools': 'Herramientas de juego',
+  'Custom items': 'Objetos personalizados',
+  Cheats: 'Trucos',
   'Quality of life': 'Comodidad',
   'Quit Ravenswatch completely, then press Play.': 'Cierra Ravenswatch por completo y pulsa Jugar.',
   'RSMM checks for new releases automatically. Checking manually covers the launcher itself, its CLI, and the game loader & Lua SDK planted in your Ravenswatch folder.':
@@ -740,10 +744,6 @@ export const es: Record<string, string> = {
   'Sponsored content': 'Contenido patrocinado',
   Status: 'Estado',
   'Stop watching the log file': 'Dejar de seguir el archivo de registro',
-  'Support on Ko-fi': 'Apoyar en Ko-fi',
-  'Not now': 'Ahora no',
-  'RSMM is free and made by one person. If it saves you time, a coffee keeps it going.':
-    'RSMM es gratis y lo hace una sola persona. Si te ahorra tiempo, un café lo mantiene en marcha.',
   'System sans': 'Sans del sistema',
   Tags: 'Etiquetas',
   'That email is already registered. Try signing in instead.':
@@ -870,7 +870,6 @@ export const es: Record<string, string> = {
   action: 'acción',
   'ad slot offline': 'espacio publicitario desconectado',
   add: 'añadir',
-  'all installed': 'todos instalados',
   'all sessions': 'todas las sesiones',
   'and {url} must be in the CSP connect-src (apps/desktop/src-tauri/tauri.conf.json).':
     'y {url} debe estar en connect-src de la CSP (apps/desktop/src-tauri/tauri.conf.json).',
@@ -968,7 +967,6 @@ export const es: Record<string, string> = {
     '{label} debe ser una ruta del sistema de archivos, no una URL.',
   '{mod} will load again on the next launch.': '{mod} se volverá a cargar en el próximo inicio.',
   '{name} cover': 'Portada de {name}',
-  '{name} cover art': 'Imagen de portada de {name}',
   '{name} overlay closed.': 'Overlay {name} cerrado.',
   '{name} overlay opened.': 'Overlay {name} abierto.',
   '{name} overlay recentred.': 'Overlay {name} centrado.',

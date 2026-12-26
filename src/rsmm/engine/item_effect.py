@@ -102,7 +102,9 @@ class Trigger:
 #: PROVEN in game 2026-10-20 (effect-triggers-test): damage_taken, dash,
 #: special, defense, power, talent_picked, item_picked_up,
 #: dream_shards_gained, night_start. Not yet exercised: ultimate, day_start,
-#: sandman_purchase, reroll.
+#: sandman_purchase, reroll. PROVEN in game 2026-12-13 on a talent's add_stats
+#: (hero-frame-test): dusk_start, dusk_end, dawn_start, dawn_end, death_door;
+#: each raised its stat and the bonus lapsed after its 30 s.
 #: No "hit": Passive_Heal's CHARACTER_HAS_BEEN_HIT is sent by Character_Common
 #: with no targets and the world flag off (mode 0), so it reaches no one
 #: (sender FUN_140780390); it never fired in 18 hits. Use damage_taken.
@@ -129,6 +131,21 @@ TRIGGERS = {
                      ("Trait",), flags=0x101, group="Trait"),
     "day_start": Trigger("Day Event Listener", "When day begins", 0x17d8d8fa, flags=0x1),
     "night_start": Trigger("Night Event Listener", "When night begins", 0x17d8d8fc, flags=0x1),
+    # The rest of the day cycle, as Character_Common's "Daily Cycle" listeners
+    # hear it: dusk and dawn each send a start and an end, one id after the
+    # day and night starts (data/symbols.json, DayNightCycle triggers).
+    "dusk_start": Trigger("Dusk Start Event Listener", "When dusk begins", 0x17d8d8fb,
+                          flags=0x1, group="Daily Cycle"),
+    "dusk_end": Trigger("Dusk End Event Listener", "When dusk ends", 0x17d8d8fe,
+                        flags=0x1, group="Daily Cycle"),
+    "dawn_start": Trigger("Dawn Start Event Listener", "When dawn begins", 0x17d8d8fd,
+                          flags=0x1, group="Daily Cycle"),
+    "dawn_end": Trigger("Dawn End Event Listener", "When dawn ends", 0x17d8d8ff,
+                        flags=0x1, group="Daily Cycle"),
+    # Hero_Common's "Self Death Door Event Listener" (group MO Dmg Per Health
+    # Globe) fires its second slot when the hero enters death's door.
+    "death_door": Trigger("Self Death Door Event Listener", "When you enter death's door",
+                          0x193c75ab, flags=0x1000101, group="MO Dmg Per Health Globe"),
     "talent_picked": Trigger("Skill Selected Game Event Listener", "After picking a talent",
                              0x17fc7683, slots=("ref_5",)),
     "item_picked_up": Trigger("On Magical Object Pick Up Event Listener",
@@ -157,7 +174,10 @@ DURING = {
 #: ``no_allies_nearby``'s defaults: the radius in metres, the flag a hero needs
 #: to count (only Hero_Common defines it, so summons never do; fixed, as a
 #: flag no hero carries matches nothing and leaves the effect always on), and
-#: the height band below and above the holder every shipped hero search uses.
+#: the height band below and above the holder every shipped hero search writes
+#: into its traverser's common settings. The engine never reads that band (only
+#: old-file migration in the traverser's Serialize touches it), so the search
+#: is flat unless ``height`` adds a Gpn Height Tester (``_add_no_allies_detector``).
 NEARBY_RADIUS = 8.0
 ALLY_FLAG = "Can Fight"
 NEARBY_HEIGHT = (-0.5, 1.5)
@@ -198,7 +218,7 @@ class Effect:
     keep_base_effect: bool = False
     per_level: bool = False     # grows with hero level, as Fairy Dust's shield
     radius: float | None = None  # how far ``during = "no_allies_nearby"`` looks
-    height: tuple[float, float] | None = None  # vertical band (NEARBY_HEIGHT)
+    height: tuple[float, float] | None = None  # vertical band; None = no height check
 
     @property
     def timed(self) -> bool:
@@ -303,8 +323,8 @@ class Effect:
                    keep_base_effect=raw.get("keep_base_effect", False),
                    per_level=raw.get("per_level", False),
                    radius=float(raw.get("radius", NEARBY_RADIUS)) if during == NO_ALLIES else None,
-                   height=(tuple(float(x) for x in raw.get("height", NEARBY_HEIGHT))
-                           if during == NO_ALLIES else None))
+                   height=(tuple(float(x) for x in raw["height"])
+                           if during == NO_ALLIES and "height" in raw else None))
 
 
 def parse_effects(raw) -> list[Effect | Action]:
@@ -797,7 +817,7 @@ def _bool_test(w: P.PartWriter, key: int) -> int:
 
 _TRAVERSER = "oCEntityCpntGpnTraverserSettings"
 _DETECTOR = "oCEntityCpntGpnDetectorSettings"
-_HERO_LAYER = 0x1724391e
+_HERO_LAYER = 0x1724391e         # the traverser's GPN layer: Detection Heroes
 _AT_MOST = 5
 #: A node locator's tail: u32 0, then an identity 4x4 transform.
 _NODE_LOCATOR_TAIL = struct.pack("<I16f", 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
@@ -819,9 +839,8 @@ def _locator(w: P.PartWriter) -> bytes:
                  P.link_bytes(_NONE, w.ci) + _NODE_LOCATOR_TAIL)
 
 
-def _locator_3d(w: P.PartWriter) -> bytes:
-    """The entity's own position, as every shipped traverser and detector
-    leaves it."""
+def _locator_3d(w: P.PartWriter, position: P.Num | None = None) -> bytes:
+    """A 3D locator at the entity or at a world position."""
     def num(n: P.Num) -> bytes:
         return P.num_bytes(n, w.ci)
     z4 = bytes(4)
@@ -829,7 +848,8 @@ def _locator_3d(w: P.PartWriter) -> bytes:
                       z4 + num(P.Num.f32(0)) * 3 + num(_vec3(0, 0, 0))
                       + z4 + num(P.Num.f32(0)) * 3 + num(_vec3(0, 0, 0))
                       + z4 + num(P.Num.f32(1)) * 3)
-    return w.obj("oCEntity3dLocatorSettings", _locator(w) + z4 + num(_vec3(0, 0, 0)) + z4
+    origin = struct.pack("<I", int(position is not None)) + num(position or _vec3(0, 0, 0))
+    return w.obj("oCEntity3dLocatorSettings", _locator(w) + origin + z4
                  + _locator(w) + num(_vec3(0, 0, 1)) + z4 + num(P.Num.f32(1)) + transform)
 
 
@@ -842,18 +862,42 @@ def _gpn_tester(w: P.PartWriter, cls: str, body: bytes, *, invert: bool = False)
 
 def _add_no_allies_detector(w: P.PartWriter, name: str, tag: str, effect: Effect) -> None:
     """Add the traverser and the detector ``name`` holding what it finds."""
+    add_gpn_detector(w, name, prefix="No Allies Nearby", tag=tag, radius=effect.radius,
+                     height=effect.height, layer=_HERO_LAYER, mask=_HERO_MASK,
+                     flags=((ALLY_FLAG, False), ("Building", True)))
+
+
+#: The enemies a hero's search finds: Hero_Common's "EnemyAround ShortRange Gpn
+#: Traverser" (its barks count the enemies around the hero) searches this GPN
+#: layer with this mask, and skips anything Concealed.
+ENEMY_LAYER = 0x0F9E2000
+ENEMY_MASK = struct.pack("<I I4I I4I I", ENEMY_LAYER, 4, 2, 2, 1, 2, 4, 2, 2, 2, 2, 0)
+
+
+def add_gpn_detector(w: P.PartWriter, name: str, *, prefix: str, tag: str, radius: float,
+                     height: tuple[float, float] | None, layer: int, mask: bytes,
+                     flags: tuple[tuple[str, bool], ...]) -> None:
+    """Add a traverser searching GPN ``layer`` within ``radius`` of the holder
+    for what passes ``mask`` and ``flags`` (``(flag, inverted)``), and the
+    detector ``name`` counting what it finds."""
     def num(n: P.Num) -> bytes:
         return P.num_bytes(n, w.ci)
-    below, above = effect.height
-    radius = _value(w, f"No Allies Nearby Radius {tag}", effect.radius)
+    radius_link = _value(w, f"{prefix} Radius {tag}".rstrip(), radius)
     around = w.sub("oCEntityGpnAroundPositionTraverserSettings",
                    num(_ON) + b"\x00" + _locator_3d(w) + bytes(4) + num(P.Num.f32(0))
-                   + num(P.Num(P.F32, struct.pack("<f", effect.radius), source=radius,
+                   + num(P.Num(P.F32, struct.pack("<f", radius), source=radius_link,
                                key=_READ_VALUE)))
-    tests = [_gpn_tester(w, "oCEntityGpnFlagMaskTesterSettings", w.obj("oCGpnFilter", _HERO_MASK)),
-             _gpn_tester(w, "oCEntityGpnFlagTesterSettings", P._lstr(ALLY_FLAG)),
-             _gpn_tester(w, "oCEntityGpnFlagTesterSettings", P._lstr("Building"), invert=True)]
-    # The height band is stored above, then below.
+    tests = [_gpn_tester(w, "oCEntityGpnFlagMaskTesterSettings", w.obj("oCGpnFilter", mask))]
+    tests += [_gpn_tester(w, "oCEntityGpnFlagTesterSettings", P._lstr(flag), invert=inv)
+              for flag, inv in flags]
+    if height is not None:
+        # Sun Wukong's layout: above, then below. The only height check the
+        # engine runs; Holy Grail's search has none, so the default is flat.
+        below, above = height
+        tests.append(_gpn_tester(w, "oCEntityGpnHeightTesterSettings",
+                                 num(P.Num.f32(above)) + num(P.Num.f32(below))))
+    # The shipped band, above then below. Inert: the engine never reads it.
+    below, above = NEARBY_HEIGHT
     common = w.obj("oCEntityGpnTraverserCommonSettings",
                    w.obj("oCGpnFilter", bytes(4) + _ANY_FILTER + _ANY_FILTER + bytes(4))
                    + num(P.Num.f32(0)) + _locator(w) + b"\x00\x00\x01\x00\x00"
@@ -862,8 +906,8 @@ def _add_no_allies_detector(w: P.PartWriter, name: str, tag: str, effect: Effect
     combiner = w.obj("oCEntityGpnTesterCombinerSettings",
                      num(_ON) + num(_OFF) + b"\x01"
                      + struct.pack(f"<I{len(tests)}I", len(tests), *tests))
-    traverser = w.add(_TRAVERSER, f"No Allies Nearby Gpn Traverser {tag}", flags=0x101,
-                      body=common + struct.pack("<III", _HERO_LAYER, 1, around) + combiner)
+    traverser = w.add(_TRAVERSER, f"{prefix} Gpn Traverser {tag}".rstrip(), flags=0x101,
+                      body=common + struct.pack("<III", layer, 1, around) + combiner)
     w.add(_DETECTOR, name, flags=0x1,
           body=P.link_bytes(_NONE, w.ci) * 2 + P.link_bytes(traverser, w.ci)
           + P.link_bytes(_NONE, w.ci) + _locator_3d(w))
@@ -880,9 +924,9 @@ def _no_allies_detector(w: P.PartWriter, state: str, effect: Effect) -> P.Link:
     one. A super effect gets its own: one detector held by two states would
     hang on whether ``while_active`` is refcounted, which no shipped item
     shows."""
-    below, above = effect.height
     tag = f"{_num_tag(effect.radius)}m"
-    if effect.height != NEARBY_HEIGHT:
+    if effect.height is not None:
+        below, above = effect.height
         tag += f" h{_num_tag(below)}..{_num_tag(above)}"
     try:
         equipped = _equipped_state(w.ef)
@@ -976,7 +1020,7 @@ def _add_timed(w: P.PartWriter, effect: Effect, sfx: str, equipped: str, read,
     _value(w, seconds, effect.seconds)
     mod_link, slot_node = _amount_parts(w, effect, mod, amount, op, scale, sfx)
     timer_link = w.add(_TIMER, timer, {
-        "bias?": P.Num.f32(0), "count": P.Num.int(1), "on_tick": _NONE, "on_end": _NONE,
+        "random_deviation": P.Num.f32(0), "count": P.Num.int(1), "on_tick": _NONE, "on_end": _NONE,
         "state": _NONE, "paused?": P.Num(P.BOOL, b"\x00"), "duration": P.Num.f32(effect.seconds),
         "flag": 0, **_timer_tail(w)}, flags=0x1)
     tests = [_float_test(w, timer_link, _TIMER_LEFT)]
@@ -984,9 +1028,10 @@ def _add_timed(w: P.PartWriter, effect: Effect, sfx: str, equipped: str, read,
         tests.append(_during_test(w, effect, equipped))
     _tester(w, tester, tests, every=len(tests) > 1, flags=0x1, holds=mod_link)
     w.add(_STATE, state, {
-        "activates": [timer_link], "deactivates?": [timer_link] if effect.refresh else [],
-        "list_2": [], "on_exit?": [], "disables_while_active?": [], "on_enter?": [],
-        "while_active": []}, flags=0x10001)
+        "activates": [timer_link],
+        "on_enter_deactivate": [timer_link] if effect.refresh else [],
+        "on_spawn_activate": [], "no_spawn_activate": [], "on_exit_activate": [],
+        "on_exit_deactivate": [], "while_active": []}, flags=0x10001)
 
     listener = add_listener(w, effect.on, sfx, w.link(state, _STATE), read=read)
     w.ef.add_ref(equipped, "while_active", listener)
@@ -1026,7 +1071,8 @@ def _timer_tail(w: P.PartWriter) -> dict:
     """The picker Update 6's Timer appends, when this file's Timer class has it
     (``entity_fields.TAIL``)."""
     c = w.ef.cf.classes[w.ci(_TIMER)]
-    return {"ref_tail?": _NONE} if (c.version_major, c.version_minor) >= _TIMER_TAIL_AT else {}
+    tail = (c.version_major, c.version_minor) >= _TIMER_TAIL_AT
+    return {"on_tick_deactivate": _NONE} if tail else {}
 
 
 def _alive_check(w: P.PartWriter, name: str, listener: str, then: P.Link, sfx: str,

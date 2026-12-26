@@ -35,7 +35,8 @@ _DOT = "·"        # ·
 
 #: Manifests are written with the value aligned (`enabled     = true`), so a
 #: naive `"enabled = true" in text` check reports every mod as disabled.
-_ENABLED_TRUE = re.compile(r"^\s*enabled\s*=\s*true\s*$", re.MULTILINE)
+#: A trailing `# comment` is valid TOML and must not hide the value.
+_ENABLED_TRUE = re.compile(r"^[ \t]*enabled[ \t]*=[ \t]*true[ \t]*(?:#.*)?$", re.MULTILINE)
 
 
 def set_mod_enabled(mods_dir: Path, mod_id: str, enabled: bool) -> str:
@@ -49,10 +50,15 @@ def set_mod_enabled(mods_dir: Path, mod_id: str, enabled: bool) -> str:
     # `[ \t]*`, not `\s*`: under (?m) `\s*$` also ate the line break after
     # the flag (at the end of the file or before a blank line), so a manifest
     # that already matched lost a newline and was reported as changed.
-    new, n = re.subn(r"(?m)^(enabled[ \t]*=[ \t]*)(true|false)[ \t]*$",
-                     lambda m: m.group(1) + ("true" if enabled else "false"),
+    # A trailing comment is kept: missing it used to insert a SECOND key,
+    # which TOML rejects, and the mod silently vanished from every list.
+    new, n = re.subn(r"(?m)^(enabled[ \t]*=[ \t]*)(true|false)([ \t]*(?:#.*)?)$",
+                     lambda m: m.group(1) + ("true" if enabled else "false") + m.group(3),
                      text, count=1)
     if n == 0:
+        # An `enabled` line we cannot read: never add another one next to it.
+        if re.search(r"(?m)^[ \t]*enabled[ \t]*=", text):
+            return "unparsed-enabled"
         # …or insert one right after the [mod] header.
         new, n = re.subn(r"(?m)^\[mod\]\s*$", "[mod]\n" + want, text, count=1)
         if n == 0:

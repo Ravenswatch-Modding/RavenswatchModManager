@@ -21,7 +21,7 @@ const detail = modDetailResponseSchema.parse({
     category: null,
     imageUrl: 'https://example.com/cover.png',
     rating: null,
-    tags: ['qol'],
+    tags: ['hud'],
     screenshots: [{ url: 'https://example.com/other.png', caption: 'Gameplay' }],
     videos: [],
   },
@@ -34,15 +34,21 @@ describe('listing draft', () => {
   it('separates the protected label from editable tags and preserves it on ordinary edits', () => {
     const restricted = readListingDraft({
       ...detail,
-      mod: { ...detail.mod, tags: ['qol', ' CHEATS '] },
+      mod: { ...detail.mod, tags: ['hud', ' CHEATS '] },
     });
     expect(restricted.privateOnly).toBe(true);
-    expect(restricted.tags).toBe('qol');
-    expect(listingChanges(restricted, { ...restricted, tags: 'cosmetic' })).toEqual({
-      tags: ['cosmetic', 'private-only'],
+    expect(restricted.tags).toBe('hud');
+    expect(listingChanges(restricted, { ...restricted, tags: 'carmilla' })).toEqual({
+      tags: ['carmilla', 'private-only'],
     });
     expect(listingChanges(saved, { ...saved, privateOnly: true })).toEqual({
-      tags: ['qol', 'private-only'],
+      tags: ['hud', 'private-only'],
+    });
+  });
+  it('changes category without overwriting unrelated tags and drops category names on save', () => {
+    expect(listingChanges(saved, { ...saved, category: 'cheats' })).toEqual({ category: 'cheats' });
+    expect(listingChanges(saved, { ...saved, tags: 'Gameplay, QoL, Custom Hero, wolf' })).toEqual({
+      tags: ['wolf'],
     });
   });
   it('loads stored text, URLs and an unset category without making the listing dirty', () => {
@@ -111,7 +117,7 @@ describe('listing draft', () => {
     expect(
       listingChanges(saved, {
         ...saved,
-        tags: ' qol, ',
+        tags: ' hud, ',
         name: ' Sample mod ',
         photos: saved.photos.map((p) => ({ ...p, caption: p.caption ? ` ${p.caption} ` : '' })),
       }),

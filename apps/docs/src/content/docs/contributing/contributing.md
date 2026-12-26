@@ -17,6 +17,8 @@ are all welcome.
   Python CLI, the desktop app, the website and the loader.
 - **How it fits together:** [Architecture](/architecture/overview/).
   `CLAUDE.md` is a dense technical brief of the whole repo.
+- **While you work:** `pnpm test:python:changed` runs only the Python tests your
+  change affects (seconds instead of minutes).
 - **Before you open a PR:**
   ```sh
   ruff check .                 # Python lint
@@ -50,7 +52,6 @@ the [security policy](https://github.com/Ravenswatch-Modding/RavenswatchModManag
 Search existing issues first. Use the bug report form and include your OS, RSMM
 version and the `rsmm doctor` output.
 
-## Support the project
+## No paid tier
 
-RSMM is free and MIT-licensed; there is no paid tier and nothing is held back for
-donors. If you would rather chip in than file a PR: [ko-fi.com/ovilli](https://ko-fi.com/W7W41FW3YE).
+RSMM is free and MIT-licensed. There is no paid tier.
