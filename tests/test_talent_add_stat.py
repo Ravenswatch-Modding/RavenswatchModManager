@@ -1083,3 +1083,57 @@ def test_vitality_points_are_stored_as_a_fraction_and_shown_as_points(wukong):
     slot = GE.EntityFile(out)._format_slots(card)[0][added.slot]
     # the slot's display mode, the u32 before its end mark: 1 = shown x100
     assert struct.unpack_from("<I", card.body, slot.offset + slot.size - 8)[0] == 1
+
+
+def test_when_status_reads_the_shared_status_state(beowulf):
+    """`when.status`: the `during` selector, on the state Character_Common's
+    own listener holds while the status is there (#678)."""
+    out, added = TA.add_stat(beowulf, talent="Attack Flurry",
+                             stat="Attack power basic", values=[0.1, 0.15, 0.2, 0.25],
+                             when={"status": "strength"})
+    g = EG.parse(out)
+    modifier = comp(out, added.modifier)
+    cond = next(c for c in g.components if c.guid == modifier.refs[0].guid)
+    assert cond.refs[0].path.endswith("\\State Has Strength Modifier")
+    assert cond.refs[0].path.startswith("[State] Character_Common\\")
+    assert cond.refs[1].path.endswith(added.selector)
+    assert "While Strength" in added.modifier
+    assert EC.check(out, beowulf, name="Hero_Beowulf") == []
+
+
+def test_when_status_reaches_hero_common_states(beowulf):
+    out, added = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
+                             values=0.1, when={"status": "Cursed"})
+    g = EG.parse(out)
+    cond = next(c for c in g.components if c.guid == comp(out, added.modifier).refs[0].guid)
+    assert cond.refs[0].path.startswith("[State] Hero_Common\\")
+    assert cond.refs[0].path.endswith("\\State Status Cursed")
+
+
+def test_two_conditions_share_one_state_the_owned_state_holds(beowulf):
+    """Two keys in one `when`: a tester held by the talent's owned state needs
+    both states on, and holds the one state the bonus reads (#678)."""
+    out, added = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
+                             values=0.1, when={"status": "Strength", "during": "POWER"})
+    g = EG.parse(out)
+    cond = next(c for c in g.components if c.guid == comp(out, added.modifier).refs[0].guid)
+    held = cond.refs[0].path.rsplit("\\", 1)[-1]
+    assert held.endswith("During POWER While Strength Condition")
+    owned = next(f.text for f in EF.fields(comp(out, "Skill Attack Flurry"))
+                 if f.name == "while_active")
+    assert f"{held} Tester" in owned
+    assert EC.check(out, beowulf, name="Hero_Beowulf") == []
+
+
+def test_when_status_refuses_untracked_statuses(wukong):
+    with pytest.raises(TA.AddStatError, match="Haste, Poison and Concealed"):
+        TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
+                    when={"status": "Haste"})
+
+
+def test_every_status_state_exists():
+    """Each state `when.status` reads is in the shared entity it names."""
+    hero_file("Beowulf")  # skips when no corpus or game install is on disk
+    from rsmm.engine.condition import STATUS_STATES
+    for base, name in STATUS_STATES.values():
+        assert TA._common_state(name, base).path.endswith("\\" + name)
