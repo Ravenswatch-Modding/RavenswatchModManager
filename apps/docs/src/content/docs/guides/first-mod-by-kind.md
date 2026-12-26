@@ -2219,7 +2219,9 @@ and two of its own. `every = 3` fires on every 3rd hit or kill (1 to 99).
 `chance` is above 0 and up to 1, so `0.25` is 25%. The proc tests the
 conditions first, then counts, then rolls the chance, then checks the cooldown.
 A step that fails leaves the later ones as they are, so a failed roll does not
-start the cooldown. The count is Piper's Ghost Notes counter.
+start the cooldown. The count is Piper's Ghost Notes counter. Each enemy hit
+counts, even several in one frame, but a proc that passes more than once in a
+frame lands its hits once.
 
 ```toml
 [[content.frame.talents]]
@@ -2245,7 +2247,10 @@ proc = { on = "hit", by = "attack", cooldown = 3, when = { chance = 0.25 }, hits
 
 Both were played 2026-12-12 and 2026-12-17. The procs fired on their button's
 hits and kept to their `cooldown`, and the quests completed and paid their max
-health reward.
+health reward. A proc's `when` was played 2026-12-26 on 80 POWER hits:
+`every = 3` was full 26 times, `chance = 0.25` passed 24 rolls, `every` worked
+with `chance`, `cooldown` and a stance, and `every = 2` fired on the second
+kill.
 
 Its pictures are its own when you give a PNG from the mod; anything left out
 shows the rig's. A value with `\` still names a picture the game ships.
