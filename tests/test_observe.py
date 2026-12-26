@@ -392,6 +392,62 @@ def test_health_moving_while_held_does_not_prove_a_buff():
     assert v[("D", "Attack power modifier reached the hero")] is False
 
 
+def _press(t, action, down, by="player", device="key"):
+    return {"type": "input", "t": t, "action": action, "down": down, "by": by,
+            "device": device}
+
+
+def test_a_button_and_its_input_action_share_a_key():
+    assert OR.button_key("Primary Ability Controller") == OR.button_key("PrimaryAbility")
+    assert OR.button_key("Alt Primary Ability Controller") == OR.button_key("Explo::PrimaryAbility")
+    assert OR.button_key("Dash Controller") != OR.button_key("BasicAttack")
+
+
+def test_a_press_pairs_its_down_with_the_up_of_the_same_device():
+    recs = [_press(1.0, "PrimaryAbility", True, by="agent"),
+            _press(1.1, "PrimaryAbility", True, device="pad"),
+            _press(1.4, "PrimaryAbility", False),
+            _press(1.6, "PrimaryAbility", False, device="pad"),
+            _press(2.0, "PrimaryAbility", True)]
+    got = OR.key_presses(recs, "Primary Ability Controller")
+    assert [(p["t"], p["by"]) for p in got] == [(1.0, "agent"), (1.1, "player"), (2.0, "player")]
+    assert abs(got[0]["hold"] - 0.4) < 1e-9 and abs(got[1]["hold"] - 0.5) < 1e-9
+    assert got[2]["hold"] is None
+
+
+def test_a_press_that_started_no_state_fails_the_first_link():
+    recs = [*_session(True), _press(0.95, "PrimaryAbility", True, by="agent"),
+                             _press(1.05, "PrimaryAbility", False, by="agent"),
+                             _press(6.0, "PrimaryAbility", True),
+                             _press(6.1, "PrimaryAbility", False)]
+    rows = {r["button"]: r for r in OR.report(_buttons(), recs)}
+    c = next(c for c in rows["Primary Ability Controller"]["checks"]
+             if c["check"] == "presses started its state")
+    assert c["ok"] is False
+    assert "1 of 2" in c["detail"] and "1 by the agent" in c["detail"] and "6 s" in c["detail"]
+
+
+def test_presses_that_all_started_the_state_pass():
+    recs = [*_session(True), _press(0.95, "PrimaryAbility", True),
+                             _press(1.05, "PrimaryAbility", False)]
+    v = _verdicts(OR.report(_buttons(), recs))
+    assert v[("Primary Ability Controller", "presses started its state")] is True
+
+
+def test_props_are_split_from_enemies_in_the_summary():
+    recs = [*_session(True),
+        {"type": "enemy", "t": 2.0, "label": "prop 1", "name": "Props\\Barrel.entity.ot"},
+        {"type": "hit", "t": 2.0, "kind": "dealt", "damage": "basic", "amount": 5,
+         "target": "prop 1", "enemy": False},
+        {"type": "hit", "t": 2.1, "kind": "dealt", "damage": "basic", "amount": 9,
+         "target": "enemy 1", "enemy": True},
+        _press(2.0, "BasicAttack", True, by="agent"), _press(2.2, "BasicAttack", False)]
+    assert OR.props(recs) == {"prop 1"}
+    text = "\n".join(OR.summary(recs))
+    assert "props hit: 1" in text and "(1 on props)" in text
+    assert "presses: BasicAttack 1x (1 by the agent)" in text
+
+
 def test_a_piercing_shot_can_hit_before_it_ends():
     fire = OR.Button("F", "Fire", looks=[OR.Look("Shot", "spawn")])
     power = OR.Button("P", "Power", hits=[OR.Hit("Swing", None, kind="power")])

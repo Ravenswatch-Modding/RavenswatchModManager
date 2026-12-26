@@ -484,7 +484,41 @@ def test_a_proc_chance_is_a_probability():
     from rsmm.engine import talent_quest as TQ
     hits = [{"at": 0.1}]
     assert TQ.parse_proc({"on": "hit", "hits": hits}, "p")["chance"] == 1.0
-    assert TQ.parse_proc({"on": "hit", "chance": 0.3, "hits": hits}, "p")["chance"] == 0.3
+    assert TQ.parse_proc({"on": "hit", "when": {"chance": 0.3}, "hits": hits},
+                         "p")["chance"] == 0.3
     for bad in (0, -0.1, 1.5, True, "25%"):
         with pytest.raises(TQ.QuestError, match="chance"):
-            TQ.parse_proc({"on": "hit", "chance": bad, "hits": hits}, "p")
+            TQ.parse_proc({"on": "hit", "when": {"chance": bad}, "hits": hits}, "p")
+
+
+def test_a_procs_when_is_tested_before_its_roll(wukong):
+    """`when` on a proc: a gate on the condition's state fires the owned test,
+    the roll and the cooldown, so a condition that fails stops it first (#678)."""
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import talent_quest as TQ
+    from rsmm.engine import talent_writer as TW
+    hits = [{"at": 0.1}]
+    pr = TQ.parse_proc({"on": "hit", "cooldown": 3, "hits": hits,
+                        "when": {"chance": 0.5, "during": "power"}}, "p")
+    assert pr["when"] == {"during": "POWER"} and pr["chance"] == 0.5
+    g = EG.parse(wukong)
+    ctl = next(c for c in g.components if c.name == "Skill Controller Trait Fire")
+    owned = TA.owned_state(g, ctl, "Trait Fire").name
+    ef = EntityFile(wukong, "Hero_SunWukong")
+    fires = "Skill Trait Fire Proc"
+    TW.TalentWriter(ef, "s", "Skill Trait Fire").state(fires)
+    name = TQ.proc_trigger(ef, talent="Trait Fire", owned=owned, fires=fires, seed="s",
+                           cooldown=pr["cooldown"], chance=pr["chance"], when=pr["when"])
+    assert name == TQ.trigger_name("Trait Fire", "proc", pr) == f"{fires} When Tester"
+    out = ef.to_bytes()
+    part = {c.name: c for c in EG.parse(out).components}[name]
+    then = next(x.text for x in EF.fields(part) if x.name == "on_true")
+    assert f"{fires} Chance Tester" in then
+    assert CK.check(out, wukong, name="Hero_SunWukong") == []
+
+
+def test_a_bonus_refuses_a_chance(wukong):
+    with pytest.raises(TA.AddStatError, match="when.chance.*on a proc"):
+        TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
+                    when={"chance": 0.5})

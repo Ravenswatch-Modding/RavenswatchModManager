@@ -2,6 +2,7 @@ import { getDb, schema } from '@rsmm/db';
 import { and, desc, eq, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { isAdmin } from '../admin.js';
+import { responseCategory } from '../categories.js';
 import type { AppEnv } from '../types.js';
 
 export const usersRouter = new Hono<AppEnv>();
@@ -143,7 +144,7 @@ usersRouter.get('/:idOrHandle', async (c) => {
         ? r.downloads
         : null,
       updatedAt: r.updatedAt.toISOString(),
-      category: r.category,
+      category: responseCategory(r.category, c.req.query('categories')),
       imageUrl: r.imageUrl,
       rating: r.rating != null ? Number(r.rating) : null,
       tags: r.tags ?? [],

@@ -582,6 +582,11 @@ export const ja: Record<string, string> = {
   Profiles: 'プロファイル',
   'Put every modified file back to its stock state.':
     '変更されたすべてのファイルを元の状態に戻します。',
+  'Custom hero': 'カスタムヒーロー',
+  'Custom skin': 'カスタムスキン',
+  'Gameplay tools': 'ゲームプレイツール',
+  'Custom items': 'カスタムアイテム',
+  Cheats: 'チート',
   'Quality of life': '快適性',
   'Quit Ravenswatch completely, then press Play.':
     'Ravenswatch を完全に終了してから「プレイ」を押してください。',

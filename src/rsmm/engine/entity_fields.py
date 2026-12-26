@@ -62,6 +62,9 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
     # then +0x158; exit (0x140779af0) deactivates +0x158 and +0x148, then
     # activates +0x138. Former guesses (still accepted, RENAMED): deactivates?,
     # list_2, on_exit?, disables_while_active?, on_enter?.
+    # Only one of ``states`` is on at a time: switching one on switches the
+    # others off (Wukong's Stance State Machine, 181 shipped).
+    "oCEntityCpntStateMachineSettings": [("flag_1", "bool"), ("states", "ref[]")],
     "oCEntityCpntStateSettings": [
         ("activates", "ref[]"), ("on_enter_deactivate", "ref[]"), ("on_spawn_activate", "ref[]"),
         ("no_spawn_activate", "ref[]"), ("on_exit_activate", "ref[]"),

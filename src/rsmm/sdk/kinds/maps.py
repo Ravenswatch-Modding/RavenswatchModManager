@@ -25,7 +25,11 @@ Fields:
                                   pool (the base map is untouched). A tile is
                                   ``"<Name>"`` (looked up in the base's biome
                                   first) or ``"<Biome>/<Name>"``, e.g.
-                                  ``"Avalon/6x6_Fountain_01"``. An added tile
+                                  ``"Avalon/6x6_Fountain_01"``, or
+                                  ``"@<poi id>"``: a ``poi`` block of this mod,
+                                  above this one, with ``chapters = []`` (its
+                                  own copy of a tile, e.g. a cleared start
+                                  tile). An added tile
                                   brings its whole resource cache along; every
                                   recipe kind with a count must keep at least
                                   one pool tile carrying its flag.
@@ -205,7 +209,41 @@ def _resolve_tile(map_id: str, name, biome: str) -> str:
     return "Tiles\\" + rel.replace("/", "\\") + ".tiledef.ot"
 
 
-def _tile_flags(pool_path: str) -> list[str]:
+def _own_tiles(map_id: str, mod_id: str, names, out_dir: Path) -> dict[str, Path]:
+    """``"@<poi id>"`` pool entries -> ``{pool path: emitted tiledef}``: a ``poi``
+    of this mod, listed before the map, whose tile this run emitted (a poi with
+    ``chapters = []`` is a tile for this mod's own maps)."""
+    out: dict[str, Path] = {}
+    for name in names:
+        if not (isinstance(name, str) and name.startswith("@")):
+            continue
+        stem = f"{mod_id}_{name[1:]}".replace("-", "_")
+        found = [f for f in sorted((out_dir / _TILES).glob(f"*/{stem}{_TILE_SUFFIX}"))
+                 if written_this_run(f)]
+        if len(found) != 1:
+            raise ContentError(
+                f"map {map_id}: pool tile {name!r} names a poi of this mod, and no "
+                f"poi {name[1:]!r} emitted a tile before this map. List the poi "
+                f"block above the map block.")
+        biome = found[0].parent.name
+        out[f"Tiles\\{biome}\\{stem}.tiledef.ot"] = found[0]
+    return out
+
+
+def _own_ref(poi_id: str, own: dict[str, Path] | None) -> str:
+    """The pool path `_own_tiles` resolved for ``"@<poi_id>"``."""
+    for ref in own or {}:
+        if ref.endswith(f"_{poi_id.replace('-', '_')}.tiledef.ot"):
+            return ref
+    raise ContentError(f"pool tile '@{poi_id}': not resolved")  # _own_tiles ran first
+
+
+def _tile_flags(pool_path: str, own: dict[str, Path] | None = None) -> list[str]:
+    if own and pool_path in own:
+        try:
+            return list(TC.read(own[pool_path].read_bytes()).kinds)
+        except (TC.TileCookError, ValueError):
+            return []
     data = corpus.read(_tile_rel(pool_path))
     try:
         return list(TC.read(data).kinds) if data else []
@@ -214,7 +252,8 @@ def _tile_flags(pool_path: str) -> list[str]:
 
 
 def _edit_pool(map_id: str, pool: list[str], edit, biome: str,
-               recipe: TG.TileGen | None, placed_flags: set[str] = frozenset()
+               recipe: TG.TileGen | None, placed_flags: set[str] = frozenset(),
+               own: dict[str, Path] | None = None
                ) -> tuple[list[str], list[str], list[str]]:
     """``(new pool, added, removed)``. Fails closed when the edit would leave a
     kind the recipe still counts with no tile to place: the kind pass loops
@@ -226,7 +265,10 @@ def _edit_pool(map_id: str, pool: list[str], edit, biome: str,
         v = edit.get(key, [])
         if not isinstance(v, list):
             raise ContentError(f"map {map_id}: pool.{key} must be a list of tile names")
-        lists[key] = [_resolve_tile(map_id, n, biome) for n in v]
+        if key == "remove" and any(isinstance(n, str) and n.startswith("@") for n in v):
+            raise ContentError(f"map {map_id}: pool.remove takes shipped tiles, not '@' ones")
+        lists[key] = [_own_ref(n[1:], own) if isinstance(n, str) and n.startswith("@")
+                      else _resolve_tile(map_id, n, biome) for n in v]
     removed = lists["remove"]
     missing = [p for p in removed if p not in pool]
     if missing:
@@ -239,7 +281,7 @@ def _edit_pool(map_id: str, pool: list[str], edit, biome: str,
     if not new:
         raise ContentError(f"map {map_id}: the pool would be empty")
     if recipe is not None and removed:
-        have = {f for p in new for f in _tile_flags(p)} | placed_flags
+        have = {f for p in new for f in _tile_flags(p, own)} | placed_flags
         bare = [k.name for k in recipe.kinds.values() if k.count and k.name not in have]
         if bare:
             raise ContentError(f"map {map_id}: after the removals no pool tile carries "
@@ -1191,14 +1233,18 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                                            _tiling_field(defn.id, defn.fields.get("tiling")))
     clone = MC.clone_mapdef(base_bytes, tribe=tribe, level=levels.get(root_ref))
     added: list[str] = []
+    own_tiles: dict[str, Path] = {}
     removed: list[str] = []
     if "pool" in defn.fields:
         pool = MP.read_pool(clone)
         if pool is None or recipe is None:
             raise ContentError(f"map {defn.id}: {base} is not tile-generated, "
                                f"so it has no pool to edit")
-        new_pool, added, removed = _edit_pool(defn.id, pool, defn.fields["pool"],
-                                              base, recipe, {p.flag for p in placed})
+        edit = defn.fields["pool"]
+        own_tiles = _own_tiles(defn.id, mod_id, (edit.get("add") or [])
+                               if isinstance(edit, dict) else [], out_dir)
+        new_pool, added, removed = _edit_pool(defn.id, pool, edit, base, recipe,
+                                              {p.flag for p in placed}, own_tiles)
         clone = MP.set_pool(clone, new_pool)
     if placed:
         clone = MP.add_to_pool(clone, [p.pool_path for p in placed])
@@ -1260,7 +1306,12 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     for p in placed:
         lines |= _copy_cache(corpus.read(RC.cache_path_for(p.src_rel)), p)
     for p in added:
-        tile_cache = corpus.read(RC.cache_path_for(_tile_rel(p)))
+        if p in own_tiles:          # a poi of this mod: its cache is in this run's output
+            rel = own_tiles[p].relative_to(out_dir).as_posix()
+            emitted = out_dir / Path(*RC.cache_path_for(rel).split("/"))
+            tile_cache = emitted.read_bytes() if emitted.is_file() else None
+        else:
+            tile_cache = corpus.read(RC.cache_path_for(_tile_rel(p)))
         if tile_cache is None:
             raise ContentError(f"map {defn.id}: pool tile {p} ships no resource "
                                f"cache, so it could never be placed")

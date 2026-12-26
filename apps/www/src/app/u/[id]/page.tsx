@@ -1,5 +1,6 @@
 'use client';
 import { ApiError } from '@rsmm/api-client';
+import { categoryLabel, detailTags } from '@rsmm/schemas';
 import { Badge, Input, Spinner, buttonVariants } from '@rsmm/ui';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Search } from 'lucide-react';
@@ -74,7 +75,8 @@ export default function AuthorPage({ params }: { params: Promise<{ id: string }>
   // here rather than as another API round-trip.
   const categories = [...new Set(mods.map((m) => m.category).filter((c) => c != null))].sort();
   const tagCounts = new Map<string, number>();
-  for (const m of mods) for (const t of m.tags) tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
+  for (const m of mods)
+    for (const t of detailTags(m.tags)) tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
   const tagChips = [...tagCounts.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, MAX_TAG_CHIPS)
@@ -204,9 +206,9 @@ export default function AuthorPage({ params }: { params: Promise<{ id: string }>
                         type="button"
                         aria-pressed={category === c}
                         onClick={() => setCategory(category === c ? null : c)}
-                        className={`${chip(category === c)} capitalize`}
+                        className={chip(category === c)}
                       >
-                        {c}
+                        {categoryLabel(c)}
                       </button>
                     ))}
                   </>

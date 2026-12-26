@@ -1604,7 +1604,7 @@ def test_a_scratch_heros_quest_and_proc_talents(tmp_path):
                  "quest": {"count": "kill", "by": ["power", "bleed"], "times": 12, "reward": {
                      "add_stats": [{"stat": "Max health", "values": 0.1}]}}},
                 {"name": "Power Echo",
-                 "proc": {"on": "hit", "by": "power", "cooldown": 3, "chance": 0.4,
+                 "proc": {"on": "hit", "by": "power", "cooldown": 3, "when": {"chance": 0.4},
                           "hits": [{"at": 0.1, "radius": 2}]}}]}}),
         tmp_path / "assets")
     main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
@@ -5040,3 +5040,220 @@ def test_summon_step_follow_wires_autonomous_following_companion(tmp_path):
         parts["Child Behaviour Following"], "while_active").text
     assert "Kit Follow To Fight Tester" in EF.named(
         parts["Kit Follow Scan"], "while_active").text
+
+
+_KINTARO_POWER = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+
+
+@needs_corpus
+@needs_install
+def test_a_scratch_heros_stances(tmp_path):
+    """`frame.stances`: Wukong's state machine over one state per stance, the
+    first switched on as the hero starts; a `stance` step switches to a stance
+    or the next one; `when.stance` gives a bonus only in that stance (#678)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={
+        "frame": {
+            "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            "stances": {"names": ["Fire", "Ice", "Storm"]},
+            "abilities": {
+                "power": {"clip": _KINTARO_POWER, "duration": 0.9,
+                          "steps": [{"wait": 0.2}, {"stance": "next"}]},
+                "special": {"clip": _KINTARO_POWER, "duration": 0.9,
+                            "steps": [{"stance": "ice"}]}},
+            "talents": [
+                {"name": "Cold Edge", "description": "• +{0}",
+                 "add_stats": [{"stat": "Attack power", "values": 0.3,
+                                "when": {"stance": "Ice"}}]}]}}),
+        tmp_path / "assets")
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    raw = main.read_bytes()
+    g = {c.name: c for c in EG.parse(raw, "Hero_Solo").components}
+
+    def field(part, name):
+        return next(f.text for f in EF.fields(g[part]) if f.name == name)
+    m = g["Stance State Machine"]
+    assert m.cls == "oCEntityCpntStateMachineSettings"
+    run = field("Stance State Machine", "states")
+    assert [s in run for s in ("State Stance Fire", "State Stance Ice", "State Stance Storm")] \
+        == [True] * 3
+    init = field("Child Event Initialize Hero Common", "activates")
+    assert "Stance State Machine" in init and "State Stance Fire" in init
+    # next: a tester per stance, each moving on and locking the rest out
+    nxt = field("Event Stance Next", "activates")
+    for n, to in (("Fire", "Ice"), ("Ice", "Storm"), ("Storm", "Fire")):
+        assert f"Stance {n} Next Tester" in nxt
+        assert f"Event Stance To {to}" in field(f"Event Stance {n} To Next", "activates")
+    assert nxt.rsplit("|", 1)[-1].strip().endswith("Event Stance Next Done")
+    assert "State Stance Switching" in field("Event Stance Next Done", "on_enter_deactivate")
+    # the steps fire them: power's after 0.2 s, special's at once
+    moves = [c.name for c in g.values() if "Event Stance Next" in "".join(
+        f.text for f in EF.fields(c) if f.name == "activates")]
+    assert any("Moment" in n for n in moves)
+    to_ice = [c.name for c in g.values() if "Event Stance To Ice" in "".join(
+        f.text for f in EF.fields(c) if f.name == "activates")]
+    assert "Special Ability" in " ".join(to_ice)
+    # the bonus reads Ice's state
+    assert "In Ice" in raw.decode("latin-1")
+
+
+def test_stances_are_checked():
+    from rsmm.engine import hero_stance as HS
+    assert HS.parse({"names": ["A", "B"]}) == ["A", "B"]
+    for bad, msg in (({"names": ["A"]}, "2 to 8"), ({"names": ["A", "a"]}, "each name once"),
+                     ({"names": ["A", "next"]}, "next"), ({"names": ["A", "1x"]}, "not a name"),
+                     ({"names": ["A", "B"], "start": "B"}, "stances is"),
+                     (["A", "B"], "stances is")):
+        with pytest.raises(HS.StanceError, match=msg):
+            HS.parse(bad)
+
+
+def _stance_hero(tmp_path, talents, **frame):
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "stances": {"names": ["Fire", "Ice"]}, "talents": talents, **frame}}),
+        tmp_path / "assets")
+    return next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+
+
+def _cards(ice=1, both=2):
+    return [*({"name": f"Trait Ice {n}", "when": {"stance": "ice"}} for n in range(ice)),
+            *({"name": f"Trait Both {n}"} for n in range(both))]
+
+
+@needs_corpus
+@needs_install
+def test_a_card_offered_only_in_one_stance(tmp_path):
+    """`when.stance` on a talent: its controller starts off, the stance switches
+    it on, and as the stance ends off again unless the talent is owned."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_frame as HF
+    from rsmm.engine import talent_writer as TW
+    from rsmm.engine.entity_graph_edit import EntityFile
+    ef = EntityFile(_stance_hero(tmp_path, _cards()).read_bytes(), "Hero_Solo")
+
+    def starts_on(name):
+        p, at = HF._header_flags(ef, f"Skill Controller {name}")
+        return bool(int.from_bytes(p[at:at + 4], "little") & HF.STARTS_ACTIVE)
+    assert not starts_on("Trait Ice 0")
+    assert starts_on("Trait Both 0") and starts_on("Trait Both 1")
+    ice, fire = ef.component("State Stance Ice"), ef.component("State Stance Fire")
+
+    def field(part, name):
+        return next(f.text for f in EF.fields(ef.component(part)) if f.name == name)
+    assert "Skill Controller Trait Ice 0" in field("State Stance Ice", "activates")
+    assert "Both" not in field("State Stance Ice", "activates")
+    tester = "Trait Ice 0 Card Unowned Tester"
+    assert tester in field("State Stance Ice", "on_exit_activate")
+    owned = ef.component("Skill Trait Ice 0").guid
+    assert any(owned in o and struct.pack("<I", TW.STATE_OFF) in o for o in map(bytes, ef.objects))
+    assert "Card Withdrawn" in field(tester, "on_true")
+    assert "Skill Controller Trait Ice 0" in field("Event Trait Ice 0 Card Withdrawn",
+                                                   "on_enter_deactivate")
+    assert not any("Skill Controller" in r.path for r in fire.refs)
+    # the link names the herodef row's GUID, which the controller carries
+    guid = ef.component("Skill Controller Trait Ice 0").guid
+    assert guid == HF.guid("Hero_Solo", "talent:Trait Ice 0")
+    assert guid in {r.guid for r in ice.refs}
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize(("talents", "msg"), [
+    ([{"name": "Trait A", "when": {"stance": "Storm"}}], "no stance 'Storm'"),
+    ([{"name": "Trait A", "when": {"during": "POWER"}}], "takes only stance"),
+    ([{"name": "Trait A", "when": {"stance": "Ice"}, "starter": True}], "starter card"),
+    (_cards(ice=1, both=1), "'Ice' has 2 level-up"),
+])
+def test_a_stance_card_is_checked(tmp_path, talents, msg):
+    with pytest.raises(ContentError, match=msg):
+        _stance_hero(tmp_path, talents)
+
+
+def test_stances_that_run_short_of_cards():
+    from rsmm.engine import hero_stance as HS
+    both = [("a", None), ("b", None)]
+    assert HS.check_cards(["Fire", "Ice"], both, 3) == []           # no card names a stance
+    assert HS.check_cards(["Fire", "Ice"], [*both, ("c", "Ice")], 3) == ["Fire"]
+    with pytest.raises(HS.StanceError, match="'Ice' has 1"):
+        HS.check_cards(["Fire", "Ice"], [("c", "Ice")], 3)
+
+
+
+
+def _variant_hero(tmp_path, power, talents=(), **frame):
+    base = {"clip": _KINTARO_POWER, "duration": 0.9, "cooldown": 6, "name": "Slash",
+            "hits": [{"at": 0.3}]}
+    return _stance_hero(tmp_path, list(talents), abilities={"power": {**base, **power}}, **frame)
+
+
+@needs_corpus
+@needs_install
+def test_a_button_plays_a_variant_in_a_stance(tmp_path):
+    """`variants`: a controller of its own per stance, picked by the slot's
+    selector while the stance is on, the button's own last (Aladdin's wishes)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import talent_add_stat as TA
+    from rsmm.engine.entity_graph_edit import EntityFile
+    main = _variant_hero(tmp_path, {"variants": [
+        {"when": {"stance": "Ice"}, "clip": _KINTARO_POWER, "duration": 0.7, "cooldown": 10,
+         "hits": [{"at": 0.2, "radius": 6}], "steps": [{"fire": _SPIKE}]}]},
+        talents=[{"name": "Edge", "description": "• +{0}", "add_stats": [
+            {"stat": "Attack power", "values": 0.3, "when": {"during": "POWER"}}]}])
+    ef = EntityFile(main.read_bytes(), "Hero_Solo")
+
+    def fields(part):
+        return {f.name: f for f in EF.fields(ef.component(part))}
+    sel = fields("Primary Ability Controller Selector")
+    first, last = sel["obj_2"].text, sel["obj_3"].text
+    assert "Primary Ability Controller Ice" in first and "State Stance Ice" in first
+    assert last.rstrip().endswith("Primary Ability Controller") and "Stance" not in last
+    assert ef.component("Primary Ability Controller Selector").override
+    ice = ef.component("Primary Ability Controller Ice")
+    assert ice.override is None and ice.group == "Hero Controller"
+    for ctl, state, cooldown in (("Primary Ability Controller", "State Power Ability", "6"),
+                                 (ice.name, "State Power Ice Ability", "10")):
+        f = fields(ctl)
+        assert f["ref_2"].text.endswith(state) and f["value_4"].text == f"f32 {cooldown}"
+        # talents read one state that both hold
+        assert "State Power Any Variant" in fields(state)["while_active"].text
+    assert TA.ability_state(ef.graph(), "POWER").name == "State Power Any Variant"
+    # every hit counts as POWER's, the variant's too
+    kinds = {c.name: ef.get_value(c.name, "value_35") for c in ef.graph().components
+             if c.cls == "oCDtEntityCpntDamageSettings" and "Power Ice" in c.name}
+    assert kinds and set(kinds.values()) == {1}
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize(("power", "msg"), [
+    ({"variants": [{"clip": _KINTARO_POWER}]}, "needs when"),
+    ({"variants": [{"when": {"stance": "Storm"}, "clip": _KINTARO_POWER}]}, "no stance 'Storm'"),
+    ({"variants": [{"when": {"stance": "Ice"}, "clip": _KINTARO_POWER}] * 2}, "one variant per"),
+    ({"variants": [{"when": {"stance": "Ice"}, "clip": _KINTARO_POWER, "charges": 2}]},
+     "Ice variant takes no charges"),
+    ({"variants": []}, "list of tables"),
+    ({"variant": [{"when": {"stance": "Ice"}}]}, "`variants`"),
+])
+def test_a_buttons_variants_are_checked(tmp_path, power, msg):
+    with pytest.raises(ContentError, match=msg):
+        _variant_hero(tmp_path, power)
+
+
+@needs_corpus
+@needs_install
+def test_a_combo_varies_by_stance(tmp_path):
+    """Both combos link the controller they run on: the slot's by the base's
+    GUID, the variant's by its own."""
+    from rsmm.engine.entity_graph_edit import EntityFile
+    combo = [{"clip": _KINTARO_POWER, "hits": [{"at": 0.3}]}] * 2
+    main = _stance_hero(tmp_path, [], abilities={"attack": {"combo": combo, "variants": [
+        {"when": {"stance": "Ice"}, "combo": combo}]}})
+    ef = EntityFile(main.read_bytes(), "Hero_Solo")
+    ice = ef.component("Basic Attack Controller Ice").guid
+    assert ice in {r.guid for r in ef.component("Attack Ice Ability Combo").refs}
+    base = ef.component("Basic Attack Controller").override.guid
+    assert base in {r.guid for r in ef.component("Attack Ability Combo").refs}

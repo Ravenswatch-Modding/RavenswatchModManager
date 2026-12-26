@@ -206,6 +206,7 @@ R.entity._hero_entity
 R.entity._hero_identity
 R.entity._hero_parts
 R.entity._hero_pick
+R.entity._index_parts
 R.entity._is_hero_object
 R.entity._is_live
 R.entity._is_local
@@ -900,6 +901,7 @@ R.hero.on
 R.hero.on_random_pick
 R.hero.on_roster
 R.hero.play_as
+R.hero.position
 R.hero.ready
 R.hero.share_hero
 R.hero.unlock_hero_select
@@ -1074,6 +1076,11 @@ R.overlay
 R.overlay.clear
 R.overlay.last
 R.overlay.publish
+R.plan
+R.plan._poll
+R.plan.play
+R.plan.status
+R.plan.stop
 R.player
 R.player.name
 R.player.name_of
@@ -1159,6 +1166,7 @@ R.spawn.near
 R.spawn.now
 R.spawn.position_of
 R.spawn.probe
+R.spawn.ring
 R.spawn.template_named
 R.spawn.template_of
 R.spawn.why
@@ -2053,6 +2061,8 @@ R.talent.upgrade
 R.talent.upgrade_lowest
 R.talent.upgrade_random
 R.trace
+R.trace._MAX_WATCH
+R.trace._matcher
 R.trace._poll
 R.trace.add
 R.trace.available

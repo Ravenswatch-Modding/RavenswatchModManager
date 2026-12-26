@@ -722,17 +722,17 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
     free = f.get("hooks")
     if free is not None:
         if not isinstance(free, list) or not free or not all(isinstance(h, dict) for h in free):
-            say("frame.hooks: a list of { when = <state>, steps = [...] }")
+            say("frame.hooks: a list of { when = <state>, steps = [...] }, "
+                "{ event = <named event>, steps = [...] } or "
+                "{ on = \"hit\" | \"kill\", by = <button>, steps = [...] }")
         else:
             for n, h in enumerate(free):
-                hwhere = f"frame.hooks[{n}]"
-                if (not isinstance(h.get("when"), str) or not h["when"].strip()
-                        or not isinstance(h.get("steps"), list) or not h["steps"]
-                        or set(h) - {"when", "steps"}):
-                    say(f"{hwhere}: {{ when = <state>, steps = [...] }} "
-                        "(a state name and a non-empty list)")
+                try:
+                    heros._hook_name(hid, n, h)
+                except ContentError as e:
+                    say(str(e).removeprefix(f"hero {hid}: "))
                 else:
-                    check_steps(h["steps"], f"{hwhere}.steps")
+                    check_steps(h["steps"], f"frame.hooks[{n}].steps")
 
     names: set[str] = set()
     for n, t in enumerate(f.get("talents") or []):
