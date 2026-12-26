@@ -178,6 +178,7 @@ each piece is wired the way it is. NOT YET PROVEN IN GAME.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import math
 import re
@@ -1310,7 +1311,7 @@ def _build_talents(specs: dict, b, hid: str, mod_id: str):
                     raw, talent=talent, stat=e["stat"], values=e["values"],
                     percent=e["percent"], seed=seed, during=e["during"], after=e["after"],
                     seconds=e["seconds"], cooldown=e["cooldown"], next_ability=e["next"],
-                    on=e["on"])
+                    on=e["on"], when=e["when"])
             actions = spec.get("actions") or []
             if not isinstance(actions, list) or not all(isinstance(a, dict) for a in actions):
                 raise ContentError(f"hero {hid}: talents.{talent}.actions is a list of "
@@ -1350,7 +1351,7 @@ _SCRATCH_FIELDS = frozenset({"rig", "mesh", "material", "albedo", "materials", "
                              "talents", "sort", "portrait", "animations", "model",
                              "projectiles", "book", "new_hero", "skin_icon", "codex",
                              "banner", "effects", "sounds", "entities", "pets", "edits",
-                             "skeleton", "skins", "hooks", "resources"})
+                             "skeleton", "skins", "hooks", "resources", "stances"})
 #: Where a clone's field lives on a hero written from scratch, for the error a
 #: scratch hero gets when it passes one (anything missing has no counterpart).
 _CLONE_TO_FRAME = {
@@ -1439,18 +1440,92 @@ def _descends(skel, i: int, ancestor: int) -> bool:
     return False
 
 
-def _refuse_anim(hid: str, where: str, steps) -> None:
+def _check_frame_steps(hid: str, where: str, steps, *, hold: bool | None = False) -> None:
     """A kit `anim` step swaps a clone's slot clip. A hero written from scratch
     sets its button's clip with `clip`, so an `anim` step would be dropped."""
     from ...engine import hero_kit as HK
     try:
-        has_anim = any("anim" in b for _t, b in HK.timeline(steps))
+        plan = HK.timeline(steps)
     except HK.KitError as e:
         raise ContentError(f"hero {hid}: {where}: {e}") from e
-    if has_anim:
+    if any("anim" in b for _t, b in plan):
         raise ContentError(f"hero {hid}: {where}: an `anim` step does nothing on a hero "
                            "written from scratch; set the button's animation with "
                            "frame.abilities.<slot>.clip (or clip = \"anim:<name>\")")
+    # A free hook can name any state, so we don't know its button.
+    if hold is not None:
+        ranged = sum("min_distance" in b.get("lob", {}) for _, b in plan)
+        if ranged and not hold:
+            raise ContentError(f"hero {hid}: {where}: a ranged lob needs hold = true "
+                               "or a fixed distance")
+        if ranged > 1:
+            raise ContentError(f"hero {hid}: {where}: only one ranged lob per button, "
+                               "since all would fire on release")
+
+
+def _card_stance(t: dict, stances: list[str], where: str) -> str | None:
+    """The stance talent ``t``'s card is offered in (``when = { stance }``)."""
+    from ...engine import condition
+    from ...engine import hero_stance as HS
+    if t.get("when") is None:
+        return None
+    try:
+        when = condition.parse(t["when"])
+        if set(when) != {"stance"}:
+            raise ContentError(f"{where}: a card's when takes only stance; put the others on "
+                               "its add_stats")
+        if t.get("starter"):
+            raise ContentError(f"{where}: a starter card takes no when (the starting pick comes "
+                               "before any stance can be chosen)")
+        return HS.find({HS.state(s) for s in stances}, when["stance"])
+    except (condition.ConditionError, HS.StanceError) as e:
+        raise ContentError(f"{where}: {e}") from e
+
+
+def _variants(raw, base: dict, stances: list[str], where: str) -> list[tuple[str, dict]]:
+    """A button's ``variants``, each ``(stance, its table)``. A variant without
+    a name, a description or an icon shows the button's."""
+    from ...engine import hero_stance as HS
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or not raw or not all(isinstance(v, dict) for v in raw):
+        raise ContentError(f"{where} is a list of tables, each a button with a when")
+    shown = {k: base[k] for k in ("name", "description", "icon", "icon_disabled") if k in base}
+    out = []
+    for n, v in enumerate(raw):
+        when = v.get("when")
+        if not isinstance(when, dict) or set(when) != {"stance"}:
+            raise ContentError(f"{where}[{n}] needs when = {{ stance = \"<Name>\" }}")
+        try:
+            stance = HS.find({HS.state(s) for s in stances}, str(when["stance"]))
+        except HS.StanceError as e:
+            raise ContentError(f"{where}[{n}]: {e}") from e
+        # its own picture brings its own greyed one
+        lent = {k: x for k, x in shown.items() if not (k == "icon_disabled" and "icon" in v)}
+        out.append((stance, {**lent, **{k: x for k, x in v.items() if k != "when"}}))
+    return out
+
+
+def _hook_name(hid: str, n: int, h: dict) -> str:
+    """What free hook ``n`` hangs on: its state, its named event, or for
+    ``on`` the state of its own that a hit or a kill switches on."""
+    from ...engine import talent_quest as TQ
+    key = next((k for k in ("on", "event") if k in h), "when")
+    name = h.get(key)
+    if (not isinstance(name, str) or not name.strip()
+            or not isinstance(h.get("steps"), list) or not h["steps"]
+            or set(h) - {key, "steps", *(["by"] if key == "on" else [])}):
+        raise ContentError(f"hero {hid}: frame.hooks[{n}] is {{ when = <state>, "
+                           "steps = [...] }, { event = <named event>, "
+                           "steps = [...] } or { on = \"hit\" | \"kill\", by = <button>, "
+                           "steps = [...] } (one name and a non-empty list)")
+    if key != "on":
+        return name
+    try:
+        TQ.parse_source(h, f"frame.hooks[{n}]")
+    except TQ.QuestError as e:
+        raise ContentError(f"hero {hid}: {e}") from e
+    return f"Event Hook {n + 1}"
 
 
 def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
@@ -2025,6 +2100,11 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                                      what.rsplit(".", 1)[-1], f"{what}.texture")
         return fill
 
+    from ...engine import hero_stance as HS
+    try:
+        stances = HS.parse(frame.get("stances"))
+    except HS.StanceError as e:
+        raise ContentError(f"hero {hid}: frame.{e}") from e
     # Its talents: its own controllers (rows of its own herodef), and the 6
     # ultimate rows on Hero_Common's own controllers, as every hero's are.
     talents, rows = [], []
@@ -2043,6 +2123,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             if t.get("quest") is not None:
                 fx_spec["quest"] = TQ.parse_quest(t["quest"], f"frame.talents[{n}].quest")
             if t.get("proc") is not None:
+                if isinstance(t["proc"], dict) and t["proc"].get("steps"):
+                    _check_frame_steps(hid, f"frame.talents[{n}].proc.steps", t["proc"]["steps"])
                 fx_spec["proc"] = TQ.parse_proc(t["proc"], f"frame.talents[{n}].proc")
         except TQ.QuestError as e:
             raise ContentError(f"hero {hid}: {e}") from e
@@ -2055,7 +2137,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             effects[name] = fx_spec
         for na, act in enumerate(t.get("actions") or [], 1):
             if isinstance(act, dict) and act.get("steps"):
-                _refuse_anim(hid, f"frame.talents[{n}].actions[{na - 1}].steps", act["steps"])
+                _check_frame_steps(hid, f"frame.talents[{n}].actions[{na - 1}].steps",
+                                   act["steps"])
                 # A talent action's kit timeline, on its own action state.
                 from ...engine import talent_add_stat as TA
                 hooks.append({"when": TA.action_state_name(name, na), "steps": act["steps"],
@@ -2067,10 +2150,23 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                            f"frame.talents[{n}].icon")[1],
             # starting-pick cards (pool 0); the rest are dealt at level-up
             "pool": HF.POOL_STARTER if t.get("starter") else HF.POOL_LEVEL_UP,
+            # offered only in this stance (hero_stance.gate_card)
+            "stance": _card_stance(t, stances, f"hero {hid}: frame.talents[{n}]"),
             # the number badge quest / stack talents show on their card
             "show_counter": bool(t.get("show_counter", t.get("quest") is not None))}))
         rows.append(HDF.Talent(f"Skill Controller {name}", g,
                                rank=_unlock_rank(t, f"frame.talents[{n}]", hid)))
+    from ...engine.talent_bans import MIN_LEFT
+    try:
+        short = HS.check_cards(stances, [(name, card["stance"]) for name, _, card in talents
+                                         if card["pool"] == HF.POOL_LEVEL_UP],
+                               MIN_LEFT[HF.POOL_LEVEL_UP])
+    except HS.StanceError as e:
+        raise ContentError(f"hero {hid}: {e}") from e
+    if short:
+        logging.getLogger("rsmm.hero").warning(
+            "hero %s: too few level-up talents to offer in stance %s; a level-up there "
+            "closes at once and blocks every later pick", hid, ", ".join(short))
     hc = HF.common(read)
     for c in hc.graph().components:
         if c.name.startswith("Skill Controller Ultimate"):
@@ -2171,8 +2267,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         return pairs[-1] if pairs else None
 
     abilities = []
-    button_steps: dict[str, list] = {}
     off: list[str] = []                 # buttons set to "none"
+    buttons: list[tuple[str, dict, str, str]] = []   # slot, table, a variant's stance, where
     for slot, raw in (frame.get("abilities") or {}).items():
         if raw == "none":
             if slot not in HA.CONTROLLERS:
@@ -2184,20 +2280,29 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             raise ContentError(f"hero {hid}: frame.abilities.{slot}: a button is a table "
                                f"or \"none\", not {raw!r}")
         raw = dict(raw)
-        word = HA.slot_word(str(slot))
+        variants = _variants(raw.pop("variants", None), raw, stances,
+                             f"hero {hid}: frame.abilities.{slot}.variants")
+        buttons += [(str(slot), raw, "", f"abilities.{slot}"), *(
+            (str(slot), v, stance, f"abilities.{slot}.variants[{n}]")
+            for n, (stance, v) in enumerate(variants))]
+    for slot, raw, stance, at in buttons:
+        word = " ".join(x for x in (HA.slot_word(slot), stance) if x)
+        text = word.replace(" ", "_") if stance else word
         if raw.get("steps"):
-            _refuse_anim(hid, f"frame.abilities.{slot}.steps", raw["steps"])
-            when = (f"Event {word} Ability Shoot"
-                    if raw.get("channel") not in (None, False)
-                    else f"State {word} Ability")
-            hooks.append({"when": when, "steps": raw["steps"],
-                          "slot": str(slot)})
-            button_steps[str(slot)] = raw["steps"]
-        raw.pop("steps", None)
+            _check_frame_steps(hid, f"frame.{at}.steps", raw["steps"],
+                               hold=raw.get("hold") is True)
+            state = f"State {word} Ability"
+            hook = {"when": state, "steps": raw["steps"], "slot": slot}
+            if raw.get("channel") not in (None, False):
+                from ...engine import hero_kit as HK
+                hook["when"] = f"Event {word} Ability Shoot"
+                hook[HK._CHANNEL_STATE] = state
+            hooks.append(hook)
+        steps = raw.pop("steps", None)
         if raw.get("add_stats"):
             if not raw.get("passive"):
                 raise ContentError(
-                    f"hero {hid}: abilities.{slot}: add_stats requires passive = true")
+                    f"hero {hid}: {at}: add_stats requires passive = true")
             effects[f"{word} Passive"] = {
                 "add_stats": raw.pop("add_stats"),
                 "state": f"State {word} Ability Passive",
@@ -2206,52 +2311,60 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             raw.pop("add_stats", None)
         card = {}
         if "name" in raw:
-            card["name_key"] = key(f"Ability_{word}_Name", raw.pop("name"))
+            card["name_key"] = key(f"Ability_{text}_Name", raw.pop("name"))
         if "description" in raw:
-            card["desc_key"] = key(f"Ability_{word}_Desc", raw.pop("description"))
+            card["desc_key"] = key(f"Ability_{text}_Desc", raw.pop("description"))
         # `icon_disabled`: the greyed picture, when it is not the icon's
         # "_Disabled" twin by name (Scarlet's wolf: Ability_Wolf_Attack.png but
         # Ability_WOLF_Attack_Disabled.png). It used to be read and dropped.
         greyed = raw.pop("icon_disabled", None)
         if raw.get("icon"):
             card["icon"], card["icon_disabled"] = button_icons(
-                raw.pop("icon"), f"Ability_{word}", f"frame.abilities.{slot}.icon")
+                raw.pop("icon"), f"Ability_{text}", f"frame.{at}.icon")
             if greyed:
-                card["icon_disabled"] = ui_art(greyed, _DEFAULT_ICON, f"Ability_{word}_Disabled",
-                                               f"frame.abilities.{slot}.icon_disabled")
-        elif (lent := rig_icon(str(slot))) is not None:
+                card["icon_disabled"] = ui_art(greyed, _DEFAULT_ICON, f"Ability_{text}_Disabled",
+                                               f"frame.{at}.icon_disabled")
+        elif (lent := rig_icon(slot)) is not None:
             # No picture given: the rig's own for that button, as the rig lends
             # its other art until the hero has its own (else the HUD is blank).
             card["icon"], card["icon_disabled"] = lent
         try:
-            raw = own(raw, f"frame.abilities.{slot}")
+            raw = own(raw, f"frame.{at}")
             if isinstance(raw.get("combo"), list):
-                raw["combo"] = [own(st, f"frame.abilities.{slot}.combo[{n}]")
+                raw["combo"] = [own(st, f"frame.{at}.combo[{n}]")
                                 if isinstance(st, dict) else st
                                 for n, st in enumerate(raw["combo"])]
             if isinstance(raw.get("strike"), dict):
-                raw["strike"] = own(raw["strike"], f"frame.abilities.{slot}.strike")
+                raw["strike"] = own(raw["strike"], f"frame.{at}.strike")
             if raw.get("template") is not None and isinstance(raw.get("clips"), dict):
-                raw["clips"] = {k: own({"clip": v}, f"frame.abilities.{slot}.clips")["clip"]
+                raw["clips"] = {k: own({"clip": v}, f"frame.{at}.clips")["clip"]
                                 for k, v in raw["clips"].items()}
-            abilities.append(HA.Ability.parse(str(slot), {**raw, "bank": bank, **card}))
+            abilities.append(dataclasses.replace(
+                HA.Ability.parse(slot, {**raw, "bank": bank, **card}), stance=stance))
         except HA.AbilityError as e:
             raise ContentError(f"hero {hid}: {e}") from e
         # A button's steps run on timers its state starts, and a timer only
         # advances while that state is on: a step timed after the button ends
         # never happens (Blood Seed's bomb at 1.75 s on a 0.8 s bite).
-        if str(slot) in button_steps:
+        if steps:
             from ...engine import hero_kit as _HK
             ab = abilities[-1]
             length = (None if ab.template is not None or ab.channel is not None else
                       ab.duration if ab.duration is not None else HF.clip_length(ab.clip))
-            late = [t for t, _b in _HK.timeline(button_steps[str(slot)])] if length else []
+            late = [t for t, _b in _HK.timeline(steps)] if length else []
             if late and max(late) > length:
                 raise ContentError(
-                    f"hero {hid}: abilities.{slot}: a step at {max(late):.2f} s comes after "
+                    f"hero {hid}: {at}: a step at {max(late):.2f} s comes after "
                     f"the button ends ({length:.2f} s), so it never happens; shorten the "
                     "wait, lengthen `duration`, or give the delay to what it fires "
                     "(an entity of its own with its own timer)")
+    for base in [ab for ab in abilities if not ab.stance]:
+        variants = [ab for ab in abilities if ab.stance and ab.slot == base.slot]
+        if variants:
+            try:
+                HA.check_variants(base, variants)
+            except HA.AbilityError as e:
+                raise ContentError(f"hero {hid}: {e}") from e
 
     from ...engine import hero_resource as HR
     try:
@@ -2315,7 +2428,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                        if skel_spec is not None else None),
             split=str((skel_spec or {}).get("split") or ""),
             level_up=_level_up(frame.get("level_up"), hid),
-            submeshes=own_submeshes, resources=resources)
+            submeshes=own_submeshes, resources=resources, stances=stances)
     except (HF.FrameError, HA.AbilityError) as e:
         raise ContentError(f"hero {hid}: {e}") from e
 
@@ -2469,7 +2582,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         try:
             res = AE.apply({src_stem: src_raw}, [dict(st) for st in spec.get("edits") or []],
                            main=src_stem, seed=f"{mod_id}:{hid}:entity:{eid}",
-                           own_cache=True, check=False)
+                           own_cache=True, check=False, child=True)
         except AE.AbilityEditError as e:
             raise ContentError(f"hero {hid}: entities.{eid}: {e}") from e
         ref = f"{folder}\\{scope}_{eid}.entity.ot"
@@ -2545,18 +2658,21 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     if free is not None:
         if not isinstance(free, list) or not free or not all(isinstance(h, dict) for h in free):
             raise ContentError(f"hero {hid}: frame.hooks is a list of "
-                               "{ when = <state>, steps = [...] } or "
-                               "{ event = <named event>, steps = [...] }")
+                               "{ when = <state>, steps = [...] }, "
+                               "{ event = <named event>, steps = [...] } or "
+                               "{ on = \"hit\" | \"kill\", by = <button>, steps = [...] }")
         for n, h in enumerate(free):
-            name = h.get("event") if "event" in h else h.get("when")
-            if (not isinstance(name, str) or not name.strip()
-                    or not isinstance(h.get("steps"), list) or not h["steps"]
-                    or set(h) - {("event" if "event" in h else "when"), "steps"}):
-                raise ContentError(f"hero {hid}: frame.hooks[{n}] is {{ when = <state>, "
-                                   "steps = [...] }} or { event = <named event>, "
-                                   "steps = [...] } (one name and a non-empty list)")
-            _refuse_anim(hid, f"frame.hooks[{n}].steps", h["steps"])
-            if "event" in h:
+            name = _hook_name(hid, n, h)
+            _check_frame_steps(hid, f"frame.hooks[{n}].steps", h["steps"], hold=None)
+            if "on" in h:
+                # A hit or a kill of the named buttons, heard as a proc's is.
+                # Its steps count as no button's, so they can't set it off.
+                from ...engine import talent_quest as TQ
+                on, by = TQ.parse_source(h, f"frame.hooks[{n}]")
+                event_steps.append({"event": name})
+                sources.append((f"Hook {n + 1}", on, by, name))
+                hooks.append({"when": name, "steps": h["steps"]})
+            elif "event" in h:
                 # The hero hears the named event through a listener of its own
                 # that switches a new state of its own on; the steps hang on it.
                 # Hooks on the same event share one state and one listener.
@@ -2593,12 +2709,22 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     # hero builder's kit, given donors of its own, run on its own states.
     kit_copies: list = []
     kit_resources: set[str] = set()
+    # The buttons whose spawned hits a quest, a proc or a hook hears, and the
+    # named event each tells the hero by (engine/hit_report.py).
+    from ...engine import hit_report as HI
+    reports: dict[str, dict[str, str]] = {}
+    for _label, heard, by, _fires in sources:
+        for b in by:
+            if b != "bleed":
+                reports.setdefault(b, {})[heard] = HI.event_name(hid, b, heard)
+    reporting: set[str] = set()
     # A lent button's spawned entity that reads its donor's own parts fires
     # as a copy of the hero's own (hero_kit.lent_reads).
     from ...engine import hero_kit as HK
     try:
         main = HK.lent_reads(main, scope, hid=hid, folder=_SCRATCH_FOLDER,
-                              copies=kit_copies, read=read, seed=f"{mod_id}:{hid}")
+                              copies=kit_copies, read=read, seed=f"{mod_id}:{hid}",
+                              reports=reports, reporting=reporting)
     except HK.KitError as e:
         raise ContentError(f"hero {hid}: {e}") from e
     if hooks or pets is not None or event_steps:
@@ -2632,7 +2758,8 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             res = None
             if hooks or pets is not None:
                 steps = HK.expand(kit, main, scope, hid=hid, copies=kit_copies,
-                                  own=own_projectiles, folder=_SCRATCH_FOLDER)
+                                  own=own_projectiles, folder=_SCRATCH_FOLDER,
+                                  reports=reports, reporting=reporting)
                 res = AE.apply({scope: main}, steps, main=scope, seed=f"{mod_id}:{hid}:kit",
                                read=shipped, aliases=kit_aliases)
                 # the kit's own spawners too (a `hit` step's Kintaro AOE)
@@ -2663,9 +2790,10 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         # Bleed's is an override of Character_Common's: edit steps, run first.
         from ...engine import talent_quest as TQ
         try:
-            edits = TQ.source_steps(main, scope, sources) + list(edits or [])
+            edits = TQ.source_steps(main, scope, sources,
+                                    {b: reports[b] for b in reporting}) + list(edits or [])
         except TQ.QuestError as e:
-            raise ContentError(f"hero {hid}: talents: {e}") from e
+            raise ContentError(f"hero {hid}: {e}") from e
     if edits is not None:
         from ...engine import ability_edit as AE
         from ...engine import hero_kit as HK
@@ -2778,6 +2906,9 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         raise ContentError(f"hero {hid}: {e}") from e
     _check_card_slots(main, scope, pairs, hid)
     _no_effect([main, fx], put, art)
+    if _indicator_materials([main, fx], put, art, own_fx_assets):
+        # the copies draw with the ring's shipped textures and shader
+        shipped_fx.add(HA.INDICATOR_MATERIAL)
     from ...engine import vfx_writer as _VW
     own_fx_assets.add(_VW.NO_EFFECT)
     from ...engine import entity_append as _EA
@@ -3488,6 +3619,31 @@ def _texture_slots(mat_raw: bytes) -> dict[str, str]:
     ss = [t for _s, _o, t in ES.list_strings(mat_raw)]
     return {t: ss[i - 2] for i, t in enumerate(ss)
             if i >= 2 and t.lower().endswith((".png", ".tga"))}
+
+
+def _indicator_materials(blobs, put, art: list[str], own: set[str]) -> bool:
+    """Each recoloured range-ring material the built files name
+    (hero_ability.indicator_material), written and preloaded: a copy of the
+    ring's material with its colour uniforms at the ring's colour."""
+    import re
+
+    from ...engine import corpus
+    from ...engine import hero_ability as HA
+    done = set()
+    for blob in blobs:
+        for m in re.finditer(HA.INDICATOR_MATERIAL_RE, blob):
+            name = m.group(0).decode()
+            if name in done:
+                continue
+            done.add(name)
+            src = corpus.read(_fx_cooked(HA.INDICATOR_MATERIAL, ".Material.gen"))
+            if src is None:
+                raise ContentError(f"{HA.INDICATOR_MATERIAL} is not in the game files")
+            rgb = [int(m.group(2)[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+            put(_fx_cooked(name, ".Material.gen"), _recolour_uniforms(src, rgb))
+            art.append(f"FX|{name}|oCMaterial")
+            own.add(name)
+    return bool(done)
 
 
 def _recolour_uniforms(mat_raw: bytes, rgb) -> bytes:

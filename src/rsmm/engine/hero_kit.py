@@ -140,6 +140,11 @@ class Copy:
     #: into each damage record of the copy: a `hit` step's AOE counts as the
     #: button or the talent action's ability, not as Kintaro's SPECIAL.
     damage_type: int | None = None
+    #: The named events this copy sends its hero when it hits / kills, button
+    #: -> event -> name (``engine/hit_report.py``), and whether each record
+    #: tells the button it counts as (what a lent button spawns).
+    reports: dict[str, dict[str, str]] = field(default_factory=dict)
+    by_ability: bool = False
     #: The hero's spawners that spawn this copy (`lent_reads` points them at it).
     spawners: list[str] = field(default_factory=list)
 
@@ -154,6 +159,10 @@ class _Ctx:
     hid: str
     folder: str
     copies: list[Copy] = field(default_factory=list)
+    #: The buttons whose spawned hits the hero listens for: button -> event ->
+    #: the named event (``engine/hit_report.py``), and those that spawn any.
+    reports: dict[str, dict[str, str]] = field(default_factory=dict)
+    reporting: set[str] = field(default_factory=set)
 
 
 #: Entities of the hero's own the kit may fire (``own``: ref -> bytes), read
@@ -166,26 +175,38 @@ def _read(ref: str):
     return _OWN.get(ref) or CK._corpus_reader(ref)
 
 
+# Only the frame builder can supply this key. Manifest keys are strings.
+_CHANNEL_STATE = object()
+
+
 def expand(kit: dict, main: bytes, name: str, *, hid: str = "Kit",
            copies: list[Copy] | None = None,
-           own: dict[str, bytes] | None = None, folder: str | None = None) -> list[dict]:
+           own: dict[str, bytes] | None = None, folder: str | None = None,
+           reports: dict[str, dict[str, str]] | None = None,
+           reporting: set[str] | None = None) -> list[dict]:
     """``kit`` as ability steps on ``main`` (the base's gameplay entity).
     Projectile copies it needs are appended to ``copies``; ``own`` are
     entities of the hero's own it may fire. ``folder`` (under ``Heroes``)
     is where its copies are written, by default ``name``'s: it must be a
     folder the game ships, or apply cannot place a new file there (it has no
-    sibling to take the encoded path from, and skips it)."""
+    sibling to take the encoded path from, and skips it). ``reports`` (button ->
+    event -> named event) are the buttons whose spawned hits tell the hero; the
+    ones that spawn something that can are added to ``reporting``."""
     _OWN.clear()
     _OWN.update(own or {})
     try:
-        return _expand(kit, main, name, hid=hid, copies=copies, folder=folder)
+        return _expand(kit, main, name, hid=hid, copies=copies, folder=folder,
+                       reports=reports, reporting=reporting)
     finally:
         _OWN.clear()
 
 
 def _expand(kit: dict, main: bytes, name: str, *, hid: str,
-            copies: list[Copy] | None, folder: str | None = None) -> list[dict]:
-    ctx = _Ctx(hid, folder or name, copies if copies is not None else [])
+            copies: list[Copy] | None, folder: str | None = None,
+            reports: dict[str, dict[str, str]] | None = None,
+            reporting: set[str] | None = None) -> list[dict]:
+    ctx = _Ctx(hid, folder or name, copies if copies is not None else [],
+               reports or {}, reporting if reporting is not None else set())
     if not isinstance(kit, dict):
         raise KitError("kit is a table")
     unknown = set(kit) - _KEYS
@@ -222,7 +243,7 @@ def _expand(kit: dict, main: bytes, name: str, *, hid: str,
         if not isinstance(hooks, list) or not all(isinstance(h, dict) for h in hooks):
             raise KitError("kit talents is a list of { when = <state>, steps = [...] }")
         for n, h in enumerate(hooks, 1):
-            if not h.get("when") or set(h) - {"steps", "when", "counts_as"}:
+            if not h.get("when") or set(h) - {"steps", "when", "counts_as", _CHANNEL_STATE}:
                 raise KitError(f"kit talents[{n}]: {{ when = <state>, steps = [...] }} "
                                "(when is required; replace is for slots only)")
             steps += _moves(f"talent {n}", h, g, alt, ctx)
@@ -395,7 +416,7 @@ STEP_KEYS = {"fire": {"fire", "angles", "offsets", "speed", "ricochet", "ricoche
              "wait": {"wait"}, "repeat": {"repeat", "every", "steps"},
              "anim": {"anim"}, "hit": {"hit", "forward"}, "zone": {"zone", "forward", "clamp"},
              "lob": {"lob"}, "beam": {"beam", "forward"}, "target_attack": {"target_attack"},
-             "heal": {"heal"}, "teleport": {"teleport"}, "move": {"move"},
+             "heal": {"heal"}, "teleport": {"teleport"}, "move": {"move"}, "stance": {"stance"},
              "summon": {"summon", "lifetime", "burst", "burst_on_hit", "appear", "attack",
                         "attack_area", "attack_speed", "attack_debuffs", "attack_cooldown",
                         "attack_reach", "attack_range", "attack_targets", "look", "follow"}}
@@ -431,6 +452,8 @@ _LOB_PITCH = -math.pi / 4  # 45 deg upward launch arc
 HOLD_LERP_FROM = "Heroes/Hero_Red/Hero_Red"
 HOLD_LERP_PART = "Skill Scondary Can Hold Dist Operation"
 HOLD_INDICATOR_PART = "Secondary Ability Can Hold Indicator Decal"
+#: Two entries: a linked number while a condition holds, else a plain number.
+HOLD_SELECTOR_PART = "Secondary Ability Impulse Velocity Selector"
 #: Raycast beam (Row 26 #674): Merlin's wall and ground raycasts paired
 #: with Snow Queen's beam effect, End Pos Op / Dir Op / Ending Position /
 #: InLineTraverser (hit distance 0x1B5E390A) and Hero_Common's ZoneAttack.
@@ -508,7 +531,7 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
         kind = next((k for k in STEP_KEYS if k in st), None)
         if kind is None or set(st) - STEP_KEYS[kind]:
             raise KitError(f"step {n} {st!r}: one of fire, hit, zone, lob, beam, target_attack, "
-                           "heal, summon, wait, repeat, anim, teleport, move "
+                           "heal, summon, wait, repeat, anim, teleport, move, stance "
                            "(with its own keys only)")
         if kind == "wait":
             w = st["wait"]
@@ -585,6 +608,8 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
             if fw is not None and (isinstance(fw, bool) or not isinstance(fw, (int, float))
                                    or not -30 <= fw <= 30):
                 raise KitError(f"step {n}: forward is -30..30 metres")
+            if kind == "stance" and (not isinstance(st["stance"], str) or not st["stance"]):
+                raise KitError(f"step {n}: stance is a stance's name, or \"next\"")
             if kind == "heal":
                 v = st["heal"]
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 10000:
@@ -683,12 +708,25 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
     return out
 
 
+def _timer_donor(g: EG.EntityGraph) -> str | None:
+    return next((c.name for c in g.components if c.cls == "oCEntityCpntTimerSettings"
+                 and c.override is None), None)
+
+
+def _clone_timer(donor: str | None, name: str) -> dict:
+    if donor is not None:
+        return {"clone": [donor], "rename": {donor: name}}
+    # A frame can have no timers. Each caller replaces the life timer's on_end.
+    source, timer = _LIFE_TIMER
+    return {"clone": [timer], "from": source, "rename": {timer: name}}
+
+
 def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
            ctx: _Ctx) -> list[dict]:
     trigger = _trigger(slot, spec, g, alt)
     plan = timeline(spec.get("steps") or [])
     if not any("fire" in b or "hit" in b or "zone" in b or "lob" in b or "beam" in b
-               or "target_attack" in b or "heal" in b or "summon" in b
+               or "target_attack" in b or "heal" in b or "summon" in b or "stance" in b
                or _MOVEMENT_STEPS.intersection(b) for _, b in plan):
         return _replace(trigger, g) if spec.get("replace") else []
     by = {c.guid: c for c in g.components}
@@ -719,8 +757,13 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
     number = pick(lambda c: c.cls == "oCEntityCpntValueSettings" and c.override is None
                   and any(f.name == "value" and f.text.startswith("f32")
                           for f in EF.fields(c)), "plain number")
-    timer = pick(lambda c: c.cls == "oCEntityCpntTimerSettings" and c.override is None,
-                 "timer")
+    timer = _timer_donor(g)
+    channel = spec.get(_CHANNEL_STATE)
+
+    def stop_on_release(*parts: str) -> None:
+        if channel:
+            steps.extend({"add_link": f"{channel}.on_exit_deactivate", "to": p} for p in parts)
+
     # A donor must be a part of its own, never an override: a clone keeps
     # the override mark, so every copy of Scarlet's "Event Initialize Starting
     # Modifiers" (an override of Character_Common's) replaced that one part
@@ -811,13 +854,13 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
     for t, block in plan:
         if not ("fire" in block or "hit" in block or "zone" in block or "lob" in block
                 or "beam" in block or "target_attack" in block or "heal" in block
-                or "summon" in block or _MOVEMENT_STEPS.intersection(block)):
+                or "summon" in block or "stance" in block or _MOVEMENT_STEPS.intersection(block)):
             continue
         if t not in moments:
             k = len(moments)
             st, tm = f"{tag} Moment {k}", f"{tag} Moment {k} Timer"
             steps += [_trigger_step(empty, st),
-                      {"clone": [timer.name], "rename": {timer.name: tm}},
+                      _clone_timer(timer, tm),
                       # `set` works whether the copied timer's duration is a
                       # number or a link (the link becomes this number).
                       {"set": f"{tm}.duration", "value": t},
@@ -826,6 +869,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                       {"link": f"{tm}.on_end", "to": ""},
                       {"link": f"{tm}.state", "to": ""},
                       {"add_link": f"{trigger}.activates", "to": tm}]
+            stop_on_release(tm)
             moments[t] = st
         if "teleport" in block:
             made += 1
@@ -838,10 +882,26 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
         if "move" in block:
             made += 1
             move = block["move"]
-            steps.extend(_hero_move_steps(f"{tag} Move {made}", moments[t],
+            prefix = f"{tag} Move {made}"
+            steps.extend(_hero_move_steps(prefix, moments[t],
                                          float(move.get("speed", 9.0)),
-                                         float(move.get("duration", 0.3)), timer.name, empty,
+                                         float(move.get("duration", 0.3)), timer, empty,
                                          aim=move.get("direction") == "aim"))
+            stop_on_release(f"{prefix} State", f"{prefix} Timer")
+            continue
+        if "stance" in block:
+            # The hero's stance switch (hero_stance): an event it already has.
+            from . import hero_stance as HS
+            names = {c.name for c in g.components}
+            if HS.switch(HS.NEXT) not in names:
+                raise KitError(f"kit {slot}: stance = {block['stance']!r}, but the hero has no "
+                               "stances (declare them in [content.frame.stances] names)")
+            want = block["stance"]
+            try:
+                to = HS.switch(want if want.lower() == HS.NEXT else HS.find(names, want))
+            except HS.StanceError as e:
+                raise KitError(f"kit {slot}: {e}") from e
+            steps.append({"add_link": f"{moments[t]}.activates", "to": to})
             continue
         if "heal" in block:
             # A copy of one of the hero's own health gains (resource 2: health;
@@ -931,7 +991,9 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                  "rename": {"Ultimate Power 2 Target Position": tp}},
                 {"set": f"{fp}.obj_4[7]", "value": _LOB_PITCH},
                 {"link": f"{bc}.value_6", "to": tp},
-                {"set": f"{sp}.template[1]", "value": LOB_ENTITY},
+                {"set": f"{sp}.template[1]", "value": _reporting(
+                    ctx, LOB_ENTITY, LOB_ENTITY,
+                    spec.get("counts_as") or (slot if slot in SLOTS else ""))},
                 {"remove_link": f"{sp}.spawner_values[0]"},
             ]
             for key, (target, default, _, _, scale) in LOB_VALUES.items():
@@ -948,7 +1010,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 steps += [
                     {"clone": [HOLD_LERP_PART, HOLD_INDICATOR_PART], "from": HOLD_LERP_FROM,
                      "rename": {HOLD_LERP_PART: dist_op, HOLD_INDICATOR_PART: ind}},
-                    {"clone": [timer.name], "rename": {timer.name: hold_tm}},
+                    _clone_timer(timer, hold_tm),
                     {"set": f"{hold_tm}.duration", "value": float(lob.get("hold_time", 1.0))},
                     {"set": f"{hold_tm}.count", "value": 1},
                     {"link": f"{hold_tm}.on_tick", "to": ""},
@@ -957,14 +1019,36 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                     {"link": f"{dist_op}.operations[0]", "to": mn},
                     {"link": f"{dist_op}.operations[1]", "to": mx},
                     {"link": f"{dist_op}.operations[2]", "to": hold_tm},
-                    {"link": f"{ind}.obj_3[0]", "to": dist_op},
-                    {"link": f"{ind}.obj_4[2]", "to": dist_op},
-                    {"link": f"{tp}.obj_4[2]", "to": dist_op},
+                    # A timer still running from the last press starts over.
+                    {"add_link": f"{trigger}.on_enter_deactivate", "to": hold_tm},
                 ]
-                for p in (mn, mx, hold_tm, dist_op, fp):
-                    steps.append({"add_link": f"{trigger}.activates", "to": p})
+                dist = [dist_op]
+                if moments[t] != trigger:
+                    # The hold timer reads as finished until the wait is over,
+                    # so a tap threw at max_distance (playtest 2026-12-17):
+                    # min_distance stands until aiming starts.
+                    aim, pick_dist = f"{tag} Lob {made} Aiming", f"{tag} Lob {made} Aim Dist"
+                    wait_tm = f"{moments[t]} Timer"
+                    steps += [
+                        {"state": aim},
+                        {"clone": [HOLD_SELECTOR_PART], "from": HOLD_LERP_FROM,
+                         "rename": {HOLD_SELECTOR_PART: pick_dist}},
+                        {"link": f"{pick_dist}.entries[0][0]", "to": aim},
+                        {"link": f"{pick_dist}.entries[0][1]", "to": dist_op},
+                        {"set": f"{pick_dist}.entries[1][1]", "value": float(lob["min_distance"])},
+                        {"add_link": f"{trigger}.on_enter_deactivate", "to": aim},
+                        {"add_link": f"{trigger}.on_enter_deactivate", "to": wait_tm},
+                        {"add_link": f"{trigger}.on_exit_deactivate", "to": wait_tm},
+                        {"add_link": f"{moments[t]}.activates", "to": aim},
+                    ]
+                    dist.append(pick_dist)
+                steps += [{"link": f, "to": dist[-1]} for f in (
+                    f"{ind}.obj_3[0]", f"{ind}.obj_4[2]", f"{tp}.obj_4[2]")]
+                for p in (mn, mx, hold_tm, *dist, fp):
+                    start = moments[t] if p == hold_tm else trigger
+                    steps.append({"add_link": f"{start}.activates", "to": p})
                 steps.append({"add_link": f"{trigger}.while_active", "to": ind})
-                for p in (dist_op, tp, bc, sp):
+                for p in (*dist, tp, bc, sp):
                     steps.append({"add_link": f"{trigger}.on_exit_activate", "to": p})
             else:
                 dist = num(f"Lob {made} Distance", float(lob.get("distance", 8.0)))
@@ -1072,7 +1156,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 {"state": beam_state},
                 _trigger_step(empty, beam_end),
                 {"add_link": f"{beam_end}.on_enter_deactivate", "to": beam_state},
-                {"clone": [timer.name], "rename": {timer.name: beam_tm}},
+                _clone_timer(timer, beam_tm),
                 {"set": f"{beam_tm}.duration", "value": float(beam.get("duration", 1.0))},
                 {"set": f"{beam_tm}.count", "value": 1},
                 {"link": f"{beam_tm}.on_tick", "to": ""},
@@ -1086,13 +1170,14 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 {"add_link": f"{moments[t]}.activates", "to": beam_state},
                 {"add_link": f"{moments[t]}.activates", "to": beam_tm},
             ]
+            stop_on_release(beam_state, beam_tm)
             continue
         if "target_attack" in block:
             made += 1
             ability = spec.get("counts_as") or (slot if slot in SLOTS else "")
             steps += _target_attack_steps(block["target_attack"], f"{tag} Target {made}",
                                           moments[t], ability, empty=empty,
-                                          timer_name=timer.name)
+                                          timer_name=timer)
             continue
         if "summon" in block:
             # An enemy as an ally, spawned where a shot would be (one, ahead).
@@ -1113,6 +1198,8 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                             if _is_projectile(ent) else ())
             shot = _copy_for(ent, block.get("reads") or {}, steps, ctx, slot,
                              status_flags=status_flags)
+            button = spec.get("counts_as") or (slot if slot in SLOTS else "")
+            shot = _reporting(ctx, ent, shot, button)
             select_name: str | None = None
             if block.get("select"):
                 from .entity_graph_edit import EntityFile
@@ -1141,6 +1228,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                         k = len(ctx.copies) + 1
                         shot_i = f"Heroes\\{ctx.folder}\\Hero_{ctx.hid}_Kit{k}.entity.ot"
                         ctx.copies.append(Copy(ent_i, shot_i, {}, flags=flags_i))
+                    shot_i = _reporting(ctx, ent_i, shot_i, button)
                     cases.append((cond_name, shot_i))
                 select_name = f"{tag} Select {made + 1}"
                 steps += [
@@ -1297,7 +1385,7 @@ def _enemy_spread(spawner: str, moment: str, spread: dict, empty) -> list[dict]:
 
 
 def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str, *,
-                         empty=None, timer_name: str = "") -> list[dict]:
+                         empty=None, timer_name: str | None = None) -> list[dict]:
     """Emit ability steps for ``target_attack`` (Row 18 single target, plus
     Row 19 target-to-target chain when ``chain >= 1``)."""
     from .hero_ability import DAMAGE_TYPE
@@ -1404,7 +1492,7 @@ def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str, *,
          "rename": {"Ellipse Or Target Tester": next_gate}},
         {"clone": ["Ellipse Or Target Tester"], "from": TARGET_CHAIN_FROM,
          "rename": {"Ellipse Or Target Tester": hit_gate}},
-        {"clone": [timer_name], "rename": {timer_name: chain_tm}},
+        _clone_timer(timer_name, chain_tm),
         _trigger_step(empty, ev_start),
         _trigger_step(empty, ev_first_hit),
         _trigger_step(empty, ev_chain_hit),
@@ -1586,7 +1674,7 @@ def _teleport_steps(prefix: str, moment: str, spec: dict, distance: str,
 
 
 def _hero_move_steps(prefix: str, moment: str, speed: float, duration: float,
-                     timer_donor: str, empty: EG.Component, aim: bool = False) -> list[dict]:
+                     timer_donor: str | None, empty: EG.Component, aim: bool = False) -> list[dict]:
     move, speed_op, speed_value = f"{prefix} Move", f"{prefix} Speed Op", f"{prefix} Speed"
     state, timer, end = f"{prefix} State", f"{prefix} Timer", f"{prefix} End"
     look = f"{prefix} Look At Aim"
@@ -1611,7 +1699,7 @@ def _hero_move_steps(prefix: str, moment: str, speed: float, duration: float,
         {"add_link": f"{state}.while_active", "to": move},
         _trigger_step(empty, end),
         {"add_link": f"{end}.on_enter_deactivate", "to": state},
-        {"clone": [timer_donor], "rename": {timer_donor: timer}},
+        _clone_timer(timer_donor, timer),
         {"set": f"{timer}.duration", "value": duration},
         {"set": f"{timer}.count", "value": 1},
         {"link": f"{timer}.on_tick", "to": ""},
@@ -2083,14 +2171,11 @@ def _pets(spec, g: EG.EntityGraph, alt: tuple[str, ...], ctx: _Ctx,
         # was still false then and never passed, so nothing ever reached the
         # spawner (probe + Ghidra, 2026-11-03: activation queues the spawner,
         # FUN_14072e460, and SpawnOne was never called for it).
-        timer = next((c for c in g.components if c.cls == "oCEntityCpntTimerSettings"
-                  and c.override is None), None)
-        if timer is None:
-            raise KitError("kit pets: this base has no timer to delay the spawn with")
+        timer = _timer_donor(g)
         steps += [_trigger_step(empty, start),
                   {"clone": ["Activate Hero Controller Tester"], "from": "Hero_Common",
                    "rename": {"Activate Hero Controller Tester": "Kit Pet In Run Tester"}},
-                  {"clone": [timer.name], "rename": {timer.name: "Kit Pet Start Timer"}},
+                  _clone_timer(timer, "Kit Pet Start Timer"),
                   {"set": "Kit Pet Start Timer.duration", "value": 3.0},
                   {"link": "Kit Pet Start Timer.on_tick", "to": ""},
                   {"link": "Kit Pet Start Timer.on_end", "to": start},
@@ -2177,15 +2262,12 @@ def _pets(spec, g: EG.EntityGraph, alt: tuple[str, ...], ctx: _Ctx,
             # And again every 1.5 s while the fight lasts: one order at its start
             # left a pet spawned later, or done with its target, following and
             # never fighting again (playtest 2026-11-04).
-            tmr = next((c for c in g.components if c.cls == "oCEntityCpntTimerSettings"
-                        and c.override is None), None)
+            timer = _timer_donor(g)
             empty = _empty_event(g)
-            if tmr is None:
-                raise KitError("kit pets aggro: this base has no timer to repeat with")
             steps += [_trigger_step(empty, "Kit Pet Aggro"),
                       {"add_link": "Kit Pet Aggro.activates", "to": "Kit Pet Centre"},
                       {"add_link": "Kit Pet Aggro.activates", "to": "Kit Pet Attack Order"},
-                      {"clone": [tmr.name], "rename": {tmr.name: "Kit Pet Aggro Timer"}},
+                      _clone_timer(timer, "Kit Pet Aggro Timer"),
                       {"set": "Kit Pet Aggro Timer.duration", "value": 1.5},
                       {"set": "Kit Pet Aggro Timer.count", "value": 100000},
                       {"link": "Kit Pet Aggro Timer.on_tick", "to": "Kit Pet Aggro"},
@@ -2245,15 +2327,12 @@ def _take_button(trigger: str, button: str, g: EG.EntityGraph,
     # whose end event deactivates it; Piper: her trait clip). A state that never
     # ends keeps its ability in use, so the button stayed locked after the
     # first press. A short timer ends it instead.
-    timer = next((c for c in g.components if c.cls == "oCEntityCpntTimerSettings"
-                  and c.override is None), None)
+    timer = _timer_donor(g)
     empty = _empty_event(g)
-    if timer is None:
-        raise KitError(f"kit pets: this base has no timer to end the {button} order with")
     end, tm = f"{tag} End", f"{tag} Timer"
     steps += [_trigger_step(empty, end),
               {"add_link": f"{end}.on_enter_deactivate", "to": trigger},
-              {"clone": [timer.name], "rename": {timer.name: tm}},
+              _clone_timer(timer, tm),
               {"set": f"{tm}.duration", "value": hold},
               {"link": f"{tm}.on_tick", "to": ""},
               {"link": f"{tm}.on_end", "to": end},
@@ -2364,15 +2443,12 @@ def _counter(g: EG.EntityGraph, start: str) -> list[dict]:
     # The listener counts when it is switched on, and the pets come a few
     # frames after the spawn starts: Piper switches hers off and on again
     # after every spawn. So does this, 0.5 s after the start.
-    timer = next((c for c in g.components if c.cls == "oCEntityCpntTimerSettings"
-                  and c.override is None), None)
+    timer = _timer_donor(g)
     empty = _empty_event(g)
-    if timer is None:
-        raise KitError("kit pets: this base has no timer to count them with")
     steps += [_trigger_step(empty, "Kit Pet Recount"),
               {"add_link": "Kit Pet Recount.on_enter_deactivate", "to": "Kit Pet Alive Listener"},
               {"add_link": "Kit Pet Recount.activates", "to": "Kit Pet Alive Listener"},
-              {"clone": [timer.name], "rename": {timer.name: "Kit Pet Recount Timer"}},
+              _clone_timer(timer, "Kit Pet Recount Timer"),
               {"set": "Kit Pet Recount Timer.duration", "value": 0.5},
               {"link": "Kit Pet Recount Timer.on_tick", "to": ""},
               {"link": "Kit Pet Recount Timer.on_end", "to": "Kit Pet Recount"},
@@ -3197,6 +3273,30 @@ def _count_as(ctx: _Ctx, spawner: str, ability: str, entity: str, kind: str) -> 
                  damage_type=t)
         ctx.copies.append(k)
     k.spawners.append(spawner)
+    _reporting(ctx, entity, k.ref, ability)
+
+
+def _reporting(ctx: _Ctx, ent: str, shot: str, button: str) -> str:
+    """The ref to spawn so ``ent``'s hits and kills tell the hero they are
+    ``button``'s: ``shot`` (its copy, or ``ent`` itself) when nothing listens for
+    that button or ``ent`` deals no damage, else a copy that reports."""
+    from . import hit_report as HI
+    button = "ultimate" if button == "ultimate2" else button
+    raw = _read(ent) if button in ctx.reports else None
+    if raw is None or not HI.buttons(raw, _read, ctx.reports, button):
+        return shot
+    ctx.reporting.add(button)
+    reports = {button: ctx.reports[button]}
+    k = next((k for k in ctx.copies if k.ref == shot), None)
+    if k is None:
+        k = next((k for k in ctx.copies if k.source == ent and k.reports == reports
+                  and not k.reads and not k.flags and k.damage_type is None), None)
+    if k is None:
+        k = Copy(ent, f"Heroes\\{ctx.folder}\\Hero_{ctx.hid}_Kit{len(ctx.copies) + 1}.entity.ot",
+                 {})
+        ctx.copies.append(k)
+    k.reports = reports
+    return k.ref
 
 
 def _count_hit_as(ctx: _Ctx, spawner: str, ability: str) -> None:
@@ -3213,27 +3313,65 @@ def reader(copies: list[Copy]):
 
 
 def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[Copy],
-               read, seed: str = "") -> bytes:
+               read, seed: str = "", reports: dict[str, dict[str, str]] | None = None,
+               reporting: set[str] | None = None) -> bytes:
     """``main`` (a hero written from scratch) with each lent spawner whose
     shipped entity reads its donor's own button parts pointed at a copy of the
     hero's own (``copies``), whose reads name the parts the lend copied
     (ability_template._with_read_targets). Melusine's wave sizes its hit from
     her width and lengths: spawned by another hero those reads found nothing,
     and the wave hit no one (play test 2026-12-04). Reads of the donor's
-    talents are left to find nothing, as for a hero without those talents."""
+    talents are left to find nothing, as for a hero without those talents.
+    ``reports`` (``engine/hit_report.py``): every entity a lent spawner can
+    spawn that has hits to tell gets a copy that tells them; the buttons told
+    are added to ``reporting``."""
     from . import ability_template as AT
-    from .entity_graph_edit import EntityFile, _mint
+    from . import hit_report as HI
+    from .entity_graph_edit import EntityFile
     ef = EntityFile(main, scope)
     comps = ef.graph().components
     have = {c.name for c in comps}
     by_guid = {c.guid: c.name for c in comps}
-    for c in list(comps):
+
+    def told(ent: str) -> dict[str, dict[str, str]]:
+        """What ``ent``, spawned by a lent button, has to tell the hero."""
+        raw = read(ent) if reports else None
+        found = HI.buttons(raw, read, reports) if raw else set()
+        if reporting is not None:
+            reporting.update(found)
+        return {b: reports[b] for b in sorted(found)}
+
+    # (spawner, entity, its place in the spawner's selector, what it tells)
+    spawns: list[tuple[EG.Component, str | None, tuple[str, int] | None, dict]] = []
+    selectors: set[str] = set()
+    for c in comps:
         ent = AT.spawned_entity(c) if c.cls == AT._SPAWNER else None
+        kit = any(c.name in k.spawners or k.ref == ent for k in copies)
+        spawns.append((c, ent, None, told(ent) if ent and not kit else {}))
+        pick = EF.named(c, "selector") if ent and reports and not kit else None
+        sel = pick.text.rsplit("\\", 1)[-1] if pick and "<-" in pick.text else None
+        if sel in have and sel not in selectors and \
+                ef.component(sel).cls == "oCEntitySelectorToSpawnEntityCpntSettings":
+            selectors.add(sel)
+            spawns += [(c, e, (sel, i), tell) for i, e in enumerate(ef.spawn_entries(sel))
+                       if e and (tell := told(e))]
+    for c, ent, entry, tell in spawns:
+        def place(ref: str, c=c, entry=entry) -> None:
+            if entry is None:
+                ef.set_value(c.name, "template[1]", ref)
+            else:
+                ef.set_spawn_entry(entry[0], entry[1], ref)
+
         rds = owner_reads(ent) if ent else []
         common = "Heroes\\Hero_Common\\Hero_Common.entity.ot"
         heroes = {r["hero"] for r in rds if r["own"] and r["hero"] != common}
         explicit = next((k.ref for k in copies if k.source == ent and c.name in k.spawners), None)
-        if ent and (explicit is not None or (not heroes and owned_by_hero(read(ent)))):
+        reads: dict[str, str | None] = {}
+        if ent and explicit is None and len(heroes) == 1:
+            reads = _lent_read_parts(ent, c.name, next(iter(heroes)), read, have, by_guid, seed,
+                                     strict=entry is None)
+        if ent and (explicit is not None or (not reads and tell)
+                    or (not heroes and owned_by_hero(read(ent)))):
             # Its damage takes its owner's base damage from an owner of one
             # hero type only (Kintaro's delayed AOE: Hero_Kintaro), or a
             # spawner explicitly registered a typed copy (e.g. a `zone` step).
@@ -3244,12 +3382,12 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
             # else only a plain copy: a projectile's (flags), a summon's (data)
             # or a typed hit's copy of the same entity is not this one
             ref = ref or next((k.ref for k in copies if k.source == ent and not k.reads
-                               and k.damage_type is None and not k.flags
+                               and k.damage_type is None and not k.flags and k.reports == tell
                                and k.data is None), None)
             if ref is None:
                 ref = f"Heroes\\{folder}\\Hero_{hid}_Lent{len(copies) + 1}.entity.ot"
-                copies.append(Copy(ent, ref, {}))
-            ef.set_value(c.name, "template[1]", ref)
+                copies.append(Copy(ent, ref, {}, reports=tell, by_ability=bool(tell)))
+            place(ref)
             # Only this spawner and its own values (a value's first link is
             # its spawner): they share a group with every other hit's values,
             # and a talent action's hit took POWER's radius and damage into
@@ -3257,37 +3395,11 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
             # (play test 2026-12-12).
             own = {c.name} | {v.name for v in ef.graph().components
                               if v.cls == "oCEntityCpntSpawnerValueSettings"
-                              and v.refs and v.refs[0].guid == c.guid}
+                              and ((v.refs and v.refs[0].guid == c.guid)
+                                   # or the spawner lists it (Romeo's stun)
+                                   or any(r.guid == v.guid for r in c.refs))}
             _repoint_into_copy(ef, ent, ref, read, only=own)
             continue
-        if len(heroes) != 1:
-            continue
-        dref = heroes.pop()
-        dstem = dref.rsplit("\\", 1)[-1].removesuffix(".entity.ot")
-        raw = read(dref)
-        if raw is None:
-            continue
-        donor = dstem.removeprefix("Hero_")
-        reads: dict[str, str | None] = {}
-        for gv, t in AT.owner_read_targets(read, ent, EntityFile(raw, dstem)):
-            if not AT.lendable(t):
-                continue
-            # Prefer the minted GUID from lend(); fall back to matching donor
-            # disambiguation suffixes ("... (<Donor>)" or "... (<Donor> k)")
-            # when called without a seed.
-            name = by_guid.get(_mint(f"{seed}:template:{donor}", t.guid)) if seed else None
-            if name is None:
-                pat = re.compile(rf"^{re.escape(t.name)} \({re.escape(donor)}(?: (\d+))?\)$")
-                suffixed = sorted(
-                    (int(m.group(1)) if m.group(1) is not None else 1, n)
-                    for n in have
-                    if (m := pat.match(n)) and (m.group(1) is None or int(m.group(1)) >= 2)
-                )
-                name = suffixed[-1][1] if suffixed else (t.name if t.name in have else None)
-            if name is None:
-                raise KitError(f"{c.name} spawns {ent}, which reads {dstem}'s {t.name!r}; "
-                               "the lend did not copy it")
-            reads[gv] = name
         if not reads:
             continue
         # a part every hero has: the same link, read from this hero (_pet_copy)
@@ -3295,13 +3407,51 @@ def lent_reads(main: bytes, scope: str, *, hid: str, folder: str, copies: list[C
             if not r["own"] or r["hero"] == common:
                 reads.setdefault(r["part"], None)
         # spawners of one entity (Piper's basic attack has five) share a copy
-        ref = next((k.ref for k in copies if k.source == ent and k.reads == reads), None)
+        ref = next((k.ref for k in copies if k.source == ent and k.reads == reads
+                    and k.reports == tell), None)
         if ref is None:
             ref = f"Heroes\\{folder}\\Hero_{hid}_Lent{len(copies) + 1}.entity.ot"
-            copies.append(Copy(ent, ref, reads))
-        ef.set_value(c.name, "template[1]", ref)
+            copies.append(Copy(ent, ref, reads, reports=tell, by_ability=bool(tell)))
+        place(ref)
         _repoint_into_copy(ef, ent, ref, read, c.group)
     return ef.to_bytes()
+
+
+def _lent_read_parts(ent: str, spawner: str, dref: str, read, have: set[str],
+                     by_guid: dict[bytes, str], seed: str, *, strict: bool) -> dict[str, str]:
+    """``ent``'s reads of its donor hero ``dref`` (get-value part -> the lent
+    copy of the part it reads). A read whose part the lend left behind is an
+    error when ``strict``, else left to find nothing."""
+    from . import ability_template as AT
+    from .entity_graph_edit import EntityFile, _mint
+    dstem = dref.rsplit("\\", 1)[-1].removesuffix(".entity.ot")
+    raw = read(dref)
+    if raw is None:
+        return {}
+    donor = dstem.removeprefix("Hero_")
+    reads: dict[str, str] = {}
+    for gv, t in AT.owner_read_targets(read, ent, EntityFile(raw, dstem)):
+        if not AT.lendable(t):
+            continue
+        # Prefer the minted GUID from lend(); fall back to matching donor
+        # disambiguation suffixes ("... (<Donor>)" or "... (<Donor> k)")
+        # when called without a seed.
+        name = by_guid.get(_mint(f"{seed}:template:{donor}", t.guid)) if seed else None
+        if name is None:
+            pat = re.compile(rf"^{re.escape(t.name)} \({re.escape(donor)}(?: (\d+))?\)$")
+            suffixed = sorted(
+                (int(m.group(1)) if m.group(1) is not None else 1, n)
+                for n in have
+                if (m := pat.match(n)) and (m.group(1) is None or int(m.group(1)) >= 2)
+            )
+            name = suffixed[-1][1] if suffixed else (t.name if t.name in have else None)
+        if name is None:
+            if not strict:
+                continue
+            raise KitError(f"{spawner} spawns {ent}, which reads {dstem}'s {t.name!r}; "
+                           "the lend did not copy it")
+        reads[gv] = name
+    return reads
 
 
 def _repoint_into_copy(ef, ent: str, ref: str, read, group: str = "",
@@ -3384,6 +3534,13 @@ def build_copy(copy: Copy, main: bytes, main_ref: str) -> bytes:
                 HF.fill_slot(ef, pm, flag_name, seed=f"{stem}:{flag_name}")
                 have.add(flag_name)
             HF.set_starts_active(ef, flag_name, True)
+    if copy.reports:
+        from . import hit_report as HI
+        try:
+            return HI.write(ef.to_bytes(), stem, CK._corpus_reader, copy.reports,
+                            by_ability=copy.by_ability)
+        except HI.HitReportError as e:
+            raise KitError(str(e)) from e
     return ef.to_bytes()
 
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { type ModListItem, hasPrivateOnlyTag } from '@rsmm/schemas';
+import { type ModListItem, categoryLabel, hasPrivateOnlyTag } from '@rsmm/schemas';
 import {
   RegistryGridSkeleton,
   RegistryListingCard,
@@ -258,7 +258,7 @@ function ModListRow({ m, onOpen }: { m: ModListItem; onOpen: () => void }) {
   return (
     <RegistryListingCard
       view="list"
-      listing={m}
+      listing={{ ...m, category: categoryLabel(m.category) }}
       privateOnly={hasPrivateOnlyTag(m.tags)}
       onOpen={onOpen}
       labels={{

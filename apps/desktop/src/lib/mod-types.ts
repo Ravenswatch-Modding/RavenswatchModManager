@@ -15,15 +15,8 @@
  * patched with remote-index fields.
  */
 
-export type ModCategory =
-  | 'gameplay'
-  | 'balance'
-  | 'cosmetic'
-  | 'qol'
-  | 'audio'
-  | 'difficulty'
-  | 'speedrun'
-  | 'utility';
+import type { ModCategory } from '@rsmm/schemas';
+export type { ModCategory };
 
 export interface Mod {
   id: string;

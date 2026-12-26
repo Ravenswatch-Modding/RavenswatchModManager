@@ -1489,7 +1489,10 @@ local VALUE_TYPE_F32    = 0       -- 2 is bool; only f32 is read
 -- hero, 2026-12-09), so this walks the array itself: R.entity.components stops
 -- at 256 and returned nil for every hero.
 local PART_SCAN_MAX     = 8192
-local _parts = { entity = nil, by_name = {} }
+-- The hero's parts by name, from one walk of the array. A walk per name cost
+-- R.observe up to 5 s in one call on a 3568-part hero (2026-12-18). `arr` and
+-- `n` are the array it was read from: a change means new parts.
+local _parts = { entity = nil, arr = nil, n = nil, by_name = {} }
 
 local function _part_name(c)
     local st = I.read_u64(c + CPNT_SETTINGS_OFF)
@@ -1497,6 +1500,17 @@ local function _part_name(c)
     local sp = I.read_u64(st + SETTINGS_NAME_OFF)
     if not sp or not _ptr_plausible(sp) then return nil end
     return I.read_cstr(sp, 160)
+end
+
+-- Index `parts` (R.entity._parts of the hero's entity); the first of a name wins.
+function R.entity._index_parts(ent, parts)
+    local by_name = {}
+    for _, p in ipairs(parts) do
+        if p.name and not by_name[p.name] then by_name[p.name] = p.ptr end
+    end
+    _parts.entity, _parts.by_name = ent, by_name
+    _parts.arr = I.read_u64(ent + ENTITY_CPNT_ARRAY_OFF)
+    _parts.n = I.read_u32(ent + ENTITY_CPNT_COUNT_OFF)
 end
 
 --- The current number held by the hero's value part `name`: a part in the
@@ -1509,24 +1523,21 @@ function R.entity.part(name)
     local h = R.entity.hero(); if not h then return nil end
     local ent = I.read_u64(h + 0x08)
     if not ent or not _ptr_plausible(ent) or R.rtti.name(ent) ~= "oCEntity" then return nil end
-    if _parts.entity ~= ent then _parts.entity, _parts.by_name = ent, {} end
-    local c = _parts.by_name[name]
-    -- A cached part is checked by name before each use: the entity can be
+    local c = _parts.entity == ent and _parts.by_name[name] or nil
+    -- An indexed part is checked by name before each use: the entity can be
     -- rebuilt at the same address, and a stale slot then names something else.
-    if c == nil or (c and _part_name(c) ~= name) then
-        c = false
-        local arr = I.read_u64(ent + ENTITY_CPNT_ARRAY_OFF)
-        local n = I.read_u32(ent + ENTITY_CPNT_COUNT_OFF)
-        if not arr or not _ptr_plausible(arr) or not n or n == 0 or n > PART_SCAN_MAX then
-            return nil
+    if c and _part_name(c) ~= name then c, _parts.entity = nil, nil end
+    if not c then
+        if _parts.entity == ent and _parts.arr == I.read_u64(ent + ENTITY_CPNT_ARRAY_OFF)
+           and _parts.n == I.read_u32(ent + ENTITY_CPNT_COUNT_OFF) then
+            return nil                        -- indexed, and no part has that name
         end
-        for i = 0, n - 1 do
-            local e = I.read_u64(arr + i * 8)
-            if e and _ptr_plausible(e) and _part_name(e) == name then c = e; break end
-        end
-        _parts.by_name[name] = c
+        local parts = R.entity._parts(ent)
+        if not parts then return nil end
+        R.entity._index_parts(ent, parts)
+        c = _parts.by_name[name]
+        if not c then return nil end
     end
-    if not c then return nil end
     if R.rtti.name(c) ~= "oCEntityCpntValue" then return nil end
     if I.read_u8(c + VALUE_TYPE_OFF) ~= VALUE_TYPE_F32 then return nil end
     local out = I.scratch(0x40)               -- zeroed; the engine builds the union
@@ -1539,8 +1550,10 @@ end
 --- Every named part of the oCEntity `ent` as `{ ptr = <component>, name =
 --- <string|nil> }`, or nil + why. Internal: R.trace and R.observe name the parts
 --- they watch with it. Reads only (page-guarded), so it is safe off the main
---- thread.
-function R.entity._parts(ent)
+--- thread. `first` and `count` read one slice of the array (from 0), for a
+--- caller that spreads a hero's ~3500 parts over several frames. Also returns
+--- the array's length and address: a change between slices means new parts.
+function R.entity._parts(ent, first, count)
     if not ent or not _ptr_plausible(ent) or R.rtti.name(ent) ~= "oCEntity" then
         return nil, "not an entity"
     end
@@ -1550,11 +1563,12 @@ function R.entity._parts(ent)
         return nil, "the entity's parts are unreadable"
     end
     local out = {}
-    for i = 0, n - 1 do
+    first = first or 0
+    for i = first, math.min(n, first + (count or n)) - 1 do
         local c = I.read_u64(arr + i * 8)
         if c and _ptr_plausible(c) then out[#out + 1] = { ptr = c, name = _part_name(c) } end
     end
-    return out
+    return out, n, arr
 end
 
 --- The hero's oCEntity, or nil + why.
@@ -1567,11 +1581,15 @@ function R.entity._hero_entity()
     return ent
 end
 
---- Every part of the hero entity (see R.entity._parts), or nil + why.
+--- Every part of the hero entity (see R.entity._parts), or nil + why. Indexes
+--- them for R.entity.part too, so its lookups need no walk of their own.
 function R.entity._hero_parts()
     local ent, why = R.entity._hero_entity()
     if not ent then return nil, why end
-    return R.entity._parts(ent)
+    local parts, perr = R.entity._parts(ent)
+    if not parts then return nil, perr end
+    R.entity._index_parts(ent, parts)
+    return parts
 end
 
 -- Values the rest of rsmm.lua still reads as plain locals. Adding one here

@@ -4,7 +4,9 @@ from scratch, listed, checked and saved without losing a hand-written line."""
 from __future__ import annotations
 
 import os
+import re
 import tomllib
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -232,6 +234,16 @@ def test_the_page_is_offered_the_mods_own_art(mods):
     assert HB._files(_req(mods, mod="m"))["files"] == ["art/chop.glb"]
 
 
+def test_every_step_in_the_schema_has_a_form_and_a_default():
+    page = Path(HB.__file__).parent / "pages" / HB.PAGE
+    html = page.read_text(encoding="utf-8")
+    types = set(HB.schema()["keys"]["steps"])
+    for name in ("STEP_SPEC", "STEP_DEFAULT"):
+        table = html.split(f"const {name} = {{", 1)[1].split("\n};", 1)[0]
+        entries = set(re.findall(r"^  (\w+):", table, re.MULTILINE))
+        assert types <= entries, f"{name} is missing {types - entries}"
+
+
 @needs_corpus
 def test_the_schema_is_the_engines_own():
     from rsmm.engine import hero_ability as HA
@@ -363,6 +375,61 @@ def test_the_check_validates_resources_hit_gains_and_hooks(mods):
     nyx["frame"]["talents"][0]["actions"][0]["hits"][0]["gain"] = {"Energy": 1}
     nyx["frame"]["hooks"] = [{"when": "State Power Ability", "steps": [{"wait": 0.2}]}]
     assert HB.problems(nyx, mods / "m") == []
+
+
+def test_a_hook_needs_one_state_or_event_and_checks_its_steps(mods):
+    nyx = _block(mods)
+    hook = {"event": "Burst", "steps": [{"heal": 10}]}
+    nyx["frame"]["hooks"] = [hook]
+    assert HB.problems(nyx, mods / "m") == []
+
+    hook["when"] = "State Power Ability"
+    assert any("frame.hooks[0]" in p for p in HB.problems(nyx, mods / "m"))
+    del hook["when"], hook["event"]
+    assert any("frame.hooks[0]" in p for p in HB.problems(nyx, mods / "m"))
+
+    hook["event"] = "Burst"
+    hook["steps"] = [{"anim": "anim:Chop"}]
+    assert any("frame.hooks[0].steps[0]: an anim step" in p for p in HB.problems(nyx, mods / "m"))
+
+
+def test_opening_and_saving_keeps_kit_steps_and_an_event_hook(mods):
+    from rsmm.engine import hero_kit as HK
+
+    text = MANIFEST.replace("[content.frame]", """[content.frame]
+hooks = [{ event = "Burst", steps = [{ fire = "Bolt", auto_aim = true }] }]""")
+    text = text.replace("[content.frame.abilities.power]", """[content.frame.abilities.power]
+steps = [
+  { zone = { radius = 5, damage = 25 }, forward = 4, clamp = true },
+  { lob = { distance = 8, radius = 4, damage = 100 } },
+  { beam = { range = 15, width = 1.5, damage = 25, duration = 1, tick = 0.2 }, forward = -1 },
+  { target_attack = { range = 10, damage = 100, chain = 2, chain_delay = 0.15 } },
+  { teleport = { target = "enemy", distance = 6 } },
+  { move = { direction = "aim", speed = 9, duration = 0.3 } },
+]""")
+    (mods / "m" / "manifest.toml").write_text(text, encoding="utf-8")
+    frame = _block(mods)["frame"]
+    steps = frame["abilities"]["power"]["steps"]
+    assert len(HK.timeline(steps)) == 6
+    nyx = HB._heroes(_req(mods, mod="m"))["heroes"][0]
+    assert nyx["frame"] == frame
+    nyx["frame"]["abilities"]["power"]["cooldown"] = 8
+    saved = HB._save(_req(mods, {"mod": "m", "block": "Nyx", "hero": nyx}))
+    assert saved["problems"] == []
+    again = HB._heroes(_req(mods, mod="m"))["heroes"][0]["frame"]
+    assert again["abilities"]["power"]["steps"] == steps
+    assert again["hooks"] == frame["hooks"]
+    assert again["abilities"]["power"]["cooldown"] == 8
+
+
+def test_the_check_parses_when_on_a_stat_bonus(mods):
+    nyx = _block(mods)
+    stat = {"stat": "Max health", "values": 0.1, "when": {"during": "power"}}
+    nyx["frame"]["talents"] = [{"name": "Power Edge", "add_stats": [stat]}]
+    assert HB.problems(nyx, mods / "m") == []
+    stat["when"] = {"during": "JUMP"}
+    got = "\n".join(HB.problems(nyx, mods / "m"))
+    assert "frame.talents[0].add_stats[0]: when.during: unknown ability 'JUMP'" in got
 
 
 def test_the_check_reads_quest_and_proc_talents(mods):

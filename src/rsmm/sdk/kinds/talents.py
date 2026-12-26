@@ -69,9 +69,21 @@ Fields:
                                Epic, Legendary) or a table by rarity, in the
                                stat's own unit (0.25 on a CD stat = -25%). The
                                card gains a ``{N}`` slot showing it (``percent``,
-                               default true, shows it x100). ``during = "DEFENSE"``
-                               (or ATTACK, POWER, SPECIAL, TRAIT, DASH) applies it
-                               only while that ability is in use; ``after =
+                               default true, shows it x100). The bonus applies
+                               only while all conditions in ``when`` hold.
+                               ``when = { during = "DEFENSE" }`` requires DEFENSE
+                               to be in use (or ATTACK, POWER, SPECIAL, TRAIT,
+                               DASH), and ``when = { status = "Strength" }``
+                               that the hero carries that status (one of
+                               ``condition.STATUS_STATES`` or
+                               ``LISTENED_STATUSES``). ``when = { near = {
+                               enemies = 3, radius = 5 } }`` requires at least
+                               3 enemies within 5 m, and ``when = { health = {
+                               below = 0.5 } }`` (or ``above``) reads the hero's
+                               share of max health. Use ``when`` with an
+                               ``after`` or ``on``
+                               window. Without a window, ``during = "DEFENSE"``
+                               is shorthand for the same condition. ``after =
                                "DEFENSE", seconds = 3`` applies it for 3 s each
                                time that ability is used (restarting on every
                                use); add ``cooldown = 8`` to let it restart at
@@ -396,6 +408,8 @@ def _coerce_add_stats(raw) -> list[dict]:
         during = e.get("during")
         if during is not None and not isinstance(during, str):
             raise ContentError(f"add_stats: during must be an ability name, got {during!r}")
+        if "when" in e and not isinstance(e["when"], dict):
+            raise ContentError(f"add_stats: when must be a table, got {e['when']!r}")
         after = e.get("after")
         if after is not None and not isinstance(after, str):
             raise ContentError(f"add_stats: after must be an ability name, got {after!r}")
@@ -409,7 +423,7 @@ def _coerce_add_stats(raw) -> list[dict]:
         from ...engine import item_modifier as IM
         out.append({"talent": str(e["talent"]), "stat": e["stat"], "values": e.get("values"),
                     "percent": bool(e.get("percent", not IM.is_integer_stat(e["stat"]))),
-                    "during": during,
+                    "during": during, "when": e.get("when"),
                     "after": after, "seconds": e.get("seconds"),
                     "cooldown": e.get("cooldown"), "next": nxt, "on": on})
     return out
@@ -957,7 +971,8 @@ def emit(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                     talent=entry["talent"], stat=entry["stat"], values=entry["values"],
                     percent=entry["percent"], seed=f"{mod_id}:{defn.id}",
                     during=entry["during"], after=entry["after"], seconds=entry["seconds"],
-                    cooldown=entry["cooldown"], next_ability=entry["next"], on=entry["on"])
+                    cooldown=entry["cooldown"], next_ability=entry["next"], on=entry["on"],
+                    when=entry["when"])
             except TA.AddStatError as e:
                 raise ContentError(f"talent {mod_id}/{defn.id}: {e}") from e
             _log.info("talent %s/%s: %s gets %s; card slot {%s}", mod_id, defn.id,

@@ -1096,10 +1096,13 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                 for t in HA.hits(ef, hero_common, w, todo, tag=f"{talent} Proc", group=group,
                                  seed=f"{seed}:{talent}:proc"):
                     ef.add_ref(fires, "activates", t)
+                HA.resolve_conditions(ef)
                 HA.statuses(ef, todo, tag=f"{talent} Proc", switch=owned,
                             seed=f"{seed}:{talent}:proc")
                 TQ.proc_trigger(ef, talent=talent, owned=owned, fires=fires,
-                                cooldown=pr["cooldown"], seed=f"{seed}:{talent}")
+                                cooldown=pr["cooldown"], chance=pr.get("chance", 1.0),
+                                when=pr.get("when"), every=pr.get("every", 1), scope=scope,
+                                seed=f"{seed}:{talent}", read=CK._corpus_reader)
                 raw = ef.to_bytes()
             for e in spec.get("add_stats") or []:
                 raw, _added = TA.add_stat(
@@ -1107,7 +1110,7 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                     percent=e.get("percent", True), seed=f"{seed}:{talent}",
                     during=e.get("during"), after=e.get("after"), seconds=e.get("seconds"),
                     cooldown=e.get("cooldown"), next_ability=e.get("next"), on=e.get("on"),
-                    state_name=spec.get("state"))
+                    state_name=spec.get("state"), when=e.get("when"))
             from . import entity_graph as EG
             for n, a in enumerate(spec.get("actions") or [], 1):
                 raw, state = TA.add_action_trigger(raw, talent=talent, on=str(a["on"]), n=n,
@@ -1122,6 +1125,7 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                                  group=group, seed=f"{seed}:{talent}:action{n}",
                                  kind=str(a["on"])):
                     ef.add_ref(state, "activates", t)
+                HA.resolve_conditions(ef)
                 # the trigger is a one-frame event; hits land 0.3-1.5 s later,
                 # so their status is switched by the talent's owned state
                 g = EG.parse(raw)
@@ -1275,7 +1279,8 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
                own_bones: list[tuple[str, int]] | None = None,
                split: str = "", off: list[str] | None = None,
                submeshes: int | None = None,
-               resources: dict[str, float] | None = None) -> tuple[bytes, bytes, list[tuple]]:
+               resources: dict[str, float] | None = None,
+               stances: list[str] | None = None) -> tuple[bytes, bytes, list[tuple]]:
     """A hero written from scratch: ``(main entity, FX entity, skin values)``.
 
     ``slots``: shared slot -> its fill (``fill_slot``'s ``clip``/``duration``/
@@ -1285,7 +1290,8 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
     ``name_key``, ``desc_key``, ``icon``). The skin values are what a skin
     overrides (``skin_frame``). ``off``: button slots (``dash``) left empty.
     ``resources``: name -> maximum, gauges the buttons' hits fill
-    (``hero_resource``); written before the buttons, whose hits name them."""
+    (``hero_resource``); written before the buttons, whose hits name them.
+    ``stances``: names of modes, one on at a time (``hero_stance``)."""
     hc, cc = common(read, "Hero_Common"), common(read, "Character_Common")
     fx = fx_frame(common_alias, guid(scope, "fx"))
     ef = EntityFile(main_frame(fx_ref, guid(scope, "main")), scope)
@@ -1333,8 +1339,15 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
             HR.use_life_bar(ef, hc, scope, seed=seed)    # its gauge (HR.life_bar)
         except HR.ResourceError as e:
             raise FrameError(str(e)) from e
+    from . import hero_stance as HS
+    if stances:
+        HS.add(ef, hc, stances, seed=seed)
     for ab in abilities or []:
         HA.build(ef, hc, ab, seed=seed, with_indicator=indicators, read=read)
+    for ab in abilities or []:
+        variants = [v for v in abilities if v.stance and v.slot == ab.slot]
+        if variants and not ab.stance:
+            HA.add_variants(ef, hc, ab, variants, seed=seed)
     for slot in off or []:
         # The controller as the base's empty slots are (`ref_2` = none): the
         # button does nothing. Hero_Common's dash points at its dash state.
@@ -1342,10 +1355,14 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
         fill_slot(ef, hc, ctl, seed=seed)
         ef.set_ref(ctl, "ref_2", None)
     for name, row, card in talents:
+        card = dict(card)
+        stance = card.pop("stance", None)
         ctl = add_talent(ef, hc, name, seed=seed, **card)
         c = ef.component(ctl)
         p = ef.objects[c.index - 1]
         p[:] = bytes(p).replace(c.guid, row)
+        if stance is not None:
+            HS.gate_card(ef, name, stance, seed=seed)    # after the row's GUID is in
     for name, card in ultimates or []:
         fill_ultimate(ef, hc, name, seed=seed, **card)
     if weapon is not None:
@@ -1353,6 +1370,12 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
         donor, mesh_ref, mat_ref, w_parts = (*weapon, *("", "", ())[len(weapon) - 1:])
         add_weapon(ef, donor, cc, mesh=mesh_ref, material=mat_ref, seed=seed, hero_common=hc,
                    parts=w_parts)
+    # a hit's conditional value reads a state that may be another button's or a
+    # talent's: written now that every one of them exists
+    try:
+        HA.resolve_conditions(ef)
+    except HA.AbilityError as e:
+        raise FrameError(str(e)) from e
     out = ef.to_bytes()
     out = talent_effects(out, hc, effects or {}, scope=scope, seed=seed)
     from . import entity_graph as EG
