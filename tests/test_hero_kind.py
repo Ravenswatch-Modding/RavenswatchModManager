@@ -5176,3 +5176,80 @@ def test_stances_that_run_short_of_cards():
     assert HS.check_cards(["Fire", "Ice"], [*both, ("c", "Ice")], 3) == ["Fire"]
     with pytest.raises(HS.StanceError, match="'Ice' has 1"):
         HS.check_cards(["Fire", "Ice"], [("c", "Ice")], 3)
+
+
+
+
+def _variant_hero(tmp_path, power, talents=(), **frame):
+    base = {"clip": _KINTARO_POWER, "duration": 0.9, "cooldown": 6, "name": "Slash",
+            "hits": [{"at": 0.3}]}
+    return _stance_hero(tmp_path, list(talents), abilities={"power": {**base, **power}}, **frame)
+
+
+@needs_corpus
+@needs_install
+def test_a_button_plays_a_variant_in_a_stance(tmp_path):
+    """`variants`: a controller of its own per stance, picked by the slot's
+    selector while the stance is on, the button's own last (Aladdin's wishes)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import talent_add_stat as TA
+    from rsmm.engine.entity_graph_edit import EntityFile
+    main = _variant_hero(tmp_path, {"variants": [
+        {"when": {"stance": "Ice"}, "clip": _KINTARO_POWER, "duration": 0.7, "cooldown": 10,
+         "hits": [{"at": 0.2, "radius": 6}], "steps": [{"fire": _SPIKE}]}]},
+        talents=[{"name": "Edge", "description": "• +{0}", "add_stats": [
+            {"stat": "Attack power", "values": 0.3, "when": {"during": "POWER"}}]}])
+    ef = EntityFile(main.read_bytes(), "Hero_Solo")
+
+    def fields(part):
+        return {f.name: f for f in EF.fields(ef.component(part))}
+    sel = fields("Primary Ability Controller Selector")
+    first, last = sel["obj_2"].text, sel["obj_3"].text
+    assert "Primary Ability Controller Ice" in first and "State Stance Ice" in first
+    assert last.rstrip().endswith("Primary Ability Controller") and "Stance" not in last
+    assert ef.component("Primary Ability Controller Selector").override
+    ice = ef.component("Primary Ability Controller Ice")
+    assert ice.override is None and ice.group == "Hero Controller"
+    for ctl, state, cooldown in (("Primary Ability Controller", "State Power Ability", "6"),
+                                 (ice.name, "State Power Ice Ability", "10")):
+        f = fields(ctl)
+        assert f["ref_2"].text.endswith(state) and f["value_4"].text == f"f32 {cooldown}"
+        # talents read one state that both hold
+        assert "State Power Any Variant" in fields(state)["while_active"].text
+    assert TA.ability_state(ef.graph(), "POWER").name == "State Power Any Variant"
+    # every hit counts as POWER's, the variant's too
+    kinds = {c.name: ef.get_value(c.name, "value_35") for c in ef.graph().components
+             if c.cls == "oCDtEntityCpntDamageSettings" and "Power Ice" in c.name}
+    assert kinds and set(kinds.values()) == {1}
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize(("power", "msg"), [
+    ({"variants": [{"clip": _KINTARO_POWER}]}, "needs when"),
+    ({"variants": [{"when": {"stance": "Storm"}, "clip": _KINTARO_POWER}]}, "no stance 'Storm'"),
+    ({"variants": [{"when": {"stance": "Ice"}, "clip": _KINTARO_POWER}] * 2}, "one variant per"),
+    ({"variants": [{"when": {"stance": "Ice"}, "clip": _KINTARO_POWER, "charges": 2}]},
+     "Ice variant takes no charges"),
+    ({"variants": []}, "list of tables"),
+    ({"variant": [{"when": {"stance": "Ice"}}]}, "`variants`"),
+])
+def test_a_buttons_variants_are_checked(tmp_path, power, msg):
+    with pytest.raises(ContentError, match=msg):
+        _variant_hero(tmp_path, power)
+
+
+@needs_corpus
+@needs_install
+def test_a_combo_varies_by_stance(tmp_path):
+    """Both combos link the controller they run on: the slot's by the base's
+    GUID, the variant's by its own."""
+    from rsmm.engine.entity_graph_edit import EntityFile
+    combo = [{"clip": _KINTARO_POWER, "hits": [{"at": 0.3}]}] * 2
+    main = _stance_hero(tmp_path, [], abilities={"attack": {"combo": combo, "variants": [
+        {"when": {"stance": "Ice"}, "combo": combo}]}})
+    ef = EntityFile(main.read_bytes(), "Hero_Solo")
+    ice = ef.component("Basic Attack Controller Ice").guid
+    assert ice in {r.guid for r in ef.component("Attack Ice Ability Combo").refs}
+    base = ef.component("Basic Attack Controller").override.guid
+    assert base in {r.guid for r in ef.component("Attack Ability Combo").refs}

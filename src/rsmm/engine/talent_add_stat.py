@@ -101,6 +101,10 @@ def ability_state(graph: EG.EntityGraph, ability: str, *,
     if ability not in ABILITIES:
         raise AddStatError(f"unknown ability {ability!r}; use one of {', '.join(ABILITIES)}")
     states = [c for c in graph.components if c.cls.endswith("StateSettings")]
+    from .hero_ability import in_use
+    shared = next((c for c in states if c.name == in_use(ability.lower())), None)
+    if shared is not None:                  # a button with variants: on in each of them
+        return shared
     if ability == "DASH":
         # The dash itself lives in the shared Hero_Common entity; a hero's file
         # carries its own child of that state.

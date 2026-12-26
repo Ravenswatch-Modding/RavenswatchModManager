@@ -1340,6 +1340,10 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
         HS.add(ef, hc, stances, seed=seed)
     for ab in abilities or []:
         HA.build(ef, hc, ab, seed=seed, with_indicator=indicators, read=read)
+    for ab in abilities or []:
+        variants = [v for v in abilities if v.stance and v.slot == ab.slot]
+        if variants and not ab.stance:
+            HA.add_variants(ef, hc, ab, variants, seed=seed)
     for slot in off or []:
         # The controller as the base's empty slots are (`ref_2` = none): the
         # button does nothing. Hero_Common's dash points at its dash state.
