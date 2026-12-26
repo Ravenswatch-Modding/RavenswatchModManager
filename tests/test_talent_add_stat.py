@@ -1198,3 +1198,48 @@ def test_near_is_checked(wukong):
         with pytest.raises(TA.AddStatError, match=msg):
             TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
                         when={"near": bad})
+
+
+#: A sub-object's end marker.
+_END = b'""\xbb\xaa'
+
+
+def test_health_holds_a_state_while_the_hero_is_low(beowulf):
+    """`when.health = {below = R}`: a tester the owned state runs holds a new state
+    while Hit Points' ratio is above 0 and at most R, as Character_Common's
+    Below Half Life First Time Tester tests it; the bonus reads that state
+    (#678)."""
+    out, added = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
+                             values=0.2, when={"health": {"below": 0.4}})
+    g = EG.parse(out)
+    by = {c.name: c for c in g.components}
+    tag = "Skill Attack Flurry Added 15a5cf51 Health Below 0.4"
+    held, tester = f"State {tag} Health", f"{tag} Health Tester"
+    assert by[held].flags == 0x1
+    t = {f.name: f.text for f in EF.fields(by[tester])}
+    assert held in t["while_true"]
+    assert "Character_Common\\Base\\Hit Points" in out.decode("latin-1")
+    assert struct.pack("<f", 0.4) + _END * 2 + struct.pack("<I", 5) in out
+    owned = next(c for c in g.components if c.name == "Skill Attack Flurry")
+    run = next(f.text for f in EF.fields(owned) if f.name == "while_active")
+    assert tester in run
+    cond = next(c for c in g.components if c.guid == comp(out, added.modifier).refs[0].guid)
+    assert cond.refs[0].path.endswith("\\" + held)
+    assert EC.check(out, beowulf, name="Hero_Beowulf") == []
+
+
+def test_health_above_tests_greater(beowulf):
+    out, _ = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
+                         values=0.2, when={"health": {"above": 0.9}})
+    assert struct.pack("<f", 0.9) + _END * 2 + struct.pack("<I", 2) in out
+    assert EC.check(out, beowulf, name="Hero_Beowulf") == []
+
+
+def test_health_is_checked(wukong):
+    for bad, msg in (({"below": 0}, "between 0 and 1"), ({"above": 1}, "between 0 and 1"),
+                     ({"below": 0.5, "above": 0.2}, "when.health.*it is"),
+                     ({"x": 0.5}, "when.health.*it is"),
+                     ({"below": True}, "between"), (0.5, "when.health.*it is")):
+        with pytest.raises(TA.AddStatError, match=msg):
+            TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
+                        when={"health": bad})

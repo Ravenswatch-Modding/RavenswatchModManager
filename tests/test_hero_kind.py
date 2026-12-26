@@ -1604,7 +1604,10 @@ def test_a_scratch_heros_quest_and_proc_talents(tmp_path):
                  "quest": {"count": "kill", "by": ["power", "bleed"], "times": 12, "reward": {
                      "add_stats": [{"stat": "Max health", "values": 0.1}]}}},
                 {"name": "Power Echo",
-                 "proc": {"on": "hit", "by": "power", "cooldown": 3,
+                 "proc": {"on": "hit", "by": "power", "cooldown": 3, "when": {"chance": 0.4},
+                          "hits": [{"at": 0.1, "radius": 2}]}},
+                {"name": "Third Blow",
+                 "proc": {"on": "hit", "by": "power", "when": {"every": 3},
                           "hits": [{"at": 0.1, "radius": 2}]}},
                 {"name": "Crowd", "description": "• +{0}",
                  "add_stats": [{"stat": "Attack power", "values": 0.2,
@@ -1633,12 +1636,16 @@ def test_a_scratch_heros_quest_and_proc_talents(tmp_path):
     for rec in ("Bleed Damage", "Power Ability Hit 1 Damage"):
         hub = field(rec, "ref_33").rsplit("\\", 1)[-1]
         assert hears in field(hub, "activates")
-    # the proc: the power's hits fire its cooldown gate, which fires its hits
+    # the proc: the power's hits roll its chance, a pass fires its cooldown
+    # gate, which fires its hits
     assert "Power Echo Proc Hit 1 Timer" in field("Skill Power Echo Proc", "activates")
     hub = field("Power Ability Hit 1 Damage", "ref_32").rsplit("\\", 1)[-1]
     assert "Event On Power Echo Proc Hit" in field(hub, "activates")
-    assert "Skill Power Echo Proc Cooldown Tester" in field("Event On Power Echo Proc Hit",
-                                                            "activates")
+    assert "Skill Power Echo Proc Chance Tester" in field("Event On Power Echo Proc Hit",
+                                                          "activates")
+    assert field("Skill Power Echo Proc Chance Random", "chance").startswith("f32 0.4")
+    assert "Skill Power Echo Proc Cooldown Tester" in field(
+        "Skill Power Echo Proc Chance Random", "on_true")
     # `when.near`: the bonus reads a state an enemy count holds on
     cond = next(n for n in g if n.startswith("Skill Crowd Added")
                 and n.endswith("Near 3 In 5m Condition Selector"))
@@ -1646,6 +1653,14 @@ def test_a_scratch_heros_quest_and_proc_talents(tmp_path):
     # the proc's own hits count as no ability's, so they don't fire it again
     own_hit = field("Power Echo Proc Hit 1 Damage", "ref_32").rsplit("\\", 1)[-1]
     assert "Event On Power Echo Proc Hit" not in field(own_hit, "activates")
+    # every = 3: the power's hits count on a wrapping counter the talent holds,
+    # which fires the proc each third time
+    assert "Skill Third Blow Proc Every Tester" in field("Event On Third Blow Proc Hit",
+                                                         "activates")
+    every = "Skill Third Blow Proc Every Counter"
+    assert field(every, "value_5").startswith("int 3") and field(every, "mode") == "0"
+    assert every in field("Skill Third Blow", "while_active")
+    assert "Skill Third Blow Proc" in field("Event Skill Third Blow Proc Every", "activates")
 
 
 def _heard_hero(tmp_path, abilities, by, hook_steps=None):

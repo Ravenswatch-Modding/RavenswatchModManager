@@ -157,6 +157,28 @@ HIT_FIELDS = {"stun": ("value_27", 0.0, 10.0),        # seconds the enemy is stu
               "knockback": ("value_4", -200.0, 200.0),  # pushback strength; < 0 pulls
               "stagger": ("value_31", 0.0, 100.0)}    # stagger power
 
+#: A hit that pulls enemies to a point (``pull_to``). The damage record's
+#: ``displacement_mode`` (bytes_19) 1 moves the enemy to ``pull_target``
+#: (value_18), a vec3 read from a link. Five shipped records use it (read
+#: 2026-12-10): the tentacle's "Attack Grapnel Pull Damage" reads an Entity 3d
+#: Node of its own and the Ogre's "Attack Eat On Catch Hero Damage" one on the
+#: enemy's Entity Node; the hog's reads a plain value, Geppetto's a Spread Pos
+#: and Carmilla's an operation. Only the node pattern can name a point of the
+#: caster, so ``hero`` reads Character_Common's "Entity Node" (the root every
+#: hero inherits, at its origin) through the accessor both node records use.
+#: A hit has no offset, so its centre is the hero: no second target.
+PULL_TARGETS = {"hero": "Character_Common\\Base\\Entity Node"}
+PULL_NODE_ACCESSOR = 0x13324D47      # the 4 bytes before the vec3 in both node records
+#: key -> (field, lowest, highest, default). The range is the span of the five
+#: shipped records' values, the default the tentacle's: pull_max_speed 50-60
+#: (start speed 10 on all five), pull_duration 0.5-1, pull_acceleration 100-200.
+PULL_FIELDS = {"pull_speed": ("value_20", 10.0, 60.0, 50.0),
+               "pull_duration": ("value_21", 0.5, 1.0, 0.6),
+               "pull_acceleration": ("value_22", 100.0, 200.0, 100.0)}
+#: The tentacle's own values for the pull fields no key exposes: start speed,
+#: slow-down distance, snap to the target when the time runs out, deceleration.
+PULL_FIXED = {"value_17": 10.0, "value_23": 2.0, "value_24": True, "value_25": 150.0}
+
 #: The rest of a damage record's push (names: entity_fields ALIASES). Each is
 #: written whenever the manifest gives the key, 0 included: the donor record
 #: (Hero_Common's Critical Health Explosion Damage) holds 0 in all four, so an
@@ -189,6 +211,15 @@ class Hit:
     arc: float = 0.0          # degrees of a cone ahead of the hero; 0 = all round
     impact: str = ""          # .vfx.ot played ON each enemy hit (default IMPACT_FX)
     gain: dict = field(default_factory=dict)  # resource -> amount per enemy hit (#542)
+    pull_to: str = ""         # PULL_TARGETS: pull enemies to that point; "" = off
+    pull_speed: float = PULL_FIELDS["pull_speed"][3]
+    pull_duration: float = PULL_FIELDS["pull_duration"][3]
+    pull_acceleration: float = PULL_FIELDS["pull_acceleration"][3]
+    #: A conditional value: while the condition ``while_when`` holds (``when`` in
+    #: the manifest's ``while_values``), each key of ``while_values`` (``damage``
+    #: or a ``HIT_FIELDS`` key) takes that number in place of the hit's own.
+    while_when: dict = field(default_factory=dict)
+    while_values: dict = field(default_factory=dict)
     screen: str = ""          # SCREENS key: a shipped full-screen look on impact
     slow_motion: tuple | None = None   # (scale, hold s, ramp s): the game slows on impact
     outputs: tuple = ()       # HIT_OUTPUTS keys: each an "Event <pre> <Label>" to hook
@@ -676,6 +707,28 @@ def _timer(w: P.PartWriter, name: str, seconds: float, *, on_end: P.Link = _NONE
         "flag": 0, **tail}, flags=0x1, group=w.group)
 
 
+def _pull(ef: EntityFile, hero_common: EntityFile, damage: str, hit: Hit) -> None:
+    """Switch ``damage`` to pull-to-target (``displacement_mode`` 1) and point
+    ``pull_target`` at ``hit.pull_to``; the pull fields as PULL_FIELDS and
+    PULL_FIXED."""
+    from . import entity_fields as EF
+    want = PULL_TARGETS[hit.pull_to]
+    found = {r.guid: r.path for c in hero_common.graph().components for r in c.refs
+             if r.path.endswith(want)}
+    if len(found) != 1:
+        raise AbilityError(f"pull_to = {hit.pull_to!r}: Hero_Common links {len(found)} parts "
+                           f"named {want}, not one")
+    guid, label = next(iter(found.items()))
+    ef.set_value(damage, "bytes_19", "01000000")
+    for key, (fld, _lo, _hi, _d) in PULL_FIELDS.items():
+        ef.set_value(damage, fld, float(getattr(hit, key)))
+    for fld, v in PULL_FIXED.items():
+        ef.set_value(damage, fld, v)
+    values = [x.name for x in EF.fields(ef.component(damage)) if x.kind == "value"]
+    ef.source_value(damage, values.index("value_18"), want, accessor=PULL_NODE_ACCESSOR,
+                    external=(guid, label))
+
+
 def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hit], *,
          tag: str, group: str, seed: str, kind: str | None = None) -> list[str]:
     """Each of ``todo`` as a timer whose end switches on a hit event (the base's
@@ -730,15 +783,73 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
                 ef.set_value(f"{pre} Damage", fld, float(getattr(hit, key)))
         for key, v in hit.push.items():
             ef.set_value(f"{pre} Damage", HIT_PUSH[key][0], float(v))
+        if hit.pull_to:
+            _pull(ef, hero_common, f"{pre} Damage", hit)
+        if hit.while_values:
+            # the state may not exist yet (another button's, a talent's): the
+            # selectors are written by resolve_conditions, once the hero is whole
+            ef.__dict__.setdefault("_conditions", []).append(
+                _Condition(pre, group, f"{seed}:hit{i}:when", dict(hit.while_when),
+                           dict(hit.while_values)))
         _timer(w, f"{pre} Timer", max(hit.at, 0.0), on_end=TW.link_to(ef, f"Event {pre}"))
         timers.append(f"{pre} Timer")
     return timers
 
 
+#: The damage record fields a conditional value feeds, and how each is named:
+#: ``damage`` is the record's multiplier (value_28, a hit's ``damage`` / 100).
+_COND_FIELDS = {"damage": ("value_28", "Damage Multiplier", 0.01),
+                **{k: (fld, k.title(), 1.0) for k, (fld, _lo, _hi) in HIT_FIELDS.items()}}
+
+
+@dataclass
+class _Condition:
+    pre: str                  # the hit's part prefix ("Power Ability Hit 1")
+    group: str
+    seed: str
+    when: dict
+    values: dict
+
+
+def own_states(ef: EntityFile) -> list[str]:
+    """The states a conditional value may read: the hero's own state parts that
+    stay on once switched on (a button's ``State <Button> Ability``, a combo's
+    steps, a strike, a passive, a talent's ``Skill <Talent>``), not the
+    one-frame ``Event ...`` pulses."""
+    return sorted(c.name for c in ef.graph().components
+                  if c.cls == "oCEntityCpntStateSettings" and not c.flags & 0x10000)
+
+
+def resolve_conditions(ef: EntityFile) -> None:
+    """Write the selectors of the conditional values the hits of ``ef`` asked
+    for (``Hit.while_values``), once every state they may read exists. Each
+    damage-record field becomes Piper's Defensive pushback shape: a selector
+    ``[state on -> the while number], [True -> the field's own number]``, read
+    by the damage record in place of its plain number."""
+    todo = ef.__dict__.pop("_conditions", [])
+    if not todo:
+        return
+    from . import condition
+    for c in todo:
+        w = TW.TalentWriter(ef, c.seed, c.group)
+        try:
+            on = condition.build(c.when, condition.Context(ef.graph(), w, "", c.pre))
+        except condition.ConditionError as e:
+            raise AbilityError(f"{c.pre}: while_values: {e}") from e
+        for key, number in c.values.items():
+            fld, title, unit = _COND_FIELDS[key]
+            then = w.add(TW._VALUE, f"{c.pre} {title} While Value",
+                         {"value": P.Num.f32(number * unit), "flag": 0}, flags=0x101,
+                         group=c.group)
+            w.when(f"{c.pre} {title} Selector", on, then,
+                   float(ef.get_value(f"{c.pre} Damage", fld)))
+            ef.set_ref(f"{c.pre} Damage", fld, f"{c.pre} {title} Selector")
+
+
 _HIT_KEYS = {"at", "radius", "damage", "status", "status_duration", "status_amount",
              "status_damage", "bleed", "fx",
              "shake", "sound", "arc", "impact", "gain", "gain_on", "outputs",
-             "screen", "slow_motion",
+             "pull_to", *PULL_FIELDS, "while_values", "screen", "slow_motion",
              *HIT_FIELDS, *HIT_PUSH}
 #: What a hit sends on (#679): each a damage record field the engine runs as
 #: the hit lands, linked to a one-frame event of the hit's own,
@@ -943,6 +1054,36 @@ def _is_finite_num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
+def _parse_while(h: dict, what: str, n: int) -> dict:
+    """A hit's ``while_values``: its ``when``, and numbers each held to the range
+    of its plain key (``damage`` has none: a finite number)."""
+    from . import condition
+    values = h.get("while_values")
+    if values is None:
+        return {}
+    keys = ", ".join(sorted(_COND_FIELDS))
+    if not isinstance(values, dict) or "when" not in values or len(values) < 2:
+        raise AbilityError(f"{what}: hits[{n}].while_values is {{ when = {{...}} }} and the "
+                           f"numbers to use meanwhile: {keys}")
+    try:
+        when = condition.parse_standing(values["when"])
+    except condition.ConditionError as e:
+        raise AbilityError(f"{what}: hits[{n}].while_values: {e}") from e
+    out = {}
+    for key, v in values.items():
+        if key == "when":
+            continue
+        if key not in _COND_FIELDS:
+            raise AbilityError(f"{what}: hits[{n}].while_values.{key}: one of {keys}")
+        if not _is_finite_num(v):
+            raise AbilityError(f"{what}: hits[{n}].while_values.{key} = {v!r}: a number")
+        lo, hi = HIT_FIELDS[key][1:] if key in HIT_FIELDS else (-math.inf, math.inf)
+        if not lo <= v <= hi:
+            raise AbilityError(f"{what}: hits[{n}].while_values.{key} = {v}: {lo}..{hi}")
+        out[key] = float(v)
+    return {"while_when": when, "while_values": out}
+
+
 def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
     from . import talent_status as TS
     out = []
@@ -1033,7 +1174,35 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
                 for v in gain.values()):
             raise AbilityError(f"{what}: hits[{n}].gain = {gain!r}: {{ <resource> = <amount "
                                "per enemy hit, above 0> }")
+        pull_to = h.get("pull_to")
+        if pull_to is not None and (not isinstance(pull_to, str) or pull_to not in PULL_TARGETS):
+            raise AbilityError(f"{what}: hits[{n}].pull_to = {pull_to!r}: one of "
+                               f"{', '.join(PULL_TARGETS)}")
+        if pull_to is None:
+            stray = [k for k in PULL_FIELDS if k in h]
+            if stray:
+                raise AbilityError(f"{what}: hits[{n}].{stray[0]} needs "
+                                   f"pull_to = {' or '.join(repr(t) for t in PULL_TARGETS)}")
+        else:
+            if extra["knockback"]:
+                raise AbilityError(f"{what}: hits[{n}].pull_to can't go with knockback "
+                                   f"= {extra['knockback']}: no shipped source shows both "
+                                   "at work (knockback = 0, or a negative one without pull_to)")
+            if "knockback" in (h.get("while_values") or {}):
+                raise AbilityError(f"{what}: hits[{n}].pull_to can't go with a knockback in "
+                                   "while_values: pull_to replaces the knockback")
+            if extra["push"]:
+                key = next(iter(extra["push"]))
+                raise AbilityError(f"{what}: hits[{n}].pull_to can't go with {key}: "
+                                   "the push keys shape a knockback and pull_to replaces it")
+            extra["pull_to"] = str(pull_to)
+            for key, (_fld, lo, hi, dflt) in PULL_FIELDS.items():
+                v = h.get(key, dflt)
+                if not _is_finite_num(v) or not lo <= float(v) <= hi:
+                    raise AbilityError(f"{what}: hits[{n}].{key} = {v!r}: {lo}..{hi}")
+                extra[key] = float(v)
         extra["gain"] = {str(k): float(v) for k, v in gain.items()}
+        extra.update(_parse_while(h, what, n))
         extra["screen"] = parse_screen(h.get("screen"), f"{what}: hits[{n}]")
         extra["slow_motion"] = parse_slow_motion(h.get("slow_motion"), f"{what}: hits[{n}]")
         outs = h.get("outputs") or []

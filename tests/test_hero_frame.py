@@ -342,6 +342,173 @@ def test_a_hit_with_negative_knockback_pulls_enemies_in():
         HA.parse_hits([{"at": 0.1, "knockback": -250}], "x")
 
 
+def _pull_damage(hit: dict) -> dict:
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    ef = _hero("Hero_T")
+    ab = HA.Ability.parse("power", {
+        "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+        "duration": 0.9, "hits": [{"at": 0.35, "radius": 3.5, "damage": 150, **hit}]})
+    HA.build(ef, HF.common(_read), ab, seed="t")
+    parts = {x.name: x for x in EG.parse(ef.to_bytes(), "Hero_T").components}
+    c = parts["Power Ability Hit 1 Damage"]
+    return {f.name: f.text for f in EF.fields(c)}
+
+
+@needs_corpus
+def test_a_hit_can_pull_enemies_to_the_hero():
+    """``pull_to = "hero"`` switches the damage record to pull-to-target and reads
+    ``pull_target`` from Character_Common's Entity Node, as the tentacle's grapnel
+    reads a node; the pull fields default to the tentacle's."""
+    dmg = _pull_damage({"pull_to": "hero"})
+    assert dmg["bytes_19"].endswith("01 00 00 00")
+    assert dmg["value_18"].endswith("<- [Entity 3d Node] Character_Common\\Base\\Entity Node")
+    assert [dmg[k].split(" <-")[0] for k in
+            ("value_17", "value_20", "value_21", "value_22", "value_23", "value_24",
+             "value_25")] == ["f32 10", "f32 50", "f32 0.6", "f32 100", "f32 2", "bool True",
+                              "f32 150"]
+    dmg = _pull_damage({"pull_to": "hero", "pull_speed": 60, "pull_duration": 1,
+                        "pull_acceleration": 200})
+    assert [dmg[k] for k in ("value_20", "value_21", "value_22")] == ["f32 60", "f32 1",
+                                                                      "f32 200"]
+
+
+@needs_corpus
+def test_a_hit_without_pull_to_keeps_the_base_damage_record():
+    """No ``pull_to``: the record keeps the base's displacement mode and
+    ``pull_target``, and links no Entity Node."""
+    plain = _pull_damage({})
+    assert plain["bytes_19"].endswith("00 00 00 00")
+    assert "Entity Node" not in plain["value_18"]
+    assert _pull_damage({"knockback": 40})["bytes_19"] == plain["bytes_19"]
+
+
+def test_pull_to_is_checked():
+    from rsmm.engine import hero_ability as HA
+    for bad, word in (({"pull_to": "center"}, "pull_to"),
+                      ({"pull_to": "hero", "knockback": 10}, "knockback"),
+                      ({"pull_to": "hero", "while_values": {
+                          "when": {"during": "POWER"}, "knockback": 5}}, "knockback"),
+                      ({"pull_to": "hero", "pushback_duration": 0.2}, "pushback_duration"),
+                      ({"pull_to": "hero", "full_force_distance": 0}, "full_force_distance"),
+                      ({"pull_to": "hero", "pull_speed": 5}, "pull_speed"),
+                      ({"pull_to": "hero", "pull_duration": 2}, "pull_duration"),
+                      ({"pull_to": "hero", "pull_acceleration": 0}, "pull_acceleration"),
+                      ({"pull_speed": 50}, "pull_speed")):
+        with pytest.raises(HA.AbilityError, match=word):
+            HA.parse_hits([{"at": 0.1, **bad}], "x")
+    assert HA.parse_hits([{"at": 0.1, "pull_to": "hero", "knockback": 0}], "x")[0].pull_to == "hero"
+    assert HA.parse_hits([{"at": 0.1, "knockback": -40}], "x")[0].pull_to == ""
+
+
+_KINTARO_CLIP = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+
+
+def _two_buttons(power_hit: dict):
+    from rsmm.engine import hero_ability as HA
+    ef = _hero("Hero_T")
+    for slot, hit in (("power", power_hit), ("special", {"at": 0.3})):
+        ab = HA.Ability.parse(slot, {"clip": _KINTARO_CLIP, "duration": 0.9, "hits": [hit]})
+        HA.build(ef, HF.common(_read), ab, seed="t")
+    return ef
+
+
+@needs_corpus
+def test_a_hit_value_can_change_while_another_buttons_state_is_on():
+    """A hit's ``while_values`` write Piper's Defensive pushback shape
+    ("Defensive Ability Pushback Selector"): ``[state on -> the while number],
+    [True -> the plain number]``, read by the damage record's own field."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+    ef = _two_buttons({"at": 0.3, "damage": 100, "knockback": 10,
+                       "while_values": {"when": {"state": "State Special Ability"},
+                                        "knockback": -10, "damage": 200, "stun": 2}})
+    HA.resolve_conditions(ef)
+    g = {c.name: c for c in EG.parse(ef.to_bytes(), "Hero_T").components}
+
+    def f(name):
+        return {x.name: x.text for x in EF.fields(g[name])}
+    dmg = f("Power Ability Hit 1 Damage")
+    for fld, sel in (("value_4", "Knockback"), ("value_27", "Stun"),
+                     ("value_28", "Damage Multiplier")):
+        assert dmg[fld].endswith(f"Power Ability Hit 1 {sel} Selector")
+    pre = "Power Ability Hit 1"
+    assert f(f"{pre} Knockback While Value")["value"] == "f32 -10"
+    assert f(f"{pre} Damage Multiplier While Value")["value"] == "f32 2"
+    entries = f(f"{pre} Knockback Selector")["entries"]
+    assert "[State] Hero_T\\Ability Special\\State Special Ability" in entries
+    assert entries.endswith("bool True  f32 10")          # the plain number otherwise
+    assert f(f"{pre} Damage Multiplier Selector")["entries"].endswith("bool True  f32 1")
+    assert f(f"{pre} Stun Selector")["entries"].endswith("bool True  f32 0")
+
+
+@needs_corpus
+def test_a_hit_without_while_values_builds_the_same_bytes():
+    from rsmm.engine import hero_ability as HA
+    ef = _two_buttons({"at": 0.3, "damage": 100, "knockback": 10})
+    before = ef.to_bytes()
+    HA.resolve_conditions(ef)
+    assert ef.to_bytes() == before
+    assert b"Selector" in before                        # the base's own, no hit's
+    assert b"Hit 1 Knockback Selector" not in before
+
+
+@needs_corpus
+def test_an_unknown_while_state_is_refused_with_the_valid_names():
+    from rsmm.engine import hero_ability as HA
+    ef = _two_buttons({"at": 0.3, "while_values": {"when": {"state": "State Nope"}, "stun": 1}})
+    with pytest.raises(HA.AbilityError, match="State Nope") as e:
+        HA.resolve_conditions(ef)
+    assert "State Special Ability" in str(e.value)
+    assert "Event Power Ability Hit 1" not in str(e.value)    # one-frame events cannot be read
+
+
+def test_while_values_keep_the_ranges_of_their_plain_keys():
+    from rsmm.engine import hero_ability as HA
+    when = {"when": {"state": "State Special Ability"}}
+    hit = HA.parse_hits([{"at": 0.1, "while_values": {
+        **when, "knockback": -200, "stun": 10, "damage": 0}}], "x")[0]
+    assert hit.while_when == {"state": "State Special Ability"}
+    assert hit.while_values == {"knockback": -200.0, "stun": 10.0, "damage": 0.0}
+    for bad in ({"knockback": -201}, {"stun": 11}, {"stagger": 101}, {"damage": float("inf")},
+                {"radius": 3}, {}):
+        with pytest.raises(HA.AbilityError, match="while_"):
+            HA.parse_hits([{"at": 0.1, "while_values": {**when, **bad}}], "x")
+    with pytest.raises(HA.AbilityError, match="while_values is"):
+        HA.parse_hits([{"at": 0.1, "while_values": {"stun": 1}}], "x")
+    # a button's hit has no talent to run what the others need
+    for when in ({"near": {"enemies": 2}}, {"health": {"below": 0.5}}, {"status": "Haste"},
+                 {"during": "POWER", "status": "Strength"}):
+        with pytest.raises(HA.AbilityError, match="takes one condition here"):
+            HA.parse_hits([{"at": 0.1, "while_values": {"when": when, "stun": 1}}], "x")
+
+
+@needs_corpus
+def test_build_hero_writes_a_conditional_value_after_every_button():
+    """A hit may name a button built after it; a name no button has is a build
+    error that lists the valid ones."""
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import hero_ability as HA
+
+    def build(state):
+        abilities = [HA.Ability.parse(slot, {"clip": _KINTARO_CLIP, "duration": 0.9, "hits": [h]})
+                     for slot, h in (("power", {"at": 0.3, "while_values": {
+                         "when": {"state": state}, "knockback": -25}}),
+                                     ("special", {"at": 0.3}))]
+        return HF.build_hero(
+            _read, scope="Hero_T", fx_ref="Heroes\\Hero_T\\Hero_T_FX.entity.ot",
+            common_alias=bytes(range(16)),
+            mesh="Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+            material="Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+            slots={}, talents=[], abilities=abilities, seed="t")[0]
+    names = {c.name for c in EG.parse(build("State Special Ability"), "Hero_T").components}
+    assert "Power Ability Hit 1 Knockback Selector" in names
+    with pytest.raises(HF.FrameError, match="State Special Ability"):
+        build("State Nope")
+
+
 @needs_corpus
 def test_a_hit_sets_the_push_direction_falloff_and_duration_even_at_zero():
     """The four push keys write value_6, value_7, value_8 and value_5 whenever
