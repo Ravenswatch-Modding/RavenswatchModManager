@@ -1335,8 +1335,8 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
             HR.use_life_bar(ef, hc, scope, seed=seed)    # its gauge (HR.life_bar)
         except HR.ResourceError as e:
             raise FrameError(str(e)) from e
+    from . import hero_stance as HS
     if stances:
-        from . import hero_stance as HS
         HS.add(ef, hc, stances, seed=seed)
     for ab in abilities or []:
         HA.build(ef, hc, ab, seed=seed, with_indicator=indicators, read=read)
@@ -1347,10 +1347,14 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
         fill_slot(ef, hc, ctl, seed=seed)
         ef.set_ref(ctl, "ref_2", None)
     for name, row, card in talents:
+        card = dict(card)
+        stance = card.pop("stance", None)
         ctl = add_talent(ef, hc, name, seed=seed, **card)
         c = ef.component(ctl)
         p = ef.objects[c.index - 1]
         p[:] = bytes(p).replace(c.guid, row)
+        if stance is not None:
+            HS.gate_card(ef, name, stance, seed=seed)    # after the row's GUID is in
     for name, card in ultimates or []:
         fill_ultimate(ef, hc, name, seed=seed, **card)
     if weapon is not None:

@@ -5104,3 +5104,75 @@ def test_stances_are_checked():
                      (["A", "B"], "stances is")):
         with pytest.raises(HS.StanceError, match=msg):
             HS.parse(bad)
+
+
+def _stance_hero(tmp_path, talents, **frame):
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "stances": {"names": ["Fire", "Ice"]}, "talents": talents, **frame}}),
+        tmp_path / "assets")
+    return next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+
+
+def _cards(ice=1, both=2):
+    return [*({"name": f"Trait Ice {n}", "when": {"stance": "ice"}} for n in range(ice)),
+            *({"name": f"Trait Both {n}"} for n in range(both))]
+
+
+@needs_corpus
+@needs_install
+def test_a_card_offered_only_in_one_stance(tmp_path):
+    """`when.stance` on a talent: its controller starts off, the stance switches
+    it on, and as the stance ends off again unless the talent is owned."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_frame as HF
+    from rsmm.engine import talent_writer as TW
+    from rsmm.engine.entity_graph_edit import EntityFile
+    ef = EntityFile(_stance_hero(tmp_path, _cards()).read_bytes(), "Hero_Solo")
+
+    def starts_on(name):
+        p, at = HF._header_flags(ef, f"Skill Controller {name}")
+        return bool(int.from_bytes(p[at:at + 4], "little") & HF.STARTS_ACTIVE)
+    assert not starts_on("Trait Ice 0")
+    assert starts_on("Trait Both 0") and starts_on("Trait Both 1")
+    ice, fire = ef.component("State Stance Ice"), ef.component("State Stance Fire")
+
+    def field(part, name):
+        return next(f.text for f in EF.fields(ef.component(part)) if f.name == name)
+    assert "Skill Controller Trait Ice 0" in field("State Stance Ice", "activates")
+    assert "Both" not in field("State Stance Ice", "activates")
+    tester = "Trait Ice 0 Card Unowned Tester"
+    assert tester in field("State Stance Ice", "on_exit_activate")
+    owned = ef.component("Skill Trait Ice 0").guid
+    assert any(owned in o and struct.pack("<I", TW.STATE_OFF) in o for o in map(bytes, ef.objects))
+    assert "Card Withdrawn" in field(tester, "on_true")
+    assert "Skill Controller Trait Ice 0" in field("Event Trait Ice 0 Card Withdrawn",
+                                                   "on_enter_deactivate")
+    assert not any("Skill Controller" in r.path for r in fire.refs)
+    # the link names the herodef row's GUID, which the controller carries
+    guid = ef.component("Skill Controller Trait Ice 0").guid
+    assert guid == HF.guid("Hero_Solo", "talent:Trait Ice 0")
+    assert guid in {r.guid for r in ice.refs}
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize(("talents", "msg"), [
+    ([{"name": "Trait A", "when": {"stance": "Storm"}}], "no stance 'Storm'"),
+    ([{"name": "Trait A", "when": {"during": "POWER"}}], "takes only stance"),
+    ([{"name": "Trait A", "when": {"stance": "Ice"}, "starter": True}], "starter card"),
+    (_cards(ice=1, both=1), "'Ice' has 2 level-up"),
+])
+def test_a_stance_card_is_checked(tmp_path, talents, msg):
+    with pytest.raises(ContentError, match=msg):
+        _stance_hero(tmp_path, talents)
+
+
+def test_stances_that_run_short_of_cards():
+    from rsmm.engine import hero_stance as HS
+    both = [("a", None), ("b", None)]
+    assert HS.check_cards(["Fire", "Ice"], both, 3) == []           # no card names a stance
+    assert HS.check_cards(["Fire", "Ice"], [*both, ("c", "Ice")], 3) == ["Fire"]
+    with pytest.raises(HS.StanceError, match="'Ice' has 1"):
+        HS.check_cards(["Fire", "Ice"], [("c", "Ice")], 3)
