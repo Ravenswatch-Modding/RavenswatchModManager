@@ -2159,6 +2159,39 @@ Played 2026-12-26: each stance's card entered the offers with its stance and
 left with it, a level-up in Fire dealt Fire's card, and a picked Ice card kept
 its bonus through all three stances.
 
+A button's `variants` replace it while their stance is on. Each is a whole
+button of its own, with its own clip, hits, steps, `combo` and cooldown. The
+button itself plays in every other stance.
+
+```toml
+[content.frame.abilities.power]
+clip     = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+duration = 0.9
+cooldown = 6
+hits     = [ { at = 0.3, radius = 4, damage = 100 } ]
+
+[[content.frame.abilities.power.variants]]
+when     = { stance = "Ice" }
+clip     = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+duration = 0.9
+cooldown = 10
+steps    = [ { wait = 0.3 }, { hit = { radius = 8, damage = 60 } } ]
+```
+
+- A variant without a `name`, `description` or `icon` shows the button's.
+- Talents hear every variant as the same button: `during`, `by` and the
+  button's damage stats cover them all.
+- A variant's cooldown keeps running while another stance is on.
+- A variant that switches stance in its own `steps` ends there. Its later
+  steps still run.
+- ATTACK, POWER, SPECIAL, DEFENSE, TRAIT and DASH take variants, one per stance. A
+  button with variants takes no `template`, `passive` or `cost`, and a variant
+  takes no `charges`.
+
+Played 2026-12-26 in the arena: ATTACK's melee hits, POWER's `hit` step and
+custom projectile in Ice, POWER's shipped projectile in Fire (with a `speed`),
+and a DEFENSE that left Ice half way through.
+
 #### Quest and proc talents
 
 A talent's `quest` counts something while the talent is owned. When the count
