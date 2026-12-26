@@ -223,6 +223,14 @@ class TalentWriter(P.PartWriter):
             "on_true": then, "ref_2": _NONE, "on_false": _NONE, "ref_4": _NONE,
             "test": combiner, "ref_6": _NONE, "ref_7": _NONE}, flags=0x10001)
 
+    def gate_off(self, name: str, *, off: P.Link, then: P.Link) -> P.Link:
+        """Switch ``then`` on, only while ``off`` is not active: ``gate`` with
+        that one test."""
+        combiner = self._state_tests([(off, STATE_OFF)])
+        return self._add(_TESTER, name, {
+            "on_true": then, "ref_2": _NONE, "on_false": _NONE, "ref_4": _NONE,
+            "test": combiner, "ref_6": _NONE, "ref_7": _NONE}, flags=0x10001)
+
     def gate_on(self, name: str, *, on: P.Link, then: P.Link) -> P.Link:
         """Switch ``then`` on, only while ``on`` is active: ``gate`` with one test."""
         combiner = self._state_tests([(on, STATE_ON)])

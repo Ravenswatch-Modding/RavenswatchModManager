@@ -2137,6 +2137,28 @@ Played 2026-12-26 in the arena with three stances. A TRAIT button with the
 a starter card's hook on `{ stance = "Ice" }` started the run in Ice, and an
 attack power bonus with `when = { stance = "Ice" }` came and went with it.
 
+A level-up card with `when = { stance = "Ice" }` is offered only while the hero
+is in that stance:
+
+```toml
+[[content.frame.talents]]
+name        = "Deep Freeze"
+description = "&+{0}%~ crit damage"
+when        = { stance = "Ice" }
+add_stats   = [ { stat = "Crit damage", values = 0.3 } ]
+```
+
+Once picked, the talent stays owned and keeps working in every stance; put
+`when` on its `add_stats` entry too for a bonus that applies in Ice only. A
+starter card takes no `when`. Each stance a card names needs at least three
+level-up talents to offer, its own and those without a `when` together, because
+an empty pick blocks every later one. The build warns about any other stance
+with fewer. The compendium lists every card.
+
+Played 2026-12-26: each stance's card entered the offers with its stance and
+left with it, a level-up in Fire dealt Fire's card, and a picked Ice card kept
+its bonus through all three stances.
+
 #### Quest and proc talents
 
 A talent's `quest` counts something while the talent is owned. When the count

@@ -1462,6 +1462,25 @@ def _check_frame_steps(hid: str, where: str, steps, *, hold: bool | None = False
                                "since all would fire on release")
 
 
+def _card_stance(t: dict, stances: list[str], where: str) -> str | None:
+    """The stance talent ``t``'s card is offered in (``when = { stance }``)."""
+    from ...engine import condition
+    from ...engine import hero_stance as HS
+    if t.get("when") is None:
+        return None
+    try:
+        when = condition.parse(t["when"])
+        if set(when) != {"stance"}:
+            raise ContentError(f"{where}: a card's when takes only stance; put the others on "
+                               "its add_stats")
+        if t.get("starter"):
+            raise ContentError(f"{where}: a starter card takes no when (the starting pick comes "
+                               "before any stance can be chosen)")
+        return HS.find({HS.state(s) for s in stances}, when["stance"])
+    except (condition.ConditionError, HS.StanceError) as e:
+        raise ContentError(f"{where}: {e}") from e
+
+
 def _hook_name(hid: str, n: int, h: dict) -> str:
     """What free hook ``n`` hangs on: its state, its named event, or for
     ``on`` the state of its own that a hit or a kill switches on."""
@@ -2056,6 +2075,11 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                                      what.rsplit(".", 1)[-1], f"{what}.texture")
         return fill
 
+    from ...engine import hero_stance as HS
+    try:
+        stances = HS.parse(frame.get("stances"))
+    except HS.StanceError as e:
+        raise ContentError(f"hero {hid}: frame.{e}") from e
     # Its talents: its own controllers (rows of its own herodef), and the 6
     # ultimate rows on Hero_Common's own controllers, as every hero's are.
     talents, rows = [], []
@@ -2101,10 +2125,23 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                            f"frame.talents[{n}].icon")[1],
             # starting-pick cards (pool 0); the rest are dealt at level-up
             "pool": HF.POOL_STARTER if t.get("starter") else HF.POOL_LEVEL_UP,
+            # offered only in this stance (hero_stance.gate_card)
+            "stance": _card_stance(t, stances, f"hero {hid}: frame.talents[{n}]"),
             # the number badge quest / stack talents show on their card
             "show_counter": bool(t.get("show_counter", t.get("quest") is not None))}))
         rows.append(HDF.Talent(f"Skill Controller {name}", g,
                                rank=_unlock_rank(t, f"frame.talents[{n}]", hid)))
+    from ...engine.talent_bans import MIN_LEFT
+    try:
+        short = HS.check_cards(stances, [(name, card["stance"]) for name, _, card in talents
+                                         if card["pool"] == HF.POOL_LEVEL_UP],
+                               MIN_LEFT[HF.POOL_LEVEL_UP])
+    except HS.StanceError as e:
+        raise ContentError(f"hero {hid}: {e}") from e
+    if short:
+        logging.getLogger("rsmm.hero").warning(
+            "hero %s: too few level-up talents to offer in stance %s; a level-up there "
+            "closes at once and blocks every later pick", hid, ", ".join(short))
     hc = HF.common(read)
     for c in hc.graph().components:
         if c.name.startswith("Skill Controller Ultimate"):
@@ -2294,11 +2331,6 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     try:
         resources = HR.parse(frame.get("resources"))
     except HR.ResourceError as e:
-        raise ContentError(f"hero {hid}: frame.{e}") from e
-    from ...engine import hero_stance as HS
-    try:
-        stances = HS.parse(frame.get("stances"))
-    except HS.StanceError as e:
         raise ContentError(f"hero {hid}: frame.{e}") from e
     try:
         slots = HF.rig_slots(read, rig)
