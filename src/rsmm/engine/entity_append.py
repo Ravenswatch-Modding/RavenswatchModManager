@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import struct
+from dataclasses import replace
 from functools import cache
 
 from . import cooked
@@ -96,7 +97,8 @@ def _render_vector(offset: int, trailer: bytes, ids: list[int]) -> bytes:
 
 
 def place_new_components(raw: bytes, first_new: int,
-                         names: dict[int, str] | None = None) -> bytes:
+                         names: dict[int, str] | None = None,
+                         cf: cooked.CookedFile | None = None) -> bytes:
     """``raw`` with every component id from ``first_new`` on moved to where the
     game's own files would have it in the component vector.
 
@@ -112,9 +114,10 @@ def place_new_components(raw: bytes, first_new: int,
     starts its class's run before the first run of a later class. Ids before
     ``first_new`` keep their places, so a shipped file is left as shipped.
     ``names`` (object id -> component name), when the caller already has them,
-    saves parsing the whole file again."""
+    saves parsing the whole file again, and so does ``cf``: the parsed form of
+    ``raw`` when the caller just emitted it (left unchanged)."""
     from . import entity_graph as EG
-    cf = cooked.parse(raw)
+    cf = cooked.parse(raw) if cf is None else replace(cf, sections=list(cf.sections))
     trailer = cf.sections[-1].payload
     off, ids = component_vector(trailer)
     if not any(i >= first_new for i in ids):
@@ -137,7 +140,7 @@ def place_new_components(raw: bytes, first_new: int,
         out.insert(at, new)
     if out == ids:
         return raw
-    cf.sections[-1].payload = _render_vector(off, trailer, out)
+    cf.sections[-1] = cooked.Section(_render_vector(off, trailer, out))
     return cooked.emit(cf)
 
 
@@ -470,7 +473,8 @@ _ACCESSOR_SOURCES = ("Character_Common/Character_Common", "Heroes/Hero_Common/He
 #: The summon bases, read only for a (class, type) the sources above never
 #: read: counting them in would move some heroes' existing picks (a listener's
 #: type-0 accessor did).
-_SUMMON_ACCESSOR_SOURCES = ("Enemies/NPC_Common/Ally_Model", "Heroes/Hero_Pets/Hero_Pet_Model")
+_SUMMON_ACCESSOR_SOURCES = ("Enemies/NPC_Common/Ally_Model", "Heroes/Hero_Pets/Hero_Pet_Model",
+                           "Heroes/Hero_Melusine/Hero_Melusine_Wisp")
 
 
 @cache

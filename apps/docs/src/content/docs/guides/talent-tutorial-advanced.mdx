@@ -591,22 +591,31 @@ pointing at the old effect.
 button, never by name. A hero whose ability only signals its start (Merlin's POWER,
 DEFENSE and TRAIT) cannot use `during` for it; the editor leaves those out.
 
-<Badge text="Not yet tested in game" variant="caution" /> **Only while the hero has a status:** add
-`while_status = "Strength"` to an entry, e.g. "While #STRENGTH@, damage &+{0}%~". The bonus
-reads the same selector as `during`, on the State the game itself holds on while a
-character carries that status (Character_Common's "Strength Modifier Listener" holds
-"State Has Strength Modifier"). It takes `Bleed`, `Chilled`, `Cursed`, `Disease`,
-`Ignite`, `Marked`, `Regeneration`, `Resistant`, `Rooted`, `Shield`, `Strength`,
-`Vulnerable` and `Weak`. It also takes `Haste`, `Poison` and `Concealed`, which no
-shared State tracks: for those the talent runs a Modifier Listener of its own (a copy
-of Character_Common's Chilled one) on the status's stat, holding a new State. It does
-not combine with `during`, `after` or `on`. Played 2026-12-12 with Haste from an item: the bonus was
-on for exactly the 4 s of each Haste and off outside it. Poison and Concealed were not
-played.
+<Badge text="Not yet tested in game" variant="caution" /> **Combine conditions with `when`.**
+The bonus in an `add_stats` entry applies only while every condition in its `when`
+table holds. Without a time window, `during = "POWER"` is shorthand for
+`when = { during = "POWER" }`. The keys are:
+
+| Key | The bonus applies while |
+|---|---|
+| `during = "POWER"` | that ability is in use |
+| `stance = "Ice"` | a frame hero is in that [stance](/guides/first-mod-by-kind/#stances) |
+| `status = "Strength"` | the hero carries that status |
+
+**`status`** reads the State the game itself holds on while a character carries the
+status (Character_Common's "Strength Modifier Listener" holds "State Has Strength
+Modifier"). It takes `Bleed`, `Chilled`, `Cursed`, `Disease`, `Ignite`, `Marked`,
+`Regeneration`, `Resistant`, `Rooted`, `Shield`, `Strength`, `Vulnerable` and `Weak`.
+It also takes `Haste`, `Poison` and `Concealed`, which no shared State tracks. For
+those the talent runs a Modifier Listener of its own, a copy of Character_Common's
+Chilled one, which holds a new State.
+
+Use `when` with `after` or `on` to limit the bonus within a time window.
+Here, the bonus applies only while you use POWER in the three seconds after you use DEFENSE.
 
 ```toml
 add_stats = [
-  { talent = "Trait Fire", stat = "Attack power", values = 0.3, while_status = "Strength" },
+  { talent = "Trait Fire", stat = "Attack power", values = 0.3, after = "DEFENSE", seconds = 3, when = { during = "POWER" } },
 ]
 ```
 

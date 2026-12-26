@@ -19,6 +19,23 @@ def test_symbol_map_validates_clean():
     assert len(smap.symbols) > 0
 
 
+def test_event_payload_schemas_follow_the_vftable_symbols():
+    """The gameplay-bus decoder keys payloads by vftable RVA. Patch-day remaps
+    move the `<class>_vftable` symbols; a schema left behind decodes nothing
+    (build e04d shipped every payload undecoded: no modifier key, no damage
+    source). Re-mine with tools/mine_event_payloads.py when this fails."""
+    smap = S.load_symbol_map()
+    stale = []
+    for c in smap.event_payload_schemas:
+        sym = smap.by_name(c["class"] + "_vftable")
+        if sym is None:
+            continue
+        rva = hex(sym.preferred_addr(smap.preferred_base) - smap.preferred_base)
+        if rva not in c["vftable_rvas"]:
+            stale.append((c["class"], c["vftable_rvas"], rva))
+    assert not stale, stale
+
+
 def test_anchor_resolution_math():
     """parent-raw + offset, and a SEMANTIC pattern name.
 

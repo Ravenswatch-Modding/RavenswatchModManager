@@ -320,7 +320,7 @@ the handle.
 | Call | Does |
 |---|---|
 | `R.ui.hud.available()` | `true`, or `false` and a reason |
-| `R.ui.hud.gauge{ x, y, w, h, color, widget, show_value }` | draw a bar, or drive one the game shows; returns a handle, or `nil` and a reason |
+| `R.ui.hud.gauge{ x, y, w, h, color, widget, show_value, bar }` | draw a bar, drive one the game shows, or write text alone; returns a handle, or `nil` and a reason |
 | `handle:set(cur, max)` | fill the bar to `cur / max` (empty when `max` is 0 or less) |
 | `handle:show()` / `handle:hide()` | show or hide the bar |
 | `handle:remove()` | delete the bar; later calls on the handle do nothing |
@@ -329,6 +329,12 @@ the handle.
 and `h` must be above 0. `color` is `"#rrggbb"` or `"#rrggbbaa"` and defaults to
 `"#3399ff"`. The bar borrows the textures of a gauge already on the HUD. With
 `show_value = true`, `set` also writes the label `"<cur> / <max>"` beside the bar.
+
+With `bar = false` there is no bar, only text, in the font of a label the HUD
+already shows. `handle:set` takes a string, a number, or `cur, max` (written
+`"<cur> / <max>"`). `x` and `y` default to 60 and 240, and `color` to the
+font's own. `w`, `h`, `widget` and `show_value` return `nil` and a reason. A
+loader older than `bar` ignores it and draws an empty bar.
 
 `widget` names a gauge the game already shows, such as `"BLOOD_GAUGE"` in a life
 bar your mod emits. The loader then fills that gauge instead of drawing a new
@@ -375,6 +381,31 @@ muted path stays muted for sounds you play. A one-shot sound frees itself; a
 looping one plays until you stop it. To play a sound of your own, add it to a
 free event with a [`sound` content block](/guides/first-mod-by-kind/#add-a-new-sound)
 and play that event.
+
+## Testing a mod — `R.plan`, `R.trace`, `R.observe`
+
+These calls play and record a test. `rsmm agent`, `rsmm playtest` and
+`rsmm observe` use them, and most mods never need to call them. See
+[Driving a run from the command line](/reference/mod-authoring/#driving-a-run-from-the-command-line).
+
+| Call | Does |
+|---|---|
+| `R.plan.play(steps, { name })` | play a timed list of presses; returns the plan's name, or `nil` and a reason |
+| `R.plan.status()` | the running or last plan: `state`, `step`, `n`, `t` and a `log` of each step |
+| `R.plan.stop()` | stop the plan; `true` if one was playing |
+| `R.trace.start(filter, { log })` | watch the hero's parts that match a Lua pattern or a list of names; clears the last trace |
+| `R.trace.add(parts, label)` / `remove(ptrs)` | watch more parts, or stop watching some, without clearing the trace |
+| `R.trace.events()` | the recorded changes: `{ seq, t, on, name }` |
+| `R.trace.stop()` | stop watching; `events()` keeps what was recorded |
+| `R.observe.start({ name, parts })` | start a recording; returns its name, or `nil` and a reason |
+| `R.observe.status()` / `take(since)` / `stop()` | the running recording, its newest records, or end it |
+| `R.spawn.ring(path, { radius, count, start_deg })` | spawn up to 32 copies of an entity in a circle round the hero; returns how many were queued, or `false` and a reason |
+| `R.hero.position()` | `{ x, y, z }` in metres, or `nil` before the hero is captured |
+
+A plan's steps are listed under
+[Presses the game plays for you](/reference/mod-authoring/#presses-the-game-plays-for-you).
+`R.trace.events()` keeps only the newest changes. To read what is new, remember
+the last `seq` you saw and take the records above it.
 
 ## When a call returns `false`
 

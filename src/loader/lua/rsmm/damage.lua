@@ -106,7 +106,9 @@ local DMG = {
     HERO_ISLOCAL_OFF = 0x1dc8,   -- 1 = this machine's player (0x1db0 before the patch 2026-11-17 (2a88a3bd5647), 0x1d88 before Update 6)
     HERO_MIRROR_OFF  = 0x1dc0,   -- HUD HP mirror; LOCAL player only (0x1da8 before the patch 2026-11-17 (2a88a3bd5647), 0x1d80 before Update 6)
     HERO_STATS_OFF   = 0x1df0,   -- per-run stats record (end-screen source; 0x1dd8 before the patch 2026-11-17 (2a88a3bd5647), 0x1db0 before Update 6)
-    STATS_TOTAL_OFF  = 0xa8,     -- u32 total damage — LOCAL hero only
+    -- f32 total damage — LOCAL hero only. Not a u32: read as one it gave
+    -- 1141835368 for 572.1 (2026-12-17, the sum of the 22 hits observe saw).
+    STATS_TOTAL_OFF  = 0xa8,
     STATS_BEST_OFF   = 0xcc,     -- f32 biggest single hit
     -- oCDtProcessedDamage
     PD_VALUE_OFF     = 0x10,     -- -> hit-value object
@@ -247,6 +249,7 @@ local _dmg = {
     order    = {},        -- slot -> row, stable join order
     seen     = {},        -- entity -> true: known NOT a hero, stop asking
     subs     = {},        -- per-hit callbacks
+    subs_discarded = {},  -- callback -> true: it asked for discarded hits too
     stats_hooked = false,
     taken_hooked = false,
     hooked   = false,     -- resolver
@@ -1066,7 +1069,9 @@ function F._dmg_publish(row, amount, target, source, kind, damage_kind, killed, 
                   amount = amount, target = target, source = source,
                   kind = kind or "dealt", damage_kind = damage_kind,
                   killed = killed, is_enemy = is_enemy }
-    for _, cb in ipairs(_dmg.subs) do pcall(cb, hit) end
+    for _, cb in ipairs(_dmg.subs) do
+        if hit.kind ~= "discarded" or _dmg.subs_discarded[cb] then pcall(cb, hit) end
+    end
 end
 
 -- Has this row just been credited the same amount BY THE LOCAL APPLY PATH?
@@ -1231,6 +1236,9 @@ function F._dmg_observe_stats(hero, target, pd)
     if applied == false then
         row.discarded = (row.discarded or 0) + 1
         row.discarded_amount = (row.discarded_amount or 0) + amount
+        -- Subscribers see it (kind "discarded"), so a recording can tell a hit
+        -- the engine threw away from one that never came.
+        F._dmg_publish(row, amount, target, "hero-stats", "discarded")
         return
     end
     local killed = F._dmg_killed(valobj)
@@ -1745,9 +1753,13 @@ function R.damage.is_enemy(entity) return F._dmg_is_enemy(entity) end
 --- ability that landed it (a `by_type` key, "other" when unreadable) and
 --- `killed` is true when the hit killed the target. `is_enemy` is true for a
 --- gameplay enemy, false for scenery, nil when unreadable or on a taken hit.
-function R.damage.on(cb)
+--- Hits the engine threw away are left out: mods written for the two kinds
+--- would count them as dealt. `opts.discarded = true` asks for them, as kind
+--- "discarded" (R.observe does).
+function R.damage.on(cb, opts)
     assert(type(cb) == "function", "R.damage.on: cb must be function")
     _dmg.subs[#_dmg.subs + 1] = cb
+    if opts and opts.discarded then _dmg.subs_discarded[cb] = true end
     return #_dmg.subs
 end
 
@@ -1974,7 +1986,7 @@ function R.damage.engine_totals()
     local rec = I.read_u64(hero + DMG.HERO_STATS_OFF)
     if not _ptr_plausible(rec) then return nil end
     return {
-        dealt = I.read_u32(rec + DMG.STATS_TOTAL_OFF),
+        dealt = I.read_f32(rec + DMG.STATS_TOTAL_OFF),
         best  = I.read_f32(rec + DMG.STATS_BEST_OFF),
     }
 end

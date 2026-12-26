@@ -86,6 +86,9 @@ void perf_note(::lua_State* L, const char* what, std::uint64_t us);
 void perf_note_wait(std::uint64_t us);
 void perf_report();
 
+// Seconds since the loader's clock started: rsmm._internal.now(), so native
+// timestamps line up with Lua's. Any thread.
+double   script_now_seconds();
 void     shared_set(int slot, std::uint64_t value);
 std::uint64_t shared_get(int slot);
 
