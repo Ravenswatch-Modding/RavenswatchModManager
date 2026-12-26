@@ -42,3 +42,9 @@ def test_quest_rewards_refuse_when():
                              "when": {"during": "POWER"}}]}
     with pytest.raises(TQ.QuestError, match="always on.*no when"):
         TQ.parse_quest({"count": "kill", "times": 5, "reward": reward}, "quest")
+
+
+def test_stance_needs_a_name():
+    assert condition.label(condition.parse({"stance": "Ice"})) == " In Ice"
+    with pytest.raises(condition.ConditionError, match="when.stance"):
+        condition.parse({"stance": ""})

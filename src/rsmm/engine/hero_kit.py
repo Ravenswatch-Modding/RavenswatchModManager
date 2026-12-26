@@ -416,7 +416,7 @@ STEP_KEYS = {"fire": {"fire", "angles", "offsets", "speed", "ricochet", "ricoche
              "wait": {"wait"}, "repeat": {"repeat", "every", "steps"},
              "anim": {"anim"}, "hit": {"hit", "forward"}, "zone": {"zone", "forward", "clamp"},
              "lob": {"lob"}, "beam": {"beam", "forward"}, "target_attack": {"target_attack"},
-             "heal": {"heal"}, "teleport": {"teleport"}, "move": {"move"},
+             "heal": {"heal"}, "teleport": {"teleport"}, "move": {"move"}, "stance": {"stance"},
              "summon": {"summon", "lifetime", "burst", "burst_on_hit", "appear", "attack",
                         "attack_area", "attack_speed", "attack_debuffs", "attack_cooldown",
                         "attack_reach", "attack_range", "attack_targets", "look", "follow"}}
@@ -531,7 +531,7 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
         kind = next((k for k in STEP_KEYS if k in st), None)
         if kind is None or set(st) - STEP_KEYS[kind]:
             raise KitError(f"step {n} {st!r}: one of fire, hit, zone, lob, beam, target_attack, "
-                           "heal, summon, wait, repeat, anim, teleport, move "
+                           "heal, summon, wait, repeat, anim, teleport, move, stance "
                            "(with its own keys only)")
         if kind == "wait":
             w = st["wait"]
@@ -608,6 +608,8 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
             if fw is not None and (isinstance(fw, bool) or not isinstance(fw, (int, float))
                                    or not -30 <= fw <= 30):
                 raise KitError(f"step {n}: forward is -30..30 metres")
+            if kind == "stance" and (not isinstance(st["stance"], str) or not st["stance"]):
+                raise KitError(f"step {n}: stance is a stance's name, or \"next\"")
             if kind == "heal":
                 v = st["heal"]
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 10000:
@@ -724,7 +726,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
     trigger = _trigger(slot, spec, g, alt)
     plan = timeline(spec.get("steps") or [])
     if not any("fire" in b or "hit" in b or "zone" in b or "lob" in b or "beam" in b
-               or "target_attack" in b or "heal" in b or "summon" in b
+               or "target_attack" in b or "heal" in b or "summon" in b or "stance" in b
                or _MOVEMENT_STEPS.intersection(b) for _, b in plan):
         return _replace(trigger, g) if spec.get("replace") else []
     by = {c.guid: c for c in g.components}
@@ -852,7 +854,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
     for t, block in plan:
         if not ("fire" in block or "hit" in block or "zone" in block or "lob" in block
                 or "beam" in block or "target_attack" in block or "heal" in block
-                or "summon" in block or _MOVEMENT_STEPS.intersection(block)):
+                or "summon" in block or "stance" in block or _MOVEMENT_STEPS.intersection(block)):
             continue
         if t not in moments:
             k = len(moments)
@@ -886,6 +888,20 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                                          float(move.get("duration", 0.3)), timer, empty,
                                          aim=move.get("direction") == "aim"))
             stop_on_release(f"{prefix} State", f"{prefix} Timer")
+            continue
+        if "stance" in block:
+            # The hero's stance switch (hero_stance): an event it already has.
+            from . import hero_stance as HS
+            names = {c.name for c in g.components}
+            if HS.switch(HS.NEXT) not in names:
+                raise KitError(f"kit {slot}: stance = {block['stance']!r}, but the hero has no "
+                               "stances (declare them in [content.frame.stances] names)")
+            want = block["stance"]
+            try:
+                to = HS.switch(want if want.lower() == HS.NEXT else HS.find(names, want))
+            except HS.StanceError as e:
+                raise KitError(f"kit {slot}: {e}") from e
+            steps.append({"add_link": f"{moments[t]}.activates", "to": to})
             continue
         if "heal" in block:
             # A copy of one of the hero's own health gains (resource 2: health;

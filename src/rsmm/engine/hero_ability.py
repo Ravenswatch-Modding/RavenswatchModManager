@@ -1819,13 +1819,8 @@ def _build_passive(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed
     state = f"State {tag} Passive"
     w = TW.TalentWriter(ef, f"{seed}:{ab.slot}:passive", group)
     w.state(state, flags=TW.PERSISTENT)
-    init_name = "Child Event Initialize Hero Common"
-    if not any(c.name == init_name for c in ef.graph().components):
-        anc = hero_common.component(init_name)
-        ef.clone([anc.path], rename={anc.name: anc.name}, seed=f"{seed}:init-hc",
-                 source=hero_common)
-        ef.set_override(anc.name, anc.guid, f"[{HF.kind_label(anc.cls)}] Hero_Common\\{anc.path}")
-    ef.add_ref(init_name, "activates", state)
+    from .hero_stance import init_event
+    ef.add_ref(init_event(ef, hero_common, seed), "activates", state)
     return state
 
 
