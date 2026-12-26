@@ -433,6 +433,33 @@ def test_lent_spawner_gets_the_values_that_feed_it():
 
 
 @needs_corpus
+@pytest.mark.parametrize("spec, slot, want", [
+    ("Juliet: Basic Attack", "Basic Attack Controller", {
+        "Common Ability Damage Multiplier Spawner Value":
+            "Hero_Juliet_Spawned_Attack_Base\\Spawning Param\\Damage Multiplier",
+        "Common Ability Visual Y Offset Spawner Value":
+            "Hero_Juliet_Spawned_Attack_Base\\Spawning Param\\Y Offset",
+        "Common Ability Is Perfect Shot Spawner Value":
+            "Hero_Juliet_Spawned_Attack_Base\\Spawning Param\\Is Perfect Shot",
+        "Common Ability Projectile Max Disctance Spawner Value":
+            "Projectile_Model\\Max Distance Value"}),
+    ("Romeo: Ultimate 2", "Ultimate Power 2 Controller", {
+        "Ultimate Power 2 Projectile Damage Multiplier Spawner Value":
+            "Hero_Romeo_Ultimate_2_Projectile\\Damage Multiplier Default"}),
+])
+def test_a_spawner_value_keeps_a_target_the_shot_inherits(spec, slot, want):
+    """The part a spawner value sets can be one its entity inherits. The lend
+    cut or copied those links, so Juliet's lent shots had no damage, range or
+    height: no bullet showed and nothing was hurt (play test 2026-12-17)."""
+    from rsmm.engine import entity_fields as EF
+    ef, _hc, _lent = _lend(spec, slot)
+    for part, target in want.items():
+        assert EF.named(ef.component(part), "target_value").text == f"<- [Value] {target}"
+    # the bullet's parts stay on the bullet
+    assert not [c.path for c in ef.graph().components if c.group == "Spawning Param"]
+
+
+@needs_corpus
 def test_a_stale_spawner_value_is_left_behind():
     """"Ultimate Power 1 Use Alternate Clip Spawner Value" names the older
     Wyrm Ultimate 1 entity, which its spawner (the _v2 one) never spawns."""
@@ -559,6 +586,36 @@ def test_omit_drops_a_lent_buttons_effects_and_sounds_but_keeps_its_timing():
         AT.Template.parse("Red: Wolf Primary", {"omit": ["smell"]})
     with pytest.raises(AT.TemplateError, match="clips"):
         AT.Template.parse("Red: Wolf Primary", {"omit": ["anim"]})
+
+
+def _lend_wolf_twice(first, second):
+    from rsmm.engine import ability_template as AT
+    spec = "Red: Wolf Primary"
+    ef, hc, power = _lend(spec, "Primary Ability Controller", omit=first)
+    slot = "Secondary Ability Controller"
+    HF.fill_slot(ef, hc, slot, seed="t")
+    special = AT.lend(ef, hc, _read, AT.Template.parse(spec, {"omit": second}),
+                      slot_ctl=slot, seed="t", sink=HF.KIT_EVENT)
+    ef.set_ref(slot, "ref_2", special.entry)
+    return ef, power, special
+
+
+@needs_corpus
+@pytest.mark.parametrize("first, second", [([], ["vfx", "sfx"]), (["vfx", "sfx"], [])])
+def test_a_shared_button_refuses_different_omit_lists(first, second):
+    from rsmm.engine import ability_template as AT
+    with pytest.raises(AT.TemplateError, match="Red: Wolf Primary.*same omit"):
+        _lend_wolf_twice(first, second)
+
+
+@needs_corpus
+@pytest.mark.parametrize("omit", [[], ["vfx"], ["vfx", "sfx"]])
+def test_a_shared_button_reuses_parts_with_the_same_omit(omit):
+    ef, power, special = _lend_wolf_twice(omit, omit)
+    assert power.entry == special.entry
+    assert power.parts == special.parts
+    assert sum(c.name == power.entry for c in ef.graph().components) == 1
+    ef.to_bytes()
 
 
 @needs_corpus

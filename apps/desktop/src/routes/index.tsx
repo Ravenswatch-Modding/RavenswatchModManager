@@ -38,8 +38,8 @@ import {
 import { useListingViewState } from '../lib/listing-view-state';
 import { localModsQueryOptions } from '../lib/local-mods-query';
 import type { ModCategory } from '../lib/mod-types';
-import { fetchPrivateOnlyRegistrySlugs } from '../lib/private-only-registry';
-import { registryCardLabels } from '../lib/registry-labels';
+import { fetchLibraryMetadata } from '../lib/private-only-registry';
+import { CATEGORY_LABEL, registryCardLabels } from '../lib/registry-labels';
 import { disableHookWarning, listLocalMods, uninstallLocalMod } from '../lib/rsmm';
 import {
   activeProfile,
@@ -53,18 +53,6 @@ import {
 export const Route = createFileRoute('/')({
   component: LibraryPage,
 });
-
-/** English sources; render sites pass them through `t()`. */
-const CATEGORY_LABEL: Record<ModCategory, string> = {
-  gameplay: msg('Gameplay'),
-  balance: msg('Balance'),
-  cosmetic: msg('Cosmetic'),
-  qol: msg('Quality of life'),
-  audio: msg('Audio'),
-  difficulty: msg('Difficulty'),
-  speedrun: msg('Speedrun'),
-  utility: msg('Utility'),
-};
 
 /** Status filter rows. The stored value is the filter; the label is copy. */
 const STATUS_LABEL: Record<LibraryStatusFilter, string> = {
@@ -108,18 +96,31 @@ function LibraryPage() {
   const setStatus = (status: LibraryStatusFilter) => updateView({ status });
   const setSort = (sort: LibrarySort) => updateView({ sort });
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const localModsState = useApp((s) => s.localMods);
+  const onDisk = useApp((s) => s.localMods);
   const installedSlugs = useMemo(
-    () => [...new Set(Object.values(localModsState).map((mod) => mod.slug))].sort(),
-    [localModsState],
+    () => [...new Set(Object.values(onDisk).map((mod) => mod.slug))].sort(),
+    [onDisk],
   );
-  const privateOnlyRegistry = useQuery({
-    queryKey: ['registry', 'private-only-library', installedSlugs],
-    queryFn: () => fetchPrivateOnlyRegistrySlugs(installedSlugs, (params) => api.mods.list(params)),
+  const registryMetadata = useQuery({
+    queryKey: ['registry', 'library-metadata', installedSlugs],
+    queryFn: () => fetchLibraryMetadata(installedSlugs, (params) => api.mods.list(params)),
     enabled: installedSlugs.length > 0,
     staleTime: 60_000,
     retry: 1,
   });
+  // The same batched lookup supplies the category. Offline and unpublished
+  // mods retain the local fallback without changing the persisted profile.
+  const localModsState = useMemo(() => {
+    const categories = registryMetadata.data?.categories;
+    if (!categories?.size) return onDisk;
+    const mods = { ...onDisk };
+    for (const [id, mod] of Object.entries(onDisk)) {
+      const category = categories.get(mod.slug);
+      if (category) mods[id] = { ...mod, category };
+    }
+    return mods;
+  }, [onDisk, registryMetadata.data]);
+
   // Library is *profile-scoped*: a mod is in the user's library iff
   // it's been explicitly added to the active profile's load order.
   // Mods present on disk but not in this profile live in /browse with
@@ -502,7 +503,7 @@ function LibraryPage() {
               onReorder={reorderMod}
               conflictCounts={conflictCountByMod}
               missingDeps={missingDepCounts}
-              privateOnlySlugs={privateOnlyRegistry.data}
+              privateOnlySlugs={registryMetadata.data?.privateOnly}
             />
           </section>
         ))}

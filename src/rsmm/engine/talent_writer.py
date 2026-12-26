@@ -42,6 +42,7 @@ _TESTER = "oCEntityCpntTesterSettings"
 _GET = "oCEntityCpntGetValueSettings"
 _OPS = "oCEntityCpntValueOperationsSettings"
 _COLLECTORS = "oCEntityCollectorSelectorSettings"
+RANDOM = "oCEntityCpntBasicRandomSettings"
 
 #: Accessors a value picker reads another part through.
 STATE_ON, STATE_OFF = 0x0FD2832A, 0x0FD2833C
@@ -209,23 +210,41 @@ class TalentWriter(P.PartWriter):
             "state": ends, "paused?": self._bool(False), "duration": P.Num.f32(seconds),
             "flag": 0, **tail}, flags=0x1)
 
+    def random(self, name: str, chance: float, *, then: P.Link,
+               otherwise: P.Link = _NONE) -> P.Link:
+        """A roll: switches ``then`` on with probability ``chance`` (0..1), else
+        ``otherwise``. One-frame, as 51 of the 56 shipped Basic Randoms
+        (Aladdin's "Skill Attack Spawns DS Random" among them); a state
+        switching it on runs it."""
+        return self._add(RANDOM, name, {
+            "on_true": then, "on_false": otherwise, "chance": P.Num.f32(chance)},
+            flags=0x10001)
+
+    def _state_tests(self, states: list[tuple[P.Link, int]]) -> bytes:
+        tests = [self.sub("oCEntityCpntSimpleBoolTestSettings", P.num_bytes(
+            self._read(state, key, self._bool(False)), self.ci) + struct.pack("<I", 0))
+            for state, key in states]
+        return self.obj("oCCombinerCpntTestSettings", b"\x00\x01"
+                        + struct.pack(f"<I{len(tests)}I", len(tests), *tests))
+
     def gate(self, name: str, *, on: P.Link, off: P.Link, then: P.Link) -> P.Link:
         """Switch ``then`` on, only while ``on`` is active and ``off`` is not."""
-        def test(state: P.Link, key: int) -> int:
-            return self.sub("oCEntityCpntSimpleBoolTestSettings", P.num_bytes(
-                self._read(state, key, self._bool(False)), self.ci) + struct.pack("<I", 0))
-        tests = [test(on, STATE_ON), test(off, STATE_OFF)]
-        combiner = self.obj("oCCombinerCpntTestSettings", b"\x00\x01"
-                            + struct.pack(f"<I{len(tests)}I", len(tests), *tests))
+        combiner = self._state_tests([(on, STATE_ON), (off, STATE_OFF)])
+        return self._add(_TESTER, name, {
+            "on_true": then, "ref_2": _NONE, "on_false": _NONE, "ref_4": _NONE,
+            "test": combiner, "ref_6": _NONE, "ref_7": _NONE}, flags=0x10001)
+
+    def gate_off(self, name: str, *, off: P.Link, then: P.Link) -> P.Link:
+        """Switch ``then`` on, only while ``off`` is not active: ``gate`` with
+        that one test."""
+        combiner = self._state_tests([(off, STATE_OFF)])
         return self._add(_TESTER, name, {
             "on_true": then, "ref_2": _NONE, "on_false": _NONE, "ref_4": _NONE,
             "test": combiner, "ref_6": _NONE, "ref_7": _NONE}, flags=0x10001)
 
     def gate_on(self, name: str, *, on: P.Link, then: P.Link) -> P.Link:
         """Switch ``then`` on, only while ``on`` is active: ``gate`` with one test."""
-        test = self.sub("oCEntityCpntSimpleBoolTestSettings", P.num_bytes(
-            self._read(on, STATE_ON, self._bool(False)), self.ci) + struct.pack("<I", 0))
-        combiner = self.obj("oCCombinerCpntTestSettings", b"\x00\x01" + struct.pack("<II", 1, test))
+        combiner = self._state_tests([(on, STATE_ON)])
         return self._add(_TESTER, name, {
             "on_true": then, "ref_2": _NONE, "on_false": _NONE, "ref_4": _NONE,
             "test": combiner, "ref_6": _NONE, "ref_7": _NONE}, flags=0x10001)
@@ -235,9 +254,11 @@ class TalentWriter(P.PartWriter):
         ``ref_6``: the items' timed bonus holds its modifier this way, Knight
         Boss holds State Invincible). It tests only while a state running it
         is on, so held by a talent's owned state it never applies unowned."""
-        test = self.sub("oCEntityCpntSimpleBoolTestSettings", P.num_bytes(
-            self._read(when, STATE_ON, self._bool(False)), self.ci) + struct.pack("<I", 0))
-        combiner = self.obj("oCCombinerCpntTestSettings", b"\x00\x01" + struct.pack("<II", 1, test))
+        return self.holder_all(name, [when], holds)
+
+    def holder_all(self, name: str, states: list[P.Link], holds: P.Link) -> P.Link:
+        """Hold ``holds`` on only while every state is active."""
+        combiner = self._state_tests([(state, STATE_ON) for state in states])
         return self._add(_TESTER, name, {
             "on_true": _NONE, "ref_2": _NONE, "on_false": _NONE, "ref_4": _NONE,
             "test": combiner, "ref_6": holds, "ref_7": _NONE}, flags=0x1)

@@ -62,6 +62,9 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
     # then +0x158; exit (0x140779af0) deactivates +0x158 and +0x148, then
     # activates +0x138. Former guesses (still accepted, RENAMED): deactivates?,
     # list_2, on_exit?, disables_while_active?, on_enter?.
+    # Only one of ``states`` is on at a time: switching one on switches the
+    # others off (Wukong's Stance State Machine, 181 shipped).
+    "oCEntityCpntStateMachineSettings": [("flag_1", "bool"), ("states", "ref[]")],
     "oCEntityCpntStateSettings": [
         ("activates", "ref[]"), ("on_enter_deactivate", "ref[]"), ("on_spawn_activate", "ref[]"),
         ("no_spawn_activate", "ref[]"), ("on_exit_activate", "ref[]"),
@@ -133,6 +136,13 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
     "oCEntityCpntValueOperationSettings": [
         ("op_type?", "u32"), ("a", "value"), ("op?", "u32"), ("flag?", "u32"), ("b", "value")],
     "oCEntityCpntValueOperationsSettings": [("operations", "obj")],
+    # A roll: `on_true` is switched on with probability `chance` (0..1),
+    # `on_false` otherwise (often empty). Read off all 56 shipped parts
+    # 2026-12-12: Aladdin's "Skill Attack Spawns DS Random" reads its chance
+    # per rarity (Legendary 0.7, Epic 0.6) and switches its proc on `on_true`;
+    # Fence picks Fence_A or Fence_B at 0.5.
+    "oCEntityCpntBasicRandomSettings": [
+        ("on_true", "ref"), ("on_false", "ref"), ("chance", "value")],
     "oCEntityCpntRangedRandomSettings": [
         ("int_mode?", "u32"), ("min", "value"), ("max", "value"), ("min_int", "value"),
         ("max_int", "value"), ("flag", "value")],
@@ -344,6 +354,9 @@ _ALIAS_OF = {cls: {v: k for k, v in names.items()} for cls, names in ALIASES.ite
 #: code used before each field's meaning was known (RE report on exe
 #: 2026-10-12). They still resolve through :func:`canonical`.
 RENAMED: dict[str, dict[str, str]] = {
+    "oCEntityCpntBasicRandomSettings": {
+        "ref_2": "on_true", "ref_3": "on_false", "value_4": "chance",
+    },
     "oCEntityCpntStateSettings": {
         "deactivates?": "on_enter_deactivate",
         "list_2": "on_spawn_activate",

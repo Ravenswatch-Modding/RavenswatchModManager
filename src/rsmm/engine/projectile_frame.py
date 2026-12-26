@@ -330,28 +330,44 @@ NOTIFY_DONOR = "Owner DUMMY_DESTROYED Event Sender"
 ONCE = "Owner Notify Once"
 
 
-def _notify_owner(ef: EntityFile, base: EntityFile, read, event: str, *, once: bool,
-                  seed: str) -> None:
-    """Each landing on a character sends named event ``event`` to the owner
-    (``once``: only the damage record's first hit)."""
+def empty_state(ef: EntityFile, read, name: str, *, seed: str) -> None:
+    """A one-frame state of ``ef``'s own with nothing on it yet (the shared
+    base's empty "Event On Post Impact")."""
+    raw = read(BASE)
+    if raw is None:
+        raise ProjectileError("the shared projectile base is not readable")
+    base = EntityFile(raw, "Projectile_Model")
+    src = base.component("Event On Post Impact")
+    ef.clone([src.path], rename={src.name: name}, group={src.group: "Owner Notify"},
+             seed=seed, source=base)
+
+
+def owner_sender(ef: EntityFile, read, event: str, *, seed: str) -> str:
+    """Add the part that sends named event ``event`` to the entity's owner each
+    time it is switched on; returns its name."""
     raw = read(NOTIFY_FROM)
     if raw is None:
         raise ProjectileError("Geppetto's dummy (the owner sender) is not readable")
     donor = EntityFile(raw, "Hero_Geppetto_Dummy")
-    hook = HF.fill_slot(ef, base, IMPACT_HOOK)
-    if once:
-        src = base.component("Event On Post Impact")       # an empty state
-        ef.clone([src.path], rename={src.name: ONCE}, group={src.group: "Owner Notify"},
-                 seed=f"{seed}:once", source=base)
-        ef.set_flags(ONCE, ef.component(ONCE).flags & ~EG.EVENT_FLAG)    # lasting
-        ef.add_ref(hook, "activates", ONCE)
-        hook = ONCE
     part = f"Owner {event} Sender"
     src = donor.component(NOTIFY_DONOR)
     ef.clone([src.path], rename={NOTIFY_DONOR: part}, group={src.group: "Owner Notify"},
              seed=seed, source=donor)
     ef.set_value(part, "event", event)
-    ef.add_ref(hook, "activates", part)
+    return part
+
+
+def _notify_owner(ef: EntityFile, base: EntityFile, read, event: str, *, once: bool,
+                  seed: str) -> None:
+    """Each landing on a character sends named event ``event`` to the owner
+    (``once``: only the damage record's first hit)."""
+    hook = HF.fill_slot(ef, base, IMPACT_HOOK)
+    if once:
+        empty_state(ef, read, ONCE, seed=f"{seed}:once")
+        ef.set_flags(ONCE, ef.component(ONCE).flags & ~EG.EVENT_FLAG)    # lasting
+        ef.add_ref(hook, "activates", ONCE)
+        hook = ONCE
+    ef.add_ref(hook, "activates", owner_sender(ef, read, event, seed=seed))
 
 
 #: Homing steering in flight (Row 22 #674): Carmilla's bat projectile pairs a
