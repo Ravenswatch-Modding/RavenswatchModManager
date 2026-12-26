@@ -13,6 +13,7 @@ import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { isAdmin } from '../admin.js';
+import { responseCategory } from '../categories.js';
 import { isPgErrorCode } from '../db-errors.js';
 import { s3Configured } from '../env.js';
 import { notifyReview, notifyReviewReply } from '../notify.js';
@@ -291,7 +292,7 @@ collectionsRouter.get('/:slug', zValidator('param', slugParamSchema), async (c) 
       latestVersion: m.latestVersion,
       downloads: m.downloads,
       updatedAt: m.updatedAt.toISOString(),
-      category: m.category,
+      category: responseCategory(m.category, c.req.query('categories')),
       imageUrl: m.imageUrl,
       rating: m.rating != null ? Number(m.rating) : null,
       tags: m.tags ?? [],

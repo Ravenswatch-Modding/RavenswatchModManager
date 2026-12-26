@@ -13,6 +13,7 @@ pnpm-debug.log*
 # Tool caches
 .ruff_cache/
 .pytest_cache/
+.testmondata*
 .rsmm/
 
 # App build outputs

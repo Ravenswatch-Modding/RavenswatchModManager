@@ -1,7 +1,10 @@
 """rsmm agent: plant/unplant the agent mod, and the request/answer round trip."""
 import json
+import struct
 import threading
 import time
+
+import pytest
 
 from rsmm.cli import cmd_agent as A
 
@@ -63,24 +66,107 @@ def test_call_times_out_with_a_hint(tmp_path):
         raise AssertionError("expected a timeout")
 
 
-def test_arena_writes_the_dummy_mod(tmp_path, monkeypatch):
+def _arena(tmp_path, monkeypatch, *argv):
     import tomllib
     monkeypatch.setenv("RSMM_MODS_DIR", str(tmp_path))
-    assert A.main(["arena", "--health", "250"]) == 0
-    m = tomllib.loads((tmp_path / A.ARENA_ID / "manifest.toml").read_text())
+    assert A.main(["arena", *argv]) == 0
+    root = tmp_path / A.ARENA_ID
+    from rsmm.cli.playtest_script import load
+    return (tomllib.loads((root / "manifest.toml").read_text()),
+            (root / "init.lua").read_text(), load(root / "playtest.toml"))
+
+
+def test_arena_writes_the_dummy(tmp_path, monkeypatch):
+    m, lua, steps = _arena(tmp_path, monkeypatch, "--health", "250")
     assert m["mod"]["id"] == A.ARENA_ID and m["mod"]["experimental"] is True
-    (dummy,) = m["content"]
+    dummy = m["content"][0]
+    assert dummy["kind"] == "enemy" and dummy["base"] == "Day_Scarecrow"
     assert dummy["power"] == 1000 and dummy["ai"]["values"]["Raw Max Health"] == 250
-    assert dummy["base"] == "Day_Scarecrow"
     assert "RSMM_ENABLE_HERO_CAPTURE" in m["mod"]["loader_flags"]
     assert A.DUMMY_ENTITY.endswith("\\" + dummy["id"] + ".entity.ot")
-    lua = (tmp_path / A.ARENA_ID / "init.lua").read_text()
     assert A.DUMMY_ENTITY.replace("\\", "\\\\") in lua and "R.spawn.named" in lua
-    from rsmm.cli.playtest_script import load
-    steps = load(tmp_path / A.ARENA_ID / "playtest.toml")
+    assert any(s.get("press") == "ThirdAction" and s.get("device") == "pad" for s in steps)
+    assert any(s.get("expect") == "damage.engine_totals" and s.get("field") == "dealt"
+               for s in steps)
+
+
+def test_arena_makes_chapter_one_the_test_chapter(tmp_path, monkeypatch):
+    m, lua, steps = _arena(tmp_path, monkeypatch)
+    (chapter,) = [c for c in m["content"] if c["kind"] == "map"]
+    assert chapter["chapter"] == 0 and chapter["base"] == "Dark_Hills"
+    assert chapter["blank"] == {"height": 0.0}
+    kinds = chapter["tilegen"]["kinds"]
+    assert "Start" not in kinds and "Map_Boss" not in kinds
+    assert all(k["count"] == 0 for k in kinds.values()) and "Camp" in kinds
+    assert "remove_slots" not in chapter["tilegen"], "every slot stays: no slot, no start"
+    assert set(chapter["tilegen"]["fill"]) == set(A._ARENA_GROUPS)
+    # the rings, once per run, and the long day
+    assert "R.spawn.ring" in lua and "R.daynight.set" in lua
+    for r, n, _ in A.ARENA_RINGS:
+        assert f"radius = {r:g}, count = {n}" in lua
+    # the script waits for the rings instead of spawning its own dummy
+    assert not any(s.get("call") == "spawn.named" for s in steps)
+    (plan,) = [s["plan"] for s in steps if "plan" in s]
+    pressed = {p["press"] for p in plan if "press" in p}
+    assert {"BasicAttack", "PrimaryAbility", "SecondaryAbility", "DefensiveAbility"} <= pressed
+    assert any(s.get("call") == "hero.position" for s in steps)
+
+
+def test_arena_draws_its_own_cleared_start_tile(tmp_path, monkeypatch):
+    m, _lua, _steps = _arena(tmp_path, monkeypatch)
+    kinds = [c["kind"] for c in m["content"]]
+    assert kinds.index("poi") < kinds.index("map"), "the map names the poi: it emits first"
+    (start,) = [c for c in m["content"] if c["kind"] == "poi"]
+    (chapter,) = [c for c in m["content"] if c["kind"] == "map"]
+    assert start["id"] == A.ARENA_START_POI and start["chapters"] == [] and start["own_level"]
+    assert start["clear"] == {"keep": list(A._START_KEEP), "walls": True}
+    assert chapter["pool"] == {"add": [f"@{A.ARENA_START_POI}"], "remove": [A._START_TILE_NAME]}
+    # its ground is laid at the 2 m floor the run start stands on; nothing moves
+    (ground,) = [t for t in start["terrain"] if t["layer"] == "Terrain Height"]
+    assert ground["op"] == "set" and ground["amount"] == A._START_GROUND
+    assert "move" not in start
+    # one coloured kerb per dummy ring, round the hero's start, walked through
+    kerbs = [o for o in chapter["objects"] if "model" in o]
+    assert len(kerbs) == len(A.ARENA_RINGS)
+    root = tmp_path / A.ARENA_ID
+    for o in kerbs:
+        assert (o["pos"][0], o["pos"][2]) == A._HERO_START and "collision" not in o
+        assert (root / o["model"]).is_file() and (root / o["texture"]).is_file()
+    assert not any(t.get("color") in A._RING_COLOURS for t in chapter.get("terrain", []))
+
+
+def test_arena_kerbs_ride_the_floor_and_the_dais():
+    """A kerb's top is `_RING_LIFT` over the 2 m floor, and over the dais where
+    it crosses it; its sides reach below the floor."""
+    import math
+
+    from rsmm.engine import gltf
+
+    def points(r):
+        doc, binary = gltf.read_glb(A._ring_glb(r))
+        acc = doc["accessors"][doc["meshes"][0]["primitives"][0]["attributes"]["POSITION"]]
+        off = doc["bufferViews"][acc["bufferView"]].get("byteOffset", 0)
+        return [struct.unpack_from("<3f", binary, off + 12 * i) for i in range(acc["count"])]
+    cx, cz = A._HERO_START
+    for r, _n, _a in A.ARENA_RINGS:
+        pts = points(r)
+        assert min(y for _x, y, _z in pts) < A._START_GROUND
+        for x, y, z in pts:
+            if y >= A._START_GROUND:
+                d = math.hypot(cx + x, cz + z)
+                assert y == pytest.approx(A._START_GROUND + A._dais(d) + A._RING_LIFT, abs=1e-4)
+    # the 3 m ring crosses the dais (0.52 m up), the 15 m one lies past it
+    assert max(y for _x, y, _z in points(3.0)) > A._START_GROUND + 0.5
+    assert max(y for _x, y, _z in points(15.0)) == pytest.approx(
+        A._START_GROUND + A._RING_LIFT, abs=1e-4)
+
+
+def test_arena_no_map_spawns_the_dummy_from_the_script(tmp_path, monkeypatch):
+    m, lua, steps = _arena(tmp_path, monkeypatch, "--no-map")
+    assert [c["kind"] for c in m["content"]] == ["enemy"]
+    assert "R.spawn.ring" not in lua
     spawn = next(s for s in steps if s.get("call") == "spawn.named")
     assert spawn["args"][0] == A.DUMMY_ENTITY
-    assert any(s.get("press") == "ThirdAction" and s.get("device") == "pad" for s in steps)
 
 
 def _xwd(width, height, pixels, byte_order=0):

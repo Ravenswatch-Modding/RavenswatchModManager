@@ -26,7 +26,7 @@ _THIRD_PARTY_SENTINELS = (
 )
 
 
-def test_loader_runtime_cpp(tmp_path):
+def test_loader_runtime_cpp():
     mingw_gxx = shutil.which("x86_64-w64-mingw32-g++")
     cmake = shutil.which("cmake")
     if mingw_gxx is None or cmake is None:
@@ -37,7 +37,12 @@ def test_loader_runtime_cpp(tmp_path):
             f"loader third_party deps not fetched (run src/loader/fetch_deps.sh): {missing[0]}"
         )
 
-    build_dir = tmp_path / "build"
+    # Kept between runs: CMake tracks every source and header, so a rerun
+    # rebuilds only what changed (a fresh tree is a full MinGW build each time).
+    # RSMM_TEST_BUILD_DIR moves it; CI starts from an empty one either way.
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    build_dir = Path(os.environ.get("RSMM_TEST_BUILD_DIR")
+                     or cache / "rsmm" / "test-loader-build")
     cfg_cmd = [
         cmake,
         "-S",
@@ -65,7 +70,8 @@ def test_loader_runtime_cpp(tmp_path):
     assert cfg.returncode == 0, cfg.stdout + cfg.stderr
 
     build = subprocess.run(
-        [cmake, "--build", str(build_dir), "--target", "test_loader_runtime", "-j4"],
+        [cmake, "--build", str(build_dir), "--target", "test_loader_runtime",
+         "-j", str(os.cpu_count() or 4)],
         capture_output=True,
         text=True,
     )

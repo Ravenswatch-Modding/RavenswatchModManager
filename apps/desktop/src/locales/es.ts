@@ -585,6 +585,11 @@ export const es: Record<string, string> = {
   Profiles: 'Perfiles',
   'Put every modified file back to its stock state.':
     'Devolver cada archivo modificado a su estado original.',
+  'Custom hero': 'Héroe personalizado',
+  'Custom skin': 'Aspecto personalizado',
+  'Gameplay tools': 'Herramientas de juego',
+  'Custom items': 'Objetos personalizados',
+  Cheats: 'Trucos',
   'Quality of life': 'Comodidad',
   'Quit Ravenswatch completely, then press Play.': 'Cierra Ravenswatch por completo y pulsa Jugar.',
   'RSMM checks for new releases automatically. Checking manually covers the launcher itself, its CLI, and the game loader & Lua SDK planted in your Ravenswatch folder.':

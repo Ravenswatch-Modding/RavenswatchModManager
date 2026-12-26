@@ -77,6 +77,11 @@ _GET_VALUE = "oCEntityCpntGetValueSettings"
 _SPAWNER_VALUE = "oCEntityCpntSpawnerValueSettings"
 _ANIMATIC = "oCEntityCpntAnimaticSettings"
 _VALUE = "oCEntityCpntValueSettings"
+#: ``omit`` layers -> the donor part classes cut from a lend: its sounds and
+#: effects. Timers, states and animatics (the timing) stay, so the button
+#: keeps its shape and loses only what the layer played. The animation clip is
+#: not a layer because it runs the button's timeline and ends its state.
+OMIT_LAYERS = {"sfx": "oCEntityCpntFModEventSettings", "vfx": "oCEntityCpntFxSettings"}
 #: The donor controller's switches a lent button keeps (its kind of input:
 #: held repeats, interruptible, stops movement ...); text, icons and links stay
 #: the hero's.
@@ -98,6 +103,7 @@ class Template:
     button: str                   # its controller, short: "Wolf Primary" / "Alt Primary"
     clips: dict[str, str] = field(default_factory=dict)    # old clip (name or path) -> new
     values: dict[str, object] = field(default_factory=dict)  # copied Value part -> number
+    omit: tuple[str, ...] = ()    # OMIT_LAYERS cut from the copy: "sfx", "vfx"
 
     @classmethod
     def parse(cls, spec: str, raw: dict) -> Template:
@@ -111,7 +117,20 @@ class Template:
         if not isinstance(values, dict) or not all(
                 isinstance(v, (int, float, bool)) for v in values.values()):
             raise TemplateError("values is { \"<a part of the template>\" = <number> }")
-        return cls(hero.removeprefix("Hero_"), button, dict(clips), dict(values))
+        return cls(hero.removeprefix("Hero_"), button, dict(clips), dict(values),
+                   parse_omit(raw.get("omit")))
+
+
+def parse_omit(omit) -> tuple[str, ...]:
+    """A manifest's ``omit`` (a template button's or a ``lend`` step's)."""
+    omit = omit or []
+    if isinstance(omit, (list, tuple)) and "anim" in omit:
+        raise TemplateError(
+            "omit can't drop \"anim\" because the clip runs the button's timeline and ends it; "
+            "use clips = { \"<its clip>\" = \"<new clip>\" } instead")
+    if not isinstance(omit, (list, tuple)) or not set(omit) <= set(OMIT_LAYERS):
+        raise TemplateError(f"omit is a list of {', '.join(OMIT_LAYERS)}, not {omit!r}")
+    return tuple(omit)
 
 
 # ---- reading a donor -------------------------------------------------------------
@@ -225,7 +244,9 @@ class Family:
     hero's folder count: anything else is a shared base or another entity.
     An entity the hero spawns is not family either (Piper's zone,
     ``Hero_Piper_Fortissimo_Zone``): it stays a file of its own, and a link
-    into it (a spawner value's target) keeps naming it (``spawned_guids``)."""
+    into it (a spawner value's target) keeps naming it (``spawned_guids``).
+    A spawner value's target can also be a part that entity inherits
+    (``sets``)."""
 
     def __init__(self, read, hero: str):
         self.read, self.hero = read, hero
@@ -235,6 +256,7 @@ class Family:
         self.spawned: set[str] = set()
         self.spawned_guids: set[bytes] = set()
         self.held: set[bytes] | None = None   # main file parts something links
+        self._parts: dict[str, set[bytes]] = {}
         self.main = self.load(f"Hero_{hero}")
         if self.main is not None:
             self.spawned = {e for c in self.main.graph().components if c.cls == _SPAWNER
@@ -260,6 +282,28 @@ class Family:
             self.idx.setdefault(c.guid, (scope, c))
         return f
 
+    def sets(self, c: EG.Component, guid: bytes) -> bool:
+        """Whether ``c`` is a spawner value and ``guid`` the part it sets on the
+        entity it names, one of its own or one it inherits: Juliet's shots take
+        their damage, range and height on parts of their parents. Only such a
+        link keeps naming a parent's part. Any other link into that file is the
+        donor's own (Scarlet's effects, which her projectiles inherit)."""
+        ent = spawned_entity(c) if c.cls == _SPAWNER_VALUE else None
+        if ent is None or any(guid == x.guid for x in self.main.graph().components):
+            return False
+        if ent not in self._parts:
+            from .entity_components import parents
+            found, todo, done = set(), [ent], set()
+            while todo:
+                ref = todo.pop()
+                raw = None if ref in done else self.read(ref)
+                done.add(ref)
+                if raw is not None:
+                    found |= {x.guid for x in EG.parse(raw).components}
+                    todo += parents(raw)
+            self._parts[ent] = found
+        return guid in self._parts[ent]
+
     def find(self, guid: bytes, path: str) -> tuple[str, EG.Component] | None:
         hit = self.idx.get(guid)
         if hit is None:
@@ -281,7 +325,7 @@ def walk(fam: Family, entry: EG.Component) -> list[tuple[str, EG.Component]]:
     while todo:
         scope, c = todo.pop()
         for pk in deep_picks(fam.files[scope], c, fam.kids[scope]):
-            if pk.guid in seen:
+            if pk.guid in seen or fam.sets(c, pk.guid):
                 continue
             hit = fam.find(pk.guid, pk.path)
             if hit is None:
@@ -468,11 +512,29 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
         _with_spawner_values(fam, parts)
         if len(parts) == before:
             break
+    layers = {c.guid: c.cls for _, c in parts if c.cls in OMIT_LAYERS.values()}
+    cls_out = {OMIT_LAYERS[k] for k in tpl.omit}
+    if cls_out:
+        # an omitted part is never copied; every link to it then resolves to
+        # nothing and is cut below, as a link to a part the hero lacks is
+        parts = [(s_, c) for s_, c in parts if c.guid == entry.guid or c.cls not in cls_out]
     bases = _Bases.load(read, hc)
     tseed = f"{seed}:template:{tpl.hero}"
     mine = {c.guid for c in ef.graph().components}
-    # parts another button of the same donor already lent: reused, not copied
-    fresh = [(s_, c) for s_, c in parts if _mint(tseed, c.guid) not in mine]
+    fresh = []
+    for scope_, c in parts:
+        if _mint(tseed, c.guid) not in mine:
+            fresh.append((scope_, c))
+            continue
+        # A shared part keeps the first lend's links. Only the donor still
+        # shows which effects and sounds that lend cut.
+        for pk in deep_picks(fam.files[scope_], c, fam.kids[scope_]):
+            if pk.guid not in layers:
+                continue
+            present = _mint(tseed, pk.guid) in mine
+            if present != (layers[pk.guid] not in cls_out):
+                raise TemplateError(f"template {tpl.hero}: {tpl.button} shares {c.name!r} "
+                                    "with another lend. Give both the same omit list.")
     taken = {c.name for c in ef.graph().components}
     n_before = len(ef.objects)
     for scope_ in dict.fromkeys(s_ for s_, _ in fresh):
@@ -502,10 +564,10 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
     cut: list[str] = []
     head = _picker_head(ef)
 
-    def resolve(guid: bytes, path: str) -> tuple[bytes, str] | None:
-        """Where a link the copy holds should point in the new hero, or None."""
+    def resolve(c: EG.Component, guid: bytes, path: str) -> tuple[bytes, str] | None:
+        """Where a link the copy ``c`` holds should point in the new hero, or None."""
         if guid in copies or guid in bases.reach or guid in own_now \
-                or guid in fam.spawned_guids:
+                or guid in fam.spawned_guids or fam.sets(c, guid):
             return guid, path
         minted = _mint(tseed, guid)
         if minted in comps:
@@ -553,7 +615,7 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
         for _ in range(10000):
             todo = None
             for pk in _scan(ef, obj, head, skip):
-                where = resolve(pk.guid, pk.path)
+                where = resolve(c, pk.guid, pk.path)
                 if where is None or where[0] != pk.guid or where[1] != pk.path:
                     todo = (pk, where)
                     break
@@ -575,7 +637,7 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
     # a reused part passed this when it was copied (and a spawner of it may
     # since point into its own entity's copy: hero_kit.lent_reads)
     left = unresolved(ef, hc, read, only={_mint(tseed, c.guid) for _, c in fresh},
-                      bases=bases, spawned=fam.spawned_guids)
+                      bases=bases, fam=fam)
     if left:
         raise TemplateError(f"template {tpl.hero}: {tpl.button}: still links "
                             f"{len(left)} part(s) the hero cannot reach: {left[:3]}")
@@ -778,10 +840,10 @@ def _owners(ef: EntityFile, n0: int, by_obj: dict[int, EG.Component]) -> dict[in
 
 
 def unresolved(ef: EntityFile, hc: EntityFile, read, *, only: set[bytes] | None = None,
-               bases: _Bases | None = None, spawned: set[bytes] = frozenset()) -> list[str]:
+               bases: _Bases | None = None, fam: Family | None = None) -> list[str]:
     """Links of ``ef``'s parts (``only``: those GUIDs) that name a part the hero
     can reach neither in itself nor in its shared bases nor in an entity it
-    spawns (``spawned``: their GUIDs)."""
+    spawns (``fam``, the donor's: ``spawned_guids``, ``sets``)."""
     bases = bases or _Bases.load(read, hc)
     g = ef.graph()
     own = {c.guid for c in g.components}
@@ -791,7 +853,8 @@ def unresolved(ef: EntityFile, hc: EntityFile, read, *, only: set[bytes] | None 
         if only is not None and c.guid not in only:
             continue
         for pk in deep_picks(ef, c, kids):
-            if pk.guid not in own and pk.guid not in bases.reach and pk.guid not in spawned:
+            if pk.guid not in own and pk.guid not in bases.reach and not (
+                    fam and (pk.guid in fam.spawned_guids or fam.sets(c, pk.guid))):
                 out.append(f"{c.name} -> {pk.path}")
     return out
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { hasPrivateOnlyTag } from './private-only';
 import {
   httpUrlSchema,
   safeHttpUrl,
@@ -117,6 +118,11 @@ export const modCategorySchema = z.enum([
   'difficulty',
   'speedrun',
   'utility',
+  'custom-hero',
+  'custom-skin',
+  'gameplay-tools',
+  'items',
+  'cheats',
 ]);
 
 export type ModCategory = z.infer<typeof modCategorySchema>;
@@ -140,7 +146,7 @@ export const modListItemSchema = z.object({
   // never been installed, so every display site must skip the stat instead.
   downloads: z.number().int().nonnegative().nullable(),
   updatedAt: z.string().datetime(),
-  category: modCategorySchema.nullable(),
+  category: modCategorySchema.nullable().catch(null),
   imageUrl: sanitizedHttpUrlSchema,
   rating: z.number().min(0).max(5).nullable(),
   // Absent on older API responses; never substitute 0 for an unknown count.
@@ -203,6 +209,8 @@ export type ModVersion = z.infer<typeof modVersionSchema>;
 export const modUploadRequestSchema = z
   .object({
     slug: modSlugSchema,
+    // Required by the server only on the first upload. Versions keep the listing's category.
+    category: modCategorySchema.optional(),
     version: semverSchema,
     manifest: modManifestSchema,
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -233,8 +241,13 @@ export const modPatchSchema = z.object({
   license: z.string().max(64).nullable().optional(),
   repoUrl: httpUrlSchema.nullable().optional(),
   homepageUrl: httpUrlSchema.nullable().optional(),
-  category: modCategorySchema.nullable().optional(),
-  tags: z.array(z.string().max(32)).max(16).optional(),
+  category: modCategorySchema.optional(),
+  // A scan or category change can append a protected label to 16 detail tags.
+  tags: z
+    .array(z.string().max(32))
+    .max(17)
+    .refine((tags) => tags.length <= 16 || hasPrivateOnlyTag(tags), 'at most 16 tags')
+    .optional(),
   imageUrl: httpUrlSchema.nullable().optional(),
   screenshots: z
     .array(z.object({ url: httpUrlSchema, caption: z.string().max(200).optional() }))

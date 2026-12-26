@@ -1107,7 +1107,7 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                     percent=e.get("percent", True), seed=f"{seed}:{talent}",
                     during=e.get("during"), after=e.get("after"), seconds=e.get("seconds"),
                     cooldown=e.get("cooldown"), next_ability=e.get("next"), on=e.get("on"),
-                    near=e.get("near"), state_name=spec.get("state"))
+                    state_name=spec.get("state"), when=e.get("when"))
             from . import entity_graph as EG
             for n, a in enumerate(spec.get("actions") or [], 1):
                 raw, state = TA.add_action_trigger(raw, talent=talent, on=str(a["on"]), n=n,
@@ -1146,30 +1146,22 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
 #: turns with the hero, so shots go where the button turned him: the buttons'
 #: look-at (hero_ability.LOOK_AT) is what aims them.
 KIT_DONORS: list[dict] = [
-    # The aim: a node whose yaw READS A VALUE, the only way a fan turns. Shots
-    # through Hero_Common's Divine Revive node (yaw inline, no value) all flew
-    # the same way (Jack's 6-bean whirl, playtest 2026-11-12); Piper's notes
-    # fan through her node's "Y Angle" value (Cross Quake, PROVEN 2026-09-26).
-    # So Piper's straight-ahead node lends the LAYOUT only: its yaw reads a
-    # value of the hero's own (each shot re-points it at its angle,
-    # hero_kit.expand), her release-direction and X-offset selectors are
-    # unlinked (literal forward, 0), and the shared projectile Y offset stays.
-    {"clone": ["Attack Shoot 3d Node 01"], "from": "Heroes/Hero_Piper/Hero_Piper",
-     "rename": {"Attack Shoot 3d Node 01": "Kit Aim"}},
+    # The aim: a node with entity-facing direction mode (00 00 00 00, so
+    # forward/offsets move with the hero's facing instead of world +Z) whose
+    # yaw READS A VALUE (the only way a fan turns: Hero_Common's Divine Revive
+    # node has inline yaw and shots through it all flew the same way). Piper's
+    # Attack Shoot 3d Node Random lends that layout: entity-facing, inline X/Z
+    # translation (literals 3 and 5), shared Y offset (ref 2), and Y angle
+    # (ref 3), which is re-pointed at Kit Aim Y Angle (and zeroed on forward).
+    {"clone": ["Attack Shoot 3d Node Random"], "from": "Heroes/Hero_Piper/Hero_Piper",
+     "rename": {"Attack Shoot 3d Node Random": "Kit Aim"}},
     {"clone": ["AP Basic Value"], "from": "Heroes/Hero_Common/Hero_Common",
      "rename": {"AP Basic Value": "Kit Aim Y Angle"}},
     {"set": "Kit Aim Y Angle.value", "value": 0.0},
-    {"clone": ["AP Basic Value"], "from": "Heroes/Hero_Common/Hero_Common",
-     "rename": {"AP Basic Value": "Kit Aim X Offset"}},
-    {"set": "Kit Aim X Offset.value", "value": 0.0},
-    # link slots, empty ones counted: 2 release direction, 3 X offset,
-    # 4 Y offset (shared), 5 Y angle. Yaw AND side offset read values of the
-    # hero's own, so `angles` and `offsets` each re-point them per shot (an
-    # inline number on the node is ignored by the game).
-    {"link": "Kit Aim.obj_4[5]", "to": "Kit Aim Y Angle"},
-    {"link": "Kit Aim.obj_4[3]", "to": "Kit Aim X Offset"},
-    {"link": "Kit Aim.obj_4[2]", "to": ""},
-    {"set": "Kit Aim.obj_4[8]", "value": 0.0},
+    # link slot 3 is the Y angle; literal slot 5 is the inline Z (forward)
+    # offset (Piper's node defaults to 0.5 m).
+    {"link": "Kit Aim.obj_4[3]", "to": "Kit Aim Y Angle"},
+    {"set": "Kit Aim.obj_4[5]", "value": 0.0},
     # The shared base's own attack spawner (Update 5's melody zone): every
     # field Kintaro's Ultimate 2 projectile spawner has, except the template,
     # aim and values each shot re-sets; no hero's spawner is copied.
@@ -1177,6 +1169,7 @@ KIT_DONORS: list[dict] = [
      "from": "Heroes/Hero_Common/Hero_Common_Update5",
      "rename": {"Melody Deal Damage Around Attack Zone Spawner": "Kit Projectile Spawner"}},
     {"link": "Kit Projectile Spawner.position[0]", "to": "Kit Aim"},
+    {"link": "Kit Projectile Spawner.launch_direction[0]", "to": "Kit Aim"},
     {"remove_link": "Kit Projectile Spawner.spawner_values[0]"},
     {"clone": ["Bean Gain Spawner Value"], "from": "Heroes/Hero_Common/Hero_Common",
      "rename": {"Bean Gain Spawner Value": "Kit Spawner Value"}},
@@ -1282,7 +1275,8 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
                own_bones: list[tuple[str, int]] | None = None,
                split: str = "", off: list[str] | None = None,
                submeshes: int | None = None,
-               resources: dict[str, float] | None = None) -> tuple[bytes, bytes, list[tuple]]:
+               resources: dict[str, float] | None = None,
+               stances: list[str] | None = None) -> tuple[bytes, bytes, list[tuple]]:
     """A hero written from scratch: ``(main entity, FX entity, skin values)``.
 
     ``slots``: shared slot -> its fill (``fill_slot``'s ``clip``/``duration``/
@@ -1292,7 +1286,8 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
     ``name_key``, ``desc_key``, ``icon``). The skin values are what a skin
     overrides (``skin_frame``). ``off``: button slots (``dash``) left empty.
     ``resources``: name -> maximum, gauges the buttons' hits fill
-    (``hero_resource``); written before the buttons, whose hits name them."""
+    (``hero_resource``); written before the buttons, whose hits name them.
+    ``stances``: names of modes, one on at a time (``hero_stance``)."""
     hc, cc = common(read, "Hero_Common"), common(read, "Character_Common")
     fx = fx_frame(common_alias, guid(scope, "fx"))
     ef = EntityFile(main_frame(fx_ref, guid(scope, "main")), scope)
@@ -1340,8 +1335,15 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
             HR.use_life_bar(ef, hc, scope, seed=seed)    # its gauge (HR.life_bar)
         except HR.ResourceError as e:
             raise FrameError(str(e)) from e
+    from . import hero_stance as HS
+    if stances:
+        HS.add(ef, hc, stances, seed=seed)
     for ab in abilities or []:
         HA.build(ef, hc, ab, seed=seed, with_indicator=indicators, read=read)
+    for ab in abilities or []:
+        variants = [v for v in abilities if v.stance and v.slot == ab.slot]
+        if variants and not ab.stance:
+            HA.add_variants(ef, hc, ab, variants, seed=seed)
     for slot in off or []:
         # The controller as the base's empty slots are (`ref_2` = none): the
         # button does nothing. Hero_Common's dash points at its dash state.
@@ -1349,10 +1351,14 @@ def build_hero(read, *, scope: str, fx_ref: str, common_alias: bytes, mesh: str,
         fill_slot(ef, hc, ctl, seed=seed)
         ef.set_ref(ctl, "ref_2", None)
     for name, row, card in talents:
+        card = dict(card)
+        stance = card.pop("stance", None)
         ctl = add_talent(ef, hc, name, seed=seed, **card)
         c = ef.component(ctl)
         p = ef.objects[c.index - 1]
         p[:] = bytes(p).replace(c.guid, row)
+        if stance is not None:
+            HS.gate_card(ef, name, stance, seed=seed)    # after the row's GUID is in
     for name, card in ultimates or []:
         fill_ultimate(ef, hc, name, seed=seed, **card)
     if weapon is not None:
