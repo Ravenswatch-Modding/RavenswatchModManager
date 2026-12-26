@@ -183,10 +183,51 @@ def _near(ctx: Context, area: tuple[int, float]) -> P.Link:
     return _held_by_tests(ctx, f"{ctx.tag} Enemies Near", [test])
 
 
+def _health_side(value) -> tuple[str, float]:
+    if not isinstance(value, dict) or len(value) != 1 or set(value) - {"below", "above"}:
+        raise ConditionError("it is { below = <fraction> } or { above = <fraction> }")
+    (side, r), = value.items()
+    if not isinstance(r, int | float) or isinstance(r, bool) or not 0 < r < 1:
+        raise ConditionError(f"{side} is a fraction of max health between 0 and 1, got {r!r}")
+    return side, float(r)
+
+
+#: Hit Points' health ratio (0..1), as Character_Common's "Below Half Life
+#: First Time Tester" reads it.
+_HP_RATIO = 0x0FDFE0E1
+#: A float test's operators, as that tester uses them: ``>`` and ``<=``.
+_F_GREATER, _F_AT_MOST = 2, 5
+
+
+def _health(ctx: Context, limit: tuple[str, float]) -> P.Link:
+    """The tests of Character_Common's "Below Half Life First Time Tester":
+    the ratio is above 0 and at most ``below``, or above ``above``."""
+    from .talent_add_stat import AddStatError, _common_state
+    w, (side, ratio) = ctx.writer, limit
+    try:
+        hp = _common_state("Hit Points")
+    except AddStatError as e:
+        raise ConditionError(f"when.health: {e}") from e
+    hp = P.Link(hp.guid, hp.path.replace("[State]", "[Hit Point]", 1))
+
+    def test(op: int, value: float) -> int:
+        a = w.obj(P.VALUE_PICKER, b"\x01\x00" + P.link_bytes(hp, w.ci)
+                  + struct.pack("<I", _HP_RATIO)
+                  + w.obj(P.UNION, struct.pack("<II", P.F32, 0) + bytes(4)))
+        b = w.obj(P.VALUE_PICKER, b"\x00" + w.obj(
+            P.UNION, struct.pack("<II", P.F32, 0) + struct.pack("<f", value)))
+        return w.sub("oCEntityCpntFloatTestSettings", a + b + struct.pack("<I", op))
+
+    tests = ([test(_F_GREATER, 0.0), test(_F_AT_MOST, ratio)] if side == "below"
+             else [test(_F_GREATER, ratio)])
+    return _held_by_tests(ctx, f"{ctx.tag} Health", tests)
+
+
 REGISTRY = {
     "during": Condition(_button, lambda button: f" During {button}", _during),
     "stance": Condition(_stance_name, lambda name: f" In {name}", _stance),
     "status": Condition(_status_name, lambda status: f" While {status}", _status),
+    "health": Condition(_health_side, lambda h: f" Health {h[0].title()} {h[1]:g}", _health),
     "near": Condition(_near_area, lambda a: f" Near {a[0]} In {a[1]:g}m", _near),
 }
 
