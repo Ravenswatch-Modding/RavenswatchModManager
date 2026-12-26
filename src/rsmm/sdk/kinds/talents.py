@@ -76,7 +76,9 @@ Fields:
                                DASH), and ``when = { status = "Strength" }``
                                that the hero carries that status (one of
                                ``condition.STATUS_STATES`` or
-                               ``LISTENED_STATUSES``). Use ``when`` with
+                               ``LISTENED_STATUSES``). ``when = { near = {
+                               enemies = 3, radius = 5 } }`` requires at least
+                               3 enemies within 5 m. Use ``when`` with
                                an ``after`` or ``on``
                                window. Without a window, ``during = "DEFENSE"``
                                is shorthand for the same condition. ``after =

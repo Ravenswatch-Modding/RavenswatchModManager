@@ -601,6 +601,7 @@ table holds. Without a time window, `during = "POWER"` is shorthand for
 | `during = "POWER"` | that ability is in use |
 | `stance = "Ice"` | a frame hero is in that [stance](/guides/first-mod-by-kind/#stances) |
 | `status = "Strength"` | the hero carries that status |
+| `near = { enemies = 3, radius = 5 }` | at least 3 enemies are within 5 m of the hero |
 
 **`status`** reads the State the game itself holds on while a character carries the
 status (Character_Common's "Strength Modifier Listener" holds "State Has Strength
@@ -611,6 +612,11 @@ those the talent runs a Modifier Listener of its own, a copy of Character_Common
 Chilled one, which holds a new State. Played 2026-12-26 with Strength, Haste, Poison
 and Concealed, alone and with a second condition or an `after` window: each bonus came
 and went with its status.
+
+**`near`** searches as Hero_Common's barks do to count the enemies around a hero, with
+the same layer and filter, so Concealed enemies are skipped. A detector counts them,
+and a tester the talent runs holds a new State on while the count is high enough.
+`enemies` is 1 to 50, and `radius` is metres up to 30 (default 5).
 
 Use `when` with `after` or `on` to limit the bonus within a time window.
 Here, the bonus applies only while you use POWER in the three seconds after you use DEFENSE.

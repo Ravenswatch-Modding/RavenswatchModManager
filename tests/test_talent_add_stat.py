@@ -1162,3 +1162,39 @@ def test_every_status_state_exists():
     from rsmm.engine.condition import STATUS_STATES
     for base, name in STATUS_STATES.values():
         assert TA._common_state(name, base).path.endswith("\\" + name)
+
+
+def test_near_holds_a_state_while_enough_enemies_are_around(beowulf):
+    """`when.near`: an enemy detector and a tester the owned state runs; the tester
+    holds a new state while the count is above enemies - 1, and the bonus
+    reads that state (#678)."""
+    from rsmm.engine import item_effect as IE
+    out, added = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
+                             values=0.2, when={"near": {"enemies": 3, "radius": 6}})
+    g = EG.parse(out)
+    by = {c.name: c for c in g.components}
+    tag = "Skill Attack Flurry Added 15a5cf51 Near 3 In 6m"
+    det, held, tester = (f"{tag} Enemies Detector", f"State {tag} Enemies Near",
+                         f"{tag} Enemies Near Tester")
+    assert by[det].cls == "oCEntityCpntGpnDetectorSettings"
+    trav = by[f"{tag} Enemies Gpn Traverser"]
+    assert struct.pack("<I", IE.ENEMY_LAYER) in trav.body
+    assert by[held].flags == 0x1
+    t = {f.name: f.text for f in EF.fields(by[tester])}
+    assert held in t["while_true"]
+    owned = next(c for c in g.components if c.name == "Skill Attack Flurry")
+    run = next(f.text for f in EF.fields(owned) if f.name == "while_active")
+    assert det in run and tester in run
+    cond = next(c for c in g.components if c.guid == comp(out, added.modifier).refs[0].guid)
+    assert cond.refs[0].path.endswith("\\" + held)
+    assert EC.check(out, beowulf, name="Hero_Beowulf") == []
+
+
+def test_near_is_checked(wukong):
+    for bad, msg in (({"radius": 5}, "when.near.*it is"), ({"enemies": 0}, "enemies"),
+                     ({"enemies": 2, "radius": 40}, "radius"),
+                     ({"enemies": 2, "x": 1}, "when.near.*it is"),
+                     ({"enemies": True}, "enemies")):
+        with pytest.raises(TA.AddStatError, match=msg):
+            TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
+                        when={"near": bad})

@@ -136,10 +136,58 @@ def _status(ctx: Context, status: str) -> P.Link:
         raise ConditionError(f"when.status: {e}") from e
 
 
+def _near_area(value) -> tuple[int, float]:
+    if not isinstance(value, dict) or set(value) - {"enemies", "radius"} or "enemies" not in value:
+        raise ConditionError("it is { enemies = <count>, radius = <metres> }")
+    n, r = value["enemies"], value.get("radius", 5)
+    if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 50:
+        raise ConditionError(f"enemies is a count from 1 to 50, got {n!r}")
+    if not isinstance(r, int | float) or isinstance(r, bool) or not 0 < r <= 30:
+        raise ConditionError(f"radius is metres above 0 and up to 30, got {r!r}")
+    return n, float(r)
+
+
+#: An int test's operator (``item_effect``'s ``<=`` is 5; Snow Queen's
+#: Chilled Crit tests ``>`` with 2).
+_GREATER = 2
+
+
+def _held_by_tests(ctx: Context, name: str, tests: list[int]) -> P.Link:
+    """The new state ``name``, held on while every test sub-object passes, by a
+    tester the talent's owned state runs."""
+    w = ctx.writer
+    held = w.state(f"State {name}", flags=TW.PERSISTENT)
+    combiner = w.obj("oCCombinerCpntTestSettings",
+                     struct.pack(f"<BBI{len(tests)}I", 0, 1, len(tests), *tests))
+    w._add(TW._TESTER, f"{name} Tester", {
+        "on_true": TW._NONE, "ref_2": TW._NONE, "on_false": TW._NONE, "ref_4": TW._NONE,
+        "test": combiner, "ref_6": held, "ref_7": TW._NONE}, flags=0x1)
+    w.ef.add_ref(ctx.owned, "while_active", f"{name} Tester")
+    return held
+
+
+def _near(ctx: Context, area: tuple[int, float]) -> P.Link:
+    """The item ``no_allies_nearby`` search on the enemy layer Hero_Common's own
+    "EnemyAround" barks search, and a test that it counts more than
+    ``enemies - 1``."""
+    from . import item_effect as IE
+    enemies, radius = area
+    w, detector = ctx.writer, f"{ctx.tag} Enemies Detector"
+    IE.add_gpn_detector(w, detector, prefix=f"{ctx.tag} Enemies", tag="", radius=radius,
+                        height=None, layer=IE.ENEMY_LAYER, mask=IE.ENEMY_MASK,
+                        flags=(("Concealed", True),))
+    count = P.Num(P.INT, bytes(4), source=w.link(detector, IE._DETECTOR), key=IE._DETECTOR_COUNT)
+    test = w.sub("oCEntityCpntIntTestSettings", P.num_bytes(count, w.ci)
+                 + P.num_bytes(P.Num.int(enemies - 1), w.ci) + struct.pack("<I", _GREATER))
+    w.ef.add_ref(ctx.owned, "while_active", detector)
+    return _held_by_tests(ctx, f"{ctx.tag} Enemies Near", [test])
+
+
 REGISTRY = {
     "during": Condition(_button, lambda button: f" During {button}", _during),
     "stance": Condition(_stance_name, lambda name: f" In {name}", _stance),
     "status": Condition(_status_name, lambda status: f" While {status}", _status),
+    "near": Condition(_near_area, lambda a: f" Near {a[0]} In {a[1]:g}m", _near),
 }
 
 
