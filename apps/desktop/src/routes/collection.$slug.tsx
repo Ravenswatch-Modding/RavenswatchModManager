@@ -26,6 +26,7 @@ import {
   isModInstalledInProfile,
   resolveInstallTarget,
 } from '../lib/profile-mods';
+import { CATEGORY_LABEL } from '../lib/registry-labels';
 import {
   registryCardLabels,
   registryGalleryLabels,
@@ -363,7 +364,11 @@ function CollectionDetailPage() {
                   key={m.id}
                   view="list"
                   headingLevel={3}
-                  listing={m.nsfw ? { ...m, imageUrl: null } : m}
+                  listing={{
+                    ...m,
+                    imageUrl: m.nsfw ? null : m.imageUrl,
+                    category: m.category && t(CATEGORY_LABEL[m.category]),
+                  }}
                   labels={registryCardLabels(t, m)}
                   locale={t.tag}
                   privateOnly={hasPrivateOnlyTag(m.tags)}

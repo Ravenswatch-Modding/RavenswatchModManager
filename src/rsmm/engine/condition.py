@@ -46,8 +46,23 @@ def _during(ctx: Context, button: str) -> P.Link:
     return TW.link_to(ctx.writer.ef, state.name)
 
 
+def _stance_name(value) -> str:
+    if not isinstance(value, str) or not value:
+        raise ConditionError(f"a stance's name, got {value!r}")
+    return value
+
+
+def _stance(ctx: Context, name: str) -> P.Link:
+    from . import hero_stance as HS
+    try:
+        return HS.link(ctx.writer.ef, name)
+    except HS.StanceError as e:
+        raise ConditionError(f"when.stance: {e}") from e
+
+
 REGISTRY = {
     "during": Condition(_button, lambda button: f" During {button}", _during),
+    "stance": Condition(_stance_name, lambda name: f" In {name}", _stance),
 }
 
 

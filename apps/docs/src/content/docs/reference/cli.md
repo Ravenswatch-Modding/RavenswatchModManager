@@ -308,6 +308,16 @@ clean, so you can close the terminal; add `--wait` to stay and see the verdict.
 A version can only be downloaded once its scan is clean; that gate is on the
 server and a token cannot skip it.
 
+For a new listing, pass `--category` with one of `gameplay`, `balance`, `cosmetic`,
+`qol`, `audio`, `difficulty`, `speedrun`, `utility`, `custom-hero`, `custom-skin`,
+`gameplay-tools`, `items`, or `cheats`. Later versions keep the listing's category.
+Use tags for details like `carmilla` or `rework`. The registry removes category
+names from listing tags.
+
+Choose **Cheats** for direct advantages such as revealing the whole map or
+bypassing reroll costs. Cheats always carry **Private games only**. Other mods,
+including custom heroes, can also require private games.
+
 The first publish seeds the store's summary, description, license, tags,
 repository link and homepage from the manifest. Edit those fields on the
 listing. Later uploads preserve those edits and may add the protected
@@ -316,7 +326,7 @@ listing. Later uploads preserve those edits and may add the protected
 ```sh
 ./rsmm publish login        # paste a token from rsmm.me/account (input hidden)
 ./rsmm publish whoami       # which account the token publishes as
-./rsmm publish MyMod        # pack, upload, queue the scan, return
+./rsmm publish MyMod --category custom-hero  # first upload
 ./rsmm publish MyMod --wait # ...and stay until the scan says it is live
 ./rsmm publish logout
 ```

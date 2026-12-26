@@ -1,6 +1,46 @@
 {
-  "generated": "2026-12-11",
+  "generated": "2026-12-22",
   "entries": [
+    {
+      "version": "6.3.0",
+      "date": "2026-12-22",
+      "summary": "Custom heroes can do much more, mods have clearer categories, and applying mods after an update is faster.",
+      "highlights": [
+        "Browse and Library have new mod categories: Cheats, Custom hero, Custom skin, Gameplay tools, and Custom items.",
+        "Custom heroes can use lasting zones, homing and lobbed shots, chained hits, teleports, pets, and companions.",
+        "The hero editor has a form for every step type.",
+        "Mods can replace game sounds, and show bars and text on the in-run HUD.",
+        "Disabling or reinstalling a custom hero mod keeps that hero's save progress.",
+        "The first apply after an RSMM update uses less processing time.",
+        "RSMM no longer asks you for contributions while you use the app."
+      ],
+      "loader_version": 70
+    },
+    {
+      "version": "",
+      "date": "2026-12-21",
+      "summary": "Custom heroes get many more kinds of attacks, and new mods are published with a category.",
+      "highlights": [
+        "Frame heroes can use lasting zones, homing and lobbed shots, chained hits, teleports, pets, and companions.",
+        "Items and talents can trigger at dusk, dawn, and death's door.",
+        "The hero editor has a form for every step type.",
+        "`rsmm publish` takes `--category`, which a new mod listing now requires.",
+        "The first apply after an RSMM update uses less processing time."
+      ],
+      "cli_version": 61
+    },
+    {
+      "version": "",
+      "date": "2026-12-21",
+      "summary": "Mods can show text on the in-run HUD, and modders can record and test a hero in a running game.",
+      "highlights": [
+        "`R.ui.hud.gauge` with `bar = false` shows text without a bar.",
+        "`rsmm observe` records a hero in play and checks each button.",
+        "`rsmm agent` can start a run, press buttons, and play a scripted check.",
+        "The local hero's total damage now reads correctly."
+      ],
+      "loader_version": 70
+    },
     {
       "version": "",
       "date": "2026-12-11",
@@ -499,33 +539,6 @@
         "Mods can add their own keybinds to the Controls menu; players see and rebind them next to the game's keys."
       ],
       "loader_version": 56
-    },
-    {
-      "version": "",
-      "date": "2026-11-11",
-      "summary": "Gameplay-mod detection now checks SDK access per Lua token and scope, and treats access it cannot follow as gameplay.",
-      "highlights": [
-        "Gameplay-mod detection now checks SDK access per Lua token and scope, and treats access it cannot follow as gameplay."
-      ],
-      "cli_version": 28
-    },
-    {
-      "version": "",
-      "date": "2026-11-11",
-      "summary": "Public matchmaking is blocked while gameplay-changing mods are applied; private lobbies still work.",
-      "highlights": [
-        "Public matchmaking is blocked while gameplay-changing mods are applied; private lobbies still work."
-      ],
-      "loader_version": 55
-    },
-    {
-      "version": "",
-      "date": "2026-11-10",
-      "summary": "Skigim Input V.10",
-      "highlights": [
-        "Skigim Input V.10"
-      ],
-      "loader_version": 54
     }
   ]
 }

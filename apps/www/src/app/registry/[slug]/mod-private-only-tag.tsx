@@ -3,7 +3,7 @@ import { LockKeyhole } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ModPrivateOnlyControls } from './mod-private-only-controls';
 
-export function ModPrivateOnlyTag({ slug }: { slug: string }) {
+export function ModPrivateOnlyTag({ slug, cheats }: { slug: string; cheats: boolean }) {
   const [open, setOpen] = useState(false);
   const warningId = useId();
   const popupId = useId();
@@ -68,7 +68,7 @@ export function ModPrivateOnlyTag({ slug }: { slug: string }) {
               This mod can only be used in solo and private multiplayer games because it may give an
               unfair advantage.
             </p>
-            <ModPrivateOnlyControls slug={slug} privateOnly />
+            {!cheats ? <ModPrivateOnlyControls slug={slug} privateOnly /> : null}
           </div>
         </div>
       ) : null}
