@@ -3113,6 +3113,29 @@ def test_ranged_lob_wait_delays_aim_but_throw_stays_on_exit(tmp_path):
     assert timer not in EF.named(state, "activates").text
     assert timer in EF.named(parts["Kit Talent 1 Moment 1"], "activates").text
     assert "Kit Talent 1 Lob 1 Spawner" in EF.named(state, "on_exit_activate").text
+    # Until aiming starts the distance is min_distance, not a finished timer's.
+    picked = EF.named(parts["Kit Talent 1 Lob 1 Aim Dist"], "entries").text
+    assert "Kit Talent 1 Lob 1 Aiming" in picked and "Kit Talent 1 Lob 1 Dist Op" in picked
+    assert "bool True  f32 3" in picked
+    assert "Kit Talent 1 Lob 1 Aim Dist" in EF.named(
+        parts["Kit Talent 1 Lob 1 Target Pos"], "obj_4").text
+    assert "Kit Talent 1 Lob 1 Aiming" in EF.named(parts["Kit Talent 1 Moment 1"], "activates").text
+    assert "Kit Talent 1 Moment 1 Timer" in EF.named(state, "on_exit_deactivate").text
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("steps", [[_RANGED_LOB], [{"wait": 0.3}, _RANGED_LOB]])
+def test_each_press_of_a_held_button_restarts_its_timers(tmp_path, steps):
+    from rsmm.engine import entity_fields as EF
+    main = _solo_main(_solo(tmp_path, abilities={"special": {
+        "clip": _SOLO_CLIP, "duration": 1.5, "hold": True, "steps": steps}}))
+    parts = {c.name: c for c in main.components}
+    state = parts["State Special Ability"]
+    off = EF.named(state, "on_enter_deactivate").text
+    for timer in ("Special Ability End Timer", "Kit Talent 1 Lob 1 Hold Timer"):
+        assert timer in off
+    assert ("Kit Talent 1 Moment 1 Timer" in off) == (len(steps) == 2)
 
 
 @pytest.mark.parametrize("key,value", [("screen", "level_up"), ("slow_motion", {"scale": 0.2})])
