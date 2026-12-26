@@ -2213,10 +2213,17 @@ the talent is owned. `cooldown` makes it fire at most once every that many
 seconds. Its own hits count as no ability's damage, so they never fire a
 proc or count toward a quest.
 
+A proc's `when` takes the
+[conditions a stat bonus takes](/guides/talent-tutorial-advanced/#the-short-way-add_stats),
+and `chance`: above 0 and up to 1, so `0.25` is 25%. The proc tests the
+conditions first, then rolls the chance, then checks the cooldown. A step that
+fails leaves the later ones as they are, so a failed roll does not start the
+cooldown.
+
 ```toml
 [[content.frame.talents]]
 name = "Attack Echo"
-proc = { on = "hit", by = "attack", cooldown = 3, hits = [ { at = 0.1, radius = 2, damage = 50 } ] }
+proc = { on = "hit", by = "attack", cooldown = 3, when = { chance = 0.25 }, hits = [ { at = 0.1, radius = 2, damage = 50 } ] }
 ```
 
 - `count` (quest) and `on` (proc) are `"hit"` (once for each enemy a hit
@@ -2234,7 +2241,6 @@ proc = { on = "hit", by = "attack", cooldown = 3, hits = [ { at = 0.1, radius = 
   The reward is always on once the quest is done, so `during`, `after` and
   `on` are refused there. So are `Invulnerable`, `Intangible` and
   `Concealed`, which last only for a while.
-- A proc rolls no chance yet.
 
 Both were played 2026-12-12 and 2026-12-17. The procs fired on their button's
 hits and kept to their `cooldown`, and the quests completed and paid their max

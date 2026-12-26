@@ -447,3 +447,78 @@ def test_a_borrow_that_loads_nothing_new_writes_no_cache(tmp_path):
         {"talent": "Attack Speed", "from": "Passive AP Per Internal Damage",
          "hero": "Kintaro"}]}), tmp_path)
     assert not [f for f in files if f.name.endswith(".UsedRscCache.ot")]
+
+
+def test_a_proc_with_a_chance_rolls_before_its_cooldown(wukong):
+    """`chance`: the owned test fires a one-frame roll state, which runs a
+    Basic Random (Aladdin's shape); a pass fires the cooldown gate, so a failed
+    roll does not start the cooldown (#678)."""
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import talent_quest as TQ
+    from rsmm.engine import talent_writer as TW
+    g = EG.parse(wukong)
+    ctl = next(c for c in g.components if c.name == "Skill Controller Trait Fire")
+    owned = TA.owned_state(g, ctl, "Trait Fire").name
+    ef = EntityFile(wukong, "Hero_SunWukong")
+    fires = "Skill Trait Fire Proc"
+    TW.TalentWriter(ef, "s", "Skill Trait Fire").state(fires)
+    name = TQ.proc_trigger(ef, talent="Trait Fire", owned=owned, fires=fires, cooldown=3,
+                           chance=0.25, seed="s")
+    assert name == TQ.trigger_name("Trait Fire", "proc", {"cooldown": 3.0, "chance": 0.25})
+    parts = {c.name: c for c in EG.parse(ef.to_bytes()).components}
+
+    def field(part, f):
+        return next(x.text for x in EF.fields(parts[part]) if x.name == f)
+    tag = "Skill Trait Fire Proc"
+    rnd = parts[f"{tag} Chance Random"]
+    assert rnd.cls == TW.RANDOM and rnd.flags == 0x10001
+    assert field(f"{tag} Chance Random", "chance").startswith("f32 0.25")
+    assert f"{tag} Cooldown Tester" in field(f"{tag} Chance Random", "on_true")
+    assert field(f"{tag} Chance Random", "on_false") == "(none)"
+    assert f"{tag} Chance Random" in field(f"Event {tag} Chance Roll", "activates")
+    assert f"Event {tag} Chance Roll" in field(name, "on_true")
+    assert parts[f"Event {tag} Chance Roll"].flags == TW.EVENT
+
+
+def test_a_proc_chance_is_a_probability():
+    from rsmm.engine import talent_quest as TQ
+    hits = [{"at": 0.1}]
+    assert TQ.parse_proc({"on": "hit", "hits": hits}, "p")["chance"] == 1.0
+    assert TQ.parse_proc({"on": "hit", "when": {"chance": 0.3}, "hits": hits},
+                         "p")["chance"] == 0.3
+    for bad in (0, -0.1, 1.5, True, "25%"):
+        with pytest.raises(TQ.QuestError, match="chance"):
+            TQ.parse_proc({"on": "hit", "when": {"chance": bad}, "hits": hits}, "p")
+
+
+def test_a_procs_when_is_tested_before_its_roll(wukong):
+    """`when` on a proc: a gate on the condition's state fires the owned test,
+    the roll and the cooldown, so a condition that fails stops it first (#678)."""
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import talent_quest as TQ
+    from rsmm.engine import talent_writer as TW
+    hits = [{"at": 0.1}]
+    pr = TQ.parse_proc({"on": "hit", "cooldown": 3, "hits": hits,
+                        "when": {"chance": 0.5, "during": "power"}}, "p")
+    assert pr["when"] == {"during": "POWER"} and pr["chance"] == 0.5
+    g = EG.parse(wukong)
+    ctl = next(c for c in g.components if c.name == "Skill Controller Trait Fire")
+    owned = TA.owned_state(g, ctl, "Trait Fire").name
+    ef = EntityFile(wukong, "Hero_SunWukong")
+    fires = "Skill Trait Fire Proc"
+    TW.TalentWriter(ef, "s", "Skill Trait Fire").state(fires)
+    name = TQ.proc_trigger(ef, talent="Trait Fire", owned=owned, fires=fires, seed="s",
+                           cooldown=pr["cooldown"], chance=pr["chance"], when=pr["when"])
+    assert name == TQ.trigger_name("Trait Fire", "proc", pr) == f"{fires} When Tester"
+    out = ef.to_bytes()
+    part = {c.name: c for c in EG.parse(out).components}[name]
+    then = next(x.text for x in EF.fields(part) if x.name == "on_true")
+    assert f"{fires} Chance Tester" in then
+    assert CK.check(out, wukong, name="Hero_SunWukong") == []
+
+
+def test_a_bonus_refuses_a_chance(wukong):
+    with pytest.raises(TA.AddStatError, match="when.chance.*on a proc"):
+        TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
+                    when={"chance": 0.5})
