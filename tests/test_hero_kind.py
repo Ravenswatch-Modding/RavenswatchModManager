@@ -1608,7 +1608,10 @@ def test_a_scratch_heros_quest_and_proc_talents(tmp_path):
                           "hits": [{"at": 0.1, "radius": 2}]}},
                 {"name": "Third Blow",
                  "proc": {"on": "hit", "by": "power", "when": {"every": 3},
-                          "hits": [{"at": 0.1, "radius": 2}]}}]}}),
+                          "hits": [{"at": 0.1, "radius": 2}]}},
+                {"name": "Crowd", "description": "• +{0}",
+                 "add_stats": [{"stat": "Attack power", "values": 0.2,
+                                "when": {"near": {"enemies": 3, "radius": 5}}}]}]}}),
         tmp_path / "assets")
     main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
     g = {c.name: c for c in EG.parse(main.read_bytes(), "Hero_Solo").components}
@@ -1643,6 +1646,10 @@ def test_a_scratch_heros_quest_and_proc_talents(tmp_path):
     assert field("Skill Power Echo Proc Chance Random", "chance").startswith("f32 0.4")
     assert "Skill Power Echo Proc Cooldown Tester" in field(
         "Skill Power Echo Proc Chance Random", "on_true")
+    # `when.near`: the bonus reads a state an enemy count holds on
+    cond = next(n for n in g if n.startswith("Skill Crowd Added")
+                and n.endswith("Near 3 In 5m Condition Selector"))
+    assert "Enemies Near" in field(cond, "entries")
     # the proc's own hits count as no ability's, so they don't fire it again
     own_hit = field("Power Echo Proc Hit 1 Damage", "ref_32").rsplit("\\", 1)[-1]
     assert "Event On Power Echo Proc Hit" not in field(own_hit, "activates")
@@ -3121,6 +3128,29 @@ def test_ranged_lob_wait_delays_aim_but_throw_stays_on_exit(tmp_path):
     assert timer not in EF.named(state, "activates").text
     assert timer in EF.named(parts["Kit Talent 1 Moment 1"], "activates").text
     assert "Kit Talent 1 Lob 1 Spawner" in EF.named(state, "on_exit_activate").text
+    # Until aiming starts the distance is min_distance, not a finished timer's.
+    picked = EF.named(parts["Kit Talent 1 Lob 1 Aim Dist"], "entries").text
+    assert "Kit Talent 1 Lob 1 Aiming" in picked and "Kit Talent 1 Lob 1 Dist Op" in picked
+    assert "bool True  f32 3" in picked
+    assert "Kit Talent 1 Lob 1 Aim Dist" in EF.named(
+        parts["Kit Talent 1 Lob 1 Target Pos"], "obj_4").text
+    assert "Kit Talent 1 Lob 1 Aiming" in EF.named(parts["Kit Talent 1 Moment 1"], "activates").text
+    assert "Kit Talent 1 Moment 1 Timer" in EF.named(state, "on_exit_deactivate").text
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("steps", [[_RANGED_LOB], [{"wait": 0.3}, _RANGED_LOB]])
+def test_each_press_of_a_held_button_restarts_its_timers(tmp_path, steps):
+    from rsmm.engine import entity_fields as EF
+    main = _solo_main(_solo(tmp_path, abilities={"special": {
+        "clip": _SOLO_CLIP, "duration": 1.5, "hold": True, "steps": steps}}))
+    parts = {c.name: c for c in main.components}
+    state = parts["State Special Ability"]
+    off = EF.named(state, "on_enter_deactivate").text
+    for timer in ("Special Ability End Timer", "Kit Talent 1 Lob 1 Hold Timer"):
+        assert timer in off
+    assert ("Kit Talent 1 Moment 1 Timer" in off) == (len(steps) == 2)
 
 
 @pytest.mark.parametrize("key,value", [("screen", "level_up"), ("slow_motion", {"scale": 0.2})])
