@@ -116,6 +116,35 @@ def test_a_written_cooldown_gate_is_romeos(wukong):
     assert shape(out, tag) == shape(romeo, "Skill Special Invulnerable Active Tester")
 
 
+@pytest.mark.parametrize("stat", ["Attack power", "Invulnerable"])
+def test_when_and_after_hold_one_state_with_two_state_on_tests(wukong, stat):
+    from rsmm.engine import entity_check as EC
+    from rsmm.engine import talent_writer as TW
+
+    out, added = TA.add_stat(wukong, talent="Trait Fire", stat=stat,
+                             values=0.3 if stat == "Attack power" else None,
+                             after="DEFENSE", seconds=3, when={"during": "POWER"})
+    tag = added.selector.removesuffix(" Selector")
+    held = f"{tag} Condition"
+    tester = f"{held} Tester"
+    assert shape(out, held)[:2] == (TW._STATE, TW.PERSISTENT)
+    cls, flags, body = shape(out, tester, targets=True)
+    assert (cls, flags) == (TW._TESTER, 0x1)
+    assert body.count("oCEntityCpntSimpleBoolTestSettings") == 2
+    state_on = struct.pack("<I", TW.STATE_ON).hex()
+    power = TA.ability_state(EG.parse(out), "POWER").name
+    for target in (f"{tag} Window", power):
+        assert f"<{target}>}}{state_on}" in body
+    if stat == "Invulnerable":
+        holder = shape(out, added.modifier, targets=True)[2]
+        assert f"<{held}>}}{state_on}" in holder
+        assert "<State Invincible>" in holder
+        owned = comp(out, "Skill Trait Fire")
+        assert {comp(out, name).guid for name in (tester, added.modifier)} <= {
+            r.guid for r in owned.refs}
+    assert EC.check(out, wukong, name="Hero_SunWukong") == []
+
+
 def test_a_proc_with_no_cooldown_tests_only_the_owned_state(wukong):
     """Its gate is the two-test gate with the `off` test gone: a hit on five
     enemies in one frame fires it five times (#627)."""

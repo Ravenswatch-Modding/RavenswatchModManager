@@ -20,6 +20,13 @@ def test_a_lent_button_names_its_donor_clip_and_what_it_spawns():
     assert "lent from P: Secondary" in out
     assert "donor's clip P_Cast.fbx" in out and "remap it with `clips`" in out
     assert "Hero_P_Zone" in out and "its own look and sound stay" in out
+    assert "omit" not in out
+
+
+def test_omit_only_removes_the_casts_own_effects_and_sounds():
+    out = _plan({"abilities": {"power": {"template": "P: Secondary", "omit": ["vfx", "sfx"]}}})
+    assert "the cast's own effects and sounds should be gone" in out
+    assert "Hero_P_Zone" in out and "its own look and sound stay (omit does not reach it)" in out
 
 
 def test_own_hits_pulls_and_unspawned_entities_are_spelled_out():

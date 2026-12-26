@@ -583,6 +583,11 @@ export const ptBR: Record<string, string> = {
   Profiles: 'Perfis',
   'Put every modified file back to its stock state.':
     'Devolver cada arquivo modificado ao estado original.',
+  'Custom hero': 'Herói personalizado',
+  'Custom skin': 'Visual personalizado',
+  'Gameplay tools': 'Ferramentas de jogo',
+  'Custom items': 'Itens personalizados',
+  Cheats: 'Trapaças',
   'Quality of life': 'Qualidade de vida',
   'Quit Ravenswatch completely, then press Play.':
     'Feche o Ravenswatch por completo e clique em Jogar.',

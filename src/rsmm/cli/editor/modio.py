@@ -641,6 +641,8 @@ def _builder(f: dict, E: dict) -> None:
         talent, other, hero = str(e.get("talent") or ""), str(e.get("from") or ""), e.get("hero")
         E["include"][talent] = f"{_hero_of(str(hero))}\u0000{other}" if hero else other
     for e in f.get("add_stats") or []:
+        if "when" in e:
+            raise EditorError("add_stats has a field the editor has no control for: when")
         a = {"stat": str(e["stat"]), "values": _tiers4(e.get("values"), str(e["stat"])),
              "percent": bool(e.get("percent", True)), "line": _LOADED_LINE}
         for k in ("during", "after", "on", "seconds", "cooldown", "next"):

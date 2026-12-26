@@ -40,6 +40,7 @@ import functools
 import struct
 from dataclasses import dataclass
 
+from . import condition
 from . import entity_fields as EF
 from . import entity_graph as EG
 from . import entity_graph_edit as GE
@@ -62,7 +63,8 @@ TIERS = TV.TIERS  # Common, Rare, Epic, Legendary
 #: through ``after``. Shipped talents listen for damage_taken (Romeo's Panache)
 #: and day_start / night_start (Wukong's Passive Reveal); the rest are proven
 #: only on items so far.
-TRIGGERS = ("damage_taken", "ultimate", "day_start", "night_start", "talent_picked",
+TRIGGERS = ("damage_taken", "ultimate", "day_start", "night_start", "dusk_start", "dusk_end",
+            "dawn_start", "dawn_end", "death_door", "talent_picked",
             "item_picked_up", "dream_shards_gained", "sandman_purchase", "reroll")
 
 #: Button -> the hero's controller for it. The controller is what the button runs,
@@ -99,6 +101,10 @@ def ability_state(graph: EG.EntityGraph, ability: str, *,
     if ability not in ABILITIES:
         raise AddStatError(f"unknown ability {ability!r}; use one of {', '.join(ABILITIES)}")
     states = [c for c in graph.components if c.cls.endswith("StateSettings")]
+    from .hero_ability import in_use
+    shared = next((c for c in states if c.name == in_use(ability.lower())), None)
+    if shared is not None:                  # a button with variants: on in each of them
+        return shared
     if ability == "DASH":
         # The dash itself lives in the shared Hero_Common entity; a hero's file
         # carries its own child of that state.
@@ -559,9 +565,7 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
              seconds: float | None = None, cooldown: float | None = None,
              next_ability: str | None = None, on: str | None = None,
              state_name: str | None = None,
-             requires: str | None = None,
-             near: dict | None = None,
-             health: dict | None = None) -> tuple[bytes, AddedStat]:
+             requires: str | None = None, when: dict | None = None) -> tuple[bytes, AddedStat]:
     """Return ``raw`` (the hero entity holding ``talent``) with the stat bonus added.
 
     Every part is written (``talent_writer``); nothing is read from another
@@ -570,9 +574,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     selector keyed on the controller, so a talent with no decimal number of
     its own (or a rebuilt one) takes a stat too.
 
-    ``during`` (an ability, e.g. ``"DEFENSE"``) makes the bonus apply only while
-    that ability is in use: the modifier's amount reads "ability state active ->
-    the per-rarity number, else 0".
+    Every condition in ``when`` must hold for the bonus to apply, even inside
+    an ``after`` or ``on`` window. Without a window, ``during="DEFENSE"`` is
+    shorthand for ``when={"during": "DEFENSE"}`` (only while DEFENSE is in use).
 
     ``after`` (an ability) with ``seconds`` makes it apply for that long each
     time the ability is used, restarting on every use: the ability switches a
@@ -598,26 +602,28 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     Shield cooldown, which starts as the shield ends, all sit there (survey
     2026-10-08).
 
-    ``near`` (``{enemies = N, radius = R}``) makes the bonus apply only while
-    at least ``N`` enemies are within ``R`` metres of the hero: the item
-    ``no_allies_nearby`` search (``item_effect.add_gpn_detector``) on the
-    enemy layer Hero_Common's own "EnemyAround" barks search, its count tested
-    by a tester the owned state runs; the tester holds a new state on while the
-    count passes, and the bonus reads it as ``during`` reads an ability's.
-
-    ``health`` (``{below = R}`` or ``{above = R}``, R a fraction of max
-    health) makes the bonus apply only while the hero's health is at or below
-    R (and above 0), or above R: Character_Common's "Below Half Life First
-    Time Tester" tests, read off Hit Points' ratio, in a tester the owned
-    state runs that holds a new state on, as ``near`` does.
-
     ``requires`` (a state's name: a quest's complete state) is a state the
     bonus also waits for. Most stats apply through parts the owned state
     holds, which the caller moves to that state. More bleed damage, Bleed
     duration and Convert crit into damage instead test the owned state where
     they are read, so they test ``requires`` there too."""
-    # Invulnerable, Intangible and Concealed are not stats: the window (or the
-    # ability's in-use state) holds Character_Common's state, through a tester
+    during = during or None         # an empty one has always meant none
+    if during is not None and when is not None:
+        raise AddStatError("give 'during' or 'when', not both")
+    if sum(bool(x) for x in (during, after, on)) > 1:
+        raise AddStatError("give one of 'during', 'after' or 'on', not several")
+    if during is not None:
+        when = {"during": during}
+    try:
+        conditions = condition.parse(when) if when is not None else {}
+    except condition.ConditionError as e:
+        raise AddStatError(f"talent {talent!r}: {e}") from e
+    conditional = bool(conditions or after or on)
+    if requires is not None and conditional:
+        raise AddStatError("'requires' does not combine with 'when', 'during', 'after' or 'on'")
+
+    # Invulnerable, Intangible and Concealed are not stats: the condition
+    # holds Character_Common's state, through a tester
     # the talent's owned state runs, so it never applies without the talent.
     held = held_state(stat)
     invulnerable = held is not None
@@ -628,9 +634,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     trait_charge = False
     points_on_card = False          # a points stat: stored /100, its card shown x100
     if invulnerable:
-        if not (during or after or on or near or health):
+        if not conditional:
             raise AddStatError(f"always {held.lower()} is not offered (it would make the hero "
-                               "untouchable); give 'during', 'after', 'on', 'near' or 'health'")
+                               "untouchable); give 'when', 'during', 'after' or 'on'")
         key = None
         # The card's number is how long it lasts.
         amounts = {t: float(seconds) if (after or on) and isinstance(seconds, int | float)
@@ -695,9 +701,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
                                    f"got {list(amounts.values())}")
         trait_charge = stat_name(key) == _TRAIT_CHARGE
         if trait_charge:
-            if during or after or on:
+            if conditional:
                 raise AddStatError("a TRAIT charge lasts as long as the talent is owned; "
-                                   "'during', 'after' and 'on' do not apply to it")
+                                   "'when', 'during', 'after' and 'on' do not apply to it")
             if set(amounts.values()) != {1.0}:
                 raise AddStatError("TRAIT charges come one per talent (as Merlin's and Snow "
                                    f"Queen's give them): give 1 at every rarity, got "
@@ -717,20 +723,7 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
            else "Crit To Damage" if crit_to_damage else f"{key:08x}")
     cond_state = None
     hook = None
-    if sum(bool(x) for x in (during, after, on, near, health)) > 1:
-        raise AddStatError("give one of 'during', 'after', 'on', 'near' or 'health', not several")
-    if requires is not None and (during or after or on or near or health):
-        raise AddStatError("'requires' does not combine with 'during', 'after', 'on', 'near' "
-                           "or 'health'")
-    if during:
-        cond_state = ability_state(graph, during)
-        tag += f" During {during.upper()}"
-    if near is not None:
-        enemies, radius = parse_near(near)
-        tag += f" Near {enemies} In {radius:g}m"
-    if health is not None:
-        side, ratio = parse_health(health)
-        tag += f" Health {side.title()} {ratio:g}"
+    tag += condition.label(conditions)
     starter = "after" if after else "on" if on else None
     if starter and (not isinstance(seconds, int | float) or isinstance(seconds, bool)
                     or seconds <= 0):
@@ -814,14 +807,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
                                         alive=False, group=w.group, start_active=False)
                 ef.add_ref(state.name, "while_active", listener)
             cond_state = win
-        elif cond_state is not None:
-            cond_state = TW.link_to(ef, cond_state.name)
-        elif near is not None:
-            cond_state = _near_state(w, owned=state.name, enemies=enemies, radius=radius,
-                                     tag=f"Skill {talent} Added {tag}")
-        elif health is not None:
-            cond_state = _health_state(w, owned=state.name, side=side, ratio=ratio,
-                                       tag=f"Skill {talent} Added {tag}")
+        if conditions:
+            ctx = condition.Context(graph, w, state.name, f"Skill {talent} Added {tag}")
+            cond_state = condition.build(conditions, ctx, window=cond_state)
         if requires is not None and (more_bleed or bleed_dur or crit_to_damage):
             cond_state = TW.link_to(ef, requires)
         if cond_state is not None and not invulnerable and not more_bleed and not bleed_dur:
@@ -876,7 +864,7 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
                                   percent=(percent or points_on_card) and not invulnerable) \
             if fmt else None
         out = ef.to_bytes()
-    except (GE.EntityEditError, P.PartError) as e:
+    except (GE.EntityEditError, P.PartError, condition.ConditionError) as e:
         raise AddStatError(f"talent {talent!r}: {e}") from e
     return out, AddedStat(new_sel, new_mod, slot)
 
@@ -956,109 +944,6 @@ def _flags_of(ef: GE.EntityFile, name: str) -> int:
     p = ef.objects[c.index - 1]
     head = len(p) - len(c.body)
     return struct.unpack_from("<I", p, head - 8 - len(c.group.encode("latin-1")))[0]
-
-
-NEAR_KEYS = frozenset({"enemies", "radius"})
-
-
-def parse_near(near) -> tuple[int, float]:
-    """``near = {enemies = N, radius = R}`` checked: ``(N, R)``."""
-    if not isinstance(near, dict) or set(near) - NEAR_KEYS or "enemies" not in near:
-        raise AddStatError("near is { enemies = <count>, radius = <metres> }")
-    n, r = near["enemies"], near.get("radius", 5)
-    if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 50:
-        raise AddStatError(f"near.enemies is a count from 1 to 50, got {n!r}")
-    if not isinstance(r, int | float) or isinstance(r, bool) or not 0 < r <= 30:
-        raise AddStatError(f"near.radius is metres above 0 and up to 30, got {r!r}")
-    return n, float(r)
-
-
-#: An int test's operator (``item_effect``'s ``<=`` is 5; Snow Queen's
-#: Chilled Crit tests ``>`` with 2).
-_GREATER = 2
-
-
-def _near_state(w: TW.TalentWriter, *, owned: str, enemies: int, radius: float,
-                tag: str) -> P.Link:
-    """A state held on while at least ``enemies`` enemies are within
-    ``radius`` m, while the talent is owned: an enemy detector and a tester the
-    owned state runs, holding the state while the detector's count is above
-    ``enemies - 1``."""
-    from . import item_effect as IE
-    det_name, held, tester = (f"{tag} Enemies Detector", f"State {tag} Enemies Near",
-                              f"{tag} Enemies Near Tester")
-    IE.add_gpn_detector(w, det_name, prefix=f"{tag} Enemies", tag="", radius=radius,
-                        height=None, layer=IE.ENEMY_LAYER, mask=IE.ENEMY_MASK,
-                        flags=(("Concealed", True),))
-    detector = w.link(det_name, IE._DETECTOR)
-    held_link = w.state(held, flags=TW.PERSISTENT)
-    count = P.Num(P.INT, bytes(4), source=detector, key=IE._DETECTOR_COUNT)
-    test = w.sub("oCEntityCpntIntTestSettings", P.num_bytes(count, w.ci)
-                 + P.num_bytes(P.Num.int(enemies - 1), w.ci) + struct.pack("<I", _GREATER))
-    combiner = w.obj("oCCombinerCpntTestSettings", b"\x00\x01" + struct.pack("<II", 1, test))
-    w._add(TW._TESTER, tester, {
-        "on_true": TW._NONE, "ref_2": TW._NONE, "on_false": TW._NONE, "ref_4": TW._NONE,
-        "test": combiner, "ref_6": held_link, "ref_7": TW._NONE}, flags=0x1)
-    w.ef.add_ref(owned, "while_active", det_name)
-    w.ef.add_ref(owned, "while_active", tester)
-    return held_link
-
-
-HEALTH_KEYS = frozenset({"below", "above"})
-
-
-def parse_health(health) -> tuple[str, float]:
-    """``health = {below = R}`` or ``{above = R}`` checked: ``(side, R)``."""
-    if not isinstance(health, dict) or len(health) != 1 or set(health) - HEALTH_KEYS:
-        raise AddStatError("health is { below = <fraction> } or { above = <fraction> }")
-    (side, r), = health.items()
-    if not isinstance(r, int | float) or isinstance(r, bool) or not 0 < r < 1:
-        raise AddStatError(f"health.{side} is a fraction of max health between 0 and 1, "
-                           f"got {r!r}")
-    return side, float(r)
-
-
-#: Hit Points' health ratio (0..1), as Character_Common's "Below Half Life
-#: First Time Tester" reads it.
-_HP_RATIO = 0x0FDFE0E1
-#: A float test's operators, as that tester uses them: ``>`` and ``<=``.
-_F_GREATER, _F_AT_MOST = 2, 5
-
-
-def _common_part(name: str, kind: str) -> P.Link:
-    """A reference to Character_Common's part ``name``, labelled ``[kind]``."""
-    state = _common_state(name)
-    return P.Link(state.guid, state.path.replace("[State]", f"[{kind}]", 1))
-
-
-def _health_state(w: TW.TalentWriter, *, owned: str, side: str, ratio: float,
-                  tag: str) -> P.Link:
-    """A state held on while the hero's health ratio is at most ``ratio`` (and
-    above 0) for ``side`` "below", above it for "above", while the talent is
-    owned: Character_Common's "Below Half Life First Time Tester" tests in a
-    tester the owned state runs."""
-    held, tester = f"State {tag}", f"{tag} Tester"
-    hp = _common_part("Hit Points", "Hit Point")
-
-    def test(op: int, value: float) -> int:
-        a = w.obj(P.VALUE_PICKER, b"\x01\x00" + P.link_bytes(hp, w.ci)
-                  + struct.pack("<I", _HP_RATIO)
-                  + w.obj(P.UNION, struct.pack("<II", P.F32, 0) + bytes(4)))
-        b = w.obj(P.VALUE_PICKER, b"\x00" + w.obj(
-            P.UNION, struct.pack("<II", P.F32, 0) + struct.pack("<f", value)))
-        return w.sub("oCEntityCpntFloatTestSettings", a + b + struct.pack("<I", op))
-
-    tests = ([test(_F_GREATER, 0.0), test(_F_AT_MOST, ratio)] if side == "below"
-             else [test(_F_GREATER, ratio)])
-    held_link = w.state(held, flags=TW.PERSISTENT)
-    combiner = w.obj("oCCombinerCpntTestSettings",
-                     b"\x00\x01" + struct.pack("<I", len(tests))
-                     + b"".join(struct.pack("<I", t) for t in tests))
-    w._add(TW._TESTER, tester, {
-        "on_true": TW._NONE, "ref_2": TW._NONE, "on_false": TW._NONE, "ref_4": TW._NONE,
-        "test": combiner, "ref_6": held_link, "ref_7": TW._NONE}, flags=0x1)
-    w.ef.add_ref(owned, "while_active", tester)
-    return held_link
 
 
 def _add_limiter(w: TW.TalentWriter, *, owned: str, restart: P.Link,

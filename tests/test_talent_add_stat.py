@@ -254,6 +254,43 @@ def test_during_makes_the_amount_conditional(beowulf):
     assert EC.check(out, beowulf, name="Hero_Beowulf") == []
 
 
+@pytest.mark.parametrize("stat", ["Attack power", "Invulnerable"])
+def test_when_during_is_byte_identical_to_flat_during(wukong, stat):
+    args = {"talent": "Trait Fire", "stat": stat, "values": 0.3, "seed": "dragon"}
+    flat, added = TA.add_stat(wukong, **args, during="POWER")
+    nested, _ = TA.add_stat(wukong, **args, when={"during": "power"})
+    assert added.selector.endswith(" During POWER Selector")
+    assert nested == flat
+    assert not any(c.name.endswith(" During POWER Condition Tester")
+                   for c in EG.parse(nested).components)
+
+
+@pytest.mark.parametrize("kw, msg", [
+    ({"during": "POWER", "when": {"during": "POWER"}}, "during.*when.*not both"),
+    ({"during": "POWER", "on": "damage_taken", "seconds": 3}, "not several"),
+    ({"requires": "Complete", "when": {"during": "POWER"}}, "requires.*when"),
+    ({"when": {}}, "non-empty table"),
+    ({"when": "POWER"}, "table"),
+    ({"when": {"druing": "POWER"}}, "druing.*during"),
+    ({"when": {"during": "JUMP"}}, "unknown ability"),
+])
+def test_bad_stat_conditions_are_refused(wukong, kw, msg):
+    with pytest.raises(TA.AddStatError, match=msg):
+        TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3, **kw)
+
+
+def test_an_empty_during_is_no_condition(wukong):
+    args = {"talent": "Trait Fire", "stat": "Attack power", "values": 0.3}
+    assert TA.add_stat(wukong, **args, during="") == TA.add_stat(wukong, **args)
+
+
+def test_when_during_refuses_a_momentary_state():
+    merlin = hero_file("Merlin")
+    with pytest.raises(TA.AddStatError, match="when.during.*only signals its start"):
+        TA.add_stat(merlin, talent="Trait Quest Gain Charge", stat="Crit chance",
+                    values=0.1, when={"during": "DEFENSE"})
+
+
 def test_the_same_stat_can_be_added_always_and_during(beowulf):
     out, _ = TA.add_stat(beowulf, talent="Attack Flurry",
                          stat="Attack power basic", values=0.1)
@@ -351,6 +388,7 @@ def test_a_trait_charge_fires_the_trait_charge_counter_events(wukong, charges):
     ({"values": 2}, "one per talent"),
     ({"values": [1, 1, 1, 2]}, "one per talent"),
     ({"values": 1, "during": "DEFENSE"}, "do not apply"),
+    ({"values": 1, "when": {"during": "POWER"}}, "when.*do not apply"),
 ])
 def test_a_trait_charge_is_one_and_unconditional(wukong, charges, kw, msg):
     with pytest.raises(TA.AddStatError, match=msg):
@@ -401,6 +439,41 @@ def test_after_builds_a_window_the_ability_restarts(wukong):
     # ...and the amount is "window on -> the per-rarity number, else 0".
     assert [r.path.rsplit("\\", 1)[-1] for r in comp(out, f"{tag} Condition Selector").refs] \
         == [f"{tag} Window", added.selector]
+    assert EC.check(out, wukong, name="Hero_SunWukong") == []
+
+
+def test_when_limits_a_window_only_while_owned(wukong):
+    out, added = TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
+                             after="DEFENSE", seconds=3, when={"during": "POWER"})
+    tag = "Skill Trait Fire Added 15a486c4 During POWER After DEFENSE"
+    tester = f"{tag} Condition Tester"
+    held = f"{tag} Condition"
+    assert tester in _refs(out, "Skill Trait Fire", "while_active")
+    assert _refs(out, tester, "ref_6") == [held]
+    selector = comp(out, f"{tag} Condition Selector")
+    assert comp(out, added.modifier).refs[0].guid == selector.guid
+    assert [r.guid for r in selector.refs] == [comp(out, held).guid, comp(out, added.selector).guid]
+    assert EC.check(out, wukong, name="Hero_SunWukong") == []
+
+
+def test_the_talent_kind_passes_when_with_an_event_window(tmp_path, wukong):
+    from rsmm.sdk.content import ContentDef
+    from rsmm.sdk.kinds import talents
+
+    defn = ContentDef(kind="talent", id="dragon_when", fields={
+        "hero": "SunWukong",
+        "add_stats": [{"talent": "Trait Fire", "stat": "Attack power", "values": 0.3,
+                       "on": "damage_taken", "seconds": 4, "cooldown": 8, "next": "ATTACK",
+                       "when": {"during": "POWER"}}],
+    })
+    [path] = talents.emit("test-mod", defn, tmp_path)
+    out = path.read_bytes()
+    tag = "Skill Trait Fire Added 15a486c4 During POWER On damage_taken Next ATTACK"
+    owned = _refs(out, "Skill Trait Fire", "while_active")
+    assert f"{tag} Condition Tester" in owned
+    assert f"{tag} Cooldown Available" in owned
+    attack = TA.ability_state(EG.parse(out), "ATTACK").name
+    assert f"Event {tag} Window Used Up" in _refs(out, attack, "on_exit_activate")
     assert EC.check(out, wukong, name="Hero_SunWukong") == []
 
 
@@ -1013,12 +1086,12 @@ def test_vitality_points_are_stored_as_a_fraction_and_shown_as_points(wukong):
 
 
 def test_near_holds_a_state_while_enough_enemies_are_around(beowulf):
-    """`near`: an enemy detector and a tester the owned state runs; the tester
+    """`when.near`: an enemy detector and a tester the owned state runs; the tester
     holds a new state while the count is above enemies - 1, and the bonus
     reads that state (#678)."""
     from rsmm.engine import item_effect as IE
     out, added = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
-                             values=0.2, near={"enemies": 3, "radius": 6})
+                             values=0.2, when={"near": {"enemies": 3, "radius": 6}})
     g = EG.parse(out)
     by = {c.name: c for c in g.components}
     tag = "Skill Attack Flurry Added 15a5cf51 Near 3 In 6m"
@@ -1039,14 +1112,13 @@ def test_near_holds_a_state_while_enough_enemies_are_around(beowulf):
 
 
 def test_near_is_checked(wukong):
-    for bad, msg in (({"radius": 5}, "near is"), ({"enemies": 0}, "enemies"),
-                     ({"enemies": 2, "radius": 40}, "radius"), ({"enemies": 2, "x": 1}, "near is"),
+    for bad, msg in (({"radius": 5}, "when.near.*it is"), ({"enemies": 0}, "enemies"),
+                     ({"enemies": 2, "radius": 40}, "radius"),
+                     ({"enemies": 2, "x": 1}, "when.near.*it is"),
                      ({"enemies": True}, "enemies")):
         with pytest.raises(TA.AddStatError, match=msg):
-            TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3, near=bad)
-    with pytest.raises(TA.AddStatError, match="not several"):
-        TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
-                    during="POWER", near={"enemies": 2})
+            TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
+                        when={"near": bad})
 
 
 #: A sub-object's end marker.
@@ -1054,16 +1126,16 @@ _END = b'""\xbb\xaa'
 
 
 def test_health_holds_a_state_while_the_hero_is_low(beowulf):
-    """`health = {below = R}`: a tester the owned state runs holds a new state
+    """`when.health = {below = R}`: a tester the owned state runs holds a new state
     while Hit Points' ratio is above 0 and at most R, as Character_Common's
     Below Half Life First Time Tester tests it; the bonus reads that state
     (#678)."""
     out, added = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
-                             values=0.2, health={"below": 0.4})
+                             values=0.2, when={"health": {"below": 0.4}})
     g = EG.parse(out)
     by = {c.name: c for c in g.components}
     tag = "Skill Attack Flurry Added 15a5cf51 Health Below 0.4"
-    held, tester = f"State {tag}", f"{tag} Tester"
+    held, tester = f"State {tag} Health", f"{tag} Health Tester"
     assert by[held].flags == 0x1
     t = {f.name: f.text for f in EF.fields(by[tester])}
     assert held in t["while_true"]
@@ -1079,18 +1151,16 @@ def test_health_holds_a_state_while_the_hero_is_low(beowulf):
 
 def test_health_above_tests_greater(beowulf):
     out, _ = TA.add_stat(beowulf, talent="Attack Flurry", stat="Attack power basic",
-                         values=0.2, health={"above": 0.9})
+                         values=0.2, when={"health": {"above": 0.9}})
     assert struct.pack("<f", 0.9) + _END * 2 + struct.pack("<I", 2) in out
     assert EC.check(out, beowulf, name="Hero_Beowulf") == []
 
 
 def test_health_is_checked(wukong):
     for bad, msg in (({"below": 0}, "between 0 and 1"), ({"above": 1}, "between 0 and 1"),
-                     ({"below": 0.5, "above": 0.2}, "health is"), ({"x": 0.5}, "health is"),
-                     ({"below": True}, "between"), (0.5, "health is")):
+                     ({"below": 0.5, "above": 0.2}, "when.health.*it is"),
+                     ({"x": 0.5}, "when.health.*it is"),
+                     ({"below": True}, "between"), (0.5, "when.health.*it is")):
         with pytest.raises(TA.AddStatError, match=msg):
             TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
-                        health=bad)
-    with pytest.raises(TA.AddStatError, match="not several"):
-        TA.add_stat(wukong, talent="Trait Fire", stat="Attack power", values=0.3,
-                    near={"enemies": 2}, health={"below": 0.5})
+                        when={"health": bad})

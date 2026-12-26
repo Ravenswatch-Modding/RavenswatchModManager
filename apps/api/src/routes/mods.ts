@@ -3,6 +3,7 @@ import { getDb, schema } from '@rsmm/db';
 import {
   PRIVATE_ONLY_TAG_ALIASES,
   hasPrivateOnlyTag,
+  listingTags,
   modCategorySchema,
   modImagePresignSchema,
   modPatchSchema,
@@ -11,12 +12,12 @@ import {
   reportCreateSchema,
   reviewReplySchema,
   reviewUpsertSchema,
-  setPrivateOnlyTag,
 } from '@rsmm/schemas';
 import { and, asc, desc, eq, gte, ilike, inArray, notInArray, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { isAdmin } from '../admin.js';
+import { responseCategory } from '../categories.js';
 import { coAuthorQuery, likeExact, pickCoAuthor } from '../co-author.js';
 import { isPgErrorCode } from '../db-errors.js';
 import { s3Configured, virusTotalConfigured } from '../env.js';
@@ -345,7 +346,13 @@ modsRouter.get('/', zValidator('query', listQuerySchema), async (c) => {
           db
             .select({ name: sql<string>`t.tag`, count: sql<number>`count(*)::int` })
             .from(schema.mods)
-            .innerJoin(sql`lateral unnest(${schema.mods.tags}) as t(tag)`, sql`true`)
+            .innerJoin(
+              sql`lateral unnest(${schema.mods.tags}) as t(tag)`,
+              sql`lower(btrim(t.tag)) not in (${sql.join(
+                PRIVATE_ONLY_TAG_ALIASES.map((tag) => sql`${tag}`),
+                sql`, `,
+              )})`,
+            )
             .where(where)
             .groupBy(sql`t.tag`)
             .orderBy(sql`count(*) desc, t.tag asc`)
@@ -380,7 +387,7 @@ modsRouter.get('/', zValidator('query', listQuerySchema), async (c) => {
       // instead of reporting a mod with zero installs.
       downloads: r.hideDownloads ? null : r.downloads,
       updatedAt: r.updatedAt.toISOString(),
-      category: r.category,
+      category: responseCategory(r.category, c.req.query('categories')),
       imageUrl: r.imageUrl,
       screenshots: r.screenshots ?? [],
       videos: r.videos ?? [],
@@ -511,7 +518,7 @@ modsRouter.get('/:slug', zValidator('param', slugParamSchema), async (c) => {
       latestVersion: servableVersions[0]?.version ?? null,
       downloads: showDownloads ? downloads : null,
       updatedAt: mod.updatedAt.toISOString(),
-      category: mod.category,
+      category: responseCategory(mod.category, c.req.query('categories')),
       imageUrl: mod.imageUrl,
       screenshots: mod.screenshots ?? [],
       videos: mod.videos ?? [],
@@ -737,6 +744,9 @@ modsRouter.post('/upload', zValidator('json', modUploadRequestSchema), async (c)
         throw new Error('owner conflict');
       }
 
+      const category = existing?.category ?? body.category;
+      if (!existing && !category) return null;
+
       const modRows = await tx
         .insert(schema.mods)
         .values({
@@ -747,7 +757,8 @@ modsRouter.post('/upload', zValidator('json', modUploadRequestSchema), async (c)
           license: body.manifest.license,
           repoUrl: body.manifest.repo_url,
           homepageUrl: body.manifest.homepage_url,
-          tags: setPrivateOnlyTag(body.manifest.tags ?? [], hasPrivateOnlyTag(body.manifest.tags)),
+          category,
+          tags: listingTags(body.manifest.tags ?? [], category),
           authorName: body.manifest.author,
           ownerId: user.id,
         })
@@ -817,6 +828,12 @@ modsRouter.post('/upload', zValidator('json', modUploadRequestSchema), async (c)
       return { mod, version };
     });
 
+    if (!result) {
+      return c.json(
+        { error: 'Choose a category for a new mod. With rsmm publish, pass --category <id>.' },
+        400,
+      );
+    }
     return c.json({
       uploadUrl: signed.uploadUrl,
       publicUrl: signed.publicUrl,
@@ -1057,12 +1074,9 @@ modsRouter.patch(
     if (patch.repoUrl !== undefined) updates.repoUrl = patch.repoUrl;
     if (patch.homepageUrl !== undefined) updates.homepageUrl = patch.homepageUrl;
     if (patch.category !== undefined) updates.category = patch.category;
-    if (
-      patch.tags !== undefined &&
-      hasPrivateOnlyTag(existing.tags) &&
-      !hasPrivateOnlyTag(patch.tags) &&
-      !isAdmin(user.id)
-    ) {
+    const tags = patch.tags && listingTags(patch.tags, patch.category);
+    const removingLabel = tags !== undefined && !hasPrivateOnlyTag(tags);
+    if (removingLabel && hasPrivateOnlyTag(existing.tags) && !isAdmin(user.id)) {
       return c.json({ error: 'Only RSMM admins can remove the Private games only label.' }, 403);
     }
     if (patch.imageUrl !== undefined) updates.imageUrl = patch.imageUrl;
@@ -1074,16 +1088,27 @@ modsRouter.patch(
       .update(schema.mods)
       .set({
         ...updates,
-        ...(patch.tags !== undefined
-          ? {
-              tags: isAdmin(user.id)
-                ? setPrivateOnlyTag(patch.tags, hasPrivateOnlyTag(patch.tags))
-                : preservePrivateOnlyTags(patch.tags),
-            }
-          : {}),
+        ...(tags !== undefined
+          ? { tags: isAdmin(user.id) ? tags : preservePrivateOnlyTags(tags) }
+          : patch.category === 'cheats'
+            ? { tags: setStoredPrivateOnlyTag(true) }
+            : {}),
       })
-      .where(eq(schema.mods.id, existing.id))
+      .where(
+        and(
+          eq(schema.mods.id, existing.id),
+          // Recheck the stored row in case a concurrent edit just selected Cheats.
+          removingLabel && isAdmin(user.id) && patch.category === undefined
+            ? sql`${schema.mods.category} IS DISTINCT FROM 'cheats'`
+            : undefined,
+        ),
+      )
       .returning();
+    if (!rows[0])
+      return c.json(
+        { error: 'Change the Cheats category before removing the private label.' },
+        409,
+      );
     return c.json({ mod: rows[0] });
   },
 );
