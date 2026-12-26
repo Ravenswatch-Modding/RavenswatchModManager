@@ -3,6 +3,7 @@ import { type Child, Command } from '@tauri-apps/plugin-shell';
 import { defaultGameDir, isEnabledIn, useApp } from '../store';
 import { beginApplyProgress, describeApplyOutcome, reportApplyOutcome } from './apply-progress';
 import { LIBRARY_PREVIEW } from './browser-preview';
+import type { BreakingChange } from './changelog';
 import { getLocale } from './i18n';
 import { getPlatform, joinPathEntries } from './platform';
 import { noteGameStateChanged, onGameStateChanged } from './session-cache';
@@ -1221,6 +1222,12 @@ export interface UpdateLoaderResult {
   repaired?: boolean;
   /** Why such a plant could not be reinstalled (game running, …); null otherwise. */
   repairError?: string | null;
+  /**
+   * SDK names this update breaks for existing mods, newest loader first. Only on
+   * an `update_available` check (and echoed once installed); absent when none.
+   * snake_case `loader_version` is the wire shape, like the changelog entries.
+   */
+  breaking?: (BreakingChange & { loader_version: number })[];
   error?: string;
 }
 
@@ -1369,6 +1376,7 @@ export interface ChangelogFeedResult {
     date: string;
     summary?: string;
     highlights: string[];
+    breaking?: BreakingChange[];
   }[];
   error?: string | null;
 }

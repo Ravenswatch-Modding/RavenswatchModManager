@@ -9,6 +9,7 @@
  * phase here for the version footer and download banner. Read-only checks
  * (`--check`) are not tracked.
  */
+import type { BreakingChange } from './changelog';
 import { t as tr } from './i18n';
 import {
   type CliChannel,
@@ -201,9 +202,32 @@ export function loaderUpdateInFlight(): Promise<unknown> | null {
   return loaderFlight;
 }
 
+/** One line per breaking item, in the wording of `rsmm update-loader`. */
+export function describeBreaking(items: UpdateLoaderResult['breaking']): string[] {
+  return (items ?? []).map(
+    (b) =>
+      `! breaking: ${b.target} (${b.effect.replace(/_/g, ' ')}) -> ${b.replacement} (loader v${b.loader_version})`,
+  );
+}
+
+/** Heading plus lines: the text the warning dialog and the Settings row show. */
+export function breakingNotice(items: UpdateLoaderResult['breaking']): string {
+  return [tr('Breaking changes for mods in this update:'), ...describeBreaking(items)].join('\n');
+}
+
+export interface TrackLoaderOptions {
+  onProgress?: (p: LoaderDownloadProgress) => void;
+  /**
+   * Asked before installing an update that breaks mods; resolve true to go on.
+   * Without it such an update is left for the user to start from Settings:
+   * a background check must not change the SDK under their mods unseen.
+   */
+  confirmBreaking?: (items: NonNullable<UpdateLoaderResult['breaking']>) => Promise<boolean>;
+}
+
 /** Loader update, with the phase published. Same result as `updateLoader`. */
 export function trackLoaderUpdate(
-  opts: { onProgress?: (p: LoaderDownloadProgress) => void } = {},
+  opts: TrackLoaderOptions = {},
 ): Promise<UpdateLoaderResult | null> {
   const run = runTrackedLoaderUpdate(opts);
   const settled = run.then(
@@ -217,11 +241,20 @@ export function trackLoaderUpdate(
   return run;
 }
 
-async function runTrackedLoaderUpdate(opts: {
-  onProgress?: (p: LoaderDownloadProgress) => void;
-}): Promise<UpdateLoaderResult | null> {
+async function runTrackedLoaderUpdate(
+  opts: TrackLoaderOptions,
+): Promise<UpdateLoaderResult | null> {
   setChannelPhase('loader', { kind: 'checking' });
   try {
+    // Read-only look first: the install below would plant without asking.
+    const pre = await updateLoader({ checkOnly: true });
+    if (pre?.status === 'update_available' && pre.breaking?.length) {
+      // Not "checking" while a dialog waits on the user.
+      setChannelPhase('loader', IDLE);
+      const accepted = opts.confirmBreaking ? await opts.confirmBreaking(pre.breaking) : false;
+      if (!accepted) return pre;
+      setChannelPhase('loader', { kind: 'checking' });
+    }
     const r = await updateLoader({
       onProgress: (p) => {
         setChannelPhase('loader', { kind: 'downloading', received: p.received, total: p.total });

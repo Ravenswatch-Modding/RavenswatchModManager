@@ -1,0 +1,57 @@
+# Tell mod owners which breaking SDK changes are waiting on prerelease/breaking,
+# when they reach main, and how to test them. Manual dispatch only: a person
+# decides when the announcement goes out, and runs it with dry_run first.
+#
+# The changes sit on prerelease/breaking for seven days before it merges into
+# main (see .claude/skills/release/SKILL.md). The list comes from
+# data/changelog_pending.json on that branch, where each breaking PR adds its
+# items.
+name: Announce breaking SDK changes
+
+on:
+  workflow_dispatch:
+    inputs:
+      merge_date:
+        description: 'Planned merge into main, YYYY-MM-DD (default: today + 7 days)'
+        required: false
+        type: string
+      thread_name:
+        description: 'Post as a new thread with this title (forum channels); leave empty for a plain channel'
+        required: false
+        type: string
+      dry_run:
+        description: 'Print the message in the log instead of posting it'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: prerelease/breaking
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      # Inputs and the secret reach the script through the ENVIRONMENT, never
+      # through `${{ }}` interpolation into the script body (the same rule as
+      # publish-loader.yml): a thread name with a quote or backtick must stay data.
+      - name: Announce
+        env:
+          DISCORD_ANNOUNCE_WEBHOOK_URL: ${{ secrets.DISCORD_ANNOUNCE_WEBHOOK_URL }}
+          MERGE_DATE: ${{ inputs.merge_date }}
+          THREAD_NAME: ${{ inputs.thread_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          [ -n "$MERGE_DATE" ] || MERGE_DATE=$(date -u -d '+7 days' +%F)
+          ARGS=(--merge-date "$MERGE_DATE")
+          [ -n "$THREAD_NAME" ] && ARGS+=(--thread-name "$THREAD_NAME")
+          [ "$DRY_RUN" = "true" ] && ARGS+=(--dry-run)
+          python scripts/announce_breaking.py "${ARGS[@]}"
