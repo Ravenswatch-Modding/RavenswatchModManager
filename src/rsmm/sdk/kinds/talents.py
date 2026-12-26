@@ -73,9 +73,13 @@ Fields:
                                only while all conditions in ``when`` hold.
                                ``when = { during = "DEFENSE" }`` requires DEFENSE
                                to be in use (or ATTACK, POWER, SPECIAL, TRAIT,
-                               DASH), and ``when = { near = { enemies = 3,
-                               radius = 5 } }`` that at least 3 enemies are
-                               within 5 m. Use ``when`` with an ``after`` or ``on``
+                               DASH), and ``when = { status = "Strength" }``
+                               that the hero carries that status (one of
+                               ``condition.STATUS_STATES`` or
+                               ``LISTENED_STATUSES``). ``when = { near = {
+                               enemies = 3, radius = 5 } }`` requires at least
+                               3 enemies within 5 m. Use ``when`` with
+                               an ``after`` or ``on``
                                window. Without a window, ``during = "DEFENSE"``
                                is shorthand for the same condition. ``after =
                                "DEFENSE", seconds = 3`` applies it for 3 s each

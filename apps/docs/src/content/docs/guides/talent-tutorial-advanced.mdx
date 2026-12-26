@@ -591,7 +591,7 @@ pointing at the old effect.
 button, never by name. A hero whose ability only signals its start (Merlin's POWER,
 DEFENSE and TRAIT) cannot use `during` for it; the editor leaves those out.
 
-<Badge text="Not yet tested in game" variant="caution" /> **Combine conditions with `when`.**
+<Badge text="Tested in game" variant="success" /> **Combine conditions with `when`.**
 The bonus in an `add_stats` entry applies only while every condition in its `when`
 table holds. Without a time window, `during = "POWER"` is shorthand for
 `when = { during = "POWER" }`. The keys are:
@@ -600,7 +600,18 @@ table holds. Without a time window, `during = "POWER"` is shorthand for
 |---|---|
 | `during = "POWER"` | that ability is in use |
 | `stance = "Ice"` | a frame hero is in that [stance](/guides/first-mod-by-kind/#stances) |
+| `status = "Strength"` | the hero carries that status |
 | `near = { enemies = 3, radius = 5 }` | at least 3 enemies are within 5 m of the hero |
+
+**`status`** reads the State the game itself holds on while a character carries the
+status (Character_Common's "Strength Modifier Listener" holds "State Has Strength
+Modifier"). It takes `Bleed`, `Chilled`, `Cursed`, `Disease`, `Ignite`, `Marked`,
+`Regeneration`, `Resistant`, `Rooted`, `Shield`, `Strength`, `Vulnerable` and `Weak`.
+It also takes `Haste`, `Poison` and `Concealed`, which no shared State tracks. For
+those the talent runs a Modifier Listener of its own, a copy of Character_Common's
+Chilled one, which holds a new State. Played 2026-12-26 with Strength, Haste, Poison
+and Concealed, alone and with a second condition or an `after` window: each bonus came
+and went with its status.
 
 **`near`** searches as Hero_Common's barks do to count the enemies around a hero, with
 the same layer and filter, so Concealed enemies are skipped. A detector counts them,
