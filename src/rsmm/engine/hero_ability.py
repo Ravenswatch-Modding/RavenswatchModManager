@@ -711,6 +711,8 @@ def hits(ef: EntityFile, hero_common: EntityFile, w: P.PartWriter, todo: list[Hi
         ef.set_value(f"{pre} Radius", "value", hit.radius)
         if hit.arc:
             _cone(ef, pre, group, seed=f"{seed}:hit{i}:cone", degrees=hit.arc)
+        else:
+            _circle(ef, pre)
         _impact(ef, pre, group, seed=f"{seed}:hit{i}:impact", vfx=hit.impact or IMPACT_FX)
         for out in dict.fromkeys(hit.outputs + ((hit.gain_on,) if hit.gain_on else ())):
             _output(ef, pre, out, seed=f"{seed}:hit{i}:{out}")
@@ -1286,6 +1288,28 @@ def _cone_donor() -> EntityFile:
     if raw is None:
         raise AbilityError(f"arc: {ref} is not in the game files")
     return EntityFile(raw, scope)
+
+
+def _circle(ef: EntityFile, pre: str) -> None:
+    """Hit ``pre``'s circle reads its radius part. The donor's circle holds 3 m
+    of its own (its last number) and only the explosion's look reads the part,
+    so every all-round hit reached 3 m (played 2026-12-26)."""
+    t = ef.component(f"{pre} Traverser")
+    f = next(x for x in EF.fields(t) if x.name == "bytes_3")
+    shape = struct.unpack_from("<I", t.body, f.offset + 8)[0]        # (GPN layer, count 1)
+    if ef._class(shape) != "oCEntityGpnAroundPositionTraverserSettings":
+        raise AbilityError(f"{pre}: the donor's area is no longer a circle")
+    p = ef.objects[shape]
+    picker = P._B + struct.pack("<I", ef._class_index("oCEntityCpntValuePicker"))
+    union = P._B + struct.pack("<I", ef._class_index("oCEntityValueUnion"))
+    at = p.rfind(picker) + len(picker)
+    u = p.find(union, at)
+    if at < len(picker) or u < 0 or p[at] != 0 or struct.unpack_from("<f", p, u + 16)[0] != 3.0:
+        raise AbilityError(f"{pre}: the donor's circle no longer ends in its 3 m radius")
+    radius = f"{pre} Radius"
+    struct.pack_into("<f", p, u + 16, 0.0)
+    p[at:u] = (b"\x01\x00" + ef._picker(radius)
+               + struct.pack("<I", ef.F32_ACCESSOR[ef.component(radius).cls]))
 
 
 def _cone(ef: EntityFile, pre: str, group: str, *, seed: str, degrees: float) -> None:
