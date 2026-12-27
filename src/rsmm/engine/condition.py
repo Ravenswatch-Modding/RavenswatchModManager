@@ -29,6 +29,9 @@ class Condition:
     normalise: Callable[[Any], Any]
     label: Callable[[Any], str]
     state: Callable[[Context, Any], P.Link]
+    #: Whether a state of the game or the hero already marks it. The others
+    #: need a talent's owned state to run what does.
+    standing: Callable[[Any], bool] = lambda _value: True
 
 
 def _button(value) -> str:
@@ -223,12 +226,31 @@ def _health(ctx: Context, limit: tuple[str, float]) -> P.Link:
     return _held_by_tests(ctx, f"{ctx.tag} Health", tests)
 
 
+def _state_name(value) -> str:
+    if not isinstance(value, str) or not value:
+        raise ConditionError(f"the name of a state of the hero, got {value!r}")
+    return value
+
+
+def _own_state(ctx: Context, name: str) -> P.Link:
+    from .hero_ability import own_states
+    valid = own_states(ctx.writer.ef)
+    if name not in valid:
+        raise ConditionError(f"when.state: {name!r} is not a state of this hero; one of "
+                             f"{', '.join(valid)}")
+    return TW.link_to(ctx.writer.ef, name)
+
+
 REGISTRY = {
     "during": Condition(_button, lambda button: f" During {button}", _during),
     "stance": Condition(_stance_name, lambda name: f" In {name}", _stance),
-    "status": Condition(_status_name, lambda status: f" While {status}", _status),
-    "health": Condition(_health_side, lambda h: f" Health {h[0].title()} {h[1]:g}", _health),
-    "near": Condition(_near_area, lambda a: f" Near {a[0]} In {a[1]:g}m", _near),
+    "status": Condition(_status_name, lambda status: f" While {status}", _status,
+                        lambda status: status in STATUS_STATES),
+    "health": Condition(_health_side, lambda h: f" Health {h[0].title()} {h[1]:g}", _health,
+                        lambda _h: False),
+    "near": Condition(_near_area, lambda a: f" Near {a[0]} In {a[1]:g}m", _near,
+                      lambda _a: False),
+    "state": Condition(_state_name, lambda name: f" On {name}", _own_state),
 }
 
 
@@ -284,6 +306,15 @@ def parse(raw) -> dict:
                 parsed[key] = condition.normalise(raw[key])
             except ConditionError as e:
                 raise ConditionError(f"when.{key}: {e}") from e
+    return parsed
+
+
+def parse_standing(raw) -> dict:
+    """A ``when`` with no talent behind it: one condition a state already marks."""
+    parsed = parse(raw)
+    if len(parsed) != 1 or not all(REGISTRY[k].standing(v) for k, v in parsed.items()):
+        raise ConditionError("when takes one condition here: during, stance, state, or a "
+                             f"status from {', '.join(STATUS_STATES)}")
     return parsed
 
 

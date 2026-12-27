@@ -1845,6 +1845,25 @@ travel_until = 0.35     # seconds; default 55% of the clip
   named `"<mod id>:<Name>"`, also needs `status_duration` (seconds); a status of
   your own takes an optional `status_amount`:
   `{ at = 0.3, radius = 4, damage = 100, status = "mymod:Marked", status_duration = 4 }`.
+- `while_values` changes a hit's numbers while a condition holds. Its `when`
+  takes one of `during`, `stance`, `state` or `status`, as a
+  [stat bonus](/guides/talent-tutorial-advanced/#the-short-way-add_stats) does.
+  The rest are the numbers to use meanwhile, under `damage`, `stun`, `knockback`
+  or `stagger`, each within the range of the plain key. Otherwise the hit keeps
+  its own number. Piper's Defensive reads its pushback this way while Implosive
+  is on. This pulls only while the hit lands during the special:
+  `{ at = 0.3, radius = 4, damage = 100, knockback = 40, while_values = { when = { during = "SPECIAL" }, knockback = -40 } }`.
+  A strong pull throws a close enemy past the hero: at -60, enemies within 3 m
+  came out on the other side.
+  A `status` here is one the game tracks itself, so Haste, Poison and Concealed
+  are refused. So are `near` and `health`, which need a talent to run them.
+- `state` names a state of the hero that stays on once switched on:
+  `State <Button> Ability` for each button written from data, its combo steps
+  `State Attack Ability Step <n>`, a strike `State <Button> Ability Strike`, a
+  passive `State <Button> Ability Passive`, and a talent's own `Skill <Talent>`,
+  on while the player owns it. A name the hero does not have fails the build
+  and lists the valid ones. The one-frame `Event ...` states and those of the
+  base hero and of lent buttons are not offered.
 - `bleed = 30` makes the hit apply Bleed that deals 30, in the same units as
   `damage` (30% of a normal hit at the hero's level), spread over 5 seconds. For
   Poison, or to set the time, write `status = "Bleed"` or `"Poison"` with
