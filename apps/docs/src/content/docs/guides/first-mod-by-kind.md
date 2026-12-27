@@ -1853,6 +1853,8 @@ travel_until = 0.35     # seconds; default 55% of the clip
   its own number. Piper's Defensive reads its pushback this way while Implosive
   is on. This pulls only while the hit lands during the special:
   `{ at = 0.3, radius = 4, damage = 100, knockback = 40, while_values = { when = { during = "SPECIAL" }, knockback = -40 } }`.
+  A strong pull throws a close enemy past the hero: at -60, enemies within 3 m
+  came out on the other side.
   A `status` here is one the game tracks itself, so Haste, Poison and Concealed
   are refused. So are `near` and `health`, which need a talent to run them.
 - `state` names a state of the hero that stays on once switched on:
