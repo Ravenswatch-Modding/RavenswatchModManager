@@ -1856,6 +1856,8 @@ travel_until = 0.35     # seconds; default 55% of the clip
   non-zero `knockback` or the four push keys. Without `pull_to`, the other
   `pull_*` keys are refused.
   `{ at = 0.3, radius = 6, damage = 100, stun = 0.7, pull_to = "hero" }`.
+  Pulled enemies stop at the hero and stay there; a negative `knockback` throws
+  them past.
 - `while_values` changes a hit's numbers while a condition holds. Its `when`
   takes one of `during`, `stance`, `state` or `status`, as a
   [stat bonus](/guides/talent-tutorial-advanced/#the-short-way-add_stats) does.
