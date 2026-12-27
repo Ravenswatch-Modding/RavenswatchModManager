@@ -230,6 +230,12 @@ def test_an_ability_is_written_from_data():
     assert starts["exit"] == pytest.approx(HA.EXIT_SHARE * 0.9, abs=1e-4)
     assert starts["intangible"] > 0.9 and starts["dash sound"] > 0.9
     assert f("Power Ability Hit 1 Timer")["on_end"].endswith("\\Event Power Ability Hit 1")
+    # The circle it searches reads the hit's radius; the donor's held a 3 m of
+    # its own, so every all-round hit reached 3 m (played 2026-12-26).
+    circle = next(bytes(e2.objects[i]) for i in range(len(e2.objects))
+                  if e2._class(i) == "oCEntityGpnAroundPositionTraverserSettings"
+                  and b"\\Power Ability Hit 1 Radius" in bytes(e2.objects[i]))
+    assert circle.count(b"Power Ability Hit 1 Radius") == 1
     assert f("Power Ability End Timer")["on_end_deactivate"].endswith("\\State Power Ability")
     assert f("Power Ability Hit 1 Radius")["value"] == "f32 3.5"
     assert f("Power Ability Hit 1 Damage")["value_28"] == "f32 1.5"
