@@ -81,14 +81,22 @@ def test_options_pierce_bare_and_base_impact():
 def test_a_projectile_counts_as_the_damage_of_the_button_that_fires_it():
     """``modifier_type`` overrides the base's constant 0 (a basic attack), as
     11 of 15 shipped hero projectiles do, so the firing button's talents reach
-    its hits; left out, the base's selector stays."""
-    import struct
-
+    its hits; left out, the base's selector stays. The selector is the shipped
+    projectiles' own, byte for byte."""
     from rsmm.engine import entity_graph as EG
-    typed = EG.parse(PF.build(_read, stem="Hero_T_Axe", mesh="a.fbx", material="",
-                              modifier_type=5))
-    sel = {c.name: c for c in typed.components}["Modifier Type Selector"]
-    assert sel.override is not None and struct.unpack_from("<i", sel.body, 78)[0] == 5
+
+    def selector(raw):
+        return {c.name: c for c in EG.parse(raw).components}["Modifier Type Selector"]
+    for value, shipped in ((1, "Hero_Carmilla\\Hero_Carmilla_Power_Projectile"),
+                           (2, "Hero_Merlin\\Hero_Merlin_Fireball"),
+                           (3, "Hero_Carmilla\\Hero_Carmilla_Bat_Projectile"),
+                           (5, "Hero_Beowulf\\Hero_Beowulf_Ultimate_2_Fireball")):
+        sel = selector(PF.build(_read, stem="Hero_T_Axe", mesh="a.fbx", material="",
+                                modifier_type=value))
+        assert sel.override is not None
+        assert EF.named(sel, "entries").text == f"bool True  int {value}"
+        theirs = selector(_read(f"Heroes\\{shipped}.entity.ot"))
+        assert _plain(b"\0" * 4 + sel.body) == _plain(b"\0" * 4 + theirs.body), shipped
     plain = EG.parse(PF.build(_read, stem="Hero_T_Axe", mesh="a.fbx", material=""))
     assert "Modifier Type Selector" not in {c.name for c in plain.components}
 

@@ -105,7 +105,7 @@ def _set_pitch(ef: EntityFile, radians: float) -> None:
 #: her bats 3, Beowulf's ultimate fireball 5).
 _TYPE_SELECTOR = "Modifier Type Selector"
 #: Where the selector's one entry keeps its int, in the record body: the
-#: value union's type word (1 = int), then the number.
+#: value union's type word (1 = int), its unit word, then the number.
 _TYPE_AT = 74
 
 
@@ -118,7 +118,7 @@ def _set_modifier_type(ef: EntityFile, base: EntityFile, value: int) -> None:
     if struct.unpack_from("<I", p, at)[0] != 1:
         raise ProjectileError(f"{_TYPE_SELECTOR}: its entry is not an int where expected "
                               "(the base's layout changed)")
-    struct.pack_into("<i", p, at + 4, value)
+    struct.pack_into("<i", p, at + 8, value)
 
 
 def _set_float(ef: EntityFile, part: str, name: str, value: float) -> None:
