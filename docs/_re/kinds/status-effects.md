@@ -2,7 +2,7 @@
 
 For a mod's own status (`kind = "status"`): how the shipped statuses get their
 gameplay effect and their look on the enemy. Read from the shipped data
-2026-12-06 (static; not yet tried in game).
+2026-12-06 (static). Played 2026-12-26 by an agent in the test arena: `effects = ["Weak", "Increase damage taken"]` at 0.5 raised a 10 hit to 15 for the status's 8 s, and the looping `Character_Chill.vfx.ot` showed for as long.
 
 ## Two halves
 
