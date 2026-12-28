@@ -2240,6 +2240,21 @@ quest = { count = "kill", by = ["power", "bleed"], times = 12, reward = { add_st
   { stat = "Max health", values = [0.08, 0.12, 0.16, 0.20] } ] } }
 ```
 
+`per_step` gives stats for every count, from the first one on. The gain is the
+count times the card's number, as in Red's own quests, so it stops growing when
+the quest is complete and stays. A quest can have a `reward`, `per_step` or
+both. This one gives 1% to 4% attack power for each kill and 10% to 25% more at
+the 12th. Unplayed:
+
+```toml
+[[content.frame.talents]]
+name        = "Growing Hunger"
+description = "• Quest: kill #12@ enemies with #POWER@\n• Each kill: &+{1}%~ #ATTACK POWER@\n• Reward: &+{0}%~ #ATTACK POWER@"
+quest = { count = "kill", by = "power", times = 12, reward = { add_stats = [
+  { stat = "Attack power", values = [0.10, 0.15, 0.20, 0.25] } ] }, per_step = [
+  { stat = "Attack power", values = [0.01, 0.02, 0.03, 0.04] } ] }
+```
+
 A talent's `proc` lands hits each time the hero's hits land or kill, while
 the talent is owned. `cooldown` makes it fire at most once every that many
 seconds. Its own hits count as no ability's damage, so they never fire a
@@ -2276,6 +2291,11 @@ proc = { on = "hit", by = "attack", cooldown = 3, when = { chance = 0.25 }, hits
   The reward is always on once the quest is done, so `during`, `after` and
   `on` are refused there. So are `Invulnerable`, `Intangible` and
   `Concealed`, which last only for a while.
+- `per_step` takes the same entries under the same rules. Charges, `More bleed
+  damage`, `Bleed duration` and `Convert crit into damage` are refused there;
+  give them as a reward.
+- The card's numbers run `{0}`, `{1}` and up: the reward's stats first, then
+  `per_step`'s, then the talent's own `add_stats`.
 
 Both were played 2026-12-12 and 2026-12-17. The procs fired on their button's
 hits and kept to their `cooldown`, and the quests completed and paid their max
