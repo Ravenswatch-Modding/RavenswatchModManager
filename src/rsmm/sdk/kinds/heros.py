@@ -1508,7 +1508,7 @@ def _variants(raw, base: dict, stances: list[str], where: str) -> list[tuple[str
 
 def _hook_name(hid: str, n: int, h: dict) -> str:
     """What free hook ``n`` hangs on: its state, its named event, or for
-    ``on`` the state of its own that a hit or a kill switches on."""
+    ``on`` the state of its own that a hit, a kill or a first hit switches on."""
     from ...engine import talent_quest as TQ
     key = next((k for k in ("on", "event") if k in h), "when")
     name = h.get(key)
@@ -1517,7 +1517,8 @@ def _hook_name(hid: str, n: int, h: dict) -> str:
             or set(h) - {key, "steps", *(["by"] if key == "on" else [])}):
         raise ContentError(f"hero {hid}: frame.hooks[{n}] is {{ when = <state>, "
                            "steps = [...] }, { event = <named event>, "
-                           "steps = [...] } or { on = \"hit\" | \"kill\", by = <button>, "
+                           "steps = [...] } or { on = \"hit\" | \"kill\" | \"first_hit\", "
+                           "by = <button>, "
                            "steps = [...] } (one name and a non-empty list)")
     if key != "on":
         return name
@@ -2660,12 +2661,14 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             raise ContentError(f"hero {hid}: frame.hooks is a list of "
                                "{ when = <state>, steps = [...] }, "
                                "{ event = <named event>, steps = [...] } or "
-                               "{ on = \"hit\" | \"kill\", by = <button>, steps = [...] }")
+                               "{ on = \"hit\" | \"kill\" | \"first_hit\", by = <button>, "
+                               "steps = [...] }")
         for n, h in enumerate(free):
             name = _hook_name(hid, n, h)
             _check_frame_steps(hid, f"frame.hooks[{n}].steps", h["steps"], hold=None)
             if "on" in h:
-                # A hit or a kill of the named buttons, heard as a proc's is.
+                # A hit, a kill or a first hit of the named buttons, heard as
+                # a proc's is.
                 # Its steps count as no button's, so they can't set it off.
                 from ...engine import talent_quest as TQ
                 on, by = TQ.parse_source(h, f"frame.hooks[{n}]")

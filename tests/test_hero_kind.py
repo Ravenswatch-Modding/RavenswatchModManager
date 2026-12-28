@@ -1663,7 +1663,7 @@ def test_a_scratch_heros_quest_and_proc_talents(tmp_path):
     assert "Skill Third Blow Proc" in field("Event Skill Third Blow Proc Every", "activates")
 
 
-def _heard_hero(tmp_path, abilities, by, hook_steps=None):
+def _heard_hero(tmp_path, abilities, by, hook_steps=None, on="hit"):
     """A hero whose proc, quest and hook all listen to ``by``: {file stem:
     {part name: part}} of its entities."""
     from rsmm.engine import entity_graph as EG
@@ -1672,9 +1672,9 @@ def _heard_hero(tmp_path, abilities, by, hook_steps=None):
         "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
         "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
         "abilities": abilities,
-        "hooks": [{"on": "hit", "by": by, "steps": hook_steps or [shot]}],
+        "hooks": [{"on": on, "by": by, "steps": hook_steps or [shot]}],
         "talents": [
-            {"name": "Power Echo", "proc": {"on": "hit", "by": by,
+            {"name": "Power Echo", "proc": {"on": on, "by": by,
                                             "hits": [{"at": 0.1, "radius": 2}]}},
             {"name": "Power Hunger", "quest": {"count": "kill", "by": by, "times": 3, "reward": {
                 "add_stats": [{"stat": "Max health", "values": 0.1}]}}}]}}), tmp_path / "assets")
@@ -1743,6 +1743,81 @@ def test_what_a_button_spawns_is_heard_by_procs_quests_and_hooks(tmp_path, step,
     # the hook's own shot is no button's: the shipped one, telling no one
     assert _spawns(hero, "Kit Talent 2 Shot 1") == \
         "Heroes\\Hero_Red\\Hero_Red_Projectile_Spike.entity.ot"
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("step, spawner", [
+    ({"fire": "Heroes/Hero_Red/Hero_Red_Projectile_Spike"}, "Kit Talent 1 Shot 1"),
+    ({"lob": {"distance": 5}}, "Kit Talent 1 Lob 1 Spawner"),
+    ({"hit": {"radius": 4}}, "Kit Talent 1 Hit 1"),
+    ({"zone": {"radius": 4}}, "Kit Talent 1 Zone 1"),
+], ids=["fire", "lob", "hit", "zone"])
+def test_what_a_button_spawns_tells_its_first_hit_once(tmp_path, step, spawner):
+    """A projectile's record runs its own first-hit event on every landing
+    (played 2026-12-12), so its report goes through a state that stays on."""
+    from rsmm.engine import entity_fields as EF
+    ents = _heard_hero(tmp_path, {"power": {**_STEPS_CLIP, "steps": [step]}}, "power",
+                       on="first_hit")
+    hero = ents["Hero_Solo"]
+    shot = ents[_spawns(hero, spawner).rsplit("\\", 1)[-1].removesuffix(".entity.ot")]
+    name = "RSMM_SOLO_BUTTON_POWER_FIRST_HIT"
+    once = shot["Power First Hit Report Once"]
+    assert not once.is_event
+    states = [c for c in shot.values() if c.cls.endswith("StateSettings")]
+    assert [c.name for c in states if f"Owner {name} Sender" in EF.named(c, "activates").text] \
+        == [once.name]
+    assert any(once.name in EF.named(c, "activates").text for c in states)
+    for state in ("Event On Power Echo Proc First Hit", "Event On Hook 1 First Hit"):
+        assert state in EF.named(hero[f"Event On {name}"], "activates").text
+
+
+@needs_corpus
+@needs_install
+def test_a_buttons_own_hit_tells_its_first_hit(tmp_path):
+    """The hero's own record says it itself, on the state its `outputs` or
+    `gain_on` already put there."""
+    from rsmm.engine import entity_fields as EF
+    hero = _heard_hero(tmp_path, {"power": {**_STEPS_CLIP, "hits": [
+        {"at": 0.3}, {"at": 0.5, "outputs": ["first_hit"]}]}}, "power",
+        on="first_hit")["Hero_Solo"]
+    for n, hub in ((1, "Event On Power Ability Hit 1 Damage First Hit"),
+                   (2, "Event Power Ability Hit 2 First Hit")):
+        assert hub in EF.named(hero[f"Power Ability Hit {n} Damage"], "ref_41").text
+        for state in ("Event On Power Echo Proc First Hit", "Event On Hook 1 First Hit"):
+            assert state in EF.named(hero[hub], "activates").text
+
+
+@needs_corpus
+@needs_install
+def test_a_shot_with_an_empty_hit_slot_tells_its_hits_and_its_first_hit():
+    """Both reports hear the same slot: the second keeps the first one's state."""
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import hero_frame as HF
+    from rsmm.engine import hit_report as HI
+    from rsmm.engine import projectile_frame as PF
+    from rsmm.engine.entity_graph_edit import EntityFile
+    read = CK._corpus_reader
+    ef = EntityFile(read("Heroes\\Hero_Red\\Hero_Red_Projectile_Spike.entity.ot"), "Spike")
+    base = EntityFile(read(PF.BASE), "Projectile_Model")
+    for part in ("Damage", "Splash Damage"):
+        HF.fill_slot(ef, base, part)
+        ef.set_ref(part, "ref_32", None)
+    built = EntityFile(HI.write(ef.to_bytes(), "Shot", read, {
+        "power": {"hit": "X_HIT", "first_hit": "X_FIRST"}}, by_ability=False), "Shot")
+    for part in ("Damage", "Splash Damage"):
+        assert "Event On Projectile Hit Report" in EF.named(built.component(part), "ref_32").text
+    told = EF.named(built.component("Event On Projectile Hit Report"), "activates").text
+    assert "Owner X_HIT Sender" in told and "Power First Hit Report Once" in told
+
+
+def test_first_hit_is_a_buttons_not_bleeds():
+    from rsmm.engine import talent_quest as TQ
+    spec = {"count": "first_hit", "by": "power", "times": 3}
+    assert TQ.parse_quest(spec, "q")["count"] == "first_hit"
+    with pytest.raises(TQ.QuestError, match=r"q\.by: first_hit counts a button's hits"):
+        TQ.parse_quest({**spec, "by": ["power", "bleed"]}, "q")
 
 
 @needs_corpus

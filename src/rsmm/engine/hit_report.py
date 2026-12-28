@@ -5,7 +5,8 @@ event (``talent_quest.source_steps``), and that record must be in the hero's
 file. A projectile's, a lob's or a placed hit area's record is in the spawned
 entity, so the hero never heard it. Here the hero's copy of that entity sends
 its owner a named event from the same record events (the sender a projectile's
-``gain`` uses, played 2026-12-12), and ``source_steps`` listens for it.
+``gain`` uses, played 2026-12-12), and ``source_steps`` listens for it. A
+"first_hit" is told once by each entity spawned, at its first hit.
 
 There is one event per button, so each button's shots are heard apart from the
 others'. What a button's own steps fire is that button's. What a lent button
@@ -35,6 +36,10 @@ from .entity_graph_edit import EntityFile
 
 #: A damage record's on_hit / on_kill (``talent_quest.EVENTS``).
 EVENTS = {"hit": "ref_32", "kill": "ref_33"}
+#: What a report hears when that is not its own name: a first hit is a hit that
+#: a lasting state lets through once. The record's own on_first_hit (ref_41)
+#: runs on every landing of a projectile (``PF.ONCE``).
+_HEARS = {"first_hit": "hit"}
 _DAMAGE = "oCDtEntityCpntDamageSettings"
 #: The ability a record counts as (``hero_ability.DAMAGE_TYPE``).
 _ABILITY = "value_35"
@@ -191,9 +196,11 @@ def _hook(ef: EntityFile, chain: list[EntityFile], read, c: EG.Component, event:
 
 def write(raw: bytes, name: str, read, reports: Reports, *, by_ability: bool) -> bytes:
     """The entity's bytes, sending its owner ``reports[button][event]`` each
-    time one of its records hits or kills a character. ``by_ability``: only for
-    the records that count as that button, else for all of them."""
+    time one of its records hits or kills a character (a first hit: once).
+    ``by_ability``: only for the records that count as that button, else for
+    all of them."""
     from .hero_ability import DAMAGE_TYPE
+    from .talent_quest import event_title
     chain = _chain(raw, name, read)
     ef = chain[0]
     records = _records(chain)
@@ -202,11 +209,12 @@ def write(raw: bytes, name: str, read, reports: Reports, *, by_ability: bool) ->
     for button, events in sorted(reports.items()):
         n = DAMAGE_TYPE[button]
         for event, sent in sorted(events.items()):
+            heard = _HEARS.get(event, event)
             links: list[tuple[str, int | tuple[P.Link, int]]] = []
             for r in records:
                 if by_ability and isinstance(r.ability, int) and r.ability != n:
                     continue
-                hook = _hook(ef, chain, read, r.part, event, projectile)
+                hook = _hook(ef, chain, read, r.part, heard, projectile)
                 # records that share a state and an ability are one report
                 test = r.ability if by_ability and not isinstance(r.ability, int) else n
                 known = [t if isinstance(t, int) else t[0].guid for h, t in links if h == hook]
@@ -214,13 +222,20 @@ def write(raw: bytes, name: str, read, reports: Reports, *, by_ability: bool) ->
                     links.append((hook, test))
             if not links:
                 raise HitReportError(
-                    f"{name}: {button} listens for its {event}s, but no damage record of it "
+                    f"{name}: {button} listens for its {heard}s, but no damage record of it "
                     "switches on a state at a hit or a kill (ref_32, ref_33)")
-            sender = PF.owner_sender(ef, read, sent, seed=f"{name}:report:{button}:{event}")
+            seed = f"{name}:report:{button}:{event}"
+            sender = PF.owner_sender(ef, read, sent, seed=seed)
+            if event == "first_hit":
+                # past the ability test, so another button's hit does not use it up
+                once = f"{button.title()} {event_title(event)} Report Once"
+                PF.lasting_state(ef, read, once, seed=f"{seed}:once")
+                ef.add_ref(once, "activates", sender)
+                sender = once
             for k, (hook, test) in enumerate(links, 1):
                 fires = sender
                 if not isinstance(test, int):
-                    fires = f"{button.title()} {event.title()} Report Tester {k}"
+                    fires = f"{button.title()} {event_title(event)} Report Tester {k}"
                     _ability_gate(w, fires, *test, n, then=sender)
                 ef.add_ref(hook, "activates", fires)
     return ef.to_bytes()

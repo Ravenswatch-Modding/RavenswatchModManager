@@ -342,6 +342,12 @@ def empty_state(ef: EntityFile, read, name: str, *, seed: str) -> None:
              seed=seed, source=base)
 
 
+def lasting_state(ef: EntityFile, read, name: str, *, seed: str) -> None:
+    """:func:`empty_state`, but one that stays on once switched on (``ONCE``)."""
+    empty_state(ef, read, name, seed=seed)
+    ef.set_flags(name, ef.component(name).flags & ~EG.EVENT_FLAG)
+
+
 def owner_sender(ef: EntityFile, read, event: str, *, seed: str) -> str:
     """Add the part that sends named event ``event`` to the entity's owner each
     time it is switched on; returns its name."""
@@ -363,8 +369,7 @@ def _notify_owner(ef: EntityFile, base: EntityFile, read, event: str, *, once: b
     (``once``: only the damage record's first hit)."""
     hook = HF.fill_slot(ef, base, IMPACT_HOOK)
     if once:
-        empty_state(ef, read, ONCE, seed=f"{seed}:once")
-        ef.set_flags(ONCE, ef.component(ONCE).flags & ~EG.EVENT_FLAG)    # lasting
+        lasting_state(ef, read, ONCE, seed=f"{seed}:once")
         ef.add_ref(hook, "activates", ONCE)
         hook = ONCE
     ef.add_ref(hook, "activates", owner_sender(ef, read, event, seed=seed))

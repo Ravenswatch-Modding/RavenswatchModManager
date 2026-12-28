@@ -2262,7 +2262,11 @@ proc = { on = "hit", by = "attack", cooldown = 3, when = { chance = 0.25 }, hits
 ```
 
 - `count` (quest) and `on` (proc) are `"hit"` (once for each enemy a hit
-  lands on) or `"kill"`.
+  lands on), `"first_hit"` (once for each hit that lands, however many enemies
+  it touches) or `"kill"`. One projectile, `lob`, `hit` or `zone` counts one
+  first hit, so three shots that all land count three. A button with several
+  `hits` counts one for each of them that lands. `bleed` has no first hit.
+  `"first_hit"` is unplayed.
 - `by` is whose hits count: a button (`attack`, `power`, `special`,
   `defense`, `trait`, `ultimate`, `dash`), `bleed` for Bleed's damage over
   time, or a list of them. Left out, every button counts. A button's hits are
@@ -2485,7 +2489,8 @@ steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
 ```
 
 A hook takes `on` to run each time the hero's hits land (`"hit"`, once for
-each enemy) or kill (`"kill"`). `by` is whose hits count, as in a talent's
+each enemy, or `"first_hit"`, once for each hit however many enemies it
+touches) or kill (`"kill"`). `by` is whose hits count, as in a talent's
 `proc`: a button, `bleed` or a list, and every button when left out. Melee
 hits and projectiles both count. The steps count as no button's damage, so a
 hook never sets itself off. `"hit"` was played 2026-12-17, `"kill"` is

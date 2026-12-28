@@ -18,7 +18,8 @@ so a failed roll does not start the cooldown.
 
 What counts (``count`` / ``on``) is a damage record's own event, as the
 shipped quests hear it: "hit" is its ``on_hit`` (each enemy a hit lands on),
-"kill" its ``on_kill``. ``by`` names whose records: a button's (the records
+"kill" its ``on_kill``, "first_hit" its ``on_first_hit`` (once per hit, however
+many enemies it lands on). ``by`` names whose records: a button's (the records
 the hero's buttons write, by the ability they count as), or ``bleed`` for the
 Bleed damage over time (Character_Common's record, overridden in the hero's
 own file, as Blood Wolf does). What a button spawns (a projectile, a lob, a
@@ -48,7 +49,9 @@ QUEST_KEYS = frozenset({"count", "by", "times", "reward"})
 PROC_KEYS = frozenset({"on", "by", "cooldown", "when", "hits"})
 REWARD_KEYS = frozenset({"add_stats"})
 #: What a source hears: the damage record field it hooks.
-EVENTS = {"hit": "ref_32", "kill": "ref_33"}    # a damage record's on_hit / on_kill
+EVENTS = {"hit": "ref_32", "kill": "ref_33",    # a damage record's on_hit / on_kill
+          "first_hit": "ref_41"}                # and on_first_hit
+_EVENT_WORDS = " | ".join(f'"{e}"' for e in EVENTS)
 BUTTONS = ("attack", "power", "special", "defense", "trait", "ultimate", "dash")
 BY = (*BUTTONS, "bleed")
 #: The Bleed damage over time's record (Character_Common, "Debuff Bleed").
@@ -81,11 +84,19 @@ class QuestError(ValueError):
     pass
 
 
-def _by(spec: dict, where: str) -> list[str]:
+def event_title(event: str) -> str:
+    """``event`` as part names spell it ("First Hit")."""
+    return event.replace("_", " ").title()
+
+
+def _by(spec: dict, where: str, event: str) -> list[str]:
     by = spec.get("by", list(BUTTONS))
     by = [by] if isinstance(by, str) else by
     if not isinstance(by, list) or not by or not all(b in BY for b in by):
         raise QuestError(f"{where}.by is one of {', '.join(BY)}, or a list of them")
+    if event == "first_hit" and "bleed" in by:
+        raise QuestError(f"{where}.by: first_hit counts a button's hits, and bleed is no "
+                         "button; it takes hit or kill")
     return list(by)
 
 
@@ -93,13 +104,13 @@ def parse_source(spec: dict, where: str) -> tuple[str, list[str]]:
     """``(on, by)`` of a hook that hears hits or kills, checked."""
     if spec.get("on") not in EVENTS:
         raise QuestError(f"{where}.on is one of {', '.join(EVENTS)}")
-    return spec["on"], _by(spec, where)
+    return spec["on"], _by(spec, where, spec["on"])
 
 
 def parse_quest(spec, where: str) -> dict:
     """``spec`` checked: ``{count, by, times, reward}``."""
     if not isinstance(spec, dict) or set(spec) - QUEST_KEYS:
-        raise QuestError(f"{where} is {{ count = \"kill\" | \"hit\", by = <button | bleed>, "
+        raise QuestError(f"{where} is {{ count = {_EVENT_WORDS}, by = <button | bleed>, "
                          "times = <n>, reward = { add_stats = [...] } }")
     if spec.get("count") not in EVENTS:
         raise QuestError(f"{where}.count is one of {', '.join(EVENTS)}")
@@ -119,7 +130,7 @@ def parse_quest(spec, where: str) -> dict:
             raise QuestError(f"{where}.reward.add_stats: {held} is held only for a while "
                              "(during, after or on), and a reward is always on once the "
                              "quest is done")
-    return {"count": spec["count"], "by": _by(spec, where), "times": times,
+    return {"count": spec["count"], "by": _by(spec, where, spec["count"]), "times": times,
             "add_stats": list(reward.get("add_stats") or [])}
 
 
@@ -127,7 +138,7 @@ def parse_proc(spec, where: str) -> dict:
     """``spec`` checked: ``{on, by, cooldown, when, chance, every, hits}``, ``when``
     its state conditions, ``chance`` and ``every`` out of it."""
     if not isinstance(spec, dict) or set(spec) - PROC_KEYS:
-        raise QuestError(f"{where} is {{ on = \"hit\" | \"kill\", by = <button | bleed>, "
+        raise QuestError(f"{where} is {{ on = {_EVENT_WORDS}, by = <button | bleed>, "
                          "cooldown = <seconds>, when = {...}, hits = [...] }")
     if spec.get("on") not in EVENTS:
         raise QuestError(f"{where}.on is one of {', '.join(EVENTS)}")
@@ -140,7 +151,7 @@ def parse_proc(spec, where: str) -> dict:
         raise QuestError(f"{where}: {e}") from e
     if not spec.get("hits"):
         raise QuestError(f"{where} needs hits = [...]")
-    return {"on": spec["on"], "by": _by(spec, where), "cooldown": float(cd),
+    return {"on": spec["on"], "by": _by(spec, where, spec["on"]), "cooldown": float(cd),
             "when": when, "chance": events.get("chance", 1.0),
             "every": events.get("every", 1), "hits": spec["hits"]}
 
@@ -355,8 +366,8 @@ def source_steps(main: bytes, scope: str,
                  sources: list[tuple[str, str, list[str], str]],
                  spawned: dict[str, dict[str, str]] | None = None) -> list[dict]:
     """Edit steps that make each source's ``fires`` (a part ``talent_effects``
-    wrote) run each time a damage record of its ``by`` reports its event (hit /
-    kill). Sources are ``(label, event, by, fires)``. Each one gets an event
+    wrote) run each time a damage record of its ``by`` reports its event (one of
+    ``EVENTS``). Sources are ``(label, event, by, fires)``. Each one gets an event
     state of its own; a record's slot switches on one state, which switches on
     every source that hears it: the state already in the slot when the hero
     has one there, else a new one per record. ``spawned`` (button -> event ->
@@ -369,7 +380,7 @@ def source_steps(main: bytes, scope: str,
     overridden = BLEED_RECORD in own
     for label, event, by, fires in sources:
         field = EVENTS[event]
-        mine = f"Event On {label} {event.title()}"
+        mine = f"Event On {label} {event_title(event)}"
         steps += [{"event": mine}, {"add_link": f"{mine}.activates", "to": fires}]
         records = _records(graph, ef, by)
         if "bleed" in by:
@@ -390,7 +401,7 @@ def source_steps(main: bytes, scope: str,
             if (r, field) not in hub:
                 now = _slot(own[r], field) if r in own else None
                 if now is None:
-                    hub[(r, field)] = f"Event On {r} {event.title()}"
+                    hub[(r, field)] = f"Event On {r} {event_title(event)}"
                     steps += [{"event": hub[(r, field)]},
                               {"link": f"{r}.{field}", "to": hub[(r, field)]}]
                 else:
