@@ -2114,6 +2114,23 @@ the pick at the start of a run (a hero with none shows "available in an
 upcoming update" on every starting card). `show_counter = true` puts the number
 badge quest and stack talents use on the card.
 
+A card's `description` takes the game's own text codes: `#…@` highlights a
+word, `&…~` turns a number that grows with rarity green, `$…*` marks a
+downside, `• ` starts a bullet and `\n` starts a new line. `{0}`, `{1}` and up
+are the card's numbers, in the order the talent's stats are written:
+
+```toml
+[[content.frame.talents]]
+name        = "Power Edge"
+description = "• #POWER@ deals &+{0}%~ damage\n• Max health &+{1}%~"
+add_stats = [
+  { stat = "Attack power primary", values = [0.10, 0.15, 0.20, 0.25] },
+  { stat = "Max health", values = [0.05, 0.10, 0.15, 0.20] } ]
+```
+
+The full list is in
+[How to write a description](/guides/talent-tutorial/#how-to-write-a-description).
+
 For a hero written from scratch, talents are available at the starting hero
 rank by default. Set `unlock_rank` on a level-up talent to require a hero
 rank from 1 to 9. Use `0` to make it available from the start. Starter
