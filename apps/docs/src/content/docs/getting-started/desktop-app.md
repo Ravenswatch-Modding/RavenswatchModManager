@@ -118,6 +118,7 @@ On the **Profiles** page you can:
 
 - **New profile**: start an empty one.
 - **Activate**: switch to a profile. The Library then shows that profile's mods.
+- **Rename**: change a profile's name. Its mods and settings stay the same.
 - **Duplicate**: copy a profile, mods included, to try changes without losing
   the original.
 - **Export**: copy a short code you can send to a friend. They paste it under
