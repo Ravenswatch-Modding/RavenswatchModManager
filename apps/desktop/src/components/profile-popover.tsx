@@ -2,7 +2,7 @@ import { Dialog } from '@base-ui/react/dialog';
 import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Copy, Download, MoreHorizontal, Plus, Trash2, X } from 'lucide-react';
+import { ChevronDown, Copy, Download, MoreHorizontal, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useT } from '../lib/i18n-react';
 import { duplicateProfileWithMods } from '../lib/profile-mods';
@@ -32,6 +32,7 @@ export function ProfilePopover() {
   const activeId = useApp((s) => s.activeProfileId);
   const setActive = useApp((s) => s.setActiveProfile);
   const create = useApp((s) => s.createProfile);
+  const rename = useApp((s) => s.renameProfile);
   const dialog = useDialog();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -53,6 +54,26 @@ export function ProfilePopover() {
       return;
     }
     create(trimmed);
+  };
+
+  const onRename = async (profile: Profile) => {
+    setOpen(false);
+    const name = await dialog.prompt({
+      title: t('Rename profile'),
+      label: t('Name'),
+      initialValue: profile.name,
+      submitLabel: t('Rename'),
+    });
+    if (name === null) return;
+    const trimmed = name.trim();
+    if (trimmed === profile.name) return;
+    const err = validateProfileName(trimmed);
+    if (err) {
+      toast.push(err, 'error');
+      return;
+    }
+    rename(profile.id, trimmed);
+    toast.push(t('Profile renamed.'), 'success');
   };
 
   const onDelete = async (profile: Profile) => {
@@ -182,6 +203,12 @@ export function ProfilePopover() {
                               className="profile-actions grimoire-card grimoire-card--raised"
                               aria-label={t('Actions for {name}', { name: profile.name })}
                             >
+                              <Menu.Item
+                                className="profile-actions-item"
+                                onClick={() => void onRename(profile)}
+                              >
+                                <Pencil className="h-4 w-4" aria-hidden /> {t('Rename')}
+                              </Menu.Item>
                               <Menu.Item
                                 className="profile-actions-item"
                                 onClick={() => void onDuplicate(profile)}

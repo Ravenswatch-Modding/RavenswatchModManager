@@ -37,6 +37,9 @@ export const ru: Record<string, string> = {
   Export: 'Экспорт',
   'Export profile': 'Экспорт профиля',
   'Profile duplicated.': 'Профиль продублирован.',
+  Rename: 'Переименовать',
+  'Rename profile': 'Переименовать профиль',
+  'Profile renamed.': 'Профиль переименован.',
   'Profile duplicated, but its mod files could not be copied: {error}':
     'Профиль продублирован, но его файлы модов не удалось скопировать: {error}',
   'Profile code copied.': 'Код профиля скопирован.',
