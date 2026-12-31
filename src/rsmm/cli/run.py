@@ -614,7 +614,10 @@ def _spawn_restore_watcher() -> None:
                 "stderr": subprocess.DEVNULL, "cwd": REPO_ROOT, "env": env}
     try:
         if sys.platform == "win32":
-            flags = (subprocess.DETACHED_PROCESS  # type: ignore[attr-defined]
+            # Not DETACHED_PROCESS: the frozen exe re-runs itself as a child,
+            # and with no console to inherit Windows opens a new, visible one
+            # for that child. Closing that blank window killed the watcher.
+            flags = (subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
                      | subprocess.CREATE_NEW_PROCESS_GROUP)  # type: ignore[attr-defined]
             try:
                 # Leave the launcher's job object (the desktop app's), or the

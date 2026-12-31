@@ -244,6 +244,30 @@ def test_watcher_unpacks_its_own_bundle(monkeypatch):
     assert seen["env"]["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
 
 
+def test_watcher_gets_a_hidden_console_on_windows(monkeypatch):
+    """DETACHED_PROCESS leaves the frozen exe's own child without a console to
+    inherit, so Windows opens a blank window for it over the game. Both spawns
+    (with and without job breakaway) must ask for a hidden console instead."""
+    from rsmm.cli import run as run_mod
+
+    no_window, detached = 0x08000000, 0x00000008
+    monkeypatch.setattr(run_mod.sys, "platform", "win32", raising=False)
+    monkeypatch.setattr(run_mod.subprocess, "CREATE_NO_WINDOW", no_window, raising=False)
+    monkeypatch.setattr(run_mod.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, raising=False)
+    seen: list[int] = []
+
+    def popen(*_a, creationflags, **_k):
+        seen.append(creationflags)
+        if len(seen) == 1:
+            raise OSError("job forbids breakaway")
+
+    monkeypatch.setattr(run_mod.subprocess, "Popen", popen)
+    run_mod._spawn_restore_watcher()
+    assert len(seen) == 2
+    # Windows ignores CREATE_NO_WINDOW when DETACHED_PROCESS is also set.
+    assert all(f & no_window and not f & detached for f in seen)
+
+
 def test_modded_launch_bumps_the_watcher_generation(monkeypatch):
     """A watcher still holding the previous session must see this launch."""
     from rsmm.cli import watch_restore as wr
