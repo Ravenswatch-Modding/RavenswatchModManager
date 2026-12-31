@@ -503,6 +503,8 @@ export const useApp = create<State>()(
           const modId = onDiskId ?? resolveModId(id, s.localMods, s.installed);
           const installed = s.installed.includes(modId) ? s.installed : [...s.installed, modId];
           const requested = targetProfileId ?? s.activeProfileId;
+          // Deleted while the mod was downloading: there is nothing to switch to.
+          if (!s.profiles.some((p) => p.id === requested)) return s;
           const profiles = s.profiles.map((p) => {
             if (p.id !== requested) return p;
             const loadOrder = [

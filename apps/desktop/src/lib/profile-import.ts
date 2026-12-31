@@ -78,10 +78,14 @@ export async function importProfileWithMods(
   }
 
   if (!find()) return { profileId: null, name, installed: 0, failed: [] };
-  if (wanted.length > 0 && landed === 0 && !(await hasOtherMods(profileId, wanted))) {
-    const wasActive = useApp.getState().activeProfileId === profileId;
+  const useless = wanted.length > 0 && landed === 0 && !(await mayHaveOtherMods(profileId, wanted));
+  const { profiles, activeProfileId } = useApp.getState();
+  // The last profile cannot be deleted; it is kept, without the missing mods.
+  if (useless && profiles.length > 1) {
     useApp.getState().deleteProfile(profileId);
-    if (wasActive) useApp.getState().setActiveProfile(previousId);
+    // The user may have deleted the previous profile meanwhile.
+    if (activeProfileId === profileId && profiles.some((p) => p.id === previousId))
+      useApp.getState().setActiveProfile(previousId);
     return { profileId: null, name, installed: 0, failed };
   }
 
@@ -100,10 +104,11 @@ export async function importProfileWithMods(
   return { profileId, name, installed: wanted.length - missing.length, failed: missing };
 }
 
-/** Whether the user put a mod in the profile while nothing from the code landed. */
-async function hasOtherMods(profileId: string, wanted: string[]): Promise<boolean> {
+/** Whether the user may have put a mod in the profile while nothing from the code
+ *  landed. A folder that cannot be read is not known to be empty. */
+async function mayHaveOtherMods(profileId: string, wanted: string[]): Promise<boolean> {
   const listed = await listLocalModsForProfile(profileId).catch(() => null);
   // Read after the listing, so an install that finished meanwhile counts.
   const profile = useApp.getState().profiles.find((p) => p.id === profileId);
-  return Boolean(listed?.length) || (profile?.loadOrder ?? []).some((id) => !wanted.includes(id));
+  return listed?.length !== 0 || (profile?.loadOrder ?? []).some((id) => !wanted.includes(id));
 }

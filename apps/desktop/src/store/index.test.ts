@@ -972,6 +972,14 @@ describe('syncLocalMods across profile switches', () => {
     expect(profileById('B').loadOrder).toEqual(['z']);
   });
 
+  it('ignores an install that finishes after its profile was deleted', () => {
+    twoProfiles();
+    useApp.getState().deleteProfile('B');
+    useApp.getState().installMod('late', 'B', 'late');
+    expect(useApp.getState().activeProfileId).toBe('A');
+    expect(useApp.getState().installed).toEqual([]);
+  });
+
   it('still prunes a mod confirmed gone from the profile the list describes', () => {
     twoProfiles();
     useApp.getState().syncLocalMods([localMod({ id: 'x' }), localMod({ id: 'y' })]);

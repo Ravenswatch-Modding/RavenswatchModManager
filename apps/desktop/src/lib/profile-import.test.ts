@@ -171,6 +171,34 @@ describe('importProfileWithMods', () => {
     expect(profileById(result?.profileId)?.loadOrder).toEqual(['mod-a']);
   });
 
+  it('does not go back to a profile deleted during a failed import', async () => {
+    installModFromIndex.mockImplementation(async () => {
+      useApp.getState().deleteProfile('other');
+      return { ok: false, error: 'offline' };
+    });
+    await importProfileWithMods(code(['mod-a']), client);
+    expect(useApp.getState().profiles.map((p) => p.id)).toEqual(['default']);
+    expect(useApp.getState().activeProfileId).toBe('default');
+  });
+
+  it('says a failed import was kept when it is the only profile left', async () => {
+    installModFromIndex.mockImplementation(async () => {
+      useApp.getState().deleteProfile('default');
+      useApp.getState().deleteProfile('other');
+      return { ok: false, error: 'offline' };
+    });
+    const result = await importProfileWithMods(code(['mod-a']), client);
+    expect(useApp.getState().profiles.map((p) => p.id)).toEqual([result?.profileId]);
+    expect(profileById(result?.profileId)?.loadOrder).toEqual([]);
+  });
+
+  it('keeps a failed import whose folder cannot be read', async () => {
+    downloads({ 'mod-a': 'offline' });
+    listLocalModsForProfile.mockRejectedValue(new Error('busy'));
+    const result = await importProfileWithMods(code(['mod-a']), client);
+    expect(profileById(result?.profileId)).toBeDefined();
+  });
+
   it('never passes an id that is not a store slug to the CLI', async () => {
     downloads();
     const result = await importProfileWithMods(
