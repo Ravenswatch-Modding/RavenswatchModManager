@@ -3494,6 +3494,101 @@ def test_a_scratch_heros_effect_edit_is_preloaded_by_its_own_cache(tmp_path):
 
 
 @needs_corpus
+def test_an_edit_to_a_projectile_preloads_the_art_it_brings_in(tmp_path):
+    """`frame.edits` on a projectile of the hero's own: the mesh, material and
+    effect a step puts in it are in the hero's preload cache. They were left
+    out, and the build passed. An effect no shipped cache lists is refused, as
+    it is on the hero itself."""
+    arrow = "Enemies\\Thieves\\Thieves_Arrow_Projectile.entity.ot"
+    flames = "Settings\\Avalon\\Ambient_Flames_Small_01.vfx.ot"   # a map's look
+
+    def emit(name, *edits):
+        art = tmp_path / name
+        _png(art / "shot.png")
+        (art / "shot.glb").write_bytes(_tiny_glb())
+        files = _solo(art / "assets",
+                      projectiles={"Shot": {"model": "shot.glb", "albedo": "shot.png"}},
+                      abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9,
+                                           "steps": [{"fire": "own:Shot"}]}},
+                      edits=[{"entity": "Shot", **e} for e in edits])
+        cache = next(p for p in files if p.name == "Solo.herodef.UsedRscCache.ot")
+        return {ln.split("|")[1] for ln in RC.parse(cache.read_bytes()) if ln.count("|") == 2}
+
+    brought = {flames, "Meshes\\Plane_2x2.fbx",
+               "Materials\\Thief_Marksman_Arrow_Shadow_01_Dissolve.mat.ot"}
+    assert flames not in emit("plain")
+    assert brought <= emit("edited",
+                           {"clone": {"FX Mesh Shadow": "Copied Shadow"}, "from": arrow},
+                           {"set_effect": "Impact Fx Default", "value": flames})
+    with pytest.raises(ContentError, match="no shipped preload cache lists"):
+        emit("missing", {"set_effect": "Impact Fx Default",
+                         "value": "Settings\\Nowhere\\Not_A_Look.vfx.ot"})
+
+
+@needs_corpus
+def test_an_edit_to_a_projectile_reaches_the_shot_each_button_fires(tmp_path):
+    """A button other than the attack fires its own copy of a projectile, typed
+    as its damage. `frame.edits` on the projectile ran on the original only, so
+    in game the edit never showed. The copies keep their buttons' damage
+    types, and one the manifest names itself gets only the steps naming it."""
+    from rsmm.engine import entity_graph as EG
+    clone = {"clone": {"FX Mesh Shadow": "Copied Shadow"},
+             "from": "Enemies\\Thieves\\Thieves_Arrow_Projectile.entity.ot"}
+    fire = {"clip": _SOLO_CLIP, "duration": 0.9, "steps": [{"fire": "own:Shot"}]}
+
+    def shots(name, *edits):
+        art = tmp_path / name
+        _png(art / "shot.png")
+        (art / "shot.glb").write_bytes(_tiny_glb())
+        files = _solo(art / "assets",
+                      projectiles={"Shot": {"model": "shot.glb", "albedo": "shot.png"}},
+                      abilities={"power": fire, "special": fire}, edits=list(edits))
+        return {p.name.split(".")[0]: EG.parse(p.read_bytes()).components for p in files
+                if p.name.startswith("Hero_Solo_Shot")
+                and p.name.endswith(".EntitySettingsResource.gen")}
+
+    def names(comps):
+        return sorted(c.name for c in comps)
+    plain = shots("plain")
+    assert set(plain) == {"Hero_Solo_Shot", "Hero_Solo_Shot_Power", "Hero_Solo_Shot_Special"}
+    edited = shots("edited", {"entity": "Shot", **clone})
+    named = shots("named", {"entities": ["Shot", "Hero_Solo_Shot_Power"], **clone})
+    for stem, comps in plain.items():
+        want = sorted([*names(comps), "Copied Shadow"])
+        assert names(edited[stem]) == want
+        assert names(named[stem]) == want
+        bodies = {c.name: c.body for c in edited[stem]}
+        assert all(bodies[c.name] == c.body for c in comps)   # its type included
+
+    def lifetimes(files):
+        return {stem.removeprefix("Hero_Solo_"): next(
+            c.body for c in comps if c.name == "Lifetime Duration")
+            for stem, comps in files.items()}
+    life = {"set": "Lifetime Duration.value"}
+    five = lifetimes(shots("five", {"entity": "Shot", **life, "value": 5.0}))
+    nine = lifetimes(shots("nine", {"entity": "Shot", **life, "value": 9.0}))
+    assert len(set(five.values())) == len(set(nine.values())) == 1
+    for order in (1, -1):        # the copy's own value stays, wherever it is written
+        both = lifetimes(shots(f"both{order}", *[
+            {"entity": "Shot", **life, "value": 5.0},
+            {"entity": "Hero_Solo_Shot_Power", **life, "value": 9.0}][::order]))
+        assert both == {**five, "Shot_Power": nine["Shot_Power"]}
+
+    # The damage type stays each copy's own: an override of the part that holds
+    # it stopped the build, and a value set on it would have replaced the type.
+    part = "Modifier Type Selector"
+    typed = shots("typed", {"entity": "Shot", "override": part,
+                            "from": "Projectile_Model\\Projectile_Model.entity.ot"},
+                  {"entity": "Shot", "set": f"{part}.default", "value": 3},
+                  {"entity": "Shot", **life, "value": 5.0})
+    assert lifetimes(typed) == five
+    assert part in names(typed["Hero_Solo_Shot"])
+    for stem in ("Hero_Solo_Shot_Power", "Hero_Solo_Shot_Special"):
+        assert [c.body for c in typed[stem] if c.name == part] == [
+            c.body for c in plain[stem] if c.name == part]
+
+
+@needs_corpus
 def test_a_scratch_hero_lends_a_donors_part_with_what_it_reaches(tmp_path):
     """`lend` in frame.edits: Piper's Defense blast, copied from its event the
     way a template copies a button (her FX file's parts included), started by

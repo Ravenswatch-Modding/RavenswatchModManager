@@ -2474,7 +2474,6 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     # thing with its own rules: named "own:<Id>" by a step's `fire` or a
     # summon's `burst`. Its identities are its own (restamped when written).
     extra_targets: set[str] = set()
-    made_entities: list[bytes] = []
     # (id, source stem, source bytes, own ref): checked once `frame.edits`
     # has run, since its `entity = ...` steps may still re-point their links.
     unchecked: list[tuple[str, str, bytes, str]] = []
@@ -2516,7 +2515,6 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         unchecked.append((str(eid), *(root[1:3] if root else (src_stem, src_raw)), ref))
         own_projectiles[ref] = res.files[src_stem]
         own_ref[str(eid)] = ref
-        made_entities.append(res.files[src_stem])
         if _DAMAGE_OWNER in res.files[src_stem] and _DAMAGE_OWNER not in src_raw:
             # ponytail: a warning for one release (shipped mods carry it),
             # then a ContentError.
@@ -2530,10 +2528,14 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         extra_targets |= {*([] if spec["from"].startswith("own:") else [src_ref]),
                           *res.resources}
 
+    #: A projectile's stem -> the stems of its copies `typed` built.
+    typed_stems: dict[str, list[str]] = {}
+
     def typed(pid: str, slot: str) -> str:
         """Projectile ``pid`` as fired by button ``slot``: a copy whose hits
         count as that button's damage (projectile_frame's modifier type), so
-        its talents reach them; the base projectile counts as a basic attack."""
+        its talents reach them; the base projectile counts as a basic attack.
+        `frame.edits` on ``pid`` run on the copy too (``_edits_for_copies``)."""
         if pid not in proj_args or slot not in HA.DAMAGE_TYPE or slot == "attack":
             return own_ref[pid]
         stem = f"{scope}_{pid}_{slot.title()}"
@@ -2544,6 +2546,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                                                 modifier_type=HA.DAMAGE_TYPE[slot])
             except PF.ProjectileError as e:
                 raise ContentError(f"hero {hid}: {e}") from e
+            typed_stems.setdefault(f"{scope}_{pid}", []).append(stem)
         return ref
 
     def own_fire(steps, slot: str = ""):
@@ -2765,6 +2768,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             steps = [{**s, "talent_text": f"{scope}_Name"}
                      if s.get("talent_text") == "Hero_Name" and not s.get("bank") else s
                      for s in steps]
+            steps += _edits_for_copies(steps, typed_stems, scope)
             res = AE.apply(edit_files, steps, main=scope,
                            seed=f"{mod_id}:{hid}:edits", read=edit_read,
                            lend_seed=f"{mod_id}:{hid}",
@@ -3051,12 +3055,16 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                "Heroes\\Hero_Common\\Hero_Common.entity.ot",
                "Heroes\\Hero_Common\\Hero_Common_Update5.entity.ot",
                "Character_Common\\Character_Common.entity.ot"}
-    # (an entity made from a shipped one names shipped assets only, and its
-    # edits may bring in more: an effect copied from another hero's entity)
-    for blob in [*entities.values(), herodef, *made_entities]:
+    # Its projectiles, entities and copies are read as finally written:
+    # `frame.edits` may have put an effect or a mesh of another entity in one.
+    # The mesh and textures a projectile wears are the mod's own (``art``).
+    listed = own | {ln.split("|")[1] for ln in art}
+    spawned = [*own_projectiles.values(), *copy_blobs.values()]
+    for blob, skip in [*((x, own) for x in (*entities.values(), herodef)),
+                       *((x, listed) for x in spawned)]:
         for m in re.finditer(rb"[ -~]+?\.(?:fbx|png|mat\.ot|entity\.ot|vfx\.ot)", blob):
             t = m.group(0).decode()
-            if t not in own and not t.startswith(("[", "Definitions")) and \
+            if t not in skip and not t.startswith(("[", "Definitions")) and \
                     f"\\T_{scope}_" not in t and f"\\M_{scope}" not in t and \
                     f"\\{scope}_" not in t:      # its own clips: listed as art
                 targets.add(t)
@@ -3130,6 +3138,31 @@ def _check_card_slots(main: bytes, scope: str, pairs: dict[str, str], hid: str) 
         raise ContentError(f"hero {hid}: a card shows nothing where its text has no slot "
                            "(add one with talent_number or talent_text, or change the "
                            "text):\n  " + "\n  ".join(problems))
+
+
+def _edits_for_copies(steps: list[dict], copies: dict[str, list[str]],
+                      scope: str) -> list[dict]:
+    """The steps on an entity in ``copies`` (stem -> the stems of the copies
+    made of it), once more for each copy. They go after every written step, so
+    those keep their numbers and the GUIDs seeded from them. A copy that any
+    step names is the manifest's to edit: it gets only the steps that name it,
+    or a value set on the projectile would replace the one set on the copy.
+    Steps on the part that holds the damage type are left out: a copy has its
+    own, typed as its button's damage, so an `override` of it would fail and a
+    `set` after that would replace the type."""
+    from ...engine import ability_edit as AE
+    from ...engine import projectile_frame as PF
+
+    def stem(step: dict) -> str:
+        want = str(step.get("entity") or scope)
+        return want if want == scope or want.startswith(f"{scope}_") else f"{scope}_{want}"
+
+    def on_type(step: dict) -> bool:
+        return any(str(step[op]).rpartition("\\")[2].partition(".")[0] == PF._TYPE_SELECTOR
+                   for op in AE._OPS if op in step)
+    named = {stem(s) for s in steps}
+    return [{**s, "entity": c} for s in steps if not on_type(s)
+            for c in copies.get(stem(s), ()) if c not in named]
 
 
 def _check_scratch(hid: str, entities: dict[str, bytes], app: str, own_alias,
