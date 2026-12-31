@@ -33,6 +33,9 @@ export const fr: Record<string, string> = {
   Export: 'Exporter',
   'Export profile': 'Exporter le profil',
   'Profile duplicated.': 'Profil dupliqué.',
+  Rename: 'Renommer',
+  'Rename profile': 'Renommer le profil',
+  'Profile renamed.': 'Profil renommé.',
   'Profile duplicated, but its mod files could not be copied: {error}':
     "Profil dupliqué, mais ses fichiers de mods n'ont pas pu être copiés : {error}",
   'Profile code copied.': 'Code de profil copié.',

@@ -34,6 +34,9 @@ export const ko: Record<string, string> = {
   Export: '내보내기',
   'Export profile': '프로필 내보내기',
   'Profile duplicated.': '프로필을 복제했어요.',
+  Rename: '이름 바꾸기',
+  'Rename profile': '프로필 이름 바꾸기',
+  'Profile renamed.': '프로필 이름을 바꿨어요.',
   'Profile duplicated, but its mod files could not be copied: {error}':
     '프로필을 복제했지만 모드 파일을 복사하지 못했어요: {error}',
   'Profile code copied.': '프로필 코드를 복사했어요.',

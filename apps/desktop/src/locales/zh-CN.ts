@@ -44,6 +44,9 @@ export const zhCN: Record<string, string> = {
   Export: '导出',
   'Export profile': '导出方案',
   'Profile duplicated.': '方案已复制。',
+  Rename: '重命名',
+  'Rename profile': '重命名方案',
+  'Profile renamed.': '方案已重命名。',
   'Profile duplicated, but its mod files could not be copied: {error}':
     '方案已复制，但模组文件复制失败：{error}',
   'Profile code copied.': '方案代码已复制。',

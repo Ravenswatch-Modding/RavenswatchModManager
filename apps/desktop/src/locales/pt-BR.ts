@@ -34,6 +34,9 @@ export const ptBR: Record<string, string> = {
   Export: 'Exportar',
   'Export profile': 'Exportar perfil',
   'Profile duplicated.': 'Perfil duplicado.',
+  Rename: 'Renomear',
+  'Rename profile': 'Renomear perfil',
+  'Profile renamed.': 'Perfil renomeado.',
   'Profile duplicated, but its mod files could not be copied: {error}':
     'Perfil duplicado, mas os arquivos de mods não puderam ser copiados: {error}',
   'Profile code copied.': 'Código do perfil copiado.',

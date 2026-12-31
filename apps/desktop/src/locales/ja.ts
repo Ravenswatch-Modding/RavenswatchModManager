@@ -34,6 +34,9 @@ export const ja: Record<string, string> = {
   Export: 'エクスポート',
   'Export profile': 'プロファイルをエクスポート',
   'Profile duplicated.': 'プロファイルを複製しました。',
+  Rename: '名前を変更',
+  'Rename profile': 'プロファイル名を変更',
+  'Profile renamed.': 'プロファイル名を変更しました。',
   'Profile duplicated, but its mod files could not be copied: {error}':
     'プロファイルを複製しましたが、Modファイルをコピーできませんでした: {error}',
   'Profile code copied.': 'プロファイルコードをコピーしました。',
