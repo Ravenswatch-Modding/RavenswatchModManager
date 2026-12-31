@@ -2265,7 +2265,7 @@ quest = { count = "kill", by = ["power", "bleed"], times = 12, reward = { add_st
 count times the card's number, as in Red's own quests, so it stops growing when
 the quest is complete and stays. A quest can have a `reward`, `per_step` or
 both. This one gives 1% to 4% attack power for each kill and 10% to 25% more at
-the 12th. Unplayed:
+the 12th:
 
 ```toml
 [[content.frame.talents]]
@@ -2302,7 +2302,7 @@ proc = { on = "hit", by = "attack", cooldown = 3, when = { chance = 0.25 }, hits
   it touches) or `"kill"`. One projectile, `lob`, `hit` or `zone` counts one
   first hit, so three shots that all land count three. A button with several
   `hits` counts one for each of them that lands. `bleed` has no first hit.
-  `"first_hit"` is unplayed.
+  `"first_hit"` was played on 2026-12-31 as a quest's `count`, with melee hits.
 - `by` is whose hits count: a button (`attack`, `power`, `special`,
   `defense`, `trait`, `ultimate`, `dash`), `bleed` for Bleed's damage over
   time, or a list of them. Left out, every button counts. A button's hits are
