@@ -23,7 +23,7 @@ import { CATEGORY_LABEL, registryGalleryLabels, registryMediaLabels } from '../l
 import {
   disableHookWarning,
   installModVersion,
-  listLocalMods,
+  listLocalModsForProfile,
   uninstallLocalMod,
 } from '../lib/rsmm';
 import { activeProfile, isEnabledIn, useApp } from '../store';
@@ -86,9 +86,9 @@ export function ModDetail({ slug }: { slug: string }) {
 
   const activeProfileId = useApp((s) => s.activeProfileId);
   const refreshLocalMods = useCallback(async () => {
-    const mods = await listLocalMods();
+    const mods = await listLocalModsForProfile(activeProfileId);
     if (mods) {
-      syncLocalMods(mods);
+      syncLocalMods(mods, activeProfileId);
       queryClient.setQueryData(['rsmm', 'list', activeProfileId], mods);
     }
   }, [syncLocalMods, queryClient, activeProfileId]);
@@ -103,12 +103,13 @@ export function ModDetail({ slug }: { slug: string }) {
           // a failed install is `ok: false`, not a throw.
           await installModIntoProfile(slug, resolveInstallTarget(), { version });
         } else {
-          const result = await installModVersion(slug, version);
+          const profileId = resolveInstallTarget();
+          const result = await installModVersion(slug, version, profileId);
           if (!result || !result.ok) {
             throw new Error(result?.error ?? t('Failed to install this version.'));
           }
-          const mods = await listLocalMods();
-          if (mods) syncLocalMods(mods);
+          const mods = await listLocalModsForProfile(profileId);
+          if (mods) syncLocalMods(mods, profileId);
         }
         await queryClient.invalidateQueries({ queryKey: ['mods', 'detail', slug] });
       } catch (err) {

@@ -40,7 +40,7 @@ import { localModsQueryOptions } from '../lib/local-mods-query';
 import type { ModCategory } from '../lib/mod-types';
 import { fetchLibraryMetadata } from '../lib/private-only-registry';
 import { CATEGORY_LABEL, registryCardLabels } from '../lib/registry-labels';
-import { disableHookWarning, listLocalMods, uninstallLocalMod } from '../lib/rsmm';
+import { disableHookWarning, listLocalModsForProfile, uninstallLocalMod } from '../lib/rsmm';
 import {
   activeProfile,
   detectConflicts,
@@ -178,9 +178,9 @@ function LibraryPage() {
   const { toggle: handleToggle } = useModToggle();
   const queryClient = useQueryClient();
   const refreshLocalMods = useCallback(async () => {
-    const local = await listLocalMods();
+    const local = await listLocalModsForProfile(activeProfileId);
     if (local) {
-      syncLocalMods(local);
+      syncLocalMods(local, activeProfileId);
       queryClient.setQueryData(['rsmm', 'list', activeProfileId], local);
     }
   }, [syncLocalMods, queryClient, activeProfileId]);
