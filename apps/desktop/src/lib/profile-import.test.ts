@@ -139,6 +139,38 @@ describe('importProfileWithMods', () => {
     expect(profileById(result?.profileId)?.disabled).toEqual(new Set(['mod-b']));
   });
 
+  it('keeps the profile when every download fails but the user installed a mod into it', async () => {
+    installModFromIndex.mockImplementation(async (_slug: string, profileId: string) => {
+      folders.set(profileId, ['extra']);
+      useApp.getState().installMod('extra', profileId, 'extra');
+      return { ok: false, error: 'offline' };
+    });
+    const result = await importProfileWithMods(code(['mod-a', 'mod-b']), client);
+    expect(result).toMatchObject({ installed: 0, failed: [{ id: 'mod-a' }, { id: 'mod-b' }] });
+    expect(profileById(result?.profileId)?.loadOrder).toEqual(['extra']);
+    expect(useApp.getState().activeProfileId).toBe(result?.profileId);
+  });
+
+  it('keeps the profile when only its folder shows what the user added', async () => {
+    installModFromIndex.mockImplementation(async (_slug: string, profileId: string) => {
+      folders.set(profileId, ['dropped-in']);
+      return { ok: false, error: 'offline' };
+    });
+    const result = await importProfileWithMods(code(['mod-a']), client);
+    expect(profileById(result?.profileId)).toBeDefined();
+    expect(useApp.getState().installed).toEqual(['dropped-in']);
+  });
+
+  it('does not drop a failed mod that the user has put there another way', async () => {
+    installModFromIndex.mockImplementation(async (_slug: string, profileId: string) => {
+      folders.set(profileId, ['mod-a']);
+      return { ok: false, error: 'offline' };
+    });
+    const result = await importProfileWithMods(code(['mod-a', 'mod-b']), client);
+    expect(result).toMatchObject({ installed: 1, failed: [{ id: 'mod-b', error: 'offline' }] });
+    expect(profileById(result?.profileId)?.loadOrder).toEqual(['mod-a']);
+  });
+
   it('never passes an id that is not a store slug to the CLI', async () => {
     downloads();
     const result = await importProfileWithMods(

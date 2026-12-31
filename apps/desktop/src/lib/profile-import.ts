@@ -4,8 +4,8 @@ import { create } from 'zustand';
 import { useApp } from '../store';
 import { t } from './i18n';
 import { localModsQueryOptions } from './local-mods-query';
-import type { InstallProgress } from './profile-mods';
-import { installModFromIndex } from './rsmm';
+import { type InstallProgress, modIdsOf } from './profile-mods';
+import { installModFromIndex, listLocalModsForProfile } from './rsmm';
 
 /**
  * Whether the import dialog is open.
@@ -29,6 +29,7 @@ export interface ProfileImport {
   profileId: string | null;
   /** The new profile's name. */
   name: string;
+  /** How many of the code's mods the profile has. */
   installed: number;
   failed: ImportFailure[];
 }
@@ -42,7 +43,9 @@ export interface ProfileImport {
  * The downloads go straight into the new profile's folder. `installMod` is not
  * used, because it turns a mod on and the code says which ones are off. One mod
  * failing does not stop the rest: a code can name a mod that was never published
- * or has since been removed. Returns null when `code` is not a profile code.
+ * or has since been removed. The profile is in use while this runs, so whatever
+ * the user adds to it meanwhile is kept, even when every download fails.
+ * Returns null when `code` is not a profile code.
  */
 export async function importProfileWithMods(
   code: string,
@@ -56,7 +59,7 @@ export async function importProfileWithMods(
   const wanted = find()?.loadOrder ?? [];
   const name = find()?.name ?? '';
 
-  const landed: string[] = [];
+  let landed = 0;
   const failed: ImportFailure[] = [];
   for (const [index, id] of wanted.entries()) {
     // The dialog can be closed while this runs, and the profile deleted.
@@ -68,14 +71,14 @@ export async function importProfileWithMods(
       const result = await installModFromIndex(id, profileId);
       if (!result?.ok)
         throw new Error(result?.error ?? t('failed to install {slug}', { slug: id }));
-      landed.push(id);
+      landed++;
     } catch (err) {
       failed.push({ id, error: err instanceof Error ? err.message : String(err) });
     }
   }
 
   if (!find()) return { profileId: null, name, installed: 0, failed: [] };
-  if (wanted.length > 0 && landed.length === 0) {
+  if (wanted.length > 0 && landed === 0 && !(await hasOtherMods(profileId, wanted))) {
     const wasActive = useApp.getState().activeProfileId === profileId;
     useApp.getState().deleteProfile(profileId);
     if (wasActive) useApp.getState().setActiveProfile(previousId);
@@ -84,12 +87,23 @@ export async function importProfileWithMods(
 
   // An older folder read must not reconcile away a mod that has just landed.
   await queryClient.cancelQueries({ queryKey: ['rsmm', 'list', profileId] });
-  await queryClient.fetchQuery(localModsQueryOptions(profileId)).catch(() => null);
-  // Judged by what failed, not by that listing: it may have failed itself.
-  const missing = new Set(failed.map((f) => f.id));
+  const listed = await queryClient.fetchQuery(localModsQueryOptions(profileId)).catch(() => null);
+  // Judged by what failed, not by that listing alone: it may have failed itself.
+  // A mod that failed here can still be there, if the user installed it too.
+  const onDisk = modIdsOf(listed);
+  const missing = failed.filter((f) => !onDisk.has(f.id));
+  const missingIds = new Set(missing.map((f) => f.id));
   useApp.getState().pruneMissingMods(
     profileId,
-    (find()?.loadOrder ?? []).filter((id) => !missing.has(id)),
+    (find()?.loadOrder ?? []).filter((id) => !missingIds.has(id)),
   );
-  return { profileId, name, installed: landed.length, failed };
+  return { profileId, name, installed: wanted.length - missing.length, failed: missing };
+}
+
+/** Whether the user put a mod in the profile while nothing from the code landed. */
+async function hasOtherMods(profileId: string, wanted: string[]): Promise<boolean> {
+  const listed = await listLocalModsForProfile(profileId).catch(() => null);
+  // Read after the listing, so an install that finished meanwhile counts.
+  const profile = useApp.getState().profiles.find((p) => p.id === profileId);
+  return Boolean(listed?.length) || (profile?.loadOrder ?? []).some((id) => !wanted.includes(id));
 }
