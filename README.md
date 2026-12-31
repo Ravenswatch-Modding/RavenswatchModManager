@@ -168,7 +168,7 @@ into the game's Proton prefix. If the prefix doesn't exist yet, add
 
 | Problem | Fix |
 | --- | --- |
-| Mods don't show up in the game | Start the game with **Launch Modded**, not from Steam, and check you're not in the **Default** profile |
+| Mods don't show up in the game | Start the game with **Launch Modded**, not from Steam, and check in the **Library** that you're in the profile that has your mods |
 | The game crashes | Press **Launch Vanilla** to check the game itself works, then switch mods off half at a time to find the culprit |
 | A game update broke things | Press **Repair** on the "Ravenswatch updated" banner, then **Launch Modded** |
 | Gray window on Debian/Ubuntu | Start the app with `WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1` |
