@@ -435,7 +435,9 @@ def test_the_check_parses_when_on_a_stat_bonus(mods):
 @pytest.mark.parametrize("entry, why", [
     ({"stat": "Nope", "values": 1}, "[0]: no stat 'Nope'"),
     ({"stat": "Attack power", "values": [1, 2, 3]}, "[0]: values are 4, one per rarity"),
-    ({"stat": "Ability_Charge_Dash", "values": 1}, ": 'Ability_Charge_Dash' does not grow"),
+    # the charge stats are named by the game's own data
+    pytest.param({"stat": "Ability_Charge_Dash", "values": 1},
+                 ": 'Ability_Charge_Dash' does not grow", marks=needs_corpus),
     ({"stat": "More bleed damage", "values": 0.1}, ": 'More bleed damage' does not grow"),
     ({"stat": "Bleed duration", "values": -1}, ": 'Bleed duration' does not grow"),
     ({"stat": "Attack power", "values": 0.1, "seconds": 3}, "stays on; no seconds"),
