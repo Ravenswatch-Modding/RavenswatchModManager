@@ -3574,6 +3574,19 @@ def test_an_edit_to_a_projectile_reaches_the_shot_each_button_fires(tmp_path):
             {"entity": "Hero_Solo_Shot_Power", **life, "value": 9.0}][::order]))
         assert both == {**five, "Shot_Power": nine["Shot_Power"]}
 
+    # The damage type stays each copy's own: an override of the part that holds
+    # it stopped the build, and a value set on it would have replaced the type.
+    part = "Modifier Type Selector"
+    typed = shots("typed", {"entity": "Shot", "override": part,
+                            "from": "Projectile_Model\\Projectile_Model.entity.ot"},
+                  {"entity": "Shot", "set": f"{part}.default", "value": 3},
+                  {"entity": "Shot", **life, "value": 5.0})
+    assert lifetimes(typed) == five
+    assert part in names(typed["Hero_Solo_Shot"])
+    for stem in ("Hero_Solo_Shot_Power", "Hero_Solo_Shot_Special"):
+        assert [c.body for c in typed[stem] if c.name == part] == [
+            c.body for c in plain[stem] if c.name == part]
+
 
 @needs_corpus
 def test_a_scratch_hero_lends_a_donors_part_with_what_it_reaches(tmp_path):

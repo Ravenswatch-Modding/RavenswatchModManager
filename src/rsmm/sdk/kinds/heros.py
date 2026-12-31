@@ -3146,13 +3146,23 @@ def _edits_for_copies(steps: list[dict], copies: dict[str, list[str]],
     made of it), once more for each copy. They go after every written step, so
     those keep their numbers and the GUIDs seeded from them. A copy that any
     step names is the manifest's to edit: it gets only the steps that name it,
-    or a value set on the projectile would replace the one set on the copy."""
+    or a value set on the projectile would replace the one set on the copy.
+    Steps on the part that holds the damage type are left out: a copy has its
+    own, typed as its button's damage, so an `override` of it would fail and a
+    `set` after that would replace the type."""
+    from ...engine import ability_edit as AE
+    from ...engine import projectile_frame as PF
+
     def stem(step: dict) -> str:
         want = str(step.get("entity") or scope)
         return want if want == scope or want.startswith(f"{scope}_") else f"{scope}_{want}"
+
+    def on_type(step: dict) -> bool:
+        return any(str(step[op]).rpartition("\\")[2].partition(".")[0] == PF._TYPE_SELECTOR
+                   for op in AE._OPS if op in step)
     named = {stem(s) for s in steps}
-    return [{**s, "entity": c} for s in steps for c in copies.get(stem(s), ())
-            if c not in named]
+    return [{**s, "entity": c} for s in steps if not on_type(s)
+            for c in copies.get(stem(s), ()) if c not in named]
 
 
 def _check_scratch(hid: str, entities: dict[str, bytes], app: str, own_alias,

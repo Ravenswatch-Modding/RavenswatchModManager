@@ -2407,9 +2407,11 @@ A step in `[content.frame] edits` with `entity = "<Id>"` runs on one of the
 hero's own entities instead. `entities = [...]` runs the same step on each one
 named, as if it were written once per entity. A step on one of the hero's
 `projectiles` also runs on the copy each button fires (its hits count as that
-button's damage). To give one button's shot edits of its own, name its copy,
-`entity = "Hero_<HeroId>_<Id>_Power"`: that copy then gets only the steps that
-name it. Use `entities` for a fix several of them need:
+button's damage). A step on `Modifier Type Selector`, the part that sets that
+damage type, does not: each copy keeps its button's type. To give one button's
+shot edits of its own, name its copy, `entity = "Hero_<HeroId>_<Id>_Power"`:
+that copy then gets only the steps that name it. Use `entities` for a fix
+several of them need:
 
 ```toml
 [content.frame]
