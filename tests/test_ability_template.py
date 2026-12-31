@@ -651,3 +651,18 @@ def test_a_trial_lend_lists_what_the_copy_cuts():
     from rsmm.cli.cmd_templates import trial_cuts
     cuts = trial_cuts("Piper", "Secondary")
     assert cuts and any("Skill Secondary Chill" in c for c in cuts)
+
+
+@needs_corpus
+def test_a_part_with_a_leftover_editor_path_is_lent():
+    """Carmilla attacks with a whip during her second ultimate. The whip's
+    header names her wings beside a zero GUID: it is her own part, not an
+    override. The lend skipped it, so the borrowed attack had no whip. The
+    attack's state shows it, and it is off until then."""
+    from rsmm.engine import entity_fields as EF
+    ef, _hc, lent = _lend("Carmilla: Ultimate 2 Basic Attack", "Primary Ability Controller")
+    assert {"Character Mesh Whip", "Whip Visible Tester"} <= set(lent.parts)
+    whip = ef.component("Character Mesh Whip")
+    assert whip.override is None and not whip.flags & 0x100      # not on from the start
+    state = ef.component("State Ultimate 2 Basic Attack")
+    assert "\\Character Mesh Whip" in EF.named(state, "while_active").text
