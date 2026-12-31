@@ -128,10 +128,14 @@ The **...** button next to each profile has the rest:
 ## Add a mod from a file
 
 Got a mod as a `.zip` from a friend, or made one in the
-[web editor](/guides/web-editor/)? Here's how to add it:
+[web editor](/guides/web-editor/)? Use **Install from ZIP** in the **Library**.
+[Install a ZIP from your computer](#install-a-zip-from-your-computer) has the
+steps.
 
-1. Unzip it. You should end up with a folder that has a `manifest.toml` file
-   inside.
+If you have the mod as a folder, or the ZIP won't install, add it by hand:
+
+1. If it's a ZIP, unzip it. You should end up with a folder that has a
+   `manifest.toml` file inside.
 2. In the **Library**, switch to the profile you want.
 3. Move the mod's folder into that profile's mods folder. [Where your files
    are](#where-your-files-are) shows where to find it.
