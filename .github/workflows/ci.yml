@@ -4,11 +4,12 @@ on:
   # feat/additive-heroes is the pre-release branch for the Additive heroes
   # milestone, and feat/additive-heroes-p2 holds its Phase 2 work. Pieces
   # merge there and are play-tested before moving up, so PRs into either
-  # need the same `ci ok` gate as main.
+  # need the same `ci ok` gate as main. prerelease/breaking holds breaking SDK
+  # changes for their seven-day window before main (#656), so it gets it too.
   push:
-    branches: [main, feat/additive-heroes, feat/additive-heroes-p2]
+    branches: [main, feat/additive-heroes, feat/additive-heroes-p2, prerelease/breaking]
   pull_request:
-    branches: [main, feat/additive-heroes, feat/additive-heroes-p2]
+    branches: [main, feat/additive-heroes, feat/additive-heroes-p2, prerelease/breaking]
   # Run everything, whatever changed.
   workflow_dispatch:
 

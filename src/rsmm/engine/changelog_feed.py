@@ -65,9 +65,16 @@ CACHE_TTL = 6 * 60 * 60
 # the client render an unbounded document.
 MAX_ENTRIES = 50
 MAX_HIGHLIGHTS = 12
+MAX_BREAKING = 20
+MAX_TARGET = 128
 MAX_VERSION = 32
 MAX_DATE = 32
 MAX_TEXT = 500
+
+
+#: What a breaking item can name, and what an existing mod sees when it does.
+BREAKING_KINDS = ("r", "event", "manifest", "loader_flag", "json_bridge")
+BREAKING_EFFECTS = ("load_error", "no_op", "changed")
 
 
 class ChangelogError(Exception):
@@ -139,6 +146,25 @@ def _loader_version(raw: Any, key: str = "loader_version") -> int | None:
     return v if 0 < v <= 100_000 else None
 
 
+def _breaking_item(raw: Any) -> dict | None:
+    """Validate one breaking-change item. Returns None if it is malformed.
+
+    The version an item applies to is its entry's own key, so there is no
+    version field here to disagree with it.
+    """
+    if not isinstance(raw, dict):
+        return None
+    target = _clean(raw.get("target"), MAX_TARGET)
+    replacement = _clean(raw.get("replacement"), MAX_TEXT)
+    kind = raw.get("kind")
+    effect = raw.get("effect")
+    if not target or not replacement:
+        return None
+    if kind not in BREAKING_KINDS or effect not in BREAKING_EFFECTS:
+        return None
+    return {"target": target, "kind": kind, "effect": effect, "replacement": replacement}
+
+
 def _entry(raw: Any) -> dict | None:
     """Validate one release entry. Returns None if it is unusable."""
     if not isinstance(raw, dict):
@@ -171,6 +197,12 @@ def _entry(raw: Any) -> dict | None:
     summary = _clean(raw.get("summary"), MAX_TEXT)
     if summary:
         entry["summary"] = summary
+    raw_breaking = raw.get("breaking")
+    if isinstance(raw_breaking, list):
+        items = [_breaking_item(b) for b in raw_breaking[:MAX_BREAKING]]
+        breaking = [b for b in items if b]
+        if breaking:
+            entry["breaking"] = breaking
     return entry
 
 

@@ -2055,6 +2055,9 @@ def cmd_update_loader(check_only: bool) -> int:
             "generated": state.get("generated"),
             "notes": state.get("notes"),
             "planted": state.get("planted"),
+            # SDK names this update breaks; the app asks before installing it.
+            # Items keep their snake_case keys, like the changelog entries.
+            "breaking": state.get("breaking"),
             "error": state.get("error"),
             # Set only when a mismatched plant was found and a reinstall tried.
             "repaired": bool(repair and repair["repaired"]),

@@ -67,6 +67,9 @@ def main() -> int:
             print(f"  {entry['summary']}")
         for line in entry["highlights"]:
             print(f"  - {line}")
+        for b in entry.get("breaking", []):
+            effect = b["effect"].replace("_", " ")
+            print(f"  ! breaking: {b['target']} ({effect}) -> {b['replacement']}")
         print()
     return 0
 

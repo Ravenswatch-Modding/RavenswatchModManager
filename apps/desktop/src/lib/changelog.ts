@@ -19,6 +19,18 @@ import { compareVersions } from './version';
  * themselves in. `fetchRemoteEntries()` reads the published feed, so a note can
  * go out on its own.
  */
+/** One SDK name a release breaks, as the feed carries it. Same caps as
+ *  `rsmm.engine.changelog_feed`; the version it applies to is its entry's key. */
+export interface BreakingChange {
+  /** Exact name: `R.events.on`, `run:end`, a manifest key, a loader flag. */
+  target: string;
+  kind: 'r' | 'event' | 'manifest' | 'loader_flag' | 'json_bridge';
+  /** What an existing mod sees. */
+  effect: 'load_error' | 'no_op' | 'changed';
+  /** The new name, or `removed`. */
+  replacement: string;
+}
+
 export interface ChangelogEntry {
   /**
    * Release version, matching the tag without the leading `v`.
@@ -45,6 +57,8 @@ export interface ChangelogEntry {
   /** Optional one-line framing for the release as a whole. */
   summary?: string;
   highlights: string[];
+  /** SDK names this release breaks. Absent when it breaks none. */
+  breaking?: BreakingChange[];
 }
 
 /** The copy shipped inside this build. Used when the channel is unreachable. */

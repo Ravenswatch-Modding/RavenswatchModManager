@@ -12,6 +12,12 @@
 #   scripts/publish_loader.sh --notes "what changed"
 #   git commit data/loader_version.json  # the bump MUST be committed
 #
+# `--channel pre` publishes the rolling `loader-pre` release instead, for the
+# breaking-change window (see .claude/skills/release/SKILL.md). It stamps the
+# bundle with the next version but writes no stamp file and no release body,
+# so there is nothing to commit; and it carries the pending breaking items in
+# the signed manifest, which is how `update-loader --channel pre` lists them.
+#
 # The bundled stamp in data/loader_version.json is what stops a
 # `restore --all` + `install-loader` cycle from downgrading users, so the
 # published version and the committed version have to stay in step.
@@ -20,6 +26,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TAG=loader
+CHANNEL=stable
 ABI=1
 NOTES=""
 DRY_RUN=0
@@ -27,9 +34,15 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --notes) NOTES="$2"; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
-        *) echo "usage: $0 [--notes <text>] [--dry-run]" >&2; exit 2 ;;
+        --channel) CHANNEL="$2"; shift 2 ;;
+        *) echo "usage: $0 [--notes <text>] [--dry-run] [--channel stable|pre]" >&2; exit 2 ;;
     esac
 done
+case "$CHANNEL" in
+    stable) ;;
+    pre) TAG=loader-pre ;;
+    *) echo "unknown channel '$CHANNEL' (stable or pre)" >&2; exit 2 ;;
+esac
 
 DLL=dist/winhttp.dll
 [ -f "$DLL" ] || { echo "missing $DLL — build it first (src/loader/build.sh)" >&2; exit 1; }
@@ -72,12 +85,12 @@ tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='@0' \
 VERSION=$(python3 -c "import json;print(json.load(open('data/loader_version.json'))['loader_version'])")
 NEXT=$((VERSION + 1))
 
-python3 - "$PAYLOAD" "$BUNDLE" "$STAGE/loader.manifest.json" "$NEXT" "$ABI" "$NOTES" <<'PYEOF'
+python3 - "$PAYLOAD" "$BUNDLE" "$STAGE/loader.manifest.json" "$NEXT" "$ABI" "$NOTES" "$CHANNEL" <<'PYEOF'
 import hashlib, json, subprocess, sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-payload, bundle, out, version, abi, notes = sys.argv[1:7]
+payload, bundle, out, version, abi, notes, channel = sys.argv[1:8]
 payload = Path(payload)
 
 def sha256(p):
@@ -113,6 +126,15 @@ manifest = {
     "notes": notes or None,
     "files": files,
 }
+if channel == "pre":
+    # Breaking items that have not reached the feed yet (it is stamped at the
+    # stable publish). Part of the signed manifest, so the client trusts it as
+    # much as the bundle.
+    pending = json.load(open("data/changelog_pending.json"))["entries"]
+    manifest["pending_breaking"] = [
+        b for e in pending if isinstance(e, dict) and e.get("channel") == "loader"
+        for b in e.get("breaking", [])
+    ]
 Path(out).write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
 print(f"manifest: loader v{version}, abi {abi}, {len(files)} files, "
       f"bundle {manifest['bundle_sha256'][:12]}")
@@ -187,12 +209,25 @@ if [ "$DRY_RUN" = 1 ]; then
 fi
 
 if ! gh release view "$TAG" >/dev/null 2>&1; then
-    gh release create "$TAG" --title "Loader + Lua SDK (rolling)" --notes \
-        "Rolling, signed loader DLL + Lua SDK bundle consumed by \`rsmm update-loader\`. Assets are replaced in place; do not pin." \
-        --latest=false
+    if [ "$CHANNEL" = pre ]; then
+        gh release create "$TAG" --title "Loader + Lua SDK (pre-release, rolling)" --notes \
+            "Rolling, signed build of prerelease/breaking for mod owners testing breaking SDK changes: \`rsmm update-loader --channel pre\`. Normal users are never served this. Assets are replaced in place; do not pin." \
+            --prerelease --latest=false
+    else
+        gh release create "$TAG" --title "Loader + Lua SDK (rolling)" --notes \
+            "Rolling, signed loader DLL + Lua SDK bundle consumed by \`rsmm update-loader\`. Assets are replaced in place; do not pin." \
+            --latest=false
+    fi
 fi
 gh release upload "$TAG" \
     "$BUNDLE" "$STAGE/loader.manifest.json" "$SIG" --clobber
+
+if [ "$CHANNEL" = pre ]; then
+    # No stamp, no release body: data/loader_version.json tracks the stable
+    # channel, and the next stable publish reuses this number.
+    echo "published pre-release loader v$NEXT to release '$TAG' (nothing to commit)"
+    exit 0
+fi
 
 # built_from: the commit the artifact was built from (the workflow records it
 # before the build; a local run uses HEAD), so channel drift measures from there

@@ -10,6 +10,7 @@ Usage:
   rsmm update-loader            # check + install if the remote is newer
   rsmm update-loader --check    # report only, never write
   rsmm update-loader --json     # machine-readable output (desktop bridge)
+  rsmm update-loader --channel pre   # test the pre-release build for breaking SDK changes
 """
 
 from __future__ import annotations
@@ -19,11 +20,25 @@ import json
 import sys
 from pathlib import Path
 
-from rsmm.engine.loader_update import LoaderUpdateError, apply_update, check
+from rsmm.engine.loader_update import CHANNELS, LoaderUpdateError, apply_update, check
 
 
 def _emit_json(state: dict) -> None:
     print(json.dumps({k: v for k, v in state.items() if not k.startswith("_")}))
+
+
+def _print_breaking(state: dict) -> None:
+    """Mod owners need this before the SDK changes under them. No prompt: the
+    update installs as before, the list is the notice."""
+    items = state.get("breaking")
+    if not items:
+        return
+    print("Breaking changes for mods in this update:")
+    for b in items:
+        effect = b["effect"].replace("_", " ")
+        print(f"  ! breaking: {b['target']} ({effect}) -> {b['replacement']} "
+              f"(loader v{b['loader_version']})")
+    print()
 
 
 def _refresh_pattern_db(game_dir: Path) -> None:
@@ -51,6 +66,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="report status only, do not install")
     ap.add_argument("--json", action="store_true", dest="as_json",
                     help="print machine-readable JSON")
+    ap.add_argument("--channel", choices=CHANNELS, default="stable",
+                    help="stable (default), or pre: the rolling build from "
+                         "prerelease/breaking, for mod owners testing breaking SDK changes. "
+                         "Applies to this run only")
     ap.add_argument("--game-dir", type=Path, default=None,
                     help="override the game directory")
     args = ap.parse_args(argv)
@@ -68,7 +87,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     try:
-        state = check(game_dir)
+        state = check(game_dir, args.channel)
+        if not args.as_json and state["status"] == "update_available":
+            _print_breaking(state)
         if state["status"] == "update_available" and not args.check:
             if state.get("not_planted"):
                 # Vanilla on purpose (restore removed the loader): cache the

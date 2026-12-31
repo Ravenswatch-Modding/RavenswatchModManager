@@ -7,11 +7,25 @@
 # Runs here rather than on a laptop because the signing key is already a repo
 # secret. The client refuses an unsigned manifest, and the same key signs the
 # desktop bundles, so publishing from CI keeps that key in exactly one place.
+#
+# `channel: pre` is the other channel: the rolling `loader-pre` release, built
+# from `prerelease/breaking`, where breaking SDK changes sit for a week so mod
+# owners can test them (`rsmm update-loader --channel pre`). Normal users are
+# never served it. It writes no version stamp and no changelog entry, so there
+# is no bump PR; the stable publish that follows the merge does all of that.
 name: Publish loader channel
 
 on:
   workflow_dispatch:
     inputs:
+      channel:
+        description: 'stable = the `loader` release users get (run on main); pre = the `loader-pre` release for mod owners (run on prerelease/breaking)'
+        required: false
+        default: stable
+        type: choice
+        options:
+          - stable
+          - pre
       notes:
         description: 'What changed in this loader/SDK build (shown by `rsmm update-loader`)'
         required: true
@@ -54,15 +68,23 @@ jobs:
       # changes, so a dispatch from any other ref is refused before anything
       # builds or signs.
       - name: Refuse refs other than main
-        if: github.ref != 'refs/heads/main'
+        if: inputs.channel != 'pre' && github.ref != 'refs/heads/main'
         run: |
-          echo "::error::Publish loader channel runs on main only (dispatched on $GITHUB_REF)."
+          echo "::error::Publish loader channel runs on main only (dispatched on $GITHUB_REF). Stable never ships prerelease/breaking."
+          exit 1
+
+      # The mirror image: a pre build is whatever the pre-release branch
+      # holds, so a dispatch from main would publish stable code to `loader-pre`.
+      - name: Refuse refs other than prerelease/breaking
+        if: inputs.channel == 'pre' && github.ref != 'refs/heads/prerelease/breaking'
+        run: |
+          echo "::error::The pre channel publishes prerelease/breaking only (dispatched on $GITHUB_REF)."
           exit 1
 
       - uses: actions/checkout@v5
         with:
           # Need a real branch (not a detached HEAD) to push the version bump.
-          ref: main
+          ref: ${{ inputs.channel == 'pre' && 'prerelease/breaking' || 'main' }}
           # Real history: the bump is rebased onto whatever landed on main
           # while the DLL was building, which a depth-1 clone cannot do; the
           # release body also lists the commits since the previous publish.
@@ -78,7 +100,10 @@ jobs:
       # semantically broken SDK passes (5.4.4 shipped with 343 lines missing
       # from rsmm.lua). CI on main ran the Lua spec and pytest on this exact
       # commit; ship only if it went green.
+      # Not for pre: ci.yml does not run on prerelease/breaking pushes, so
+      # there is no run to wait for, and the build is an opt-in test channel.
       - name: CI green on this commit
+        if: inputs.channel != 'pre'
         timeout-minutes: 45
         env:
           GH_TOKEN: ${{ github.token }}
@@ -136,8 +161,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ inputs.notes }}
           DRY_RUN: ${{ inputs.dry_run }}
+          CHANNEL: ${{ inputs.channel }}
         run: |
-          ARGS=()
+          ARGS=(--channel "$CHANNEL")
           [ "$DRY_RUN" = "true" ] && ARGS+=(--dry-run)
           ARGS+=(--notes "$NOTES")
           scripts/publish_loader.sh "${ARGS[@]}"
@@ -151,19 +177,29 @@ jobs:
       # note is a CHANNEL entry (keyed by loader_version, not by an app
       # version), so the desktop shows it against the loader they have planted.
       - name: Announce it in the release-notes feed
-        if: ${{ !inputs.dry_run && inputs.changelog }}
+        if: ${{ !inputs.dry_run && inputs.channel != 'pre' }}
         env:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ inputs.notes }}
           HIGHLIGHTS: ${{ inputs.highlights }}
+          WANT_NOTE: ${{ inputs.changelog }}
         run: |
+          # Breaking SDK PRs park their entry in data/changelog_pending.json
+          # because they cannot know this version; it must go out even when
+          # nobody asked for a note.
+          HAS_PENDING=$(python -c "import json;print(any(e.get('channel')=='loader' for e in json.load(open('data/changelog_pending.json'))['entries']))")
+          if [ "$WANT_NOTE" != "true" ] && [ "$HAS_PENDING" != "True" ]; then
+            echo "no changelog note requested and nothing pending"
+            exit 0
+          fi
+          [ -n "$NOTES" ] || NOTES="Breaking SDK changes for mods; see the list below."
           VERSION=$(python -c "import json;print(json.load(open('data/loader_version.json'))['loader_version'])")
           ARGS=(--loader-version "$VERSION" --summary "$NOTES")
           if [ -n "$HIGHLIGHTS" ]; then
             while IFS= read -r line; do
               [ -n "$line" ] && ARGS+=(--highlight "$line")
             done <<< "$HIGHLIGHTS"
-          else
+          elif [ "$WANT_NOTE" = "true" ]; then
             ARGS+=(--highlight "$NOTES")
           fi
           python scripts/add_loader_changelog.py "${ARGS[@]}"
@@ -186,19 +222,19 @@ jobs:
       # github.token + `gh workflow run ci.yml` path.
       - name: Mint the bot token
         id: bot
-        if: ${{ !inputs.dry_run && env.HAS_BOT_APP == 'true' }}
+        if: ${{ !inputs.dry_run && inputs.channel != 'pre' && env.HAS_BOT_APP == 'true' }}
         uses: actions/create-github-app-token@v2
         with:
           app-id: ${{ vars.RSMM_BOT_APP_ID }}
           private-key: ${{ secrets.RSMM_BOT_PRIVATE_KEY }}
 
       - name: Open the loader version bump PR
-        if: ${{ !inputs.dry_run }}
+        if: ${{ !inputs.dry_run && inputs.channel != 'pre' }}
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}
           BOT_TOKEN: ${{ steps.bot.outputs.token }}
         run: |
-          if git diff --quiet -- data/loader_version.json data/changelog.json; then
+          if git diff --quiet -- data/loader_version.json data/changelog.json data/changelog_pending.json; then
             echo "nothing to commit"
             exit 0
           fi
@@ -207,7 +243,7 @@ jobs:
           VERSION=$(python -c "import json;print(json.load(open('data/loader_version.json'))['loader_version'])")
           BRANCH="bot/loader-v${VERSION}"
           TITLE="chore(loader): publish loader channel v${VERSION}"
-          git add data/loader_version.json data/changelog.json
+          git add data/loader_version.json data/changelog.json data/changelog_pending.json
           git commit -m "$TITLE"
           if [ -n "$BOT_TOKEN" ]; then
             # Push as the app too: checkout's persisted credential is the

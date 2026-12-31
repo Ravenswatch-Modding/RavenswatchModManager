@@ -215,8 +215,8 @@ function DialogModal({
             id={bodyId}
             className={
               notification
-                ? 'mt-3 font-serif-italic text-base leading-relaxed text-parchment'
-                : 'font-serif-italic text-ash mt-2'
+                ? 'mt-3 whitespace-pre-line font-serif-italic text-base leading-relaxed text-parchment'
+                : 'whitespace-pre-line font-serif-italic text-ash mt-2'
             }
           >
             {state.opts.body}

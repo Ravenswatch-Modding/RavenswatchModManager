@@ -331,3 +331,17 @@ def test_update_loader_check_never_repairs(tmp_path, bundled, monkeypatch, capsy
     out, calls = _bridge_update_loader(
         tmp_path, monkeypatch, capsys, check_only=True, repair=None)
     assert calls == [] and out["repaired"] is False and out["repairError"] is None
+
+
+def test_update_loader_check_passes_breaking_items(tmp_path, bundled, monkeypatch, capsys):
+    """The app reads `breaking` from this bridge to ask before installing."""
+    from rsmm.engine import loader_update
+    items = [{"target": "R.foo.bar", "kind": "r", "effect": "load_error",
+              "replacement": "R.foo.baz", "loader_version": 6}]
+    monkeypatch.setattr(json_bridge, "find_game_dir", lambda: tmp_path)
+    monkeypatch.setattr(loader_update, "check", lambda g: {
+        "status": "update_available", "installed_version": 5,
+        "remote_version": 6, "breaking": items})
+    json_bridge.cmd_update_loader(True)
+    out = json.loads(capsys.readouterr().out)
+    assert out["status"] == "update_available" and out["breaking"] == items

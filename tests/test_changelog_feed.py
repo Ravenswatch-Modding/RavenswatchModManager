@@ -307,3 +307,52 @@ def test_shipped_feed_has_a_note_for_this_version():
     feed = json.loads(cf.bundled_path().read_text(encoding="utf-8"))
     assert any(e.get("version") == version for e in feed["entries"]), (
         f"data/changelog.json has no entry for {version}: add one in the release commit")
+
+
+def _breaking_feed(items: object) -> bytes:
+    entry = {**GOOD["entries"][0], "breaking": items}
+    return json.dumps({"entries": [entry]}).encode()
+
+
+_ITEM = {"target": "R.foo.bar", "kind": "r", "effect": "load_error", "replacement": "R.foo.baz"}
+
+
+def test_breaking_valid_items_kept():
+    item2 = {**_ITEM, "target": "run:end", "kind": "event", "effect": "no_op",
+             "replacement": "removed"}
+    entry = parse(_breaking_feed([_ITEM, item2]))["entries"][0]
+    assert entry["breaking"] == [_ITEM, item2]
+
+
+def test_breaking_malformed_items_dropped():
+    bad = [
+        "not a dict",
+        {**_ITEM, "target": ""},
+        {**_ITEM, "target": 5},
+        {**_ITEM, "kind": "nope"},
+        {**_ITEM, "effect": "explodes"},
+        {**_ITEM, "replacement": ""},
+        {k: v for k, v in _ITEM.items() if k != "replacement"},
+    ]
+    entry = parse(_breaking_feed([*bad, _ITEM]))["entries"][0]
+    assert entry["breaking"] == [_ITEM]
+
+
+def test_breaking_cleaned_and_capped():
+    long = {**_ITEM, "target": "R." + "x" * 300, "replacement": "y" * 900}
+    dirty = {**_ITEM, "target": "R.a\x1b[2Jb"}
+    got = parse(_breaking_feed([long, dirty]))["entries"][0]["breaking"]
+    assert len(got[0]["target"]) == cf.MAX_TARGET
+    assert len(got[0]["replacement"]) == cf.MAX_TEXT
+    assert got[1]["target"] == "R.a[2Jb"
+
+
+def test_breaking_list_capped():
+    items = [{**_ITEM, "target": f"R.n{i}"} for i in range(cf.MAX_BREAKING + 5)]
+    got = parse(_breaking_feed(items))["entries"][0]["breaking"]
+    assert len(got) == cf.MAX_BREAKING
+
+
+@pytest.mark.parametrize("value", [[], ["junk"], "text", None, {"a": 1}])
+def test_breaking_key_omitted_when_empty(value):
+    assert "breaking" not in parse(_breaking_feed(value))["entries"][0]

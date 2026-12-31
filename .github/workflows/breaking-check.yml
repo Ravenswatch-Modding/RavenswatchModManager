@@ -1,0 +1,47 @@
+name: Breaking check
+
+# A PR that removes or renames a published mod-facing name must carry the
+# `breaking` label and an entry in data/changelog_pending.json, so the notice
+# reaches mod owners before it ships. This is its own workflow so a label
+# change does not rerun the full CI.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  breaking:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Require a notice for breaking changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'breaking') }}
+        run: |
+          set -euo pipefail
+          out="$(python scripts/contract_pins.py breaking --base "origin/$BASE_REF")"
+          touches_pending=false
+          if git diff --name-only "origin/$BASE_REF...HEAD" | grep -qx 'data/changelog_pending.json'; then
+            touches_pending=true
+          fi
+          if [ -n "$out" ] && [ "$HAS_LABEL" != "true" ]; then
+            echo "$out"
+            echo "::error::This PR removes or renames a published name. Add the 'breaking' label and an entry in data/changelog_pending.json."
+            exit 1
+          fi
+          if [ "$HAS_LABEL" = "true" ] && [ "$touches_pending" != "true" ]; then
+            echo "::error::The 'breaking' label is set but this PR does not touch data/changelog_pending.json. Add the entry."
+            exit 1
+          fi
+          echo "ok"

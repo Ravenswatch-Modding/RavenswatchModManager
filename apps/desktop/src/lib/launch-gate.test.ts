@@ -121,7 +121,7 @@ describe('Settings loader update vs launch', () => {
   it('a launch started during a Settings update waits on it, vanilla and modded', async () => {
     let release: () => void = () => {};
     onProbe = (args) =>
-      args.includes('update-loader')
+      args.includes('update-loader') && !args.includes('--check')
         ? new Promise((r) => {
             release = r;
           })
@@ -137,7 +137,7 @@ describe('Settings loader update vs launch', () => {
     expect(calls.some((a) => a.includes('--vanilla'))).toBe(true);
 
     onProbe = (args) =>
-      args.includes('update-loader')
+      args.includes('update-loader') && !args.includes('--check')
         ? new Promise((r) => {
             release = r;
           })
