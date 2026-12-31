@@ -2474,7 +2474,6 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     # thing with its own rules: named "own:<Id>" by a step's `fire` or a
     # summon's `burst`. Its identities are its own (restamped when written).
     extra_targets: set[str] = set()
-    made_entities: list[bytes] = []
     # (id, source stem, source bytes, own ref): checked once `frame.edits`
     # has run, since its `entity = ...` steps may still re-point their links.
     unchecked: list[tuple[str, str, bytes, str]] = []
@@ -2516,7 +2515,6 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         unchecked.append((str(eid), *(root[1:3] if root else (src_stem, src_raw)), ref))
         own_projectiles[ref] = res.files[src_stem]
         own_ref[str(eid)] = ref
-        made_entities.append(res.files[src_stem])
         if _DAMAGE_OWNER in res.files[src_stem] and _DAMAGE_OWNER not in src_raw:
             # ponytail: a warning for one release (shipped mods carry it),
             # then a ContentError.
@@ -3051,12 +3049,16 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                "Heroes\\Hero_Common\\Hero_Common.entity.ot",
                "Heroes\\Hero_Common\\Hero_Common_Update5.entity.ot",
                "Character_Common\\Character_Common.entity.ot"}
-    # (an entity made from a shipped one names shipped assets only, and its
-    # edits may bring in more: an effect copied from another hero's entity)
-    for blob in [*entities.values(), herodef, *made_entities]:
+    # Its projectiles, entities and copies are read as finally written:
+    # `frame.edits` may have put an effect or a mesh of another entity in one.
+    # The mesh and textures a projectile wears are the mod's own (``art``).
+    listed = own | {ln.split("|")[1] for ln in art}
+    spawned = [*own_projectiles.values(), *copy_blobs.values()]
+    for blob, skip in [*((x, own) for x in (*entities.values(), herodef)),
+                       *((x, listed) for x in spawned)]:
         for m in re.finditer(rb"[ -~]+?\.(?:fbx|png|mat\.ot|entity\.ot|vfx\.ot)", blob):
             t = m.group(0).decode()
-            if t not in own and not t.startswith(("[", "Definitions")) and \
+            if t not in skip and not t.startswith(("[", "Definitions")) and \
                     f"\\T_{scope}_" not in t and f"\\M_{scope}" not in t and \
                     f"\\{scope}_" not in t:      # its own clips: listed as art
                 targets.add(t)

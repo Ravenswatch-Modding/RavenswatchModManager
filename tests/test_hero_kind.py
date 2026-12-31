@@ -3494,6 +3494,38 @@ def test_a_scratch_heros_effect_edit_is_preloaded_by_its_own_cache(tmp_path):
 
 
 @needs_corpus
+def test_an_edit_to_a_projectile_preloads_the_art_it_brings_in(tmp_path):
+    """`frame.edits` on a projectile of the hero's own: the mesh, material and
+    effect a step puts in it are in the hero's preload cache. They were left
+    out, and the build passed. An effect no shipped cache lists is refused, as
+    it is on the hero itself."""
+    arrow = "Enemies\\Thieves\\Thieves_Arrow_Projectile.entity.ot"
+    flames = "Settings\\Avalon\\Ambient_Flames_Small_01.vfx.ot"   # a map's look
+
+    def emit(name, *edits):
+        art = tmp_path / name
+        _png(art / "shot.png")
+        (art / "shot.glb").write_bytes(_tiny_glb())
+        files = _solo(art / "assets",
+                      projectiles={"Shot": {"model": "shot.glb", "albedo": "shot.png"}},
+                      abilities={"power": {"clip": _SOLO_CLIP, "duration": 0.9,
+                                           "steps": [{"fire": "own:Shot"}]}},
+                      edits=[{"entity": "Shot", **e} for e in edits])
+        cache = next(p for p in files if p.name == "Solo.herodef.UsedRscCache.ot")
+        return {ln.split("|")[1] for ln in RC.parse(cache.read_bytes()) if ln.count("|") == 2}
+
+    brought = {flames, "Meshes\\Plane_2x2.fbx",
+               "Materials\\Thief_Marksman_Arrow_Shadow_01_Dissolve.mat.ot"}
+    assert flames not in emit("plain")
+    assert brought <= emit("edited",
+                           {"clone": {"FX Mesh Shadow": "Copied Shadow"}, "from": arrow},
+                           {"set_effect": "Impact Fx Default", "value": flames})
+    with pytest.raises(ContentError, match="no shipped preload cache lists"):
+        emit("missing", {"set_effect": "Impact Fx Default",
+                         "value": "Settings\\Nowhere\\Not_A_Look.vfx.ot"})
+
+
+@needs_corpus
 def test_a_scratch_hero_lends_a_donors_part_with_what_it_reaches(tmp_path):
     """`lend` in frame.edits: Piper's Defense blast, copied from its event the
     way a template copies a button (her FX file's parts included), started by
