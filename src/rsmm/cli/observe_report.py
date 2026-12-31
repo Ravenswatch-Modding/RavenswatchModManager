@@ -508,13 +508,17 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
         pressed = key_presses(records, b.controller)
         key = button_key(b.controller)
         # Another button on this key (the other ultimate, an Alt ability): a
-        # press that started its state is not this button's, and neither is
-        # any press when only the other one was ever used.
+        # press that started its state is not this button's. When only the other
+        # one ever started, a press that started neither could have been meant
+        # for either: this button gets no verdict, but the press is reported.
         others = [x for o in buttons if o is not b and button_key(o.controller) == key
                   for x in spans(records, o.state)]
+        unclear = 0
         if others:
-            pressed = [r for r in pressed if presses and
-                       (_started(r, presses) or not _started(r, others))]
+            pressed = [r for r in pressed
+                       if _started(r, presses) or not _started(r, others)]
+            if not presses:
+                unclear, pressed = len(pressed), []
         if pressed:
             # The first link: did each press of the key start the button's
             # state? A press that did not points at cooldown, another state
@@ -531,7 +535,9 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
                       ": on cooldown, or another state held the hero") if late else ""))
         if not presses:
             if not pressed:
-                add("pressed", None, "not pressed in this session")
+                add("pressed", None,
+                    f"{unclear} press(es) of its key started neither this nor another button on it"
+                    if unclear else "not pressed in this session")
             continue
         windows = [(s, (e if e is not None else end_all) + GRACE) for s, e in presses]
 
