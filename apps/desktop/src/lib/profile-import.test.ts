@@ -7,6 +7,7 @@ const { installModFromIndex, listLocalModsForProfile } = vi.hoisted(() => ({
 }));
 vi.mock('./rsmm', () => ({ installModFromIndex, listLocalModsForProfile }));
 import { useApp } from '../store';
+import { localModsQueryOptions } from './local-mods-query';
 import { importProfileWithMods } from './profile-import';
 import type { LocalMod } from './rsmm';
 
@@ -118,6 +119,24 @@ describe('importProfileWithMods', () => {
     expect(result?.failed).toHaveLength(2);
     expect(useApp.getState().profiles.map((p) => p.id)).toEqual(['default', 'other']);
     expect(useApp.getState().activeProfileId).toBe('other');
+  });
+
+  it('keeps a mod the last profile also has when the folder is listed mid-import', async () => {
+    useApp.getState().syncLocalMods([listed('mod-b')], 'other');
+    downloads();
+    const install = installModFromIndex.getMockImplementation();
+    installModFromIndex.mockImplementation(async (slug: string, profileId: string) => {
+      const result = await install?.(slug, profileId);
+      // The Library's own listing of the new folder, finishing before mod-b is there.
+      if (slug === 'mod-a') await client.fetchQuery(localModsQueryOptions(profileId));
+      return result;
+    });
+    const result = await importProfileWithMods(
+      code(['mod-a', 'mod-b', 'mod-c'], ['mod-b']),
+      client,
+    );
+    expect(profileById(result?.profileId)?.loadOrder).toEqual(['mod-a', 'mod-b', 'mod-c']);
+    expect(profileById(result?.profileId)?.disabled).toEqual(new Set(['mod-b']));
   });
 
   it('never passes an id that is not a store slug to the CLI', async () => {

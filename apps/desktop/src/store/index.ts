@@ -172,6 +172,9 @@ interface State {
   settings: AppSettings;
   /** Non-persisted: live mods discovered by rsmm on disk, keyed by id. */
   localMods: Record<string, Mod>;
+  /** The profile whose folder `localMods` was read from. Switching profiles
+   *  leaves the last one's mods in place until the new folder is listed. */
+  localModsProfileId: string | null;
   /** Registry artwork only; never evidence that a mod is installed. */
   modArtwork: Record<string, ModArtwork>;
   installMod: (id: string, targetProfileId?: string, onDiskId?: string) => void;
@@ -472,6 +475,7 @@ export const useApp = create<State>()(
         fontScale: DEFAULT_FONT_SCALE,
       },
       localMods: {},
+      localModsProfileId: null,
       modArtwork: {},
 
       installMod: (id, targetProfileId, onDiskId) =>
@@ -781,10 +785,11 @@ export const useApp = create<State>()(
               s.modArtwork[m.slug ?? m.id],
             );
           }
-          // What was on disk before, for spotting a confirmed removal. Only the
-          // active profile's previous listing is known; for any other profile
-          // nothing counts as removed, which keeps its entries.
-          const previous = ownerIsActive ? s.localMods : {};
+          // What was on disk before, for spotting a confirmed removal. Only one
+          // folder's previous listing is known, and right after a switch it is
+          // still the last profile's; for any other profile nothing counts as
+          // removed, which keeps its entries.
+          const previous = ownerIsActive && s.localModsProfileId === owner ? s.localMods : {};
           const installedSet = new Set(mods.map((m) => m.id));
           const profiles = s.profiles.map((p) => {
             if (p.id !== owner) return p;
@@ -804,7 +809,7 @@ export const useApp = create<State>()(
           });
           if (!ownerIsActive) return { profiles };
           const installed = [...installedSet];
-          return { localMods, installed, profiles };
+          return { localMods, localModsProfileId: owner, installed, profiles };
         }),
 
       pruneMissingMods: (profileId, onDiskIds) => {
@@ -910,7 +915,12 @@ export const useApp = create<State>()(
       // successful `rsmm json list`. Persisting either one lets a stale
       // snapshot outlive the thing it describes.
       partialize: (s) => {
-        const { localMods: _omitMods, installed: _omitInstalled, ...rest } = s;
+        const {
+          localMods: _omitMods,
+          localModsProfileId: _omitOwner,
+          installed: _omitInstalled,
+          ...rest
+        } = s;
         return rest;
       },
       storage: createJSONStorage(() => (LIBRARY_PREVIEW ? previewStorage : localStorage), {

@@ -924,6 +924,15 @@ describe('syncLocalMods across profile switches', () => {
     expect(profileById('B').loadOrder).toEqual(['z']);
   });
 
+  it('does not read the last profile’s mods as removed from the one switched to', () => {
+    twoProfiles();
+    useApp.getState().syncLocalMods([localMod({ id: 'x' }), localMod({ id: 'z' })]);
+    useApp.getState().setActiveProfile('B');
+    // B's folder has never held z: it is still missing there, not removed.
+    useApp.getState().syncLocalMods([localMod({ id: 'w' })]);
+    expect(profileById('B').loadOrder).toEqual(['z']);
+  });
+
   it('still prunes a mod confirmed gone from the profile the list describes', () => {
     twoProfiles();
     useApp.getState().syncLocalMods([localMod({ id: 'x' }), localMod({ id: 'y' })]);
