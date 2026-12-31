@@ -367,10 +367,12 @@ def _align(records: list[dict]) -> None:
 def button_key(name: str) -> str:
     """An input action ("Explo::PrimaryAbility", "BasicAttack", "Dash") and a
     button controller ("Primary Ability Controller", "Alt Primary Ability
-    Controller") reduce to the same key, so an agent's press finds its button."""
+    Controller") reduce to the same key, so an agent's press finds its button.
+    A hero's two ultimates ("Ultimate Power 1 Controller", "... 2 ...") and an
+    alt form's ("Alt Ultimate Power Controller 1") are on the one ultimate key."""
     k = re.sub(r"[^a-z0-9]", "", str(name).split("::")[-1].lower())
-    k = k.removesuffix("controller").removeprefix("alt")
-    return k.replace("ability", "")
+    k = re.sub(r"controller(\d*)$", r"\1", k).removeprefix("alt")
+    return re.sub(r"^ultimatepower\d+$", "ultimate", k.replace("ability", ""))
 
 
 def key_presses(records, controller: str) -> list[dict]:
@@ -392,6 +394,13 @@ def key_presses(records, controller: str) -> list[dict]:
             p = down.pop(dev)
             p["hold"] = max(0.0, r.get("t", 0.0) - p["t"])
     return out
+
+
+def _started(press: dict, on: list[tuple[float, float | None]]) -> bool:
+    """Whether a key press started one of a state's `on` spans, or fell in one."""
+    t0 = press["t"]
+    t1 = t0 + (press["hold"] or 0.0) + REACT
+    return any(t0 - 0.05 <= s <= t1 or (s < t0 and (e is None or e >= t0)) for s, e in on)
 
 
 def props(records) -> set[str]:
@@ -497,24 +506,29 @@ def report(buttons: list[Button], records: list[dict]) -> list[dict]:
             row["checks"].append({"check": check, "ok": ok, "detail": detail})
 
         pressed = key_presses(records, b.controller)
+        key = button_key(b.controller)
+        # Another button on this key (the other ultimate, an Alt ability): a
+        # press that started its state is not this button's, and neither is
+        # any press when only the other one was ever used.
+        others = [x for o in buttons if o is not b and button_key(o.controller) == key
+                  for x in spans(records, o.state)]
+        if others:
+            pressed = [r for r in pressed if presses and
+                       (_started(r, presses) or not _started(r, others))]
         if pressed:
             # The first link: did each press of the key start the button's
             # state? A press that did not points at cooldown, another state
             # holding the hero, or a binding, never at the effect.
-            late = []
-            for r in pressed:
-                t0 = r["t"]
-                t1 = t0 + (r["hold"] or 0.0) + REACT
-                if not any(t0 - 0.05 <= s0 <= t1 or (s0 < t0 and (e0 is None or e0 >= t0))
-                           for s0, e0 in presses):
-                    late.append(r)
+            late = [r for r in pressed if not _started(r, presses)]
             agent = sum(r["by"] == "agent" for r in pressed)
             add("presses started its state", not late,
                 f"{len(pressed) - len(late)} of {len(pressed)} press(es) started {b.state}"
                 + (f" ({agent} by the agent)" if agent else "")
                 + ("; not at " + ", ".join(f"{_fmt(r['t'])} s" for r in late[:6])
                    + (f" and {len(late) - 6} more" if len(late) > 6 else "")
-                   + ": on cooldown, or another state held the hero" if late else ""))
+                   + (": not unlocked yet, on cooldown, or another state held the hero"
+                      if key == "ultimate" else
+                      ": on cooldown, or another state held the hero") if late else ""))
         if not presses:
             if not pressed:
                 add("pressed", None, "not pressed in this session")
