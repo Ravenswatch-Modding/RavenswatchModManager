@@ -1292,8 +1292,9 @@ Lua, `#R.defs.instances("oCDtHeroDefinition")` goes from 12 to 13.
 through the LiveOps versiondef's hero list, which `apply` appends to. Dropping a
 herodef file in without that loads nothing. The new hero takes the next index,
 which no save has unlocked, so test with the `unlock-heroes` mod. A paid DLC
-hero (Merlin) can't be a `base`, and a custom hero can't borrow its art: the
-clone would play for anyone who installs the mod, owner or not.
+hero (Merlin or Kintaro) must not be a `base`, and a custom hero must not borrow
+its art: the clone would play for anyone who installs the mod, owner or not. The
+build refuses Merlin; it doesn't refuse Kintaro yet.
 
 ### A hero of its own
 
@@ -1663,7 +1664,7 @@ power = { replace = true, steps = [
     { repeat = 3, every = 0.15, steps = [
         { fire = "Heroes/Hero_Juliet/Hero_Juliet_Projectile", ricochet = 3 },
     ] },
-    { fire = "Heroes/Hero_Kintaro/Hero_Kintaro_Thrown_Axe", reads = { "Max Rebound" = 4 } },
+    { fire = "Heroes/Hero_Snow_Queen/Hero_Snow_Queen_Projectile", reads = { "Skill Seeking Available" = true } },
     { hit = { radius = 6, damage = 200, delay = 0.2 } },
     { heal = 20 },
 ] }
@@ -1683,8 +1684,8 @@ power = { replace = true, steps = [
   Vulnerable` flag rather than enemy `Vulnerable`; use an `own:` projectile or
   `add_status` for enemy `Vulnerable`). `ricochet` (bounces) and `ricochet_damage` (%)
   work on Juliet's projectiles. A projectile that reads its own hero
-  (Kintaro's axe: rebounds, so it RETURNS; the Snow Queen's shard: seeking,
-  each hit REFRESHING its lifetime) fires as a copy of your hero's own;
+  (the Snow Queen's shard: seeking, each hit REFRESHING its lifetime) fires
+  as a copy of your hero's own;
   `reads` sets those numbers (`{ "Skill Seeking Available" = true }`), each
   defaulting to the original hero's.
 - **`hit`**: an area attack at that moment (`radius` m, `damage` %, `delay` s).
@@ -1819,7 +1820,7 @@ without re-animating it:
 ```toml
 [content.frame.animations.Chop]
 source       = "art/anims/jack_Chop.glb"
-template     = "Kintaro_BasicAttack01"
+template     = "Romeo_Attack_Default_Step_1"
 travel       = 1.5      # metres forward, fast at first, easing out
 travel_until = 0.35     # seconds; default 55% of the clip
 ```
@@ -1921,7 +1922,7 @@ travel_until = 0.35     # seconds; default 55% of the clip
 
   ```toml
   [content.frame.abilities.special]
-  clip     = "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx"
+  clip     = "Characters\\Heroes\\Romeo\\Animations\\Romeo_Power_Default_Out.fbx"
   cooldown = 2
   hits     = [ { at = 0.3, radius = 4, damage = 200 } ]
   cost     = { Energy = 10 }
@@ -2010,7 +2011,7 @@ travel_until = 0.35     # seconds; default 55% of the clip
   list a talent takes) hang off that state, so they always apply.
 - `icon` is the button's picture on the HUD: a PNG in the mod
   (`icon = "art/ui/timber.png"`) or a picture the game ships
-  (`icon = "Heroes\\Kintaro\\Ability_Kintaro_Dismounted_Power.png"`). The
+  (`icon = "Heroes\\Piper\\Ability_Piper_Power.png"`). The
   greyed copy shown while it cools down is made for you (a shipped picture
   uses its own `_Disabled` twin). Without `icon` the button is blank.
 - `damage` is a percentage of a normal hit. For scale, the shipped heroes deal
@@ -2068,7 +2069,7 @@ model    = "art/projectiles/bean.glb"
 albedo   = "art/projectiles/props_alb.png"
 lifetime = 0.5
 pierce   = false
-trail    = "Settings\\Heroes\\Hero_Kintaro_FX\\Kintaro_Skill_Forest_Spirit_Trail.vfx.ot"
+trail    = "Settings\\Heroes\\Hero_Piper_FX\\Piper_Skill_Ghost_Note_Trail.vfx.ot"
 
 [content.frame.abilities.trait]
 steps = [ { fire = "own:Bean", angles = [0, 90, 180, 270], speed = 14, root = 2 } ]
