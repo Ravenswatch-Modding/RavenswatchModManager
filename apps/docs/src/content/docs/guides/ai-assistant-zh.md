@@ -36,7 +36,7 @@ DeepSeek 等 AI 助手不了解 Ravenswatch 的 Mod 格式，通常也打不开�
 1. 从 https://github.com/Ravenswatch-Modding/RavenswatchModManager/releases/latest 下载桌面版：Windows 选 `x64-setup.exe`，Linux/Steam Deck 选 `.AppImage`。Windows 弹出“Windows 已保护你的电脑”时点“更多信息 → 仍要运行”。
 2. 打开软件，左侧 **Browse** 搜索 Mod → 点 **install**。
 3. 点顶部 **Launch Modded** 启动游戏（直接从 Steam 启动 = 原版游戏，没有 Mod）。
-4. 朋友发来的 `.zip`：解压，确认文件夹里有 `manifest.toml` → **Profiles** 页选一个配置（不能是 Default）→ **Open folder** → 把 Mod 文件夹放进去 → 回到 **Library** 点 **Add to profile** → **Launch Modded**。
+4. 朋友发来的 `.zip`：解压，确认文件夹里有 `manifest.toml` → 在 **Library** 切换到要用的配置 → 把 Mod 文件夹放进该配置的 Mod 目录（位置见[使用软件](/getting-started/desktop-app/#where-your-files-are)）→ 回到 **Library** 点 **Add to profile** → **Launch Modded**。
 5. 出问题：**Commands** 页点 **Doctor + repair**；全部撤销点 **Restore originals**。
 
 ## 第二部分：安装制作工具 `rsmm`（做 Mod 必须）

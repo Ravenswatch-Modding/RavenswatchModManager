@@ -15,9 +15,8 @@ back to the normal game. If you haven't installed the app yet, start with
 
 | Page | What it's for |
 | --- | --- |
-| **Library** | The mods you have. Switch them on and off, change their settings, update them. |
+| **Library** | The mods you have. Switch them on and off, change their settings, update them. Your [profiles](#profiles) are here too. |
 | **Browse** | Every mod shared on [rsmm.me](https://rsmm.me/registry). Search and install from here. |
-| **Profiles** | Saved sets of mods. Make a new one, switch between them, share one with a friend. |
 | **Conflicts** | Only appears when two of your switched-on mods change the same thing. |
 | **Commands** | Buttons for the less common jobs: health check, repair, restore the original game. |
 | **Log** | What script mods wrote while the game was running. Useful when something breaks. |
@@ -38,11 +37,7 @@ action.
 2. Find a mod you like. Use the search box, or the **Filters** for categories
    and ratings. Click a mod to read its description and see pictures.
 3. Press **install**. The mod downloads and is added to your current profile,
-   already switched on.
-
-   Your very first install also creates a profile called **My Mods** and switches
-   to it. That's because the **Default** profile is kept as the plain, unmodded
-   game.
+   already switched on. The app starts you off with a profile called **My mods**.
 4. Press **Launch Modded** at the top.
 
 That's it. The game starts with your mods.
@@ -110,25 +105,25 @@ waiting.
 
 A **profile** is a saved set of mods. For example, you could keep:
 
-- **My Mods** for your everyday setup,
-- **Silly Run** with chaos mods for playing with friends,
-- **Default** for the plain game. Default can never hold mods.
+- **My mods** for your everyday setup,
+- **Silly Run** with chaos mods for playing with friends.
 
-On the **Profiles** page you can:
+For the plain game, press **Launch Vanilla**. You don't need an empty profile
+for that.
 
-- **New profile**: start an empty one.
-- **Activate**: switch to a profile. The Library then shows that profile's mods.
+Click the profile name at the top of the **Library** to open the profile picker:
+
+- Click a profile to switch to it. The Library then shows that profile's mods.
+- Press **New profile** to start an empty one.
+
+The **...** button next to each profile has the rest:
+
 - **Rename**: change a profile's name. Its mods and settings stay the same.
 - **Duplicate**: copy a profile, mods included, to try changes without losing
   the original.
-- **Export**: copy a short code you can send to a friend. They paste it under
-  **Import** to get the same mod list.
-- **Backup**: save or restore every profile and setting at once.
-- **Open folder**: open the folder on your computer where that profile's mods
-  are stored.
-
-You can also switch profiles quickly from the name at the top left of the
-window.
+- **Export**: get a share code with the profile's name and mod list. The app
+  has no button to import a code.
+- **Delete**: remove a profile. You can't delete your only one.
 
 ## Add a mod from a file
 
@@ -137,10 +132,10 @@ Got a mod as a `.zip` from a friend, or made one in the
 
 1. Unzip it. You should end up with a folder that has a `manifest.toml` file
    inside.
-2. Open **Profiles**, find the profile you want (not Default), and press
-   **Open folder**.
-3. Move the mod's folder into the folder that opened.
-4. Go to the **Library**. A banner says a mod is *on disk but not in this
+2. In the **Library**, switch to the profile you want.
+3. Move the mod's folder into that profile's mods folder. [Where your files
+   are](#where-your-files-are) shows where to find it.
+4. Go back to the **Library**. A banner says a mod is *on disk but not in this
    profile*. Press **Add to profile**.
 5. Press **Launch Modded**.
 
@@ -238,8 +233,11 @@ setting off clears your status straight away.
 | Your mods | `%APPDATA%\rsmm\mods\profiles\<profile>\` | `~/.local/share/rsmm/mods/profiles/<profile>/` |
 | Copies of the original game files | Next to each file in the game folder, with `.rsmm.bak` added to the name | Same |
 
-You can move the mods folder under **Settings → General → Mods folder**. The quickest way to open a
-profile's mods folder is the **Open folder** button on the **Profiles** page.
+`<profile>` is the profile's ID, not its name, so renaming a profile doesn't move
+its folder. The profile you start with is in `default`; the others have a random
+12-character ID.
+
+You can move the mods folder under **Settings → General → Mods folder**.
 
 ## Windows and Linux
 
