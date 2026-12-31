@@ -255,15 +255,34 @@ def _is_shared_scope(scope: str) -> bool:
             or scope.endswith("_Common") or scope.startswith("Hero_Common"))
 
 
+def _rides_own_form(rig: str) -> bool:
+    """Whether the rig hero's own animation slots ride a mount (``Bear_``
+    clips: Kintaro on his bear), so its alt form is the one on foot. Red's
+    alt form is the wolf instead, and his own form is the one to lend."""
+    from . import corpus
+    from . import entity_graph as EG
+    for rel in corpus.rels(f"EntitySettings/Heroes/{rig}/", ".EntitySettingsResource.gen"):
+        for c in EG.parse(corpus.read(rel)).components:
+            if c.cls not in _ANIM_KINDS or c.override is None:
+                continue
+            scope = c.override.path.split("] ", 1)[-1].partition("\\")[0]
+            if scope != "Hero_Alt_Form_Common" and any(
+                    b"\\Bear_" in m for m in _CLIP_RE.findall(c.body)):
+                return True
+    return False
+
+
 def rig_sounds(read, rig: str) -> dict[str, str]:
     """``{slot: "<entity ref> | <part>"}`` for every shared SOUND slot the rig
-    hero fills, as :func:`rig_slots` lends its clips: its alt-form twin first
-    (``Deathdooor FMod Event Alt In`` for ``Deathdooor FMod Event In``: the
-    wolf, the boy on foot), then its own override of the shared slot."""
+    hero fills, in the form :func:`rig_slots` lends its clips from: its own
+    override of the shared slot first, or, for a rig whose own form rides a
+    mount (Kintaro), its alt-form twin first (``Deathdooor FMod Event Alt In``
+    for ``Deathdooor FMod Event In``: the boy on foot)."""
     import re
 
     from . import corpus
     from . import entity_graph as EG
+    alt_first = _rides_own_form(rig)
     shared = {c.name for base in BASES for c in common(read, base).graph().components
               if c.cls == _FMOD}
     picked: dict[str, tuple[int, str]] = {}
@@ -283,7 +302,7 @@ def rig_sounds(read, rig: str) -> dict[str, str]:
                 continue
             alt = scope == "Hero_Alt_Form_Common"
             slot = re.sub(r" Alt(?: Form)?\b", "", name) if alt else name
-            rank = 0 if alt else 1
+            rank = (0 if alt else 1) if alt_first else (1 if alt else 0)
             if slot in shared and (slot not in picked or rank < picked[slot][0]):
                 picked[slot] = (rank, f"Heroes\\{rig}\\{rig}.entity.ot | {c.name}")
     return {slot: spec for slot, (_r, spec) in picked.items()}
@@ -1217,10 +1236,13 @@ def _shipped_clip(clip: str) -> bool:
 def rig_slots(read, rig: str) -> dict[str, dict]:
     """``{slot: {"clip": path | [walk, run], "duration": s}}`` for every shared
     animation slot the rig hero (``Hero_Kintaro``) fills, its ON-FOOT clip
-    where it has two forms: its alt-form slot of the same name (``Deathdoor
-    Alt Anim In`` for ``Deathdoor Anim In``) first, then a clip not ridden
-    (``Bear_`` prefix), then the ``Bear_``-less twin of a ridden clip. The rig
-    lends only motion: its files, look and abilities are not used."""
+    where it has two forms: its own slot first, then its alt-form slot of the
+    same name (``Deathdoor Alt Anim In`` for ``Deathdoor Anim In``), then the
+    ``Bear_``-less twin of a ridden clip. A ridden own clip (``Bear_`` prefix,
+    Kintaro on his bear) never wins, so Kintaro takes his alt form (on foot);
+    Red's alt form is the wolf, and his wolf clips on the human body broke
+    idle, walk, dash, stun and death (20 slots, 2026-12-11). The rig lends
+    only motion: its files, look and abilities are not used."""
     import re
 
     from . import corpus
@@ -1240,7 +1262,7 @@ def rig_slots(read, rig: str) -> dict[str, dict]:
             clips = [m.decode() for m in _CLIP_RE.findall(c.body)]
             if not clips:
                 continue
-            rank = 0 if alt else 1
+            rank = 1 if alt else 0
             if any("\\Bear_" in x for x in clips):
                 twins = [x.replace("\\Bear_", "\\") for x in clips]
                 if all(_shipped_clip(x) for x in twins):

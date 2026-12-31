@@ -1248,6 +1248,13 @@ def _link(shared: tuple[str, str]):
     return P.Link(bytes.fromhex(shared[0]), shared[1])
 
 
+def _is_hero_file(ef: EntityFile) -> bool:
+    """A hero's own entity file: the only kind that holds ability controllers
+    (a projectile, bomb or summon it spawns holds none)."""
+    return any(x.cls == "oCDtEntityCpntAbilityControllerSettings"
+               for x in ef.graph().components)
+
+
 def _scale_with_level(ef: EntityFile, target: str, ratio: float, seed: str) -> None:
     """Make ``target``'s amount/value equal ``ratio * owner's Level Damage``."""
     from . import entity_parts as P
@@ -1257,8 +1264,26 @@ def _scale_with_level(ef: EntityFile, target: str, ratio: float, seed: str) -> N
 
     c = ef.component(target)
     slot = 1 if c.cls == "oCEntityCpntModifierSettings" else 0
-    reader_name = "Owner Level Damage"
     level_dmg = _link(LEVEL_DAMAGE)
+    if _is_hero_file(ef):
+        # The hero reads its own Level Damage. The owner reader below is for an
+        # entity the hero SPAWNS: from the hero itself its walk reaches the
+        # player entity, finds no Hero_Common and reads 0, which made a frame
+        # hero's Bleed and Poison tick for 0 (observed 2026-12-11: applied,
+        # ticking every 0.5 s, no damage).
+        w = TW.TalentWriter(ef, f"{seed}:level:{target}", c.group)
+        ratio_link = w.add(TW._VALUE, f"{target} Level Ratio",
+                           {"value": P.Num.f32(ratio), "flag": 0}, flags=0x101)
+        scaled_name = f"{target} Level Scaled"
+        w.multiply(scaled_name, level_dmg, ef.F32_ACCESSOR["oCEntityCpntValueSettings"],
+                   ratio_link, TW.READ_VALUE, group=c.group)
+        ef.source_value(target, slot, scaled_name)
+        if TR._activate_before(ef, target, [scaled_name]) == 0:
+            startup = TA._startup_state(ef)
+            if startup is not None:
+                ef.add_ref(startup, "activates", scaled_name)
+        return
+    reader_name = "Owner Level Damage"
     if not any(x.name == reader_name for x in ef.graph().components):
         TW.TalentWriter(ef, f"{seed}:level-dmg", "").reader(
             reader_name, r"Heroes\Hero_Common\Hero_Common.entity.ot",
