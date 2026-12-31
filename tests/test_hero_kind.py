@@ -3466,6 +3466,43 @@ def test_bad_frame_hooks_are_refused(tmp_path, hooks, msg):
 
 @needs_corpus
 @needs_install
+@pytest.mark.parametrize("card", ["talent", "ultimate"])
+@pytest.mark.parametrize("action,msg", [
+    ({"on": "power", "fire": "Heroes/Hero_Red/Hero_Red_Projectile_Spike", "angles": [-15, 15]},
+     r"actions\[0\] takes no angles, fire; .* \(fire goes in steps\)"),
+    ({"on": "power"}, r"actions\[0\] does nothing"),
+    ({"steps": [{"heal": 1}]}, r"actions\[0\] is \{ on"),
+    ({"on": "power", "steps": [{"hit": {"damage": [100, 120, 140, 160]}}]},
+     "hit damage is one number"),
+    ({"on": "power", "hits": [{"at": 0.1, "damage": [100, 120, 140, 160]}]},
+     r"hits\[1\]\.damage = \[100, 120, 140, 160\]: one number"),
+])
+def test_an_action_that_would_do_nothing_is_refused(tmp_path, card, action, msg):
+    """`fire` beside `on` built a card whose action fired nothing, and a number
+    per rarity raised a bare TypeError."""
+    cards = ({"talents": [{"name": "Echo", "actions": [action]}]} if card == "talent"
+             else {"ultimates": {"Ultimate 1 Upgrade 1": {"actions": [action]}}})
+    with pytest.raises(ContentError, match=msg):
+        _solo(tmp_path, **cards)
+
+
+@needs_corpus
+@needs_install
+def test_an_ultimate_cards_action_steps_are_built(tmp_path):
+    """Its `hits` were built and its `steps` were dropped."""
+    from rsmm.engine import entity_fields as EF
+    main = {c.name: c for c in _solo_main(_solo(tmp_path, ultimates={
+        "Ultimate 1 Upgrade 1": {"title": "Volley", "actions": [{"on": "power", "steps": [
+            {"fire": "Heroes/Hero_Red/Hero_Red_Projectile_Spike"}]}]}})).components}
+    action = main["Skill Ultimate 1 Upgrade 1 Action 1"]
+    fired = next(f for f in EF.fields(action) if f.name == "activates").items
+    assert len(fired) == 1
+    spawner = main[fired[0].text.rsplit("\\", 1)[-1].strip()]
+    assert any("Hero_Red_Projectile_Spike" in x for x in spawner.literals)
+
+
+@needs_corpus
+@needs_install
 def test_a_scratch_hero_refusal_names_the_frame_counterpart(tmp_path):
     with pytest.raises(ContentError) as e:
         heros.emit("m", ContentDef(kind="hero", id="Solo", fields={

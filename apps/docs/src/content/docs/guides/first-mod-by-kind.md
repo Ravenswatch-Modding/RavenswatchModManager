@@ -2128,7 +2128,11 @@ A hit's `fx` sets the burst's look
 A talent's `actions` take the same: `{ on = "special", hits = [...], steps =
 [...] }` runs each time that ability (or event) fires while the talent is
 owned, its hits counting as that ability's damage. Played 2026-12-12 with `hit`
-steps on POWER and ATTACK.
+steps on POWER and ATTACK. A step's key goes inside `steps`, so three shots
+when DEFENSE is used are
+`{ on = "defense", steps = [{ fire = "own:Bolt", angles = [-15, 0, 15] }] }`.
+An action needs `hits` or `steps`. Its damage is one number, the same at every
+rarity. An ultimate upgrade's card takes `actions` too.
 
 #### Stances
 
