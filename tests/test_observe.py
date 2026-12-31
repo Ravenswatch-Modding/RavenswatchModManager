@@ -401,6 +401,9 @@ def test_a_button_and_its_input_action_share_a_key():
     assert OR.button_key("Primary Ability Controller") == OR.button_key("PrimaryAbility")
     assert OR.button_key("Alt Primary Ability Controller") == OR.button_key("Explo::PrimaryAbility")
     assert OR.button_key("Dash Controller") != OR.button_key("BasicAttack")
+    for n in (1, 2):                             # two ultimates, one key
+        assert OR.button_key(f"Ultimate Power {n} Controller") == OR.button_key("UltimateAbility")
+        assert OR.button_key(f"Alt Ultimate Power Controller {n}") == "ultimate"
 
 
 def test_a_press_pairs_its_down_with_the_up_of_the_same_device():
@@ -432,6 +435,74 @@ def test_presses_that_all_started_the_state_pass():
                              _press(1.05, "PrimaryAbility", False)]
     v = _verdicts(OR.report(_buttons(), recs))
     assert v[("Primary Ability Controller", "presses started its state")] is True
+
+
+#: The row of a button that never started, when a press of its key started
+#: neither it nor the other button on the key.
+_UNCLEAR = ("pressed", None,
+            "1 press(es) of its key started neither this nor another button on it")
+
+
+def _ultimates(*started, second="Ultimate Power 2 Controller", again=True):
+    """Two ultimates' checks after a press at 5 s, which starts `started`, and
+    (with `again`) one at 8 s, which starts nothing: (check, verdict, detail)
+    for each."""
+    both = [OR.Button(c, f"State Ultimate {n}")
+            for n, c in enumerate(("Ultimate Power 1 Controller", second), 1)]
+    recs = [_press(5.0, "UltimateAbility", True, by="agent"),
+            _press(5.05, "UltimateAbility", False, by="agent")]
+    for n in started:
+        recs += [_part(5.1, f"State Ultimate {n}", True), _part(6.0, f"State Ultimate {n}", False)]
+    if again:                                    # during the cooldown
+        recs += [_press(8.0, "UltimateAbility", True), _press(8.05, "UltimateAbility", False)]
+    return [[(c["check"], c["ok"], c["detail"]) for c in r["checks"]]
+            for r in OR.report(both, recs)]
+
+
+def test_an_ultimate_press_counts_for_the_ultimate_it_started():
+    """The ultimate's controller is named "Ultimate Power 1", so its presses
+    were never found. A hero can have two, and the player picks one: the other
+    must not fail for presses that were never its own."""
+    first, second = _ultimates(1)
+    assert first[0][:2] == ("presses started its state", False)      # the second press
+    assert "1 of 2" in first[0][2] and "8 s: not unlocked yet, on cooldown" in first[0][2]
+    assert second == [_UNCLEAR]
+    first, second = _ultimates(2)
+    assert first == [_UNCLEAR]
+    assert "1 of 2" in second[0][2]
+
+
+def test_a_button_is_not_pressed_when_another_on_its_key_explains_every_press():
+    first, second = _ultimates(1, again=False)
+    assert first[0][:2] == ("presses started its state", True)
+    assert second == [("pressed", None, "not pressed in this session")]
+
+
+def test_a_dead_alt_button_reports_the_presses_that_started_neither():
+    """Three presses of one key: the first starts the base state, the others
+    start nothing. Any of them could have been meant for the alt button."""
+    both = [OR.Button("Primary Ability Controller", "State Primary Ability"),
+            OR.Button("Alt Primary Ability Controller", "State Alt Primary Ability")]
+    recs = [_part(5.1, "State Primary Ability", True), _part(6.0, "State Primary Ability", False)]
+    for t in (5.0, 8.0, 11.0):
+        recs += [_press(t, "PrimaryAbility", True), _press(t + 0.05, "PrimaryAbility", False)]
+    base, alt = [r["checks"] for r in OR.report(both, sorted(recs, key=lambda r: r["t"]))]
+    assert base[0]["ok"] is False and "1 of 3" in base[0]["detail"]
+    assert [(c["check"], c["ok"]) for c in alt] == [("pressed", None)]
+    assert alt[0]["detail"].startswith("2 press(es) of its key started neither")
+
+
+def test_an_alt_forms_ultimate_does_not_fail_the_base_one():
+    """Red's wolf form has its own, with the number last in its name."""
+    base, alt = _ultimates(2, second="Alt Ultimate Power Controller 1")
+    assert base == [_UNCLEAR]
+    assert "1 of 2" in alt[0][2]
+
+
+def test_an_ultimate_that_never_started_says_it_may_be_locked():
+    for (check, ok, detail), in _ultimates():
+        assert (check, ok) == ("presses started its state", False)
+        assert "0 of 2" in detail and "not unlocked" in detail
 
 
 def test_props_are_split_from_enemies_in_the_summary():
