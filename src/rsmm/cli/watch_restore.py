@@ -4,7 +4,7 @@ Internal: `rsmm run` starts this detached after a modded launch, so the
 install is put back to vanilla even when the terminal or the desktop app that
 launched the game is gone. Hidden from `rsmm --help`; one watcher at a time
 (pid file under the user data dir), logging to `watch-restore.log` because it
-has no console.
+has no visible console.
 """
 
 from __future__ import annotations
