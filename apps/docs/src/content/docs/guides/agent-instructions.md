@@ -134,7 +134,7 @@ Ship only files the author made or changed. `rsmm pack` refuses unmodified game 
 Start from a complete hero, not an empty `frame`:
 
 ```sh
-rsmm new <id> --kind hero --base Kintaro --name "Jack"
+rsmm new <id> --kind hero --base Piper --name "Jack"
 ```
 
 That writes a hero of its own on the body of the hero you name: its clips as the mod's own files, button and talent icons, 22 talents, 7 memoir pages, and a hit on each button. It builds and applies as it stands. Nobody has played one yet, so have the player check every button before you build on it. Then change it one part at a time, and run `rsmm lint <id> --content` after each change, so a refusal points at the part you just changed.
@@ -144,7 +144,7 @@ That writes a hero of its own on the body of the hero you name: its clips as the
 - Give each button its own clip, and time its hits by `rsmm timings`: a hit at the clip's impact feels right, one guessed doesn't. `rsmm new` already uses the shipped times and cooldowns of the body it copies.
 - Lending a shipped button (`template`) brings the donor's look and sound with it, and anything it spawns keeps its own. Read `rsmm templates <Hero> --button <B> --cuts` before you choose one.
 - Don't use `base = "<Hero>"` for a new hero. That copies the shipped hero whole and is the older path.
-- A paid DLC hero (Merlin) can't be the body.
+- Don't use a paid DLC hero (Merlin or Kintaro) as the body, or lend his parts. The build refuses Merlin but doesn't refuse Kintaro yet, so name the body with `--base`: without it, `rsmm new` picks Kintaro.
 - `rsmm editor --call GET /routes` lists the Hero tab's routes, with what each one takes. `POST /hero/api/build` builds a hero block without saving it.
 
 Look up every name and number instead of guessing it:
