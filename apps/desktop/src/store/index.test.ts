@@ -155,6 +155,45 @@ describe('starter profile and saved profiles', () => {
     expect(useApp.getState().activeProfileId).toBe('chaos');
   });
 
+  it('keeps a starter profile the user renamed to "Default"', async () => {
+    // First launch after the update: nothing recorded yet, so the label upgrades.
+    localStorage.setItem(
+      'rsmm-grimoire',
+      JSON.stringify({
+        state: { profiles: [{ ...freshDefault(), name: 'Default', disabled: [] }] },
+        version: 0,
+      }),
+    );
+    await useApp.persist.rehydrate();
+    expect(profileById('default').name).toBe('My mods');
+
+    useApp.getState().renameProfile('default', 'Default');
+    await useApp.persist.rehydrate();
+    expect(profileById('default').name).toBe('Default');
+
+    // The same choice survives a backup, while an older backup still upgrades.
+    const code = useApp.getState().exportBackup();
+    useApp.getState().renameProfile('default', 'Something else');
+    expect(useApp.getState().importBackup(code).ok).toBe(true);
+    expect(profileById('default').name).toBe('Default');
+
+    const older = btoa(
+      JSON.stringify({
+        kind: 'rsmm-backup',
+        profiles: [{ ...freshDefault(), name: 'Default', disabled: [] }],
+      }),
+    );
+    expect(useApp.getState().importBackup(older).ok).toBe(true);
+    expect(profileById('default').name).toBe('My mods');
+  });
+
+  it('keeps the persisted store version, so an older build can still read it', () => {
+    // Builds without a `migrate` discard a store with any other version, which
+    // would lose every profile when someone goes back to an earlier release.
+    useApp.getState().renameProfile('default', 'Solo run');
+    expect(JSON.parse(localStorage.getItem('rsmm-grimoire') ?? '{}').version).toBe(0);
+  });
+
   it('keeps a custom starter name and selection when restoring an older backup', () => {
     const code = btoa(
       JSON.stringify({
