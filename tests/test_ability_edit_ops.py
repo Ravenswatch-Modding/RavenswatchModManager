@@ -753,3 +753,29 @@ def test_link_reads_a_string_format_into_a_literal_text_slot_by_default():
                    "to": "Basic Attack Desc Format"}])
     assert _accessors(out, "Trait Ability Controller", "Basic Attack Desc Format") \
         == [0x13800D8D]
+
+
+@needs_corpus
+def test_parts_with_a_leftover_editor_path_can_be_copied():
+    """#687: the Thieves' arrow glow and effects name the part they were made
+    from beside a zero GUID. They override nothing, so they copy like any other
+    part and leave the real `Mesh` and `Alive Fx Default` free to override."""
+    from rsmm.engine import corpus
+
+    def read(ref):
+        return corpus.read(f"EntitySettings/{ref}.entity.ot.EntitySettingsResource.gen")
+
+    hero = "Hero_Projectile_Model"
+    raw = read(f"Projectile_Model/{hero}")
+    parts = ["Mesh fresnel", "Impact Arrow Fx Default", "Expired Arrow Fx Default"]
+    steps = [{"clone": parts, "suffix": "",
+              "from": "Enemies\\Thieves\\Thieves_Arrow_Projectile.entity.ot"},
+             *({"override": x, "from": "Projectile_Model\\Projectile_Model.entity.ot"}
+               for x in ("Mesh", "Alive Fx Default"))]
+    out = AE.apply({hero: raw}, steps, main=hero, seed="t").files[hero]
+    assert [i for i in EC.check(out, raw, name=hero) if i.error] == []
+    by_name = {c.name: c for c in EG.parse(out).components}
+    assert all(by_name[x].override is None for x in parts)
+    model = {c.name: c.guid for c in EG.parse(read("Projectile_Model/Projectile_Model")).components}
+    for x in ("Mesh", "Alive Fx Default"):
+        assert by_name[x].override.guid == model[x]

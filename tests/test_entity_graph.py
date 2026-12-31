@@ -132,3 +132,27 @@ def test_former_field_names_still_resolve():
     a.add_ref(state, "on_enter?", "Primary Ability Shoot Timer")
     b.add_ref(state, "on_exit_deactivate", "Primary Ability Shoot Timer")
     assert a.to_bytes() == b.to_bytes()
+
+
+def test_a_header_link_with_a_zero_guid_is_not_an_override():
+    """The engine binds an override by GUID. The editor leaves the path of the
+    part a component was copied from beside a zero GUID, which overrides
+    nothing (#687). Built here, so it runs without the game."""
+    from rsmm.engine import hero_frame as HF
+    from rsmm.engine import talent_writer as TW
+    from rsmm.engine.entity_graph_edit import EntityFile
+
+    label = "[State] Hero_Common\\Base\\Some State"
+    ef = EntityFile(HF.main_frame("Heroes\\Hero_T\\Hero_T_FX.entity.ot",
+                                  HF.guid("Hero_T", "main")), "Hero_T")
+    TW.TalentWriter(ef, "k", "Kit").state("Mine", flags=TW.EVENT)
+    assert (ef.component("Mine").override, ef.component("Mine").leftover) == (None, "")
+
+    ef.set_override("Mine", bytes(16), label)
+    for _ in range(2):                          # the second read comes from the cache
+        c = next(c for c in EG.parse(ef.to_bytes()).components if c.name == "Mine")
+        assert (c.override, c.leftover) == (None, label)
+
+    ef.set_override("Mine", b"\1" * 16, label)
+    c = ef.component("Mine")
+    assert (c.override.guid, c.override.path, c.leftover) == (b"\1" * 16, label, "")
