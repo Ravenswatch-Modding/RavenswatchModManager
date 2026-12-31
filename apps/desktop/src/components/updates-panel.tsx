@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, describeApiError, logApiError } from '../lib/api';
 import { useT } from '../lib/i18n-react';
 import { inTauri } from '../lib/platform';
-import { installModFromIndex, listLocalMods } from '../lib/rsmm';
+import { installModFromIndex, listLocalModsForProfile } from '../lib/rsmm';
 import { outdatedMods, useApp } from '../store';
 import { Button, Fleuron, Panel } from './chrome';
 
@@ -68,12 +68,14 @@ export function UpdatesPanel() {
     setError(null);
     setUpdating((m) => ({ ...m, [slug]: true }));
     try {
-      const result = await installModFromIndex(slug);
+      // The user can switch profile while this runs.
+      const profileId = useApp.getState().activeProfileId;
+      const result = await installModFromIndex(slug, profileId);
       if (!result || !result.ok) {
         throw new Error(result?.error ?? t('update failed'));
       }
-      const local = await listLocalMods();
-      if (local) syncLocalMods(local);
+      const local = await listLocalModsForProfile(profileId);
+      if (local) syncLocalMods(local, profileId);
       await queryClient.invalidateQueries({ queryKey: ['mods'] });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

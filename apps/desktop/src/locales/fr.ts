@@ -41,6 +41,21 @@ export const fr: Record<string, string> = {
   'Profile code copied.': 'Code de profil copié.',
   'Profile share code': 'Code de partage du profil',
   'Copy the share code for “{name}”.': 'Copiez le code de partage de « {name} ».',
+  'Import profile': 'Importer un profil',
+  Import: 'Importer',
+  'Paste a profile share code to get the same mods in a new profile.':
+    'Collez un code de partage de profil pour obtenir les mêmes mods dans un nouveau profil.',
+  'That is not a profile share code. Copy the whole code and try again.':
+    'Ce n’est pas un code de partage de profil. Copiez le code en entier et réessayez.',
+  '“{name}” has {n} mod. The latest version will be downloaded.':
+    '« {name} » contient {n} mod. La dernière version sera téléchargée.',
+  '“{name}” has {n} mods. The latest version of each will be downloaded.':
+    '« {name} » contient {n} mods. La dernière version de chacun sera téléchargée.',
+  'None of the mods could be downloaded, so no profile was added.':
+    'Aucun des mods n’a pu être téléchargé, donc aucun profil n’a été ajouté.',
+  '“{name}” was added without these mods, which could not be downloaded:':
+    '« {name} » a été ajouté sans ces mods, qui n’ont pas pu être téléchargés :',
+  'This mod is not on Browse.': 'Ce mod n’est pas disponible dans « Parcourir ».',
   'Copy code': 'Copier le code',
   'Could not copy. Select the code and copy it manually.':
     'Copie impossible. Sélectionnez le code et copiez-le manuellement.',

@@ -42,6 +42,21 @@ export const ko: Record<string, string> = {
   'Profile code copied.': '프로필 코드를 복사했어요.',
   'Profile share code': '프로필 공유 코드',
   'Copy the share code for “{name}”.': '“{name}”의 공유 코드를 복사하세요.',
+  'Import profile': '프로필 가져오기',
+  Import: '가져오기',
+  'Paste a profile share code to get the same mods in a new profile.':
+    '프로필 공유 코드를 붙여 넣으면 같은 모드가 담긴 새 프로필을 만듭니다.',
+  'That is not a profile share code. Copy the whole code and try again.':
+    '프로필 공유 코드가 아닙니다. 코드 전체를 복사한 뒤 다시 시도하세요.',
+  '“{name}” has {n} mod. The latest version will be downloaded.':
+    '“{name}”에 모드 {n}개가 있습니다. 최신 버전을 다운로드합니다.',
+  '“{name}” has {n} mods. The latest version of each will be downloaded.':
+    '“{name}”에 모드 {n}개가 있습니다. 각 모드의 최신 버전을 다운로드합니다.',
+  'None of the mods could be downloaded, so no profile was added.':
+    '모드를 하나도 다운로드하지 못해 프로필을 추가하지 않았습니다.',
+  '“{name}” was added without these mods, which could not be downloaded:':
+    '“{name}”을(를) 추가했지만 다음 모드는 다운로드하지 못했습니다:',
+  'This mod is not on Browse.': '이 모드는 “둘러보기”에 없습니다.',
   'Copy code': '코드 복사',
   'Could not copy. Select the code and copy it manually.':
     '복사할 수 없어요. 코드를 선택해서 직접 복사하세요.',

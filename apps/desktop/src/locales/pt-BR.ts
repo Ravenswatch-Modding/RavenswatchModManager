@@ -42,6 +42,21 @@ export const ptBR: Record<string, string> = {
   'Profile code copied.': 'Código do perfil copiado.',
   'Profile share code': 'Código de compartilhamento do perfil',
   'Copy the share code for “{name}”.': 'Copie o código de compartilhamento de “{name}”.',
+  'Import profile': 'Importar perfil',
+  Import: 'Importar',
+  'Paste a profile share code to get the same mods in a new profile.':
+    'Cole um código de compartilhamento de perfil para ter os mesmos mods em um novo perfil.',
+  'That is not a profile share code. Copy the whole code and try again.':
+    'Isso não é um código de compartilhamento de perfil. Copie o código inteiro e tente de novo.',
+  '“{name}” has {n} mod. The latest version will be downloaded.':
+    '“{name}” tem {n} mod. A versão mais recente será baixada.',
+  '“{name}” has {n} mods. The latest version of each will be downloaded.':
+    '“{name}” tem {n} mods. A versão mais recente de cada um será baixada.',
+  'None of the mods could be downloaded, so no profile was added.':
+    'Nenhum dos mods pôde ser baixado, então nenhum perfil foi adicionado.',
+  '“{name}” was added without these mods, which could not be downloaded:':
+    '“{name}” foi adicionado sem estes mods, que não puderam ser baixados:',
+  'This mod is not on Browse.': 'Este mod não está em “Explorar”.',
   'Copy code': 'Copiar código',
   'Could not copy. Select the code and copy it manually.':
     'Não foi possível copiar. Selecione o código e copie manualmente.',

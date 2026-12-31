@@ -52,6 +52,21 @@ export const zhCN: Record<string, string> = {
   'Profile code copied.': '方案代码已复制。',
   'Profile share code': '方案分享代码',
   'Copy the share code for “{name}”.': '复制“{name}”的分享代码。',
+  'Import profile': '导入方案',
+  Import: '导入',
+  'Paste a profile share code to get the same mods in a new profile.':
+    '粘贴方案分享代码，即可在新方案中获得相同的模组。',
+  'That is not a profile share code. Copy the whole code and try again.':
+    '这不是方案分享代码。请复制完整代码后重试。',
+  '“{name}” has {n} mod. The latest version will be downloaded.':
+    '“{name}”包含 {n} 个模组，将下载最新版本。',
+  '“{name}” has {n} mods. The latest version of each will be downloaded.':
+    '“{name}”包含 {n} 个模组，将下载每个模组的最新版本。',
+  'None of the mods could be downloaded, so no profile was added.':
+    '所有模组都无法下载，因此未添加方案。',
+  '“{name}” was added without these mods, which could not be downloaded:':
+    '已添加“{name}”，但以下模组无法下载：',
+  'This mod is not on Browse.': '“浏览”中没有此模组。',
   'Copy code': '复制代码',
   'Could not copy. Select the code and copy it manually.': '复制失败。请选中代码并手动复制。',
   '{n} Active': '已启用 {n} 个',

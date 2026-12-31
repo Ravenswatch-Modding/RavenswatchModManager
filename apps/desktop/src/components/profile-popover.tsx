@@ -2,9 +2,20 @@ import { Dialog } from '@base-ui/react/dialog';
 import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Copy, Download, MoreHorizontal, Pencil, Plus, Trash2, X } from 'lucide-react';
+import {
+  ChevronDown,
+  Copy,
+  Download,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useT } from '../lib/i18n-react';
+import { useProfileImport } from '../lib/profile-import';
 import { duplicateProfileWithMods } from '../lib/profile-mods';
 import { validateProfileName } from '../lib/profile-name';
 import { type Profile, isEnabledIn, useApp } from '../store';
@@ -33,6 +44,7 @@ export function ProfilePopover() {
   const setActive = useApp((s) => s.setActiveProfile);
   const create = useApp((s) => s.createProfile);
   const rename = useApp((s) => s.renameProfile);
+  const setImporting = useProfileImport((s) => s.setOpen);
   const dialog = useDialog();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -237,7 +249,7 @@ export function ProfilePopover() {
                   );
                 })}
               </ul>
-              <div className="border-t border-border p-2">
+              <div className="space-y-2 border-t border-border p-2">
                 <Button
                   type="button"
                   size="sm"
@@ -246,6 +258,18 @@ export function ProfilePopover() {
                   disabled={duplicating}
                 >
                   <Plus className="h-4 w-4" aria-hidden /> {t('New profile')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    setOpen(false);
+                    setImporting(true);
+                  }}
+                  className="w-full"
+                  disabled={duplicating}
+                >
+                  <Upload className="h-4 w-4" aria-hidden /> {t('Import profile')}
                 </Button>
               </div>
             </Popover.Popup>

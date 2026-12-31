@@ -115,14 +115,18 @@ Click the profile name at the top of the **Library** to open the profile picker:
 
 - Click a profile to switch to it. The Library then shows that profile's mods.
 - Press **New profile** to start an empty one.
+- Press **Import profile** and paste a share code to get the same mods in a new
+  profile. The app shows the list first, then downloads the latest version of
+  each mod. Mods that aren't on **Browse** can't be downloaded, so the app names
+  them and leaves them out. Mod settings aren't part of the code.
 
 The **...** button next to each profile has the rest:
 
 - **Rename**: change a profile's name. Its mods and settings stay the same.
 - **Duplicate**: copy a profile, mods included, to try changes without losing
   the original.
-- **Export**: get a share code with the profile's name and mod list. The app
-  has no button to import a code.
+- **Export**: get a share code you can send to a friend. It holds the profile's
+  name, its mod list, and which mods are switched off.
 - **Delete**: remove a profile. You can't delete your only one.
 
 ## Add a mod from a file

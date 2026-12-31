@@ -42,6 +42,21 @@ export const ja: Record<string, string> = {
   'Profile code copied.': 'プロファイルコードをコピーしました。',
   'Profile share code': 'プロファイル共有コード',
   'Copy the share code for “{name}”.': '「{name}」の共有コードをコピーしてください。',
+  'Import profile': 'プロファイルをインポート',
+  Import: 'インポート',
+  'Paste a profile share code to get the same mods in a new profile.':
+    'プロファイル共有コードを貼り付けると、同じModが入った新しいプロファイルを作成できます。',
+  'That is not a profile share code. Copy the whole code and try again.':
+    'これはプロファイル共有コードではありません。コード全体をコピーしてもう一度お試しください。',
+  '“{name}” has {n} mod. The latest version will be downloaded.':
+    '「{name}」にはModが{n}個あります。最新バージョンをダウンロードします。',
+  '“{name}” has {n} mods. The latest version of each will be downloaded.':
+    '「{name}」にはModが{n}個あります。それぞれの最新バージョンをダウンロードします。',
+  'None of the mods could be downloaded, so no profile was added.':
+    'Modを1つもダウンロードできなかったため、プロファイルは追加されませんでした。',
+  '“{name}” was added without these mods, which could not be downloaded:':
+    '「{name}」を追加しましたが、次のModはダウンロードできませんでした:',
+  'This mod is not on Browse.': 'このModは「探す」にありません。',
   'Copy code': 'コードをコピー',
   'Could not copy. Select the code and copy it manually.':
     'コピーできませんでした。コードを選択して手動でコピーしてください。',
