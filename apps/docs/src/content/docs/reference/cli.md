@@ -252,13 +252,14 @@ current value, so the scaffold applies without hand-editing:
 ```
 
 For `--kind hero`, `--base` names the shipped hero whose body the new hero
-takes (default `Kintaro`; a paid DLC hero can't be one). The hero is written
+takes. Always name one: the default is still `Kintaro`, who is paid DLC, as
+Merlin is, and a mod must not use either. The hero is written
 from scratch, not copied: its clips, icons, 22 talents and 7 memoir pages
 become the mod's own, with a hit on each button. It builds as it stands, and
 `rsmm checklist <id>` lists what is still a stand-in:
 
 ```sh
-./rsmm new jack --kind hero --base Kintaro --name "Jack"
+./rsmm new jack --kind hero --base Piper --name "Jack"
 ```
 
 | Flag | Meaning |

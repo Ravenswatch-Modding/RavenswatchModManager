@@ -60,7 +60,7 @@ If you use `release = "<copied state>"` on a lent button, note the current const
 
 - **`frame.skins` material requirement:** `frame.skins` requires `frame.material` to match one form of the `rig`'s Default skin.
 - **Hero book and `unlock_rank`:** Frame heroes now build from the real hero book (`unlock_rank` `0..9` on the hero, skins, or non-starter talents), and support `sort`, `book`, `new_hero`, `skin_icon`, `codex`, and `banner` under `[content.frame]`.
-- **No paid DLC donors:** `Merlin` cannot be used as `frame.rig`, a lent `template`, `frame.skins` `from`, or an asset donor.
+- **No paid DLC donors:** don't use `Merlin` or `Kintaro` as `frame.rig`, a lent `template`, `frame.skins` `from`, or an asset donor. The build refuses Merlin; it doesn't refuse Kintaro yet.
 
 ## 7. Verify your updated hero
 
