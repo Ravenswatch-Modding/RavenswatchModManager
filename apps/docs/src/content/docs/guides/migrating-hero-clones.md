@@ -11,7 +11,7 @@ A `frame` hero builds its own entities from `Hero_Common` and `Character_Common`
 
 - **CLI `cli_version >= 57`** (or the latest desktop app release, which pulls the CLI update automatically).
 - **A local Ravenswatch install** so RSMM can read `Hero_Common`, `ApplicationSettings.ot`, and shipped donor entities.
-- **No paid DLC donors.** `Merlin` cannot be used as `frame.rig`, a lent button `template`, or an asset donor.
+- **No paid DLC donors.** Don't use `Merlin` or `Kintaro` as `frame.rig`, a lent button `template`, or an asset donor. The build refuses Merlin; it doesn't refuse Kintaro yet.
 
 Tools you will use:
 
@@ -32,7 +32,7 @@ Check every key in your existing `[[content]]` hero block against the [field ref
 
 Remove `base` and `own_entity` (a frame hero always owns its entities). Add `[content.frame]` with `rig`, `mesh`, and `material`.
 
-- **`rig`** (`"Hero_Piper"`, `"Hero_Kintaro"`, etc.) lends only assets and shared layout: on-foot animation slots, hero sounds, bone layers (move split and physics), and fallback UI art.
+- **`rig`** (`"Hero_Piper"`, `"Hero_Red"`, etc.) lends only assets and shared layout: on-foot animation slots, hero sounds, bone layers (move split and physics), and fallback UI art.
 - **`mesh`** and **`material`** set the hero's body mesh and material. Picking a `rig` in `rsmm editor --tab hero` fills these in automatically.
 - Move **`model`**, **`albedo`**, **`portrait`**, and **`weapons`** inside `[content.frame]`, renaming `weapons` to `[content.frame.weapon]` (`from`, `model`, `albedo`, `mesh`, `material`, `parts`). `frame.weapon` copies only the donor's hand weapon. List any other weapon part of the donor's in `parts`, for example `parts = ["Weapon Shield Back Mesh"]` for Beowulf's shield on his back. A wrong name fails the build and lists the donor's parts. `model`, `albedo`, `mesh` and `material` change the hand weapon only.
 
