@@ -22,8 +22,8 @@ sections are for mod makers and people digging into how the game works.
 - **Restore** — put the original game files back, undoing every mod.
 - **Launch Modded / Launch Vanilla** — the app's two play buttons: start the game
   with your mods, or without any.
-- **Profile** — a saved set of mods you can switch between. The **Default**
-  profile is always the plain game.
+- **Profile** — a saved set of mods you can switch between. The app starts you
+  off with one called **My mods**.
 - **Enabled / disabled** — whether a mod is switched on in the current profile. A
   disabled mod stays on your computer but isn't used.
 - **Load order** — the order mods are applied in. When two mods change the same

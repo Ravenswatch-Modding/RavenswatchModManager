@@ -162,6 +162,13 @@ interface State {
   profiles: Profile[];
   activeProfileId: string;
   /**
+   * The old "Default" label has been upgraded once, so a starter profile called
+   * "Default" from here on is the user's own choice. A saved flag rather than a
+   * persist `version` bump: builds without a `migrate` discard a store whose
+   * version they don't know, so going back a release would lose every profile.
+   */
+  starterLabelUpgraded: true;
+  /**
    * Mod IDs present in the local mod folder. Derived from the last successful
    * `rsmm json list`, and deliberately NOT persisted: it is a fact about the
    * disk, not user state. Persisting it meant a rehydrated session claimed
@@ -324,7 +331,11 @@ function reconcileProfileModIds(
   return out;
 }
 
-function normalizeProfiles(profiles: Profile[] | undefined): Profile[] {
+function normalizeProfiles(
+  profiles: Profile[] | undefined,
+  /** Whether the source was saved after the label upgrade (`starterLabelUpgraded`). */
+  labelUpgraded: boolean,
+): Profile[] {
   const list = (profiles ?? []).map((p) => ({
     ...p,
     // A profile id becomes a path segment in RSMM_MODS_DIR and in the
@@ -341,7 +352,7 @@ function normalizeProfiles(profiles: Profile[] | undefined): Profile[] {
     // Upgrade the old built-in label in place. Custom names, ids, load orders
     // and disabled mods survive, including existing Chaos Run profiles.
     name:
-      p.id === 'default' && (!p.name || p.name === 'Default')
+      p.id === 'default' && (!p.name || (!labelUpgraded && p.name === 'Default'))
         ? INITIAL_PROFILE.name
         : typeof p.name === 'string'
           ? p.name
@@ -453,6 +464,7 @@ export const useApp = create<State>()(
     (set, get) => ({
       profiles: [INITIAL_PROFILE],
       activeProfileId: INITIAL_PROFILE.id,
+      starterLabelUpgraded: true,
       installed: [],
       settings: {
         gameDir: defaultGameDir(),
@@ -677,6 +689,7 @@ export const useApp = create<State>()(
           v: 1,
           settings: state.settings,
           activeProfileId: state.activeProfileId,
+          starterLabelUpgraded: state.starterLabelUpgraded,
           profiles: state.profiles.map((p) => ({
             ...p,
             disabled: [...p.disabled],
@@ -715,6 +728,7 @@ export const useApp = create<State>()(
         const parsed = decoded.data as {
           profiles?: unknown;
           activeProfileId?: string;
+          starterLabelUpgraded?: unknown;
           settings?: Partial<AppSettings>;
         };
         if (!Array.isArray(parsed.profiles)) {
@@ -727,6 +741,7 @@ export const useApp = create<State>()(
             parsed.profiles.filter(
               (p): p is Profile => typeof p === 'object' && p !== null && !Array.isArray(p),
             ),
+            parsed.starterLabelUpgraded === true,
           );
           set({
             profiles,
@@ -900,7 +915,9 @@ export const useApp = create<State>()(
           ...(persisted as Partial<State>),
         };
         merged.settings = hydrateSettings((current as State).settings, merged.settings);
-        const profiles = normalizeProfiles(merged.profiles);
+        // Read from the saved blob, not `merged`: the fresh state already has it.
+        const labelUpgraded = (persisted as Partial<State> | undefined)?.starterLabelUpgraded;
+        const profiles = normalizeProfiles(merged.profiles, labelUpgraded === true);
         const activeProfileId = profiles.some((p) => p.id === merged.activeProfileId)
           ? merged.activeProfileId
           : (profiles[0]?.id ?? INITIAL_PROFILE.id);
@@ -908,6 +925,7 @@ export const useApp = create<State>()(
           ...merged,
           profiles,
           activeProfileId,
+          starterLabelUpgraded: true,
           modArtwork: hydrateArtwork(merged.modArtwork),
         };
       },

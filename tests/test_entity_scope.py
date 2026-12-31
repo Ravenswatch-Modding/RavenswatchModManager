@@ -106,3 +106,20 @@ def test_component_left_out_of_the_vector_is_gameplay():
 @pytest.mark.slow
 def test_table_matches_the_game():
     assert ES.main(["--check"]) == 0
+
+
+def test_an_editor_leftover_keeps_the_key_the_table_has():
+    """A record with a zero GUID and a path overrides nothing (#687), but the
+    table and the store's copy of the check key it by that zero GUID and count
+    it as linked; both sides must keep agreeing."""
+    from rsmm.engine import entity_graph as EG
+
+    def record(**kw):
+        return EG.Component(1, "oCEntityCpntStateSettings", "S", "", b"\2" * 16,
+                            kw.pop("override", None), **kw)
+
+    leftover = record(leftover="[State] Hero_Common\\Base\\S")
+    assert ES._record_key(leftover) == "00" * 16 and ES._has_link(leftover)
+    override = record(override=EG.Ref(b"\3" * 16, "[State] Hero_Common\\Base\\S"))
+    assert ES._record_key(override) == "03" * 16 and ES._has_link(override)
+    assert ES._record_key(record()) == "02" * 16 and not ES._has_link(record())

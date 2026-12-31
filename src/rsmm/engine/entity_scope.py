@@ -127,6 +127,21 @@ def _folder(key: str) -> str:
     return key.rsplit("/", 1)[0]
 
 
+def _record_key(c: EG.Component) -> str:
+    """The GUID a record is compared under: its header link's when it has one,
+    else its own. An editor leftover (``Component.leftover``) keeps its zero
+    GUID here: the table and the store's copy of this check
+    (``apps/api/src/entity-scope.ts``) key those records the same way."""
+    if c.leftover:
+        return bytes(16).hex()
+    return (c.override.guid if c.override else c.guid).hex()
+
+
+def _has_link(c: EG.Component) -> bool:
+    """Whether the record's header names another part, leftovers included."""
+    return c.override is not None or bool(c.leftover)
+
+
 # ---- one parsed file ----------------------------------------------------------
 
 class EntityFile:
@@ -374,7 +389,7 @@ class EntityFile:
         active = {x + 1 for x in ids}
         if len(active) != len(ids) or active != self._comp:
             raise ValueError("component vector does not attach exactly the component records")
-        return sorted(((c.override.guid if c.override else c.guid).hex(), self.digest(c))
+        return sorted((_record_key(c), self.digest(c))
                       for c in self.components if c.cls not in PRESENTATION_CLASSES)
 
 
@@ -598,7 +613,7 @@ def check(entity_files: dict[str, bytes], table: dict | None = None) -> EntityVe
             rest = [c for c in f.components if c.cls not in PRESENTATION_CLASSES]
             # Only overrides and no parents: shaped like a skin, so a new file
             # is compared as one (a skin the herodef does not list yet).
-            skin_shaped = bool(rest) and all(c.override for c in rest) and not f.parents()
+            skin_shaped = bool(rest) and all(_has_link(c) for c in rest) and not f.parents()
         except Exception:  # noqa: BLE001 - a file the walk cannot read is gameplay
             v.reasons[p] = "cannot be read"
             continue
@@ -606,7 +621,7 @@ def check(entity_files: dict[str, bytes], table: dict | None = None) -> EntityVe
         if k in tfiles:
             twin[k] = k
         else:
-            own = {(c.override.guid if c.override else c.guid).hex() for c in rest}
+            own = {_record_key(c) for c in rest}
             t = _twin(own, skin_files if skin_shaped else tfiles)
             if t is None:
                 v.reasons[p] = "is a new entity that matches no shipped hero entity"
@@ -631,7 +646,7 @@ def check(entity_files: dict[str, bytes], table: dict | None = None) -> EntityVe
         if ref["skin"]:
             allowed = table["skin_allowed"].get(_folder(twin[k]), {})
             new = sum(1 for c in f.components
-                      if c.cls not in PRESENTATION_CLASSES and c.override is None)
+                      if c.cls not in PRESENTATION_CLASSES and not _has_link(c))
             bad = sum(1 for key, dig in recs if dig not in allowed.get(key, ()))
             if new:
                 v.reasons[p] = f"adds {new} component(s) that no skin has"

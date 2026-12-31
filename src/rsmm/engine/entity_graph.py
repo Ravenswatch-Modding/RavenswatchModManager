@@ -13,7 +13,10 @@ A *picker* (``oCEntityCpntPicker``) is how a component points at another one:
 the TARGET's own GUID plus its path ``[Kind] Scope\\Group\\Name`` (an empty
 picker is 16 zero bytes and an empty string). The first picker is the
 override target: empty for an ordinary component, set when the record
-overrides a component of an ancestor entity (skins, inheritance). Every other
+overrides a component of an ancestor entity (skins, inheritance). 1043 shipped
+components have a zero GUID there and still carry a path: the editor's trace
+of the part they were copied from. The engine reads the GUID, so they override
+nothing (``Component.leftover``). Every other
 picker in the body is an outgoing edge. The engine binds by GUID; the path is
 what a human (and a renamed clone) reads.
 """
@@ -69,6 +72,9 @@ class Component:
     #: the record's header flags (u32 before the group). On a state, bit
     #: EVENT_FLAG makes it a one-frame event.
     flags: int = 0
+    #: the path in a header link whose GUID is zero: the part this one was
+    #: copied from in the game's editor. It is not an override.
+    leftover: str = ""
 
     @property
     def path(self) -> str:
@@ -162,7 +168,7 @@ def _copy_graph(g: EntityGraph, name: str) -> EntityGraph:
             c.index, c.cls, c.name, c.group, c.guid,
             Ref(c.override.guid, c.override.path) if c.override is not None else None,
             [Ref(r.guid, r.path) for r in c.refs],
-            list(c.literals), c.body, classes, c.flags,
+            list(c.literals), c.body, classes, c.flags, c.leftover,
         )
         for c in g.components
     ]
@@ -204,12 +210,14 @@ def component_at(p: bytes, si: int, classes: list[str], picker_cls: int) -> Comp
     refs = [r for off, r in pickers[1:] if off >= body_from and r.path]
     ref_paths = {r.path for r in refs}
     literals = [s for o, s in ES._scan_payload(p) if o >= body_from and s not in ref_paths]
-    override = first if first.path else None
+    # The engine binds by GUID: a path beside a zero one is an editor leftover.
+    bound = any(first.guid)
+    override = first if bound and first.path else None
     body = p[body_from:]
     at = body_from - 4 - len(group.encode("latin-1")) - 4
     flags = struct.unpack_from("<I", p, at)[0] if at >= 0 else 0
     return Component(si, classes[ci], cname, group, own, override, refs, literals, body, classes,
-                     flags)
+                     flags, "" if bound else first.path)
 
 
 # --------------------------------------------------------------------------

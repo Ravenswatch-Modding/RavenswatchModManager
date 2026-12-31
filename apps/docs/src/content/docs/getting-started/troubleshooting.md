@@ -107,9 +107,9 @@ Check these in order:
    Steam, you get the normal game, because RSMM takes the mods out again when the
    game closes. (Want mods when starting from Steam? Use **Commands → Apply
    mods**.)
-2. **Are you in the right profile?** The profile name is at the top left. The
-   **Default** profile is always the plain game. Switch to the profile that has
-   your mods.
+2. **Are you in the right profile?** The profile name is at the top of the
+   **Library**. Each profile has its own mods, so click the name and switch to
+   the profile that has yours.
 3. **Is the mod switched on?** Check its switch in the **Library**.
 4. **Did you change a mod's settings while the game was running?** Quit the game
    completely and press **Launch Modded** again.
