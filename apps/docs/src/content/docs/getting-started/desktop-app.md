@@ -121,8 +121,12 @@ On the **Profiles** page you can:
 - **Rename**: change a profile's name. Its mods and settings stay the same.
 - **Duplicate**: copy a profile, mods included, to try changes without losing
   the original.
-- **Export**: copy a short code you can send to a friend. They paste it under
-  **Import** to get the same mod list.
+- **Export**: copy a share code you can send to a friend. It holds the profile's
+  name, its mod list, and which mods are switched off.
+- **Import profile**: paste a share code to get the same mods in a new profile.
+  The app shows the list first, then downloads the latest version of each mod.
+  Mods that aren't on **Browse** can't be downloaded, so the app names them and
+  leaves them out. Mod settings aren't part of the code.
 - **Backup**: save or restore every profile and setting at once.
 - **Open folder**: open the folder on your computer where that profile's mods
   are stored.
