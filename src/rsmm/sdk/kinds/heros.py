@@ -2528,10 +2528,14 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         extra_targets |= {*([] if spec["from"].startswith("own:") else [src_ref]),
                           *res.resources}
 
+    #: A projectile's stem -> the stems of its copies `typed` built.
+    typed_stems: dict[str, list[str]] = {}
+
     def typed(pid: str, slot: str) -> str:
         """Projectile ``pid`` as fired by button ``slot``: a copy whose hits
         count as that button's damage (projectile_frame's modifier type), so
-        its talents reach them; the base projectile counts as a basic attack."""
+        its talents reach them; the base projectile counts as a basic attack.
+        `frame.edits` on ``pid`` run on the copy too (``_edits_for_copies``)."""
         if pid not in proj_args or slot not in HA.DAMAGE_TYPE or slot == "attack":
             return own_ref[pid]
         stem = f"{scope}_{pid}_{slot.title()}"
@@ -2542,6 +2546,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                                                 modifier_type=HA.DAMAGE_TYPE[slot])
             except PF.ProjectileError as e:
                 raise ContentError(f"hero {hid}: {e}") from e
+            typed_stems.setdefault(f"{scope}_{pid}", []).append(stem)
         return ref
 
     def own_fire(steps, slot: str = ""):
@@ -2763,6 +2768,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             steps = [{**s, "talent_text": f"{scope}_Name"}
                      if s.get("talent_text") == "Hero_Name" and not s.get("bank") else s
                      for s in steps]
+            steps += _edits_for_copies(steps, typed_stems, scope)
             res = AE.apply(edit_files, steps, main=scope,
                            seed=f"{mod_id}:{hid}:edits", read=edit_read,
                            lend_seed=f"{mod_id}:{hid}",
@@ -3132,6 +3138,21 @@ def _check_card_slots(main: bytes, scope: str, pairs: dict[str, str], hid: str) 
         raise ContentError(f"hero {hid}: a card shows nothing where its text has no slot "
                            "(add one with talent_number or talent_text, or change the "
                            "text):\n  " + "\n  ".join(problems))
+
+
+def _edits_for_copies(steps: list[dict], copies: dict[str, list[str]],
+                      scope: str) -> list[dict]:
+    """The steps on an entity in ``copies`` (stem -> the stems of the copies
+    made of it), once more for each copy. They go after every written step, so
+    those keep their numbers and the GUIDs seeded from them. A copy that any
+    step names is the manifest's to edit: it gets only the steps that name it,
+    or a value set on the projectile would replace the one set on the copy."""
+    def stem(step: dict) -> str:
+        want = str(step.get("entity") or scope)
+        return want if want == scope or want.startswith(f"{scope}_") else f"{scope}_{want}"
+    named = {stem(s) for s in steps}
+    return [{**s, "entity": c} for s in steps for c in copies.get(stem(s), ())
+            if c not in named]
 
 
 def _check_scratch(hid: str, entities: dict[str, bytes], app: str, own_alias,

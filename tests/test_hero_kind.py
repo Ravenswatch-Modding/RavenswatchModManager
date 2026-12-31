@@ -3526,6 +3526,56 @@ def test_an_edit_to_a_projectile_preloads_the_art_it_brings_in(tmp_path):
 
 
 @needs_corpus
+def test_an_edit_to_a_projectile_reaches_the_shot_each_button_fires(tmp_path):
+    """A button other than the attack fires its own copy of a projectile, typed
+    as its damage. `frame.edits` on the projectile ran on the original only, so
+    in game the edit never showed. The copies keep their buttons' damage
+    types, and one the manifest names itself gets only the steps naming it."""
+    from rsmm.engine import entity_graph as EG
+    clone = {"clone": {"FX Mesh Shadow": "Copied Shadow"},
+             "from": "Enemies\\Thieves\\Thieves_Arrow_Projectile.entity.ot"}
+    fire = {"clip": _SOLO_CLIP, "duration": 0.9, "steps": [{"fire": "own:Shot"}]}
+
+    def shots(name, *edits):
+        art = tmp_path / name
+        _png(art / "shot.png")
+        (art / "shot.glb").write_bytes(_tiny_glb())
+        files = _solo(art / "assets",
+                      projectiles={"Shot": {"model": "shot.glb", "albedo": "shot.png"}},
+                      abilities={"power": fire, "special": fire}, edits=list(edits))
+        return {p.name.split(".")[0]: EG.parse(p.read_bytes()).components for p in files
+                if p.name.startswith("Hero_Solo_Shot")
+                and p.name.endswith(".EntitySettingsResource.gen")}
+
+    def names(comps):
+        return sorted(c.name for c in comps)
+    plain = shots("plain")
+    assert set(plain) == {"Hero_Solo_Shot", "Hero_Solo_Shot_Power", "Hero_Solo_Shot_Special"}
+    edited = shots("edited", {"entity": "Shot", **clone})
+    named = shots("named", {"entities": ["Shot", "Hero_Solo_Shot_Power"], **clone})
+    for stem, comps in plain.items():
+        want = sorted([*names(comps), "Copied Shadow"])
+        assert names(edited[stem]) == want
+        assert names(named[stem]) == want
+        bodies = {c.name: c.body for c in edited[stem]}
+        assert all(bodies[c.name] == c.body for c in comps)   # its type included
+
+    def lifetimes(files):
+        return {stem.removeprefix("Hero_Solo_"): next(
+            c.body for c in comps if c.name == "Lifetime Duration")
+            for stem, comps in files.items()}
+    life = {"set": "Lifetime Duration.value"}
+    five = lifetimes(shots("five", {"entity": "Shot", **life, "value": 5.0}))
+    nine = lifetimes(shots("nine", {"entity": "Shot", **life, "value": 9.0}))
+    assert len(set(five.values())) == len(set(nine.values())) == 1
+    for order in (1, -1):        # the copy's own value stays, wherever it is written
+        both = lifetimes(shots(f"both{order}", *[
+            {"entity": "Shot", **life, "value": 5.0},
+            {"entity": "Hero_Solo_Shot_Power", **life, "value": 9.0}][::order]))
+        assert both == {**five, "Shot_Power": nine["Shot_Power"]}
+
+
+@needs_corpus
 def test_a_scratch_hero_lends_a_donors_part_with_what_it_reaches(tmp_path):
     """`lend` in frame.edits: Piper's Defense blast, copied from its event the
     way a template copies a button (her FX file's parts included), started by
