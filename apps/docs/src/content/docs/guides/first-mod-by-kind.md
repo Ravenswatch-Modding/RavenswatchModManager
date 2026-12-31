@@ -2114,6 +2114,23 @@ the pick at the start of a run (a hero with none shows "available in an
 upcoming update" on every starting card). `show_counter = true` puts the number
 badge quest and stack talents use on the card.
 
+A card's `description` takes the game's own text codes: `#…@` highlights a
+word, `&…~` turns a number that grows with rarity green, `$…*` marks a
+downside, `• ` starts a bullet and `\n` starts a new line. `{0}`, `{1}` and up
+are the card's numbers, in the order the talent's stats are written:
+
+```toml
+[[content.frame.talents]]
+name        = "Power Edge"
+description = "• #POWER@ deals &+{0}%~ damage\n• Max health &+{1}%~"
+add_stats = [
+  { stat = "Attack power primary", values = [0.10, 0.15, 0.20, 0.25] },
+  { stat = "Max health", values = [0.05, 0.10, 0.15, 0.20] } ]
+```
+
+The full list is in
+[How to write a description](/guides/talent-tutorial/#how-to-write-a-description).
+
 For a hero written from scratch, talents are available at the starting hero
 rank by default. Set `unlock_rank` on a level-up talent to require a hero
 rank from 1 to 9. Use `0` to make it available from the start. Starter
@@ -2128,7 +2145,11 @@ A hit's `fx` sets the burst's look
 A talent's `actions` take the same: `{ on = "special", hits = [...], steps =
 [...] }` runs each time that ability (or event) fires while the talent is
 owned, its hits counting as that ability's damage. Played 2026-12-12 with `hit`
-steps on POWER and ATTACK.
+steps on POWER and ATTACK. A step's key goes inside `steps`, so three shots
+when DEFENSE is used are
+`{ on = "defense", steps = [{ fire = "own:Bolt", angles = [-15, 0, 15] }] }`.
+An action needs `hits` or `steps`. Its damage is one number, the same at every
+rarity. An ultimate upgrade's card takes `actions` too.
 
 #### Stances
 
@@ -2277,7 +2298,11 @@ proc = { on = "hit", by = "attack", cooldown = 3, when = { chance = 0.25 }, hits
 ```
 
 - `count` (quest) and `on` (proc) are `"hit"` (once for each enemy a hit
-  lands on) or `"kill"`.
+  lands on), `"first_hit"` (once for each hit that lands, however many enemies
+  it touches) or `"kill"`. One projectile, `lob`, `hit` or `zone` counts one
+  first hit, so three shots that all land count three. A button with several
+  `hits` counts one for each of them that lands. `bleed` has no first hit.
+  `"first_hit"` is unplayed.
 - `by` is whose hits count: a button (`attack`, `power`, `special`,
   `defense`, `trait`, `ultimate`, `dash`), `bleed` for Bleed's damage over
   time, or a list of them. Left out, every button counts. A button's hits are
@@ -2505,7 +2530,8 @@ steps = [ { fire = "Heroes/Hero_Red/Hero_Red_Projectile_Spike" } ]
 ```
 
 A hook takes `on` to run each time the hero's hits land (`"hit"`, once for
-each enemy) or kill (`"kill"`). `by` is whose hits count, as in a talent's
+each enemy, or `"first_hit"`, once for each hit however many enemies it
+touches) or kill (`"kill"`). `by` is whose hits count, as in a talent's
 `proc`: a button, `bleed` or a list, and every button when left out. Melee
 hits and projectiles both count. The steps count as no button's damage, so a
 hook never sets itself off. `"hit"` was played 2026-12-17, `"kill"` is

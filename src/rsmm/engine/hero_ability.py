@@ -1092,6 +1092,10 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
     for n, h in enumerate(raw or [], 1):
         if not isinstance(h, dict) or "at" not in h or set(h) - _HIT_KEYS:
             raise AbilityError(f"{what}: hits[{n}] is {{ {', '.join(sorted(_HIT_KEYS))} }}")
+        for key in ("at", "radius", "damage", "arc", *HIT_FIELDS):
+            if key in h and not _is_finite_num(h[key]):
+                raise AbilityError(f"{what}: hits[{n}].{key} = {h[key]!r}: one number, the "
+                                   "same at every rarity")
         extra = {}
         for key, (_fld, lo, hi) in HIT_FIELDS.items():
             v = float(h.get(key, 0.0))

@@ -1463,6 +1463,36 @@ def _check_frame_steps(hid: str, where: str, steps, *, hold: bool | None = False
                                "since all would fire on release")
 
 
+def _frame_actions(hid: str, card: str, spec: dict, where: str) -> list[dict]:
+    """The kit hooks of a talent's or an ultimate card's ``actions``: the
+    ``steps`` of each, on the state its ``on`` switches on. An action that does
+    nothing, or that holds a step's key outside ``steps``, is refused: it would
+    build a card with no effect."""
+    from ...engine import hero_kit as HK
+    from ...engine import talent_add_stat as TA
+    actions = spec.get("actions") or []
+    shape = "{ on = <game event>, hits = [...], steps = [...] }"
+    if not isinstance(actions, list):
+        raise ContentError(f"hero {hid}: {where}.actions is a list of {shape}")
+    hooks = []
+    for n, act in enumerate(actions):
+        here = f"hero {hid}: {where}.actions[{n}]"
+        if not isinstance(act, dict) or not act.get("on"):
+            raise ContentError(f"{here} is {shape}")
+        if extra := sorted(set(act) - {"on", "hits", "steps"}):
+            step = next((k for k in HK.STEP_KEYS if k in extra), None)
+            raise ContentError(f"{here} takes no {', '.join(extra)}; it is {shape}"
+                               + (f" ({step} goes in steps)" if step else ""))
+        if not act.get("hits") and not act.get("steps"):
+            raise ContentError(f"{here} does nothing: it needs hits or steps")
+        if act.get("steps"):
+            _check_frame_steps(hid, f"{where}.actions[{n}].steps", act["steps"])
+            # A talent action's kit timeline, on its own action state.
+            hooks.append({"when": TA.action_state_name(card, n + 1), "steps": act["steps"],
+                          "slot": str(act["on"])})
+    return hooks
+
+
 def _card_stance(t: dict, stances: list[str], where: str) -> str | None:
     """The stance talent ``t``'s card is offered in (``when = { stance }``)."""
     from ...engine import condition
@@ -1508,7 +1538,7 @@ def _variants(raw, base: dict, stances: list[str], where: str) -> list[tuple[str
 
 def _hook_name(hid: str, n: int, h: dict) -> str:
     """What free hook ``n`` hangs on: its state, its named event, or for
-    ``on`` the state of its own that a hit or a kill switches on."""
+    ``on`` the state of its own that a hit, a kill or a first hit switches on."""
     from ...engine import talent_quest as TQ
     key = next((k for k in ("on", "event") if k in h), "when")
     name = h.get(key)
@@ -1517,7 +1547,8 @@ def _hook_name(hid: str, n: int, h: dict) -> str:
             or set(h) - {key, "steps", *(["by"] if key == "on" else [])}):
         raise ContentError(f"hero {hid}: frame.hooks[{n}] is {{ when = <state>, "
                            "steps = [...] }, { event = <named event>, "
-                           "steps = [...] } or { on = \"hit\" | \"kill\", by = <button>, "
+                           "steps = [...] } or { on = \"hit\" | \"kill\" | \"first_hit\", "
+                           "by = <button>, "
                            "steps = [...] } (one name and a non-empty list)")
     if key != "on":
         return name
@@ -2135,14 +2166,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
                                 TQ.trigger_name(name, kind, fx_spec[kind])))
         if fx_spec:
             effects[name] = fx_spec
-        for na, act in enumerate(t.get("actions") or [], 1):
-            if isinstance(act, dict) and act.get("steps"):
-                _check_frame_steps(hid, f"frame.talents[{n}].actions[{na - 1}].steps",
-                                   act["steps"])
-                # A talent action's kit timeline, on its own action state.
-                from ...engine import talent_add_stat as TA
-                hooks.append({"when": TA.action_state_name(name, na), "steps": act["steps"],
-                              "slot": str(act.get("on", ""))})
+        hooks += _frame_actions(hid, name, t, f"frame.talents[{n}]")
         talents.append((name, g, {
             "bank": bank, "name_key": key(f"Skill_{word}_Name", t.get("title", name)),
             "desc_key": key(f"Skill_{word}_Desc", t.get("description", "")),
@@ -2188,6 +2212,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
         fx_spec = {k: u[k] for k in ("add_stats", "actions") if u.get(k)}
         if fx_spec:
             effects[str(uname)] = fx_spec
+        hooks += _frame_actions(hid, str(uname), u, f"frame.ultimates.{uname}")
     # Its hand weapon: a shipped hero's, hung on its own body's weapon bone.
     weapon = None
     wspec = frame.get("weapon")
@@ -2660,12 +2685,14 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             raise ContentError(f"hero {hid}: frame.hooks is a list of "
                                "{ when = <state>, steps = [...] }, "
                                "{ event = <named event>, steps = [...] } or "
-                               "{ on = \"hit\" | \"kill\", by = <button>, steps = [...] }")
+                               "{ on = \"hit\" | \"kill\" | \"first_hit\", by = <button>, "
+                               "steps = [...] }")
         for n, h in enumerate(free):
             name = _hook_name(hid, n, h)
             _check_frame_steps(hid, f"frame.hooks[{n}].steps", h["steps"], hold=None)
             if "on" in h:
-                # A hit or a kill of the named buttons, heard as a proc's is.
+                # A hit, a kill or a first hit of the named buttons, heard as
+                # a proc's is.
                 # Its steps count as no button's, so they can't set it off.
                 from ...engine import talent_quest as TQ
                 on, by = TQ.parse_source(h, f"frame.hooks[{n}]")

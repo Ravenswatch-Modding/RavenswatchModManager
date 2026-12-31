@@ -623,7 +623,7 @@ def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
                     v = h.get(k)
                     if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))
                                           or not lo <= v <= hi):
-                        raise KitError(f"step {n}: {kind} {k} is {lo:g}..{hi:g}")
+                        raise KitError(f"step {n}: {kind} {k} is one number, {lo:g}..{hi:g}")
             if kind == "lob":
                 h = st["lob"]
                 if not isinstance(h, dict) or set(h) - LOB_KEYS:
