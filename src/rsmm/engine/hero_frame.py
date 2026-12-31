@@ -275,9 +275,9 @@ def _rides_own_form(rig: str) -> bool:
 def rig_sounds(read, rig: str) -> dict[str, str]:
     """``{slot: "<entity ref> | <part>"}`` for every shared SOUND slot the rig
     hero fills, in the form :func:`rig_slots` lends its clips from: its own
-    override of the shared slot first, or, for a rig whose own form rides a
-    mount (Kintaro), its alt-form twin first (``Deathdooor FMod Event Alt In``
-    for ``Deathdooor FMod Event In``: the boy on foot)."""
+    override of the shared slot (never Red's wolf sounds), or, for a rig whose
+    own form rides a mount (Kintaro), its alt-form twin first (``Deathdooor
+    FMod Event Alt In`` for ``Deathdooor FMod Event In``: the boy on foot)."""
     import re
 
     from . import corpus
@@ -302,7 +302,9 @@ def rig_sounds(read, rig: str) -> dict[str, str]:
                 continue
             alt = scope == "Hero_Alt_Form_Common"
             slot = re.sub(r" Alt(?: Form)?\b", "", name) if alt else name
-            rank = (0 if alt else 1) if alt_first else (1 if alt else 0)
+            if alt and not alt_first:
+                continue
+            rank = 0 if alt else 1
             if slot in shared and (slot not in picked or rank < picked[slot][0]):
                 picked[slot] = (rank, f"Heroes\\{rig}\\{rig}.entity.ot | {c.name}")
     return {slot: spec for slot, (_r, spec) in picked.items()}
@@ -1241,12 +1243,15 @@ def rig_slots(read, rig: str) -> dict[str, dict]:
     ``Bear_``-less twin of a ridden clip. A ridden own clip (``Bear_`` prefix,
     Kintaro on his bear) never wins, so Kintaro takes his alt form (on foot);
     Red's alt form is the wolf, and his wolf clips on the human body broke
-    idle, walk, dash, stun and death (20 slots, 2026-12-11). The rig lends
-    only motion: its files, look and abilities are not used."""
+    idle, walk, dash, stun and death (20 slots, 2026-12-11). A slot only that
+    beast form fills (``Dying Death Anim Default In``) is not lent: it stays
+    empty, as on Red's human form. The rig lends only motion: its files, look
+    and abilities are not used."""
     import re
 
     from . import corpus
     from . import entity_graph as EG
+    alt_on_foot = _rides_own_form(rig)
     picked: dict[str, tuple[int, list[str]]] = {}
     for rel in corpus.rels(f"EntitySettings/Heroes/{rig}/", ".EntitySettingsResource.gen"):
         for c in EG.parse(corpus.read(rel)).components:
@@ -1258,6 +1263,8 @@ def rig_slots(read, rig: str) -> dict[str, dict]:
                 continue
             name = path.rsplit("\\", 1)[-1]
             alt = scope == "Hero_Alt_Form_Common"
+            if alt and not alt_on_foot:
+                continue
             slot = re.sub(r" Alt\b", "", name) if alt else name
             clips = [m.decode() for m in _CLIP_RE.findall(c.body)]
             if not clips:

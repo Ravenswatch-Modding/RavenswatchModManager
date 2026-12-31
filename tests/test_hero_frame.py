@@ -1524,6 +1524,12 @@ def test_rig_slots_take_the_rigs_own_form_not_its_beast_form():
     for slot in ("Default Idle Anim", "Dash Ability Anim", "Hit Stunned Anim Loop"):
         assert "RED_Human_" in red[slot]["clip"], (slot, red[slot]["clip"])
     assert all("RED_Human_" in c for c in red["Default Move Anim"]["clip"])
+    # only the wolf fills this one: no wolf death before the human one
+    assert "Dying Death Anim Default In" not in red
+    assert not any("RED_Wolf_" in str(s["clip"]) for s in red.values())
+    sounds = HF.rig_sounds(_read, "Hero_Red")
+    assert sounds["Dash Ability FMod Event Anim"].endswith("| Dash Ability FMod Event Anim")
+    assert not any(" Alt" in spec for spec in sounds.values())
     kintaro = HF.rig_slots(_read, "Hero_Kintaro")
     clips = [c for s in kintaro.values()
              for c in (s["clip"] if isinstance(s["clip"], list) else [s["clip"]])]

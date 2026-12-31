@@ -1235,10 +1235,14 @@ def _is_startup_state(ef: EntityFile, name: str) -> bool:
 
 
 #: Character_Common values the level steps read, kept together so a game patch
-#: that moves one is a one-line fix (tests/test_ability_edit_ops.py checks both
+#: that moves one is a one-line fix (tests/test_ability_edit_ops.py checks them
 #: against Character_Common). (GUID hex, link label.)
 LEVEL_DAMAGE = ("351a83c831da0b4ebd0716d89160d84d",
                 r"[Value] Character_Common\Base\Level Damage")
+#: What feeds Level Damage, and what every shipped hero file links for its own
+#: damage (Carmilla's and Merlin's bleed too); none links Level Damage itself.
+LEVEL_DAMAGE_SELECTOR = ("f76dcd1af6744e48b1ec10441040048c",
+                         r"[Value Selector] Character_Common\Base\Level Damage Selector")
 XP_LEVEL = ("81e2538eaf800d4a894aa88ffec17b03",          # an int value
             r"[Value] Character_Common\Base\Current XP Level")
 
@@ -1264,18 +1268,18 @@ def _scale_with_level(ef: EntityFile, target: str, ratio: float, seed: str) -> N
 
     c = ef.component(target)
     slot = 1 if c.cls == "oCEntityCpntModifierSettings" else 0
-    level_dmg = _link(LEVEL_DAMAGE)
     if _is_hero_file(ef):
-        # The hero reads its own Level Damage. The owner reader below is for an
-        # entity the hero SPAWNS: from the hero itself its walk reaches the
-        # player entity, finds no Hero_Common and reads 0, which made a frame
-        # hero's Bleed and Poison tick for 0 (observed 2026-12-11: applied,
-        # ticking every 0.5 s, no damage).
+        # The hero reads its own level damage, as shipped heroes do. The owner
+        # reader below is for an entity the hero SPAWNS: from the hero itself
+        # its walk reaches the player entity, finds no Hero_Common and reads 0,
+        # which made a frame hero's Bleed and Poison tick for 0 (observed
+        # 2026-12-11: applied, ticking every 0.5 s, no damage).
         w = TW.TalentWriter(ef, f"{seed}:level:{target}", c.group)
         ratio_link = w.add(TW._VALUE, f"{target} Level Ratio",
                            {"value": P.Num.f32(ratio), "flag": 0}, flags=0x101)
         scaled_name = f"{target} Level Scaled"
-        w.multiply(scaled_name, level_dmg, ef.F32_ACCESSOR["oCEntityCpntValueSettings"],
+        w.multiply(scaled_name, _link(LEVEL_DAMAGE_SELECTOR),
+                   ef.F32_ACCESSOR["oCEntityCpntValueSelectorSettings"],
                    ratio_link, TW.READ_VALUE, group=c.group)
         ef.source_value(target, slot, scaled_name)
         if TR._activate_before(ef, target, [scaled_name]) == 0:
@@ -1287,7 +1291,7 @@ def _scale_with_level(ef: EntityFile, target: str, ratio: float, seed: str) -> N
     if not any(x.name == reader_name for x in ef.graph().components):
         TW.TalentWriter(ef, f"{seed}:level-dmg", "").reader(
             reader_name, r"Heroes\Hero_Common\Hero_Common.entity.ot",
-            level_dmg, owners=(0,), walk_owners=True)
+            _link(LEVEL_DAMAGE), owners=(0,), walk_owners=True)
         startup = TA._startup_state(ef)
         if startup is not None:
             ef.insert_ref(startup, "activates", 0, reader_name)
