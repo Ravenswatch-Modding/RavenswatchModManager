@@ -25,6 +25,7 @@ import { WindowMaximizeIcon } from '../components/icons/WindowMaximizeIcon';
 import { WindowMinimizeIcon } from '../components/icons/WindowMinimizeIcon';
 import { WindowRestoreIcon } from '../components/icons/WindowRestoreIcon';
 import { LaunchProvider, useLaunch } from '../components/launch';
+import { ProfileImportDialog } from '../components/profile-import-dialog';
 import { SettingsExitProvider } from '../components/settings-navigation';
 import { SidebarTooltip } from '../components/sidebar-tooltip';
 import { StartupSelfHeal } from '../components/startup-self-heal';
@@ -671,6 +672,7 @@ function RootLayout() {
             </div>
 
             <CommandPalette />
+            <ProfileImportDialog />
             {LIBRARY_PREVIEW ? null : <FirstRunDialogs />}
             {settingsOpen ? null : <VersionFooter />}
           </div>

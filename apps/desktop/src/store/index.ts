@@ -15,6 +15,7 @@ import { LIBRARY_PREVIEW, previewStorage } from '../lib/browser-preview';
 import { type Locale, detectLocale, normalizeLocale } from '../lib/i18n';
 import type { Mod, ModCategory } from '../lib/mod-types';
 import { getPlatform } from '../lib/platform';
+import { MAX_PROFILE_NAME, validateProfileName } from '../lib/profile-name';
 import type { LocalMod } from '../lib/rsmm';
 import {
   MACHINE_LOCAL_SETTING_KEYS,
@@ -76,6 +77,43 @@ function decodeShareCode(payload: string, expectedKind: string): ShareDecode {
     return { ok: false, reason: `That is not an ${expectedKind} code.` };
   }
   return { ok: true, data: parsed as Record<string, unknown> };
+}
+
+/** What a profile share code holds, once nothing in it is taken on trust. */
+export interface SharedProfile {
+  name: string;
+  loadOrder: string[];
+  disabled: Set<string>;
+}
+
+/**
+ * Read a profile share code without importing it, so the import dialog can show
+ * what is in it first. Null when the text is not a profile code.
+ *
+ * Untrusted, like a backup code: any field can be missing or the wrong type,
+ * and `loadOrder` is read on every render.
+ */
+export function readProfileCode(payload: string): SharedProfile | null {
+  const decoded = decodeShareCode(payload, 'rsmm-profile');
+  if (!decoded.ok) return null;
+  const profile = decoded.data.profile;
+  if (!profile || typeof profile !== 'object') return null;
+  const incoming = profile as Partial<Record<keyof ProfileSerialized, unknown>>;
+  const { name } = incoming;
+  return {
+    name: typeof name === 'string' && !validateProfileName(name) ? name.trim() : 'Profile',
+    loadOrder: sanitizeIdList(incoming.loadOrder),
+    disabled: normalizeDisabled(incoming.disabled),
+  };
+}
+
+const IMPORTED = ' (imported)';
+
+/** Marked once however often a code is passed on, and short enough that the
+ *  next person's import still accepts the name. */
+function importedName(name: string): string {
+  const base = name.endsWith(IMPORTED) ? name.slice(0, -IMPORTED.length) : name;
+  return base.slice(0, MAX_PROFILE_NAME - IMPORTED.length).trimEnd() + IMPORTED;
 }
 
 export interface AppSettings {
@@ -648,39 +686,23 @@ export const useApp = create<State>()(
       },
 
       importProfile: (payload) => {
-        const decoded = decodeShareCode(payload, 'rsmm-profile');
-        if (!decoded.ok) {
-          console.error('[importProfile]', decoded.reason);
-          return null;
-        }
-        const parsed = decoded.data;
-        if (!parsed.profile) {
-          console.error('[importProfile] code has no profile payload');
-          return null;
-        }
-        try {
-          // Untrusted, like a backup code: any field can be missing or the
-          // wrong type, and `loadOrder` is read on every render.
-          const incoming = parsed.profile as Partial<Record<keyof ProfileSerialized, unknown>>;
-          const id = uid();
-          const name = typeof incoming.name === 'string' ? incoming.name : 'Profile';
-          set((s) => ({
-            profiles: [
-              ...s.profiles,
-              {
-                id,
-                name: `${name} (imported)`,
-                loadOrder: sanitizeIdList(incoming.loadOrder),
-                disabled: normalizeDisabled(incoming.disabled),
-                createdAt: new Date().toISOString(),
-              },
-            ],
-            activeProfileId: id,
-          }));
-          return id;
-        } catch {
-          return null;
-        }
+        const shared = readProfileCode(payload);
+        if (!shared) return null;
+        const id = uid();
+        set((s) => ({
+          profiles: [
+            ...s.profiles,
+            {
+              id,
+              name: importedName(shared.name),
+              loadOrder: shared.loadOrder,
+              disabled: shared.disabled,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          activeProfileId: id,
+        }));
+        return id;
       },
 
       importBackup: (payload) => {

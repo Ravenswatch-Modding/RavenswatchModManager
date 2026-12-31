@@ -8,6 +8,7 @@ import {
   isEnabledIn,
   outdatedCount,
   outdatedMods,
+  readProfileCode,
   splitProfileMods,
   splitProfileModsAgainst,
   unadoptedMods,
@@ -269,6 +270,42 @@ describe('share codes (export/import round-trip)', () => {
     // A valid backup code is the wrong kind for importProfile.
     const backup = useApp.getState().exportBackup();
     expect(useApp.getState().importProfile(backup)).toBeNull();
+  });
+
+  it('reads a code without adding a profile', () => {
+    const s = useApp.getState();
+    const srcId = s.createProfile('Loadout A');
+    s.installMod('mod-a', srcId);
+    const code = useApp.getState().exportProfile(srcId);
+    const before = useApp.getState().profiles;
+
+    // Pasted text often carries stray whitespace.
+    expect(readProfileCode(`  ${code}\n`)).toEqual({
+      name: 'Loadout A',
+      loadOrder: ['mod-a'],
+      disabled: new Set(),
+    });
+    expect(useApp.getState().profiles).toBe(before);
+  });
+
+  it('keeps the name when an imported profile is exported and imported again', () => {
+    const s = useApp.getState();
+    const pass = (id: string) => s.importProfile(s.exportProfile(id)) as string;
+    const once = pass(s.createProfile('Loadout A'));
+    expect(profileById(pass(once)).name).toBe('Loadout A (imported)');
+
+    const long = pass(s.createProfile('x'.repeat(64)));
+    expect(profileById(long).name).toBe(`${'x'.repeat(53)} (imported)`);
+    expect(profileById(pass(long)).name).toBe(profileById(long).name);
+  });
+
+  it('replaces a name the app would not accept from a user', () => {
+    const code = (name: unknown) =>
+      btoa(JSON.stringify({ kind: 'rsmm-profile', v: 1, profile: { name, loadOrder: [] } }));
+    expect(readProfileCode(code('x'.repeat(65)))?.name).toBe('Profile');
+    expect(readProfileCode(code('a\u0000b'))?.name).toBe('Profile');
+    expect(readProfileCode(code(['x']))?.name).toBe('Profile');
+    expect(readProfileCode(code(' Boss runs '))?.name).toBe('Boss runs');
   });
 
   it('round-trips a full backup and reports a reason on bad input', () => {

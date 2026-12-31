@@ -45,6 +45,21 @@ export const ru: Record<string, string> = {
   'Profile code copied.': 'Код профиля скопирован.',
   'Profile share code': 'Код для обмена профилем',
   'Copy the share code for “{name}”.': 'Скопируйте код для обмена профилем «{name}».',
+  'Import profile': 'Импортировать профиль',
+  Import: 'Импортировать',
+  'Paste a profile share code to get the same mods in a new profile.':
+    'Вставьте код для обмена профилем, чтобы получить те же моды в новом профиле.',
+  'That is not a profile share code. Copy the whole code and try again.':
+    'Это не код для обмена профилем. Скопируйте код целиком и попробуйте снова.',
+  '“{name}” has {n} mod. The latest version will be downloaded.':
+    'Модов в профиле «{name}»: {n}. Будет скачана последняя версия.',
+  '“{name}” has {n} mods. The latest version of each will be downloaded.':
+    'Модов в профиле «{name}»: {n}. Для каждого будет скачана последняя версия.',
+  'None of the mods could be downloaded, so no profile was added.':
+    'Не удалось скачать ни один мод, поэтому профиль не добавлен.',
+  '“{name}” was added without these mods, which could not be downloaded:':
+    'Профиль «{name}» добавлен без этих модов, их не удалось скачать:',
+  'This mod is not on Browse.': 'Этого мода нет в разделе «Обзор».',
   'Copy code': 'Скопировать код',
   'Could not copy. Select the code and copy it manually.':
     'Не удалось скопировать. Выделите код и скопируйте его вручную.',
