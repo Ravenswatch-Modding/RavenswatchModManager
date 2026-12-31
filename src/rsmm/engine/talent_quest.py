@@ -141,6 +141,10 @@ def parse_quest(spec, where: str) -> dict:
         raise QuestError(f"{where}.reward is {{ add_stats = [...] }}")
     per_step = _quest_stats(spec.get("per_step"), f"{where}.per_step",
                             "what a count gives stays on")
+    for e in per_step:
+        if not TA.grows_by_step(e["stat"]):
+            raise QuestError(f"{where}.per_step: {e['stat']!r} does not grow by the step; "
+                             "give it as a reward")
     return {"count": spec["count"], "by": _by(spec, where, spec["count"]), "times": times,
             "add_stats": _quest_stats(reward.get("add_stats"), f"{where}.reward.add_stats",
                                       "a reward is always on once the quest is done"),

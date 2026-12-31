@@ -210,6 +210,15 @@ def held_state(stat) -> str | None:
     return next((k for k in HELD_STATES if k.lower() == stat.strip().lower()), None)
 
 
+def grows_by_step(stat: str | int) -> bool:
+    """Whether a quest's ``per_step`` can give ``stat``: only a stat a modifier
+    changes grows with a count, and a charge is a whole one or none."""
+    if isinstance(stat, str) and stat.strip().lower() in (
+            _MORE_BLEED, _BLEED_DUR, _CRIT_TO_DAMAGE):
+        return False
+    return held_state(stat) is None and not is_charge(stat)
+
+
 def _common_state(name: str, base: str = "Character_Common") -> P.Link:
     """A reference to the shared state ``name`` of ``base`` (Character_Common or
     Hero_Common), which every hero inherits."""
@@ -723,7 +732,7 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
                                    f"Queen's give them): give 1 at every rarity, got "
                                    f"{list(amounts.values())}")
 
-    if per is not None and (key is None or is_charge(key)):
+    if per is not None and not grows_by_step(stat):
         raise AddStatError(f"{stat!r} does not grow by the step; give it as a reward")
 
     graph = EG.parse(raw)

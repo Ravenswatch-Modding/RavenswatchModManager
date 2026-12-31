@@ -432,6 +432,32 @@ def test_the_check_parses_when_on_a_stat_bonus(mods):
     assert "frame.talents[0].add_stats[0]: when.during: unknown ability 'JUMP'" in got
 
 
+@pytest.mark.parametrize("entry, why", [
+    ({"stat": "Nope", "values": 1}, "[0]: no stat 'Nope'"),
+    ({"stat": "Attack power", "values": [1, 2, 3]}, "[0]: values are 4, one per rarity"),
+    ({"stat": "Ability_Charge_Dash", "values": 1}, ": 'Ability_Charge_Dash' does not grow"),
+    ({"stat": "More bleed damage", "values": 0.1}, ": 'More bleed damage' does not grow"),
+    ({"stat": "Bleed duration", "values": -1}, ": 'Bleed duration' does not grow"),
+    ({"stat": "Attack power", "values": 0.1, "seconds": 3}, "stays on; no seconds"),
+])
+def test_the_check_reads_a_quests_per_step(mods, entry, why):
+    nyx = _block(mods)
+    quest = {"count": "kill", "times": 5, "per_step": [entry]}
+    nyx["frame"]["talents"] = [{"name": "Power Hunger", "quest": quest}]
+    got = "\n".join(HB.problems(nyx, mods / "m"))
+    assert "frame.talents[0].quest.per_step" in got and why in got
+    quest["per_step"] = [{"stat": "Attack power", "values": [0.01, 0.02, 0.03, 0.04]}]
+    assert HB.problems(nyx, mods / "m") == []
+
+
+def test_every_quest_key_has_a_form():
+    html = (Path(HB.__file__).parent / "pages" / HB.PAGE).read_text(encoding="utf-8")
+    form = html.split("\n  quest: {", 1)[1].split("\n  quest_reward:", 1)[0]
+    missing = {k for k in HB.schema()["keys"]["quest"] if f"{k}: " not in form}
+    assert not missing
+    assert 'per_step: { t: "stats" }' in form
+
+
 def test_the_check_reads_quest_and_proc_talents(mods):
     """`quest` / `proc` (#627): the check names what the build would refuse,
     the schema offers both (test_the_schema_is_the_engines_own)."""
