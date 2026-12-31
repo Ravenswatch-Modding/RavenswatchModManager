@@ -132,3 +132,35 @@ def test_former_field_names_still_resolve():
     a.add_ref(state, "on_enter?", "Primary Ability Shoot Timer")
     b.add_ref(state, "on_exit_deactivate", "Primary Ability Shoot Timer")
     assert a.to_bytes() == b.to_bytes()
+
+
+def test_a_header_link_with_a_zero_guid_is_not_an_override():
+    """The engine binds an override by GUID. The editor leaves the path of the
+    part a component was copied from beside a zero GUID, which overrides
+    nothing (#687). The file is synthetic, so this runs without the game."""
+    from _cooked_fixtures import class_table
+
+    from rsmm.engine import cooked
+    from rsmm.engine import entity_parts as P
+
+    classes = class_table()
+    index = [c.name for c in classes].index
+    label = "[State] Hero_Common\\Base\\Some State"
+
+    def read(link: P.Link) -> EG.Component:
+        record = P.header(1, "Mine", "Kit", b"\2" * 16, index, override=link)
+        raw = cooked.emit(cooked.CookedFile(
+            variant="A", hdr_a=0x10, flags=1, extra=1, type_tag=0x31, classes=classes,
+            sections=[cooked.Section(bytes(4)), cooked.Section(record), cooked.Section(bytes(4))]))
+        first, cached = (EG.parse(raw).components for _ in range(2))
+        assert first == cached                  # the second read comes from the cache
+        (c,) = first
+        assert (c.name, c.group, c.guid) == ("Mine", "Kit", b"\2" * 16)
+        return c
+
+    plain = read(P.Link())
+    assert (plain.override, plain.leftover) == (None, "")
+    copied = read(P.Link(bytes(16), label))
+    assert (copied.override, copied.leftover) == (None, label)
+    bound = read(P.Link(b"\1" * 16, label))
+    assert (bound.override, bound.leftover) == (EG.Ref(b"\1" * 16, label), "")
