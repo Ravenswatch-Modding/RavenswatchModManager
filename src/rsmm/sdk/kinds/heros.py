@@ -2457,7 +2457,7 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     except (HF.FrameError, HA.AbilityError) as e:
         raise ContentError(f"hero {hid}: {e}") from e
 
-    # Projectiles of its own (engine/attack_build.py): the engine's generic
+    # Projectiles of its own (engine/projectile_art.py): the engine's generic
     # hero projectile wearing the mod's mesh and maps, its own lifetime, trail
     # and impact; fired by `steps` as fire = "own:<id>", each shot tuned there
     # (speed, damage, size, explode, knockback, root, burn ...).
@@ -2467,46 +2467,29 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
     proj_gains: list[tuple[str, str, float]] = []   # (hero state, resource, amount)
     projectiles = frame.get("projectiles") or {}
     if projectiles:
-        from ...engine import attack_build as AB
+        from ...engine import projectile_art as PA
         here = mesh.rsplit("\\", 1)[0]
 
-        def p_mesh(donor_fbx: str, model: str, tag: str, what: str, transform) -> str:
+        def p_mesh(model: str, tag: str, what: str, scale: float) -> str:
             geo_ref = f"{here}\\{tag}_GEO.fbx"
-            # a thrown prop: one rigid piece, never weights borrowed from the
-            # template's (they tear a shape that does not overlap it)
-            put(PC.art_cooked_path(geo_ref), PC.cook_model(
-                _mod_source(out_dir, model, hid, what).read_bytes(),
-                corpus.read(PC.art_cooked_path(donor_fbx)),
-                transform={**(transform or {}), "skin": "rigid"}))
+            put(PC.art_cooked_path(geo_ref), PA.cook_mesh(
+                _mod_source(out_dir, model, hid, what).read_bytes(), scale))
             art.append(f"3D|{geo_ref}|oCGeometry")
             return geo_ref
 
-        def p_material(donor: str, maps: dict, tag: str, what: str) -> str:
-            mslots = material_slots(donor)
-            repoint = {}
+        def p_material(maps: dict, tag: str, what: str) -> str:
+            own = {}
             for fld, slot in _TEXTURE_FIELDS.items():
                 if not maps.get(fld):
                     continue
-                if slot not in mslots:
-                    raise ContentError(f"hero {hid}: {what}'s material has no {slot} map")
-                tref = f"{here}\\Textures\\T_{tag}_{slot}.tga"
-                put(PC.art_cooked_path(tref), PC.cook_texture(
+                own[slot] = f"{here}\\Textures\\T_{tag}_{slot}.tga"
+                put(PC.art_cooked_path(own[slot]), PC.cook_texture(
                     _mod_source(out_dir, maps[fld], hid, f"{what}.{fld}").read_bytes()))
-                repoint[mslots[slot]] = tref
-                art.append(f"3D|{tref}|oCTexture")
             mref = f"{here}\\Textures\\M_{tag}.mat.ot"
-            donor_raw = corpus.read(PC.art_cooked_path(donor))
-            # A map the projectile does not bring stays the TEMPLATE's (the
-            # dagger's MRA and normal), painted for the dagger's UVs and listed
-            # by no preload cache of this hero: it would load as null. The
-            # engine's neutral maps instead, as the body and the hand weapon.
-            roots = {}
-            for r in PC._refs_doc("oCMaterial", donor_raw)[1]["asset_refs"]:
-                for suffix, (root, neutral) in _NEUTRAL_MAPS.items():
-                    if r.upper().endswith(suffix) and r not in repoint:
-                        repoint[r], roots[r] = neutral, root
-                        art.append(f"{root}|{neutral}|oCTexture")
-            put(PC.art_cooked_path(mref), PC.clone_material(donor_raw, repoint, roots))
+            raw, textures = PA.material(own)
+            put(PC.art_cooked_path(mref), raw)
+            # Every map it names, or the game loads it as null.
+            art.extend(f"{root}|{tex}|oCTexture" for root, tex in textures)
             art.append(f"3D|{mref}|oCMaterial")
             return mref
 
@@ -2531,12 +2514,10 @@ def _emit_scratch(mod_id: str, defn: ContentDef, out_dir: Path) -> list[Path]:
             stem, tag, what = f"{scope}_{pid}", f"{hid}_{pid}", f"projectiles.{pid}"
             ref = f"{folder}\\{stem}.entity.ot"
             # Written from data on the shared hero projectile (engine/
-            # projectile_frame.py): no shipped projectile is copied. The dagger
-            # mesh and material lend only their format (vertex layout, shader).
-            p_geo = p_mesh(AB.TEMPLATE_MESH, spec["model"], tag, f"{what}.model",
-                           {"fit": "none", "scale": float(spec.get("scale", 1.0))})
+            # projectile_frame.py): no shipped projectile is copied.
+            p_geo = p_mesh(spec["model"], tag, f"{what}.model", float(spec.get("scale", 1.0)))
             maps = {k: spec[k] for k in ("albedo", "mra", "normal") if spec.get(k)}
-            p_mat = p_material(AB.TEMPLATE_MAT, maps, tag, what) if maps else ""
+            p_mat = p_material(maps, tag, what) if maps else ""
             try:
                 homing = PF.parse_homing(spec.get("homing"), f"projectiles.{pid}.homing")
                 width = PF.parse_width(spec.get("width"), f"projectiles.{pid}.width")

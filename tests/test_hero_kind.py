@@ -2455,10 +2455,9 @@ def test_a_scratch_heros_side_offsets_set_each_shots_own_x(tmp_path):
 @needs_corpus
 @needs_install
 def test_a_scratch_projectiles_material_names_only_preloaded_maps(tmp_path):
-    """A projectile's material is cloned from the template dagger's. A map the
-    projectile does not bring must not stay the dagger's: no preload cache of
-    this hero lists it (it would load as null), and it was painted for another
-    mesh. It wears the engine's neutral maps, and every map it names is in the
+    """A map the projectile does not bring must not be a shipped hero's: no
+    preload cache of this hero lists it (it would load as null), and it was
+    painted for another mesh. It wears the engine's neutral maps, and every map it names is in the
     hero's preload cache."""
     from rsmm.engine import gltf
     from rsmm.engine import prop_cook as PC
