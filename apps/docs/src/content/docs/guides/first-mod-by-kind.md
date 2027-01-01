@@ -1790,7 +1790,7 @@ own (`sounds`, `entities`, `pets`, `edits` ...) are edited as JSON. New to it?
 on the rig's moves, effects, talents, a portrait) that builds as it is. Every
 file field has *Upload…* (copies a `.png`/`.glb` into the mod's `art/`) and a
 starter: the rig's body or texture, a rig clip as a `.glb` to re-pose, a drawn
-effect shape, the game's own picture to paint over, a dagger or a hand weapon.
+effect shape, the game's own picture to paint over, a plain bolt or a hand weapon.
 They are written from your own install; nothing is downloaded. Saving
 rewrites only what changed, so your comments in `manifest.toml` stay. **Check**
 runs the fast checks `rsmm apply` makes; **Build check** builds every file into
