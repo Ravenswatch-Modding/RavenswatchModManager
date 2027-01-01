@@ -135,6 +135,13 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
     # (State / Tester / Dt Resource Gain). Names kept from the generic reading.
     "oCGameEventListenerEntityCpntSettings": [
         ("listener", "obj"), ("ref_3", "ref"), ("ref_4", "ref"), ("ref_5", "ref")],
+    # Serialize 0x1403d1030. One shipped part, Piper's basic attack: `on_tick`
+    # fires every `delay` s while `controller`'s button is held, `state` is on
+    # throughout, and it ends `release_duration` s after the last tick once let
+    # go (never sooner than `delay`).
+    "oCDtEntityCpntContinuousAttackSettings": [
+        ("controller", "ref"), ("delay", "value"), ("release_duration", "value"),
+        ("state", "ref"), ("on_tick", "ref")],
     "oCEntityCpntTimerSettings": [
         ("random_deviation", "value"), ("count", "value"), ("on_tick", "ref"), ("on_end", "ref"),
         ("on_end_deactivate", "ref"), ("paused?", "value"), ("duration", "value"), ("flag", "bool"),
@@ -357,14 +364,6 @@ ALIASES: dict[str, dict[str, str]] = {
         "on_physic_collision": "ref_11", # State fired on physics/wall collision
         "collision_damage": "ref_12",    # Dt Damage applied on collision
     },
-    # 1 shipped continuous attack (Piper's Basic Attack Continuous Attack).
-    "oCDtEntityCpntContinuousAttackSettings": {
-        "controller": "ref_2",          # Dt Ability Controller
-        "delay": "value_3",             # s between ticks while held
-        "release_duration": "value_4",  # s before ending on release
-        "state": "ref_5",               # persistent State active while channelling
-        "on_tick": "ref_6",             # one-frame Event fired every `delay` s
-    },
 }
 _ALIAS_OF = {cls: {v: k for k, v in names.items()} for cls, names in ALIASES.items()}
 
@@ -377,6 +376,10 @@ RENAMED: dict[str, dict[str, str]] = {
     "oCEntityCpnt3dNodeSettings": {
         "bytes_1": "transform_mode", "obj_2": "parent", "obj_3": "transform",
         "obj_4": "locator", "value_5": "enabled", "bytes_6": "always_update",
+    },
+    "oCDtEntityCpntContinuousAttackSettings": {
+        "ref_2": "controller", "value_3": "delay", "value_4": "release_duration",
+        "ref_5": "state", "ref_6": "on_tick",
     },
     "oCEntityCpntBasicRandomSettings": {
         "ref_2": "on_true", "ref_3": "on_false", "value_4": "chance",

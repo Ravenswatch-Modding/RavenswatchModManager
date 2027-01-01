@@ -43,6 +43,7 @@ ROUNDTRIP = ("oCEntityCpntStateSettings", "oCEntityCpntValueSettings",
              "oCGameEventListenerEntityCpntSettings", "oCEntityCpntGetValueSettings",
              "oCEntitySelectorToSpawnEntityCpntSettings",
              "oCEntityCpntSpawnerValueSettings", "oCEntityCpnt3dNodeSettings",
+             "oCDtEntityCpntContinuousAttackSettings",
              "oCEntityCpnt3dGraphicObjectSettings")
 
 #: Value union type codes (``entity_graph._UNION_TYPES``).

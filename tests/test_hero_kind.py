@@ -4651,7 +4651,7 @@ def test_a_target_attack_step_emits_single_target_computer_and_attack(tmp_path):
 @needs_corpus
 @needs_install
 def test_channelled_attack_wires_continuous_attack_and_tick_event(tmp_path):
-    """Row 32 (#674): ``channel`` on a button clones Piper's
+    """Row 32 (#674): ``channel`` on a button writes an
     ``oCDtEntityCpntContinuousAttackSettings`` + delay/release operations,
     points the controller at it, loops the clip without an end timer, and fires
     ``steps``/``hits`` on ``Event <Slot> Ability Shoot``."""
