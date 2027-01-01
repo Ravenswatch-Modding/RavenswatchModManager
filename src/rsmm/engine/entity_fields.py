@@ -458,6 +458,19 @@ def named(c: EG.Component, name: str) -> Field | None:
                          if (x.offset, x.size) == (old.offset, old.size)), None)
 
 
+def old_bytes(c: EG.Component, name: str) -> Field | None:
+    """The span of undecoded bytes ``name`` (``bytes_6``) was before ``c``'s
+    class got a schema, whatever it holds now: one field, or several in a row.
+    None when ``name`` is no such name, or is what a field is called now."""
+    if c.cls not in SCHEMAS or not re.fullmatch(r"bytes_\d+", name):
+        return None
+    fs = {f.name: f for f in fields(c)}
+    if name in fs:
+        return None
+    return fs.get(canonical(c.cls, name)) \
+        or next((f for f in _generic(c, _items(c)) if f.name == name), None)
+
+
 #: The names :func:`_generic` makes up.
 _POSITIONAL = re.compile(r"(value|ref|obj|bytes)_\d+")
 

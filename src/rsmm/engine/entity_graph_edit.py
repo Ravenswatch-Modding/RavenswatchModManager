@@ -43,7 +43,7 @@ import re
 import struct
 import uuid
 from collections import OrderedDict, defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache, lru_cache
 
 from . import cooked
@@ -588,6 +588,30 @@ class EntityFile:
                                   "so it has no literal of its own")
         return struct.unpack_from(fmt, p, at + f.offset + u.offset + 16)[0]
 
+    def _set_old_bytes(self, c: EG.Component, span: EF.Field, value, field: str) -> None:
+        """Write hex over the bytes ``field`` named before ``c``'s class got a
+        schema (:func:`EF.old_bytes`). The part must read as the same fields
+        afterwards: a changed count, string length or flag that gates other
+        fields would have the game misread the rest of the entity file."""
+        if not isinstance(value, str):
+            raise EntityEditError(f"{field!r} is {span.size} bytes: give them as hex")
+        raw = _hex_bytes(field, span.size, value)
+
+        def layout(body: bytes) -> list[tuple[str, int, int]]:
+            return [(x.name, x.offset, x.size) for f in EF.fields(replace(c, body=body))
+                    for x in (f, *f.items)]
+
+        end = span.offset + span.size
+        body = c.body[:span.offset] + raw + c.body[end:]
+        if layout(body) != layout(c.body):
+            have = ", ".join(f.name for f in EF.fields(c)
+                             if f.offset < end and f.offset + f.size > span.offset)
+            raise EntityEditError(f"{field!r}: {value!r} does not read as {have}, "
+                                  f"the fields {c.name!r} has in those bytes")
+        p = self.objects[c.index - 1]
+        at = len(p) - len(c.body)
+        p[at + span.offset:at + end] = raw
+
     def set_value(self, comp: str, field: str, value) -> None:
         """Set a literal: a raw bool/u32/f32 field, the union inside a value
         field (keeping its type; ints and floats convert), or ``obj[n]``: the
@@ -616,12 +640,13 @@ class EntityFile:
                 else:
                     self._set_obj_literal(c, f, int(idx.rstrip("]")), value, field)
                 return
+        c = self.component(comp)
+        span = EF.old_bytes(c, field)
+        if span is not None and (isinstance(value, str) or span.kind not in EF._PRIM):
+            self._set_old_bytes(c, span, value, field)
+            return
         c, f, at = self._field(comp, field)
         p = self.objects[c.index - 1]
-        if f.kind in EF._PRIM and isinstance(value, str) and re.fullmatch(r"bytes_\d+", base):
-            # Named as the undecoded bytes it was, so its value is hex too.
-            value = struct.unpack({"bool": "<?", "u32": "<I", "f32": "<f"}[f.kind],
-                                  _hex_bytes(field, f.size, value))[0]
         if f.kind in EF._PRIM:
             gated = [e[0] for e in EF.SCHEMAS.get(c.cls, ())
                      if len(e) > 2 and e[2] in (f.name, "!" + f.name)]
