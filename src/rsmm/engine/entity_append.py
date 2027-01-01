@@ -464,42 +464,16 @@ class _Accessors:
         return pairs.most_common(1)[0][0]
 
 
-#: Files whose value reads teach the accessor of a class a file has never read
-#: (a hero written from scratch starts with no value operation): the shared
-#: bases and the heroes the kit takes its layouts from. An accessor is fixed
-#: per class and value type, so any shipped read of the class tells it.
-_ACCESSOR_SOURCES = ("Character_Common/Character_Common", "Heroes/Hero_Common/Hero_Common",
-                     "Heroes/Hero_SunWukong/Hero_SunWukong", "Heroes/Hero_Piper/Hero_Piper")
-#: The summon bases, read only for a (class, type) the sources above never
-#: read: counting them in would move some heroes' existing picks (a listener's
-#: type-0 accessor did).
-_SUMMON_ACCESSOR_SOURCES = ("Enemies/NPC_Common/Ally_Model", "Heroes/Hero_Pets/Hero_Pet_Model",
-                           "Heroes/Hero_Melusine/Hero_Melusine_Wisp")
-
-
 @cache
 def _shipped_accessors() -> dict:
+    """How the game reads each class a file here has never read (a hero written
+    from scratch starts with no value operation): class name -> a Counter of
+    ``(accessor, value type)``. An accessor is fixed per class and value type."""
     from collections import Counter
 
-    from . import corpus
-
-    def reads(sources) -> dict[str, Counter]:
-        out: dict[str, Counter] = {}
-        for ref in sources:
-            raw = corpus.read(f"EntitySettings/{ref}.entity.ot.EntitySettingsResource.gen")
-            if raw is None:
-                continue
-            for cls, c in _Accessors(cooked.parse(raw)).by_class.items():
-                out.setdefault(cls, Counter()).update(c)
-        return out
-
-    out = reads(_ACCESSOR_SOURCES)
-    for cls, c in reads(_SUMMON_ACCESSOR_SOURCES).items():
-        have = {t for _acc, t in out.get(cls, ())}
-        for (acc, t), n in c.items():
-            if t not in have:
-                out.setdefault(cls, Counter())[acc, t] += n
-    return out
+    from ._engine_ids_gen import ACCESSORS
+    return {cls: Counter({(bytes.fromhex(acc), t): n for acc, t, n in reads})
+            for cls, reads in ACCESSORS.items()}
 
 
 def format_slot_at(buf: bytes, picker_begin: int, acc: _Accessors) -> int | None:

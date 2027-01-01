@@ -41,10 +41,11 @@ ROUNDTRIP = ("oCEntityCpntStateSettings", "oCEntityCpntValueSettings",
              "oCEntityCpntModifierSettings", "oCEntityCpntTimerSettings",
              "oCEntityCpntTesterSettings", "oCEntityCpntNamedEventListenerSettings",
              "oCGameEventListenerEntityCpntSettings", "oCEntityCpntGetValueSettings",
-             "oCEntitySelectorToSpawnEntityCpntSettings")
+             "oCEntitySelectorToSpawnEntityCpntSettings",
+             "oCEntityCpntSpawnerValueSettings", "oCEntityCpnt3dNodeSettings")
 
 #: Value union type codes (``entity_graph._UNION_TYPES``).
-F32, INT, BOOL = 0, 1, 2
+F32, INT, BOOL, VEC3 = 0, 1, 2, 3
 
 
 class PartError(ValueError):
@@ -247,20 +248,27 @@ def header(cls_index: int, name: str, group: str, guid: bytes, ci: ClassIndex, *
 # --- writing parts into an entity ----------------------------------------------
 
 def class_source(name: str) -> cooked.CookedFile:
-    """A shipped entity whose class table has ``name``: where a class missing
-    from an item's table is copied from (its id, version and parent are the
-    engine's, not that entity's)."""
-    hit = _class_sources().get(name)
-    if hit is None:
+    """A file whose class table has ``name`` and its parents: where a class
+    missing from an item's table is copied from (its id, version and parent are
+    the engine's, the same in every shipped file)."""
+    table = _class_table()
+    if not any(c.name == name for c in table.classes):
         raise PartError(f"no shipped entity uses {name}; its class entry is unknown")
-    from . import corpus
-    return cooked.parse(corpus.read(hit))
+    return table
+
+
+@functools.cache
+def _class_table() -> cooked.CookedFile:
+    from ._engine_ids_gen import CLASSES
+    return cooked.CookedFile(variant="A", hdr_a=0x10, flags=1, extra=1, type_tag=0x31, classes=[
+        cooked.ClassDef(name, *ids) for name, ids in CLASSES.items()])
 
 
 @functools.cache
 def _class_sources() -> dict[str, str]:
-    """Class name -> the first shipped entity whose class table has it. A
-    whole-corpus sweep (~15 s), so it is kept on disk between processes."""
+    """Class name -> the first shipped entity whose class table has it, for
+    ``scripts/gen_engine_ids.py``. A whole-corpus sweep (~15 s), so it is kept
+    on disk between processes."""
     import sys
 
     from . import corpus, corpus_cache
@@ -350,6 +358,35 @@ class PartWriter:
     def ids(self, cls: str, ids: list[int]) -> bytes:
         """A collector / combiner list object: ``u32 count, ids``."""
         return self.obj(cls, struct.pack(f"<I{len(ids)}I", len(ids), *ids))
+
+    def node_locator(self) -> bytes:
+        """A place given by no other part: an empty link, no bone, and the
+        identity matrix."""
+        return self.obj("oCEntity3dNodeCpntLocatorSettings", link_bytes(Link(), self.ci)
+                        + _lstr("") + struct.pack("<16f", *(i % 5 == 0 for i in range(16))))
+
+    def transform(self, offset: tuple[Num, Num, Num],
+                  angles: tuple[Num, Num, Num] | None = None) -> bytes:
+        """An offset (X, Y, Z in metres) and a turn around each axis (radians),
+        at full size. The modes and the spare vectors are as the shipped aim
+        nodes have them; the u32 before ``angles`` is 0 when it has none."""
+        zero, one = Num.f32(0), Num.f32(1)
+        spare = Num(VEC3, bytes(12))
+        body = struct.pack("<I", 1) + b"".join(num_bytes(n, self.ci) for n in (*offset, spare))
+        body += struct.pack("<I", int(angles is not None)) + b"".join(
+            num_bytes(n, self.ci) for n in (*(angles or (zero,) * 3), spare))
+        body += struct.pack("<I", 0) + num_bytes(one, self.ci) * 3
+        return self.obj("oCEntity3dTransformPicker", body)
+
+    def locator(self, transform: bytes) -> bytes:
+        """A place and a facing in the entity's own space (every mode 0, so both
+        turn with it), moved by ``transform``."""
+        mode, here = bytes(4), self.node_locator()
+        ahead = Num(VEC3, struct.pack("<3f", 0, 0, 1))
+        return self.obj("oCEntity3dLocatorSettings", b"".join((
+            here, mode, num_bytes(Num(VEC3, bytes(12)), self.ci),
+            mode, here, num_bytes(ahead, self.ci),
+            mode, num_bytes(Num.f32(1), self.ci), transform)))
 
     def flags(self, names: list[str]) -> bytes:
         return self.obj("oCCustomFlagList",

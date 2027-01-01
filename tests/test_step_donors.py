@@ -38,7 +38,7 @@ import pytest
 from test_hero_kind import _tiny_glb
 
 from rsmm.engine import ability_edit as AE
-from rsmm.engine import corpus, corpus_cache, entity_append, entity_check, entity_parts, status_fx
+from rsmm.engine import corpus, corpus_cache, entity_check, status_fx
 from rsmm.engine import enemy_pools as EP
 from rsmm.engine import entity_components as ECM
 from rsmm.engine import entity_graph_edit as GE
@@ -73,11 +73,10 @@ needs_game = pytest.mark.skipif(not _game(), reason="no game install")
 # --- what a build takes from a hero -------------------------------------------
 
 #: Functions that open hero files and copy no part out of them: each learns a
-#: fact of the engine's (a class's id and version, an accessor, which cache
-#: preloads what) or checks what was built. Reads inside them are no donor's.
-LOOKUPS = ((corpus_cache, "load_or_build"), (entity_append, "_shipped_accessors"),
-           (entity_check, "check"), (entity_check, "_inherited_entities"),
-           (entity_parts, "class_source"), (heros, "_borrow_closure"))
+#: fact of the engine's (which cache preloads what) or checks what was built.
+#: Reads inside them are no donor's.
+LOOKUPS = ((corpus_cache, "load_or_build"), (entity_check, "check"),
+           (entity_check, "_inherited_entities"), (heros, "_borrow_closure"))
 
 
 def _stem(path: str) -> str:
@@ -231,16 +230,15 @@ def edit(**step) -> dict:
 RAGE = {"resources": {"Rage": {"max": 10}}}
 _FX = "Settings\\FX\\Common_FX\\Bleed_Burst.vfx.ot"
 
-#: Donors many steps share: the kit's aim node; the look and the impact every
-#: hit starts from; a resource's gauge; the timer a hero with none is given; the
-#: mesh a projectile's own model is cooked over.
-KIT = {"Hero_Piper"}
+#: Donors many steps share: the look and the impact every hit starts from; a
+#: resource's gauge; the part enemies see a summon by; the mesh a projectile's
+#: own model is cooked over.
 HIT = {"Hero_Geppetto", "Hero_Red_FX effects"}
 GAUGE = {"Life_Bar_Hero_Carmilla", "UIFX_Carmilla_Blood_Drain_01.mat.ot",
          "UI_FX_Carmilla_Blood_Drain_Mask.png"}
-TIMER = {"Hero_SunWukong_Ultimate_1_AI_Clone"}
-BOLT = {*KIT, "Red_Dagger"}
-PETS = {*KIT, *TIMER, "Hero_SunWukong"}
+SEEN = {"Hero_SunWukong_Ultimate_1_AI_Clone"}
+BOLT = {"Red_Dagger"}
+PETS = {"Hero_Piper", "Hero_SunWukong"}
 ZONE = {"Hero_Snow_Queen", "Hero_Snow_Queen_Ultimate_2", "Hero_Snow_Queen_FX effects",
         "Snow_Queen_Ultimate_2_Zone_Fresnel.mat.ot"}
 LOB = {"Hero_Beowulf_Ultimate_2_Volcanic_Rock", "Hero_Juliet"}
@@ -288,52 +286,52 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
     "fire": (button({"wait": 0.2}, {"repeat": 2, "every": 0.1, "steps": [
         {"fire": SHOT, "angles": [-9, 9], "offsets": [-1, 1], "forward": 1, "speed": 10,
          "damage": 50, "lifetime": 1, "size": 2, "width": 2, "knockback": 2, "stagger": 1,
-         "explode": 2, "burn": 2, "poison": 2, "curse": True, "vulnerable": True}]}), KIT),
-    "fire.root": (button({"fire": SHOT, "root": 2}), KIT | {"Hero_Juliet"}),
+         "explode": 2, "burn": 2, "poison": 2, "curse": True, "vulnerable": True}]}), set()),
+    "fire.root": (button({"fire": SHOT, "root": 2}), set()),
     "fire.select": ({**button({"fire": SHOT, "select": [
         {"when": "Skill Power Hunger", "entity": SHOT}]}),
-        "talents": [{"name": "Power Hunger", "starter": True}]}, KIT),
+        "talents": [{"name": "Power Hunger", "starter": True}]}, set()),
     "fire.spread": (button({"fire": SHOT, "spread": {"count": 3, "radius": 4}}),
-                    KIT | {"Hero_Merlin_Starfall_Spawner"}),
-    "fire.auto_aim": (button({"fire": SHOT, "auto_aim": True}), KIT | {"Hero_Snow_Queen"}),
+                    {"Hero_Merlin_Starfall_Spawner"}),
+    "fire.auto_aim": (button({"fire": SHOT, "auto_aim": True}), {"Hero_Snow_Queen"}),
     "hit": (button({"hit": {"radius": 3, "damage": 50, "delay": 0.1}, "forward": 2}),
-            KIT | {"Hero_Kintaro_Special_Delayed_AOE", "Hero_Kintaro_FX effects"}),
-    "zone": (button({"zone": {"radius": 3, "damage": 20}, "forward": 2}), KIT | ZONE),
+            {"Hero_Kintaro_Special_Delayed_AOE", "Hero_Kintaro_FX effects"}),
+    "zone": (button({"zone": {"radius": 3, "damage": 20}, "forward": 2}), ZONE),
     "zone.clamp": (button({"zone": {}, "forward": 4, "clamp": True}),
-                   KIT | ZONE | {"Hero_Merlin"}),
-    "lob": (button({"lob": {"distance": 6, "radius": 2, "damage": 50}}), KIT | LOB),
+                   ZONE | {"Hero_Merlin"}),
+    "lob": (button({"lob": {"distance": 6, "radius": 2, "damage": 50}}), LOB),
     "lob.min_distance": (button({"wait": 0.2}, {"lob": {
         "min_distance": 3, "max_distance": 10, "hold_time": 1}}, hold=True),
-        KIT | LOB | {"Hero_Geppetto", "Hero_Red",
+        LOB | {"Hero_Geppetto", "Hero_Red",
                      "RED_Skill_Distant_Blow_Target_Indicator.mat.ot"}),
     "beam": (button({"beam": {"range": 9, "width": 1, "damage": 20, "duration": 1, "tick": 0.2},
                      "forward": 1}),
-             KIT | {"Hero_Merlin", "Hero_Snow_Queen", "Hero_Snow_Queen_FX effects"}),
+             {"Hero_Merlin", "Hero_Snow_Queen", "Hero_Snow_Queen_FX effects"}),
     "target_attack": (button({"target_attack": {"range": 9, "damage": 50}}),
-                      KIT | {"Hero_Kintaro"}),
+                      {"Hero_Kintaro"}),
     "target_attack.chain": (button({"target_attack": {
-        "chain": 2, "chain_range": 5, "chain_delay": 0.1, "chain_damage": 50}}), KIT | CHAIN),
+        "chain": 2, "chain_range": 5, "chain_delay": 0.1, "chain_damage": 50}}), CHAIN),
     "teleport": (button({"teleport": {"distance": 6}}),
-                 KIT | {"Hero_Merlin", "Hero_SunWukong"}),
-    "teleport.target enemy": (button({"teleport": {"target": "enemy"}}), KIT | CHAIN),
-    "move": (button({"move": {"speed": 9, "duration": 0.3}}), KIT | MOVE),
-    "move.direction aim": (button({"move": {"direction": "aim"}}), KIT | MOVE),
-    "stance": ({"stances": {"names": ["Ice", "Fire"]}, **button({"stance": "next"})}, KIT),
-    "summon": (button({"summon": WOLF, "lifetime": 5}), KIT | TIMER),
-    "summon.follow": (button({"summon": WOLF, "follow": True}), KIT | TIMER),
+                 {"Hero_Merlin", "Hero_SunWukong"}),
+    "teleport.target enemy": (button({"teleport": {"target": "enemy"}}), CHAIN),
+    "move": (button({"move": {"speed": 9, "duration": 0.3}}), MOVE),
+    "move.direction aim": (button({"move": {"direction": "aim"}}), MOVE),
+    "stance": ({"stances": {"names": ["Ice", "Fire"]}, **button({"stance": "next"})}, set()),
+    "summon": (button({"summon": WOLF, "lifetime": 5}), SEEN),
+    "summon.follow": (button({"summon": WOLF, "follow": True}), SEEN),
     "summon.burst": (button({"summon": WOLF, "burst": SHOT, "burst_on_hit": True}),
-                     KIT | TIMER | {"Hero_Beowulf"}),
+                     SEEN | {"Hero_Beowulf"}),
     "summon.attack": (button({"summon": WOLF, "attack": "Bite", "attack_area": 2,
                               "attack_speed": 2, "attack_debuffs": False, "attack_cooldown": 2,
                               "attack_reach": 2, "attack_range": 5, "attack_targets": 1}),
-                      KIT | TIMER),
+                      SEEN),
     # pets, projectiles, hooks, talents, edit steps
     "pets": ({**button(slot="trait"), "pets": {"entity": WOLF}}, PETS | {"Hero_Piper_Rat_Pet"}),
     "pets.count_talents": ({**button(slot="trait"), "talents": [{"name": "Trait More"}],
                             "pets": {"entity": WOLF, "count_talents": {"Skill Trait More": 1}}},
                            PETS | {"Hero_Piper_Rat_Pet", "Hero_Geppetto"}),
     "pets.base ally": ({**button(slot="trait"),
-                        "pets": {"entity": WOLF, "base": "ally", "button": "trait"}}, PETS),
+                        "pets": {"entity": WOLF, "base": "ally", "button": "trait"}}, PETS | SEEN),
     "projectile": (bolt(scale=1, lifetime=2, trail=_FX, impact=_FX, pierce=False, size=1, pitch=0,
                         splash=2, width=2), BOLT),
     "projectile.homing": (bolt(homing=True), BOLT | {"Hero_Carmilla_Bat_Projectile"}),
@@ -343,10 +341,10 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
     "projectile.gain": ({**RAGE, **bolt(gain={"Rage": 1}, gain_on="first_hit")},
                         BOLT | GAUGE | {"Hero_Geppetto_Dummy"}),
     "hooks.event": ({"hooks": [{"event": "TEST", "steps": [{"wait": 0.3}, {"fire": SHOT}]}]},
-                    KIT | TIMER),
+                    set()),
     "hooks.on": ({**button({"fire": SHOT}),
                   "hooks": [{"on": "hit", "by": "power", "steps": [{"fire": SHOT}]}]},
-                 KIT | {"Hero_Geppetto_Dummy"}),
+                 {"Hero_Geppetto_Dummy"}),
     "add_stats": (talent(add_stats=[{"stat": "Attack power", "values": 0.2, "when": {
         "near": {"enemies": 3, "radius": 5}}}]), HIT),
     "actions": (talent(actions=[{"on": "damage_taken", "hits": [{"at": 0.1}]}]), HIT),
@@ -356,14 +354,14 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
                           "hits": [{"at": 0.1}]}), HIT),
     "proc.every": (talent(proc={"on": "hit", "by": "power", "when": {"every": 3},
                                 "hits": [{"at": 0.1}]}), HIT | {"Hero_Piper"}),
-    "edits.targets": (edit(targets="Kit Pick", count=1, radius=3), KIT | {"Hero_Kintaro"}),
+    "edits.targets": (edit(targets="Kit Pick", count=1, radius=3), {"Hero_Kintaro"}),
     "edits.add_status": ({**hits({}), "talents": [{"name": "Power Hunger", "starter": True}],
                           "edits": [{"add_status": "Power Ability Hit 1 Damage",
                                      "status": "Ignite", "switch": "Skill Power Hunger",
                                      "talent": "Power Hunger"}]}, HIT | {"Hero_Red"}),
-    "edits.notify": (edit(notify="BANG", to="Kit Empty State"), KIT | {"Hero_Aladdin"}),
+    "edits.notify": (edit(notify="BANG", to="Kit Empty State"), {"Hero_Aladdin"}),
     "edits.notify_owner": (edit(notify_owner="BANG", to="Kit Empty State"),
-                           KIT | {"Hero_Geppetto_Dummy"}),
+                           {"Hero_Geppetto_Dummy"}),
 }
 
 
@@ -413,20 +411,19 @@ REFERENCES: dict[str, set[str]] = {
         "Piper_Note_Impact_Light_Night", "Piper_Skill_Ghost_Note_Trail",
         "Piper_Skill_Secondary_Static_Zone", "RED_Impact_01",
         "RED_Skill_Dash_Projectile_Trail_01", "Red_Dagger"},
-    "engine/entity_append.py": {"Hero_Melusine_Wisp", "Hero_Piper", "Hero_SunWukong"},
     "engine/hero_ability.py": {
         "Geppetto_Impact_01", "Hero_Geppetto", "Hero_Kintaro_FX", "Hero_Piper", "Hero_Red",
         "Hero_Red_FX", "Kintaro_Ulti_Line_Limit", "RED_Bomb_Explosion_5m",
         "WOLF_Basic_Attack_Slash_01_R"},
     "engine/hero_frame.py": {
-        "Hero_Geppetto", "Hero_Piper", "Heroes_Level_Up_Geppetto", "RED_Human_GEO"},
+        "Hero_Geppetto", "Heroes_Level_Up_Geppetto", "RED_Human_GEO"},
     "engine/hero_kit.py": {
         "Beowulf", "Geppetto", "Hero_Beowulf_Ultimate_2_Volcanic_Rock", "Hero_Geppetto",
         "Hero_Juliet", "Hero_Juliet_Spawned_Attack_Base", "Hero_Kintaro",
         "Hero_Kintaro_Special_Delayed_AOE", "Hero_Kintaro_Thrown_Axe", "Hero_Merlin",
         "Hero_Merlin_Starfall_Spawner", "Hero_Piper_Rat_Pet", "Hero_Red", "Hero_Snow_Queen",
         "Hero_Snow_Queen_Ultimate_2", "Hero_SunWukong", "Hero_SunWukong_Ultimate_1_AI_Clone",
-        "Juliet", "Juliet Damage", "Juliet Stagger", "Piper", "SunWukong"},
+        "Juliet Damage", "Juliet Stagger", "Piper", "SunWukong"},
     "engine/hero_resource.py": {"Hero_Carmilla", "Life_Bar_Hero_Carmilla"},
     "engine/projectile_frame.py": {
         "Hero_Carmilla_Bat_Projectile", "Hero_Geppetto_Dummy", "Hero_Kintaro_Thrown_Axe",
@@ -438,8 +435,10 @@ REFERENCES: dict[str, set[str]] = {
     "engine/talent_status.py": {
         "Hero_Juliet", "Hero_Juliet_Rose_Explosion", "Hero_Red",
         "Skill Romeo Power Chilled Modifier"},
-    # These copy nothing: which button a shipped shot is, who is paid DLC or a
-    # reserved id, the banner a hero's own replaces, a help text.
+    # These copy nothing: a class of the engine's, which button a shipped shot
+    # is, who is paid DLC or a reserved id, the banner a hero's own replaces, a
+    # help text.
+    "engine/_engine_ids_gen.py": {"MerlinAbilitiesMetaBookPageUiControllerEntityCpntSettings"},
     "engine/talent_range.py": {
         "Hero_Juliet_Attack_Rose_AOE", "Hero_Juliet_Ricochet_Projectile_Spawner",
         "Hero_Juliet_Rose_Explosion", "Hero_Melusine_Power_Caster_Model", "Hero_Melusine_Wisp",

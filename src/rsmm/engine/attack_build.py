@@ -74,8 +74,8 @@ class BaseParts:
     """Names in the base hero's gameplay entity the builder copies."""
     spawner: str                   # a projectile spawner reading...
     node: str                      # ...this 3D node for its position/facing
-    angle_ref: int                 # node.obj_4[n]: the node's Y-angle value
-    offset_ref: int                # node.obj_4[n]: its sideways offset
+    angle_ref: int                 # node.locator[n]: the node's Y-angle value
+    offset_ref: int                # node.locator[n]: its sideways offset
     number: str                    # a plain f32 value to copy for our numbers
     beat_state: str                # a state to copy for a later beat
     timer: str                     # a timer to copy for a later beat
@@ -220,8 +220,8 @@ def build(spec: dict, *, hero: str, base: str, base_main: bytes, mesh, material)
             sp, nd = parts.spawner + s, parts.node + s
             angle = number(f"B{bi} {k} Angle", math.radians(float(deg)))
             steps += [{"clone": [parts.spawner, parts.node], "suffix": s},
-                      {"link": f"{nd}.obj_4[{parts.angle_ref}]", "to": angle},
-                      {"link": f"{nd}.obj_4[{parts.offset_ref}]", "to": zero},
+                      {"link": f"{nd}.locator[{parts.angle_ref}]", "to": angle},
+                      {"link": f"{nd}.locator[{parts.offset_ref}]", "to": zero},
                       {"set": f"{sp}.template[1]", "value": ref},
                       {"link": f"{sp}.launch_speed", "to": speed}]
             steps += [{"remove_link": f"{sp}.spawner_values[0]"}] * n_values
