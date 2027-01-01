@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import re
+import struct
 
 import pytest
 
+from rsmm.engine import ability_edit as AE
 from rsmm.engine import corpus
 from rsmm.engine import entity_fields as EF
 from rsmm.engine import entity_graph as EG
@@ -91,3 +93,188 @@ def test_the_damage_records_former_names_still_resolve():
         assert EF.canonical(cls, old) == EF.canonical(cls, new) == pos
         assert EF.readable(cls, pos) == new
     assert EF.canonical(cls, "on_kill_or_destroy") == "ref_14"
+
+
+# --- old positional names, once a class has a schema -------------------------
+
+_GRAPHIC = "oCEntityCpnt3dGraphicObjectSettings"
+#: A class whose shader parameters move the number of every field after them.
+#: No shipping schema has such a list ahead of a named field, so this one is
+#: here for the lookup alone.
+_GRAPHIC_SCHEMA = [
+    ("transform_mode", "u32"), ("parent", "obj"), ("transform", "obj"), ("locator", "obj"),
+    ("enabled", "value"), ("always_update", "bool"), ("uniform_scale", "bool"),
+    ("has_color", "bool"), ("color", "value"), ("shader_params", "ref[]"), ("skeleton", "ref"),
+    ("scale", "value"), ("scale_x", "value"), ("scale_y", "value"), ("scale_z", "value"),
+    ("mesh_type", "str"), ("mesh", "str"), ("materials", "value[]")]
+_CLASSES = ["oCEntityCpntValuePicker", "oCEntityCpntPicker", "oCSomeObject"]
+
+
+def _obj(kind: str, tag: int) -> bytes:
+    """A nested object of ``kind`` holding ``tag``, which tells it apart."""
+    ci = {"value": 0, "ref": 1, "obj": 2}[kind]
+    return EG._BEGIN + struct.pack("<II", ci, tag) + EG._END
+
+
+def _graphic(params: int) -> EG.Component:
+    def lstr(s: str) -> bytes:
+        return struct.pack("<I", len(s)) + s.encode()
+    body = (bytes(EF.BASE_BYTES) + struct.pack("<I", 1)
+            + _obj("obj", 1) + _obj("obj", 2) + _obj("obj", 3) + _obj("value", 4)
+            + b"\x01\x00\x01" + _obj("value", 5)
+            + struct.pack("<I", params) + b"".join(_obj("ref", 100 + i) for i in range(params))
+            + _obj("ref", 6) + b"".join(_obj("value", 7 + i) for i in range(4))
+            + lstr("3D") + lstr("Meshes\\A.fbx")
+            + struct.pack("<I", 2) + _obj("value", 20) + _obj("value", 21))
+    return EG.Component(0, _GRAPHIC, "", "", b"", None, body=body, classes=_CLASSES)
+
+
+def _positional(c: EG.Component) -> list[EF.Field]:
+    return [f for f in EF._generic(c, EF._items(c)) if _POSITIONAL.match(f.name)]
+
+
+@pytest.mark.parametrize("params", [0, 1, 3])
+def test_an_old_name_finds_its_bytes_behind_a_list_that_moves_the_numbers(monkeypatch, params):
+    c = _graphic(params)
+    before = {f.name: (f.offset, f.size) for f in _positional(c)}
+    monkeypatch.setitem(EF.SCHEMAS, _GRAPHIC, _GRAPHIC_SCHEMA)
+    assert [f.name for f in EF.fields(c)][4:] == [n for n, _k in _GRAPHIC_SCHEMA]
+    found = {n: EF.named(c, n) for n in before}
+    gone = {n for n, f in found.items() if f is None}
+    assert {n: (f.offset, f.size) for n, f in found.items() if f} \
+        == {n: at for n, at in before.items() if n not in gone}
+    # Three flags; then the two strings with the count of materials, and the
+    # count of shader parameters when it is not the whole (empty) list.
+    assert gone == {"bytes_6", f"bytes_{14 + params}"} | ({"bytes_8"} if params else set())
+    # The same number is another field, or none, on another part.
+    at_15 = found.get("value_15")
+    assert (at_15 and at_15.name) == {0: "materials[0]", 1: None, 3: "scale_y"}[params]
+
+
+def test_a_current_name_wins_over_an_old_one(monkeypatch):
+    c = _graphic(0)
+    assert EF.named(c, "value_5").offset != EF.named(c, "value_7").offset
+    was = EF.named(c, "value_5").offset
+    schema = [("value_5" if n == "color" else n, k) for n, k in _GRAPHIC_SCHEMA]
+    monkeypatch.setitem(EF.SCHEMAS, _GRAPHIC, schema)
+    f = EF.named(c, "value_5")
+    assert f.name == "value_5" and f.offset != was     # the color, which has that name now
+    assert EF.named(c, "enabled").offset == was
+
+
+def test_a_former_name_wins_over_the_bytes_at_that_number():
+    """The tester's first schema numbered two fields its own way, and manifests
+    use those numbers: RENAMED is asked before the bytes are."""
+    body = bytes(EF.BASE_BYTES) + b"".join(_obj("ref", i) for i in range(4)) + _obj("obj", 4) \
+        + _obj("ref", 5) + _obj("ref", 6)
+    c = EG.Component(0, "oCEntityCpntTesterSettings", "", "", b"", None, body=body,
+                     classes=_CLASSES)
+    assert EF.named(c, "ref_2").name == "deactivate_on_false"
+    assert EF.named(c, "ref_4").name == "deactivate_on_true"
+
+
+def test_an_unknown_name_is_still_none(monkeypatch):
+    monkeypatch.setitem(EF.SCHEMAS, _GRAPHIC, _GRAPHIC_SCHEMA)
+    for name in ("value_99", "bytes_6", "nope", "value_5x", "xvalue_5"):
+        assert EF.named(_graphic(1), name) is None, name
+
+
+#: A 3D graphic object of Red's with one shader parameter.
+_MESH = "Character Mesh"
+
+
+@pytest.mark.skipif(corpus.read(RED) is None, reason="no hero corpus")
+def test_edits_by_an_old_name_write_what_they_wrote_before_the_schema(monkeypatch):
+    def build() -> bytes:
+        ef = EE.EntityFile(corpus.read(RED), "Hero_Red")
+        part = _MESH
+        nums = [f.name for f in EF._generic(ef.component(part), EF._items(ef.component(part)))
+                if f.kind == "value" and f.text.startswith("f32")]
+        assert "value_14" in nums                      # one on from a part without it
+        for i, name in enumerate(nums):
+            ef.set_value(part, name, 2.5 + i)
+            assert ef.get_value(part, name) == 2.5 + i
+        ef.set_value(part, "bytes_1", "01 00 00 00")
+        ef.set_ref(part, "obj_2[0]", None)
+        return ef.to_bytes()
+
+    before = build()
+    monkeypatch.setitem(EF.SCHEMAS, _GRAPHIC, _GRAPHIC_SCHEMA)
+    assert build() == before
+
+
+@pytest.mark.skipif(corpus.read(RED) is None, reason="no hero corpus")
+@pytest.mark.parametrize("schema", [False, True])
+def test_a_read_step_points_the_field_it_names(monkeypatch, schema):
+    """Its slot is found by place: the number slots inside the part's object
+    fields, and the values in a list, must not shift it onto another."""
+    if schema:
+        monkeypatch.setitem(EF.SCHEMAS, _GRAPHIC, _GRAPHIC_SCHEMA)
+    ef = EE.EntityFile(corpus.read(RED), "Hero_Red")
+    before = {f.name: f.text for f in _positional(ef.component(_MESH))}
+    number = next(c.name for c in ef.graph().components if c.cls == "oCEntityCpntValueSettings"
+                  and EF.named(c, "value").text.startswith("f32"))
+    AE._read(ef, {"read": f"{_MESH}.value_14", "to": number, "accessor": 0x0FD2C964})
+    after = {f.name: f.text for f in _positional(ef.component(_MESH))}
+    assert {n for n in before if before[n] != after[n]} == {"value_14"}
+    assert number in after["value_14"]
+
+
+@pytest.mark.skipif(corpus.read(RED) is None, reason="no hero corpus")
+def test_an_old_name_for_several_fields_is_refused_and_writes_nothing(monkeypatch):
+    monkeypatch.setitem(EF.SCHEMAS, _GRAPHIC, _GRAPHIC_SCHEMA)
+    ef = EE.EntityFile(corpus.read(RED), "Hero_Red")
+    part = _MESH
+    before = ef.to_bytes()
+    with pytest.raises(EE.EntityEditError, match="has no field 'bytes_6'; have .*always_update"):
+        ef.set_value(part, "bytes_6", "01 01 01")
+    assert ef.to_bytes() == before
+
+
+@pytest.mark.skipif(corpus.read(RED) is None, reason="no hero corpus")
+def test_a_field_named_as_the_bytes_it_was_still_takes_hex():
+    """``bytes_6 = "00"`` on a 3D node meant false; read as text it is true."""
+    ef = EE.EntityFile(corpus.read(RED), "Hero_Red")
+    node = next(c.name for c in ef.graph().components if c.cls == "oCEntityCpnt3dNodeSettings")
+    for raw, want in (("01", True), ("00", False)):
+        ef.set_value(node, "bytes_6", raw)
+        assert ef.get_value(node, "always_update") is want
+    ef.set_value(node, "bytes_1", "01 00 00 00")
+    assert ef.get_value(node, "transform_mode") == 1
+    for bad in ("01 00", "zz"):
+        with pytest.raises(EE.EntityEditError, match="bytes"):
+            ef.set_value(node, "bytes_1", bad)
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(corpus.read(RED) is None, reason="no hero corpus")
+def test_old_names_find_their_bytes_on_every_shipped_layout(monkeypatch):
+    """One part of each layout a class ships with: the numbers and the spans
+    follow from it, and a sweep of every part takes eight minutes."""
+    monkeypatch.setitem(EF.SCHEMAS, _GRAPHIC, _GRAPHIC_SCHEMA)
+    layouts, moved = set(), 0
+    for rel in corpus.rels("EntitySettings/", ".EntitySettingsResource.gen"):
+        try:
+            g = EG.parse(corpus.read(rel))
+        except Exception:     # noqa: BLE001 - files the parser declines are not ours to judge
+            continue
+        for c in g.components:
+            if c.cls not in EF.SCHEMAS:
+                continue
+            layout = (c.cls, *((kind, cls, end - start if kind == "raw" else 0)
+                               for kind, start, end, cls in EF._items(c)))
+            if layout in layouts:
+                continue
+            layouts.add(layout)
+            fs = EF.fields(c)
+            now = {f.name for f in fs}
+            spans = {(x.offset, x.size) for f in fs for x in (f, *f.items)}
+            for old in _positional(c):
+                if EF.canonical(c.cls, old.name) in now:
+                    continue                            # a current or a former name
+                f = EF.named(c, old.name)
+                at = (old.offset, old.size)
+                assert (f and (f.offset, f.size)) == (at if at in spans else None), \
+                    (rel, c.name, old.name)
+                moved += c.cls == _GRAPHIC and f is not None and "[" in f.name
+    assert {cls for cls, *_ in layouts} == set(EF.SCHEMAS) and moved > 50

@@ -515,14 +515,13 @@ class EntityFile:
 
     def _field(self, comp: str, field: str) -> tuple[EG.Component, EF.Field, int]:
         c = self.component(comp)
-        fs = {f.name: f for f in EF.fields(c)}
-        base, _, idx = EF.canonical(c.cls, field).partition("[")
-        if base not in fs:
+        base, _, idx = field.partition("[")
+        f = EF.named(c, base)
+        if f is None:
+            names = [x.name for x in EF.fields(c)]
             have = ", ".join(f"{EF.readable(c.cls, n)} ({n})" if EF.readable(c.cls, n) != n
-                             else n for n in fs)
-            raise EntityEditError(f"{c.name!r} has no field {field.partition('[')[0]!r}; "
-                                  f"have {have}")
-        f = fs[base]
+                             else n for n in names)
+            raise EntityEditError(f"{c.name!r} has no field {base!r}; have {have}")
         if idx:
             f = f.items[int(idx.rstrip("]"))]
         return c, f, len(self.objects[c.index - 1]) - len(c.body)
@@ -533,7 +532,7 @@ class EntityFile:
         Returns the component, the item and ``n``."""
         base, _, idx = field.partition("[")
         c = self.component(comp)
-        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
+        f = EF.named(c, base)
         i, n = (int(x) for x in idx.rstrip("]").split("]["))
         if f is None or not 0 <= i < len(f.items) or f.items[i].kind != "obj":
             raise EntityEditError(f"{field!r}: {c.name!r} has no object entry {i} in {base!r}")
@@ -566,7 +565,7 @@ class EntityFile:
             return struct.unpack_from("<f", self.objects[sub], 4)[0]
         if idx:
             c = self.component(comp)
-            f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
+            f = EF.named(c, base)
             if f is not None and f.kind == "obj" and not f.items:
                 return self._get_obj_literal(c, f, int(idx.rstrip("]")), field)
         c, f, at = self._field(comp, field)
@@ -610,7 +609,7 @@ class EntityFile:
             return
         if idx:
             c = self.component(comp)
-            f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
+            f = EF.named(c, base)
             if f is not None and f.kind == "obj" and not f.items:
                 if isinstance(value, str):
                     self._set_obj_string(c, f, int(idx.rstrip("]")), value, field)
@@ -619,6 +618,10 @@ class EntityFile:
                 return
         c, f, at = self._field(comp, field)
         p = self.objects[c.index - 1]
+        if f.kind in EF._PRIM and isinstance(value, str) and re.fullmatch(r"bytes_\d+", base):
+            # Named as the undecoded bytes it was, so its value is hex too.
+            value = struct.unpack({"bool": "<?", "u32": "<I", "f32": "<f"}[f.kind],
+                                  _hex_bytes(field, f.size, value))[0]
         if f.kind in EF._PRIM:
             gated = [e[0] for e in EF.SCHEMAS.get(c.cls, ())
                      if len(e) > 2 and e[2] in (f.name, "!" + f.name)]
@@ -640,18 +643,13 @@ class EntityFile:
             # a single byte (a damage record's bytes_30, 1 on bombs and 0 on DoT
             # damage) also a 0..255 integer or true/false.
             if isinstance(value, str):
-                try:
-                    raw = bytes.fromhex(value.replace(" ", ""))
-                except ValueError:
-                    raise EntityEditError(f"{field!r}: {value!r} is not hex bytes") from None
+                raw = _hex_bytes(field, f.size, value)
             elif isinstance(value, int) and f.size == 1 and 0 <= value <= 255:
                 raw = bytes([int(value)])
             elif f.size == 1:
                 raise EntityEditError(f"{field!r} is one byte: give 0..255 or true/false")
             else:
                 raise EntityEditError(f"{field!r} is {f.size} bytes: give them as hex")
-            if len(raw) != f.size:
-                raise EntityEditError(f"{field!r} is {f.size} byte(s), got {len(raw)}")
             p[at + f.offset:at + f.offset + f.size] = raw
             return
         if f.kind != "value":
@@ -832,7 +830,7 @@ class EntityFile:
                           f"{c.name}.{field}")
             return
         c = self.component(comp)
-        fo = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, base)), None)
+        fo = EF.named(c, base)
         item, _, nth = idx.partition("][")
         if nth and fo is not None and fo.kind == "obj[]":
             i, n = int(item), int(nth.rstrip("]"))
@@ -848,11 +846,7 @@ class EntityFile:
             if f.kind == "value" and target and " <- " not in f.text:
                 # A literal number: make the slot READ the target instead (the
                 # bomb's copied damage record, whose amount is a plain 50).
-                n = next((i for i, t in enumerate(self._value_pickers(c))
-                          if f.offset <= t.offset < f.offset + f.size), None)
-                if n is None:
-                    raise EntityEditError(f"{c.name!r}.{field} has no number slot to point")
-                self.source_value(comp, n, target)
+                self.source_value(comp, self.value_slot(c, f), target)
                 return
             if f.kind == "obj" and not idx:
                 # An object field that points at a sub-object (a tester's
@@ -1105,6 +1099,14 @@ class EntityFile:
         return [t for t in EG.tokens(c)
                 if t.kind == "object" and t.text == "oCEntityCpntValuePicker"]
 
+    def value_slot(self, c: EG.Component, f: EF.Field) -> int:
+        """Which number slot of ``c`` the value field ``f`` is: the ``n`` of
+        :meth:`source_value`. That counts the slots inside object fields too."""
+        n = next((i for i, t in enumerate(self._value_pickers(c)) if t.offset == f.offset), None)
+        if n is None:
+            raise EntityEditError(f"{c.name!r}.{f.name} has no number slot to point")
+        return n
+
     def source_value(self, comp: str, n: int, target: str, *, accessor: int | None = None,
                      external: tuple[bytes, str] | None = None) -> None:
         """Make the n-th number slot of ``comp`` read component ``target`` (a node
@@ -1220,7 +1222,7 @@ class EntityFile:
         a true/false read of that component (a debuff's "is it on"). Returns the
         new sub-object's id. Fails closed on a donor that owns sub-objects."""
         c = self.component(owner)
-        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, list_field)), None)
+        f = EF.named(c, list_field)
         if f is None:
             raise EntityEditError(f"{owner!r} has no field {list_field!r}")
         pad, tail = id_list_bounds(c, f)
@@ -1244,7 +1246,7 @@ class EntityFile:
         changes. Fails closed on an entry that owns sub-objects, which would be
         left behind unreferenced."""
         c = self.component(owner)
-        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, list_field)), None)
+        f = EF.named(c, list_field)
         if f is None:
             raise EntityEditError(f"{owner!r} has no field {list_field!r}")
         pad, tail = id_list_bounds(c, f)
@@ -1266,7 +1268,7 @@ class EntityFile:
         ``switch`` writes) becomes a literal false, whatever it read before.
         Removing the entry instead would orphan its sub-object. Returns the id."""
         c = self.component(owner)
-        f = next((x for x in EF.fields(c) if x.name == EF.canonical(c.cls, list_field)), None)
+        f = EF.named(c, list_field)
         if f is None:
             raise EntityEditError(f"{owner!r} has no field {list_field!r}")
         pad, tail = id_list_bounds(c, f)
@@ -1988,6 +1990,17 @@ def _picker_path(picker: bytes) -> str:
 
 def _mint(seed: str, guid: bytes) -> bytes:
     return uuid.uuid5(_NS, f"{seed}:{guid.hex()}").bytes
+
+
+def _hex_bytes(field: str, size: int, value: str) -> bytes:
+    """The ``size`` bytes of ``field`` written as a hex string."""
+    try:
+        raw = bytes.fromhex(value.replace(" ", ""))
+    except ValueError:
+        raise EntityEditError(f"{field!r}: {value!r} is not hex bytes") from None
+    if len(raw) != size:
+        raise EntityEditError(f"{field!r} is {size} byte(s), got {len(raw)}")
+    return raw
 
 
 def _as(kind: str, value):
