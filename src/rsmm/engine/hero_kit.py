@@ -49,6 +49,8 @@ from . import ability_edit as AE
 from . import entity_fields as EF
 from . import entity_graph as EG
 from . import entity_parts as P
+from . import talent_writer as TW
+from . import targeting as T
 
 #: Kit slot -> the group word the engine uses, and the controller's name.
 SLOTS = {
@@ -467,13 +469,11 @@ BEAM_VALUES = {
     "tick": (0.2, 0.05, 5.0),
 }
 BEAM_KEYS = set(BEAM_VALUES)
-#: Single-target attack (Row 18 #674): Kintaro's quest-lightning target
-#: computer, traverser, and target attack paired with Hero_Common's clean
-#: damage record.
+#: Single-target attack (Row 18 #674): a written search and attack
+#: (``targeting``), with Hero_Common's clean damage record. Its chain and an
+#: enemy teleport still copy Kintaro's quest-lightning parts.
 TARGET_ATTACK_FROM = "Heroes/Hero_Kintaro/Hero_Kintaro"
 TARGET_ATTACK_DONOR = "Skill Attack Quest Lightning "
-TARGET_ATTACK_PARTS = ("Target Attack", "Target Computer", "Traverser",
-                       "Radius", "Max Targets")
 TARGET_ATTACK_DAMAGE_FROM = "Hero_Common"
 TARGET_ATTACK_DAMAGE_PART = "Critical Health Explosion Damage"
 TARGET_ATTACK_RANGES: dict[str, tuple[float, float, float]] = {
@@ -1413,27 +1413,24 @@ def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str, *,
     """Emit ability steps for ``target_attack`` (Row 18 single target, plus
     Row 19 target-to-target chain when ``chain >= 1``)."""
     from .hero_ability import DAMAGE_TYPE
-    short = {"Target Attack": "Attack", "Target Computer": "Computer"}
-    rename = {f"{TARGET_ATTACK_DONOR}{p}": f"{prefix} {short.get(p, p)}"
-              for p in TARGET_ATTACK_PARTS}
     ta = f"{prefix} Attack"
     tc = f"{prefix} Computer"
     trv = f"{prefix} Traverser"
     rad = f"{prefix} Radius"
     mx = f"{prefix} Max Targets"
     dmg = f"{prefix} Damage"
+
+    def write(w) -> None:
+        computer = T.pick(w, {"Radius": rad, "Max Targets": mx, "Traverser": trv,
+                              "Target Computer": tc},
+                          radius=float(spec.get("range", TARGET_ATTACK_RANGES["range"][0])),
+                          count=1, repeat=False)
+        T.attack(w, ta, computer, TW.link_to(w.ef, dmg))
+
     out: list[dict] = [
-        {"clone": [f"{TARGET_ATTACK_DONOR}{p}" for p in TARGET_ATTACK_PARTS],
-         "from": TARGET_ATTACK_FROM, "rename": rename},
         {"clone": [TARGET_ATTACK_DAMAGE_PART], "from": TARGET_ATTACK_DAMAGE_FROM,
          "rename": {TARGET_ATTACK_DAMAGE_PART: dmg}},
-        {"set": f"{rad}.value",
-         "value": float(spec.get("range", TARGET_ATTACK_RANGES["range"][0]))},
-        {"set": f"{mx}.value", "value": 1},
-        {"set": f"{tc}.value_6", "value": False},
-        # Kintaro's quest lightning reads a delay random from an external entity.
-        {"link": f"{tc}.ref_12", "to": ""},
-        {"link": f"{ta}.ref_4", "to": dmg},
+        {AE.WRITE: write},
         {"set": f"{dmg}.value_28",
          "value": float(spec.get("damage", TARGET_ATTACK_RANGES["damage"][0])) * 0.01},
     ]
