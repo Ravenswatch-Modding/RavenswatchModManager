@@ -47,7 +47,7 @@ def _template_vfx(ef: GE.EntityFile) -> str:
 
     from . import entity_fields as EF
     c = ef.component(FX)
-    f = next(x for x in EF.fields(c) if x.name == "bytes_1")
+    f = next(x for x in EF.fields(c) if x.name == "effects")
     (n,) = struct.unpack_from("<I", c.body, f.offset)
     for i in struct.unpack_from(f"<{n}I", c.body, f.offset + 4):
         m = re.search(rb"[ -~]+\.vfx\.ot", bytes(ef.objects[i]))

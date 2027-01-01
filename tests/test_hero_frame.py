@@ -1436,7 +1436,7 @@ def test_a_hit_shows_an_impact_on_each_enemy_it_hits():
     assert "FMod" not in acts and "Camera Shake" in acts
     fx = ef.component(f"{pre} Fx Character Impact")
     oid = struct.unpack_from("<I", fx.body, next(
-        x for x in EF.fields(fx) if x.name == "bytes_1").offset + 4)[0]
+        x for x in EF.fields(fx) if x.name == "effects").offset + 4)[0]
     setup = bytes(ef.objects[oid])
     assert b"Hero_Geppetto" not in setup and setup.count(f"{pre} Damage".encode()) == 2
     assert HA.IMPACT_FX.encode() in setup

@@ -20,6 +20,7 @@ import struct
 
 from . import entity_parts as P
 from . import talent_writer as TW
+from .companion import _node, _operation
 from .item_effect import ENEMY_LAYER, _gpn_tester, _locator, _locator_3d
 
 _TRAVERSER = "oCEntityCpntGpnTraverserSettings"
@@ -27,7 +28,8 @@ _COMPUTER = "oCEntityCpntGpnTargetComputerSettings"
 _ATTACK = "oCEntityCpntGpnTargetAttackSettings"
 _COUNTER = "oCEntityCpntCounterSettings"
 _CALL = "ExecutingMethodsEntityCpntSettings"
-_ON, _OFF = P.Num(P.BOOL, b"\x01"), P.Num(P.BOOL, b"\x00")
+_NODE = "oCEntityCpntNodeSettings"
+_ON, _OFF, _ZERO = P.Num(P.BOOL, b"\x01"), P.Num(P.BOOL, b"\x00"), P.Num.f32(0)
 _NONE = P.Link()
 #: The GPN layer every character is on (``SCHEMAS`` lists the others).
 DEFAULT_LAYER = 0
@@ -45,8 +47,15 @@ _COUNT, _PASSES, READ_VEC3, _ADD_ONE = 0x1163B1E9, 0x103B05AF, 0x0FD2C967, 0x1B1
 #: Of the target at a computer's ``picked_index``: whether there is one, and
 #: where it stands. Then a spread position's place, and a whole-number result.
 PICKED, PICKED_POSITION, _PLACE, _READ_INT_OP = 0x1D8161F3, 0x1D7F0549, 0x121C103D, 0x17AE780B
-#: The method that switches a state on, and the operation "minus".
-_SWITCH_ON, _SUBTRACT = 0x1A5453C0, 0x17AF9539
+#: The method that switches a state on.
+_SWITCH_ON = 0x1A5453C0
+#: Operations: a vector's height, the larger, the smaller, a sum, a difference.
+_Y, _HIGHEST, _LOWEST = 0x1B413AB9, 0x17B29BEF, 0x17B29BEE
+_ADD, _SUBTRACT = 0x17AF9527, 0x17AF9539
+#: The listener every character has on itself, and its reading of a position.
+_SELF = P.Link(bytes.fromhex("b09114dd22afc34fbe84c623d984456c"),
+               "[Entity Listener] Character_Common\\Base\\Self Entity Listener")
+_LISTENED_POSITION = 0x16A2B3E8
 #: An int test's operators: equal, and at least.
 _EQUAL, _AT_LEAST = 0, 4
 
@@ -67,19 +76,66 @@ def circle(w: P.PartWriter, radius: P.Num, *, at: bytes | None = None, mode: int
                  + P.num_bytes(P.Num.f32(0), w.ci) + P.num_bytes(radius, w.ci))
 
 
+def line(w: P.PartWriter, width: P.Num, length: P.Num, at: bytes) -> int:
+    """The shape of everything on a line ``width`` metres wide that runs
+    ``length`` metres ahead from the 3D locator ``at``."""
+    return w.sub("oCEntityGpnInLineTraverserSettings",
+                 P.num_bytes(_ON, w.ci) + b"\x00" + at + bytes(4)
+                 + P.num_bytes(width, w.ci) + P.num_bytes(length, w.ci))
+
+
 def enemies(w: TW.TalentWriter, name: str, shapes: list[int], *, characters: bool = True,
             flags: int = 0x101) -> P.Link:
     """A traverser of the enemy characters (or, without ``characters``, of every
     enemy thing) in any of ``shapes``, within the heroes' height band."""
+    return _traverser(w, name, shapes, [
+        _enemy_test(w), _height_test(w, *(P.Num(P.F32, bytes(4), key=key, glob=True)
+                                          for key in (_MAX_HEIGHT, _MIN_HEIGHT))),
+        *([_gpn_tester(w, "oCEntityGpnFlagTesterSettings", P._lstr("Character"))]
+          if characters else [])], flags=flags)
+
+
+def enemies_between(w: TW.TalentWriter, name: str, shapes: list[int], *, top: P.Num,
+                    bottom: P.Num) -> P.Link:
+    """A traverser of whatever belongs to the enemy, a building too, in any of
+    ``shapes`` and from ``bottom`` to ``top`` metres above the entity."""
+    return _traverser(w, name, shapes, [
+        _gpn_tester(w, "oCEntityGpnSelfGpnTesterSettings", b"\x01\x00"),
+        _enemy_test(w), _height_test(w, top, bottom)], flags=TW.PERSISTENT)
+
+
+def _enemy_test(w: TW.TalentWriter) -> int:
+    return _gpn_tester(w, "oCEntityGpnFlagMaskTesterSettings",
+                       _filter(w, DEFAULT_LAYER, _ENEMIES))
+
+
+def _height_test(w: TW.TalentWriter, top: P.Num, bottom: P.Num) -> int:
+    return _gpn_tester(w, "oCEntityGpnHeightTesterSettings",
+                       P.num_bytes(top, w.ci) + P.num_bytes(bottom, w.ci))
+
+
+def height_band(w: TW.TalentWriter, name: str, place: P.Num) -> tuple[P.Link, P.Link]:
+    """How far above and below the entity a target may stand when the attack
+    runs from it to ``place``: the heroes' own band, stretched by the height
+    between the two. Returns the operations that give the top and the bottom."""
+    def height(at: P.Num) -> tuple[int, P.Num]:
+        return w.sub(_NODE, _node(w, _Y, at)), _ZERO
+
+    me = P.Num(P.VEC3, bytes(12), source=_SELF, key=_LISTENED_POSITION)
+    ops = []
+    for end, furthest, key in (("Max", _HIGHEST, _MAX_HEIGHT), ("Min", _LOWEST, _MIN_HEIGHT)):
+        edge = w.sub(_NODE, _node(w, furthest, height(me), height(place)))
+        reach = w.sub(_NODE, _node(w, _SUBTRACT, (edge, _ZERO), height(me)))
+        ops.append(_operation(w, f"{name} {end} Height", _ADD, (reach, _ZERO),
+                              P.Num(P.F32, bytes(4), key=key, glob=True), flags=TW.PERSISTENT))
+    return ops[0], ops[1]
+
+
+def _traverser(w: TW.TalentWriter, name: str, shapes: list[int], tests: list[int], *,
+               flags: int) -> P.Link:
     def num(n: P.Num) -> bytes:
         return P.num_bytes(n, w.ci)
     layer = DEFAULT_LAYER
-    height = b"".join(num(P.Num(P.F32, bytes(4), key=key, glob=True))
-                      for key in (_MAX_HEIGHT, _MIN_HEIGHT))
-    tests = [_gpn_tester(w, "oCEntityGpnFlagMaskTesterSettings", _filter(w, layer, _ENEMIES)),
-             _gpn_tester(w, "oCEntityGpnHeightTesterSettings", height),
-             *([_gpn_tester(w, "oCEntityGpnFlagTesterSettings", P._lstr("Character"))]
-               if characters else [])]
     return w.add(_TRAVERSER, name, {
         "common": w.obj("oCEntityGpnTraverserCommonSettings", b"".join((
             _filter(w, layer, _ANYONE), num(P.Num.f32(0)), _locator(w), b"\x00\x00\x01\x00\x00",

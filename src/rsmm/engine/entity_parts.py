@@ -47,6 +47,7 @@ ROUNDTRIP = ("oCEntityCpntStateSettings", "oCEntityCpntValueSettings",
              "oCEntityCpntGpnTargetAttackSettings", "oCEntityCpntCounterSettings",
              "ExecutingMethodsEntityCpntSettings", "oCEntityCpntTeleportSettings",
              "oCEntityCpntPathfindingProfileSettings", "oCEntityCpntCollisionRaycastSettings",
+             "oCEntityCpntFxSettings", "oCEntityCpntZoneAttackSettings",
              "EntityListenerEntityCpntSettings",
              "oCEntityCpntBasicMoveSettings",
              "oCEntityCpntLookAtSettings",
@@ -76,6 +77,10 @@ class Link:
         return not self.path and self.guid == bytes(16)
 
 
+#: No reference.
+NO_LINK = Link()
+
+
 @dataclass(frozen=True)
 class Num:
     """A value picker. ``value`` is the union's payload as stored; ``source``
@@ -98,6 +103,10 @@ class Num:
     @classmethod
     def int(cls, v: int) -> Num:
         return cls(INT, struct.pack("<i", v))
+
+    @classmethod
+    def vec3(cls, x: float, y: float, z: float) -> Num:
+        return cls(VEC3, struct.pack("<3f", x, y, z))
 
     def number(self) -> float:
         if self.type == F32:
@@ -376,13 +385,13 @@ class PartWriter:
         """A collector / combiner list object: ``u32 count, ids``."""
         return self.obj(cls, struct.pack(f"<I{len(ids)}I", len(ids), *ids))
 
-    def node_locator(self) -> bytes:
-        """A place given by no other part: an empty link, no bone, and the
-        identity matrix."""
-        return self.obj("oCEntity3dNodeCpntLocatorSettings", link_bytes(Link(), self.ci)
+    def node_locator(self, node: Link = NO_LINK) -> bytes:
+        """The 3d node ``node`` (by default none, which is the entity itself),
+        no bone, and the identity matrix."""
+        return self.obj("oCEntity3dNodeCpntLocatorSettings", link_bytes(node, self.ci)
                         + _lstr("") + struct.pack("<16f", *(i % 5 == 0 for i in range(16))))
 
-    def transform(self, offset: tuple[Num, Num, Num],
+    def transform(self, offset: tuple[Num, Num, Num] | None = None,
                   angles: tuple[Num, Num, Num] | None = None,
                   size: tuple[Num, Num, Num] | None = None) -> bytes:
         """An offset (X, Y, Z in metres), a turn around each axis (radians) and
@@ -390,7 +399,8 @@ class PartWriter:
         the spare vectors are as the shipped aim nodes have them."""
         zero, one = Num.f32(0), Num.f32(1)
         spare = Num(VEC3, bytes(12))
-        body = struct.pack("<I", 1) + b"".join(num_bytes(n, self.ci) for n in (*offset, spare))
+        body = struct.pack("<I", int(offset is not None)) + b"".join(
+            num_bytes(n, self.ci) for n in (*(offset or (zero,) * 3), spare))
         body += struct.pack("<I", int(angles is not None)) + b"".join(
             num_bytes(n, self.ci) for n in (*(angles or (zero,) * 3), spare))
         body += struct.pack("<I", int(size is not None)) + b"".join(
@@ -398,17 +408,19 @@ class PartWriter:
         return self.obj("oCEntity3dTransformPicker", body)
 
     def locator(self, transform: bytes, *, size: Num | None = None,
-                position: Num | None = None) -> bytes:
-        """A place and a facing in the entity's own space (both modes 0, so both
-        turn with it), moved by ``transform``. ``size`` replaces the entity's
-        own; without it the place keeps the entity's. ``position``: a place in
-        the world instead (its mode is 1)."""
-        mode, here = bytes(4), self.node_locator()
+                position: Num | None = None, node: Link = NO_LINK,
+                facing: Num | None = None) -> bytes:
+        """A place and a facing in the space of ``node`` (by default the entity;
+        every mode 0, so both turn with it), moved by ``transform``. ``size``
+        replaces the entity's own; without it the place keeps the entity's.
+        ``position``: a place in the world instead (its mode is 1). ``facing``:
+        a direction in the world instead (its mode is 2)."""
         ahead = Num(VEC3, struct.pack("<3f", 0, 0, 1))
         return self.obj("oCEntity3dLocatorSettings", b"".join((
-            here, struct.pack("<I", int(position is not None)),
+            self.node_locator(node), struct.pack("<I", int(position is not None)),
             num_bytes(position or Num(VEC3, bytes(12)), self.ci),
-            mode, here, num_bytes(ahead, self.ci),
+            struct.pack("<I", 0 if facing is None else 2), self.node_locator(),
+            num_bytes(facing or ahead, self.ci),
             struct.pack("<I", int(size is not None)), num_bytes(size or Num.f32(1), self.ci),
             transform)))
 

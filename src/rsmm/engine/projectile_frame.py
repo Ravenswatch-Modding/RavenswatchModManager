@@ -130,7 +130,7 @@ def _set_float(ef: EntityFile, part: str, name: str, value: float) -> None:
 
 
 def _fx_ids(ef: EntityFile, part: str) -> list[int]:
-    p, at, _size = _value_field(ef, part, "bytes_1")
+    p, at, _size = _value_field(ef, part, "effects")
     (n,) = struct.unpack_from("<I", p, at)
     return list(struct.unpack_from(f"<{n}I", p, at + 4))
 
@@ -178,7 +178,7 @@ def _set_fx(ef: EntityFile, part: str, setup: int | None, vfx: str, *,
         new = len(ef.objects) - 1
         if looping:
             _as_trail(ef.objects[new])
-        p, at, size = _value_field(ef, part, "bytes_1")
+        p, at, size = _value_field(ef, part, "effects")
         p[at:at + size] = struct.pack("<II", 1, new)
         ids = [new]
     obj = ef.objects[ids[0]]

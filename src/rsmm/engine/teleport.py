@@ -48,11 +48,11 @@ def raycast(w: TW.TalentWriter, name: str, start: bytes, end: bytes, stops_at: i
         "filter_mask_high?": 0, "on_hit": P.Link()}, flags=flags, group=w.group, mode=mode)
 
 
-def _ground_below(w: TW.TalentWriter, name: str, place: P.Num, reach: float, stops_at: int,
-                  mode: int) -> P.Link:
+def ground_below(w: TW.TalentWriter, name: str, place: P.Num, reach: float, stops_at: int,
+                 *, flags: int = TW.EVENT, mode: int = 1) -> P.Link:
     """The ground at ``place``: a ray from ``reach`` metres above to as far below."""
     return raycast(w, name, _moved(w, reach, position=place), _moved(w, -reach, position=place),
-                   stops_at, mode=mode)
+                   stops_at, flags=flags, mode=mode)
 
 
 def _teleport(w: TW.TalentWriter, name: str, to: P.Num) -> P.Link:
@@ -75,7 +75,7 @@ def forward(w: TW.TalentWriter, name: str, distance: P.Num) -> list[P.Link]:
     # The ray runs half a metre up, over what the hero can step on.
     wall = raycast(w, f"{name} Wall", _moved(w, 0.5), _moved(w, 0.5, distance), WALLS,
                    flags=TW.PERSISTENT)
-    _ground_below(w, f"{name} Ground", _vec3(wall, RAY_END), 10, GROUND, 1)
+    ground_below(w, f"{name} Ground", _vec3(wall, RAY_END), 10, GROUND)
     return [wall, ground, go]
 
 
@@ -95,7 +95,7 @@ def to_enemy(w: TW.TalentWriter, name: str, distance: float) -> P.Link:
     place = w._selector(f"{name} Pos Store", [
         w._entry(w._bool(True), _vec3(target, T.TARGET_POSITION))],
         value_type=P.VEC3, flags=TW.EVENT)
-    _ground_below(w, f"{name} Ground", _vec3(place, _READ_VEC3), 20, GROUND_UNDER_ENEMY, 0)
+    ground_below(w, f"{name} Ground", _vec3(place, _READ_VEC3), 20, GROUND_UNDER_ENEMY, mode=0)
     run = T.event(w, f"{name} Go", activates=[place, ground, go],
                   on_exit_deactivate=[target, found])
     gate = T.gate(w, f"{name} Gate", found, then=run)

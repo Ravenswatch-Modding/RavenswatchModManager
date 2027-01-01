@@ -589,12 +589,12 @@ _FX_CLS = "oCEntityCpntFxSettings"
 
 
 def _looks(ef: EntityFile, part: str) -> set[str]:
-    """The .vfx.ot paths an Fx part's own setups play (bytes_1: u32 n + ids)."""
+    """The .vfx.ot paths an Fx part's own setups play (effects: u32 n + ids)."""
     from . import entity_fields as EF
     c = ef.component(part)
     if c.cls != _FX_CLS:
         raise AbilityEditError(f"{part!r} is a {c.cls}, not an effect (Fx) part")
-    f = next(x for x in EF.fields(c) if x.name == "bytes_1")
+    f = next(x for x in EF.fields(c) if x.name == "effects")
     b = c.body[f.offset:f.offset + f.size]
     out = set()
     for i in struct.unpack_from(f"<{struct.unpack_from('<I', b)[0]}I", b, 4):
