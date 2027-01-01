@@ -44,7 +44,8 @@ ROUNDTRIP = ("oCEntityCpntStateSettings", "oCEntityCpntValueSettings",
              "oCEntitySelectorToSpawnEntityCpntSettings",
              "oCEntityCpntSpawnerValueSettings", "oCEntityCpnt3dNodeSettings",
              "oCEntityCpntGpnTraverserSettings", "oCEntityCpntGpnTargetComputerSettings",
-             "oCEntityCpntGpnTargetAttackSettings",
+             "oCEntityCpntGpnTargetAttackSettings", "oCEntityCpntCounterSettings",
+             "ExecutingMethodsEntityCpntSettings",
              "EntityListenerEntityCpntSettings",
              "oCEntityCpntBasicMoveSettings",
              "oCEntityCpntLookAtSettings",
@@ -391,14 +392,17 @@ class PartWriter:
             num_bytes(n, self.ci) for n in size or (one,) * 3)
         return self.obj("oCEntity3dTransformPicker", body)
 
-    def locator(self, transform: bytes, size: Num | None = None) -> bytes:
+    def locator(self, transform: bytes, *, size: Num | None = None,
+                position: Num | None = None) -> bytes:
         """A place and a facing in the entity's own space (both modes 0, so both
         turn with it), moved by ``transform``. ``size`` replaces the entity's
-        own; without it the place keeps the entity's."""
+        own; without it the place keeps the entity's. ``position``: a place in
+        the world instead (its mode is 1)."""
         mode, here = bytes(4), self.node_locator()
         ahead = Num(VEC3, struct.pack("<3f", 0, 0, 1))
         return self.obj("oCEntity3dLocatorSettings", b"".join((
-            here, mode, num_bytes(Num(VEC3, bytes(12)), self.ci),
+            here, struct.pack("<I", int(position is not None)),
+            num_bytes(position or Num(VEC3, bytes(12)), self.ci),
             mode, here, num_bytes(ahead, self.ci),
             struct.pack("<I", int(size is not None)), num_bytes(size or Num.f32(1), self.ci),
             transform)))

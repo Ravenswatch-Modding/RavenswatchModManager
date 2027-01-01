@@ -1488,7 +1488,7 @@ def test_a_button_starts_with_its_own_charges():
     HA.build(ef, hc, HA.Ability.parse("power", {"clip": clip, "charges": 3}), seed="t")
     c = ef.component("Primary Ability Max Charges Counter")
     assert c.override is not None
-    assert next(f.text for f in EF.fields(c) if f.name == "value_2") == "int 3"
+    assert next(f.text for f in EF.fields(c) if f.name == "start") == "int 3"
     HA.build(ef, hc, HA.Ability.parse("ultimate", {"clip": clip, "charges": 2}), seed="u")
     with pytest.raises(HA.AbilityError):
         HA.build(ef, hc, HA.Ability.parse("ultimate2", {"clip": clip, "charges": 3}), seed="v")

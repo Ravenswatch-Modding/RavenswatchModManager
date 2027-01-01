@@ -221,12 +221,6 @@ def test_a_read_step_points_the_field_it_names(monkeypatch, schema):
 
 
 _COUNTER = "oCEntityCpntCounterSettings"
-#: A counter's fields, from its layout. Its old ``bytes_6`` is two event names.
-_COUNTER_SCHEMA = [
-    ("wrap", "bool"), ("start", "value"), ("on_full", "ref"), ("on_zero", "ref"),
-    ("max", "value"), ("increment_event", "str"), ("decrement_event", "str"),
-    ("on_full_method", "obj"), ("on_zero_method", "obj"), ("on_change_method", "obj"),
-    ("set_event", "str")]
 #: What blood-wolf-pam and bloodwolf write over that span.
 _GLUTTONY = " ".join((struct.pack("<I", 35) + s).hex(" ") for s in (
     b"OVERFLOWING_GLUTTONY_BLEED_KILL_INC", b"OVERFLOWING_GLUTTONY_BLEED_KILL_DEC"))
@@ -239,8 +233,10 @@ _SELECTOR = "Life Bar Entity to spawn"
 _SPANS = {
     "three flags": (_GRAPHIC, _GRAPHIC_SCHEMA, _MESH, "bytes_6", "00 01 01",
                     ["always_update", "uniform_scale", "has_color"]),
-    "two strings": (_COUNTER, _COUNTER_SCHEMA, _QUEST_COUNTER, "bytes_6", _GLUTTONY,
+    "two strings": (_COUNTER, None, _QUEST_COUNTER, "bytes_6", _GLUTTONY,
                     ["increment_event", "decrement_event"]),
+    "two strings, by alias": (_COUNTER, None, _QUEST_COUNTER, "events", _GLUTTONY,
+                              ["increment_event", "decrement_event"]),
     "a string": ("oCEntityCpntNamedEventListenerSettings", None, _LISTENER, "bytes_1",
                  (struct.pack("<I", 20) + b"DESPAWN_BEAR_PREVIEW").hex(" "), ["event"]),
     "an id list": ("oCEntitySelectorToSpawnEntityCpntSettings", None, _SELECTOR, "bytes_3",
@@ -254,7 +250,8 @@ def _span_case(monkeypatch, what: str):
         monkeypatch.setitem(EF.SCHEMAS, cls, schema)
     ef = EE.EntityFile(corpus.read(RED), "Hero_Red")
     c = ef.component(part)
-    old = next(f for f in EF._generic(c, EF._items(c)) if f.name == name)
+    place = "bytes_6" if name == "events" else name     # what the alias stood for
+    old = next(f for f in EF._generic(c, EF._items(c)) if f.name == place)
     assert [f.name for f in EF.fields(c)
             if old.offset <= f.offset < old.offset + old.size] == now
     if raw is None:                                     # the same ids, the other way round
@@ -273,6 +270,8 @@ def test_hex_over_an_old_span_writes_what_it_wrote_before_the_schema(monkeypatch
     ef.set_value(part, name, raw)
     after = ef.to_bytes()
     monkeypatch.delitem(EF.SCHEMAS, cls)
+    if name == "events":
+        name = "bytes_6"
     ef = EE.EntityFile(corpus.read(RED), "Hero_Red")
     assert ef.to_bytes() != after
     ef.set_value(part, name, raw)

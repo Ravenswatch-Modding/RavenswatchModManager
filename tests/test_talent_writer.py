@@ -551,9 +551,9 @@ def test_a_proc_every_counts_on_pipers_wrapping_counter(wukong):
     tag = "Skill Trait Fire Proc"
     counter = f"{tag} Every Counter"
     assert parts[counter].cls == "oCEntityCpntCounterSettings"
-    assert field(counter, "mode") == "0" and field(counter, "bytes_1") == "01"
-    assert field(counter, "value_5") == "int 4"
-    assert field(counter, "ref_3").endswith(f"\\Event {tag} Every")
+    assert field(counter, "mode") == "0" and field(counter, "wrap") == "True"
+    assert field(counter, "max") == "int 4"
+    assert field(counter, "on_full").endswith(f"\\Event {tag} Every")
     up, _ = TQ._event_names("Hero_SunWukong", "Trait Fire", "E", 36)
     assert up.encode() in out and field(f"{tag} Every Inc Sender", "event") == up
     assert f"Event {tag} Chance Roll" in field(f"Event {tag} Every", "activates")

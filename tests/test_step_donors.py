@@ -371,7 +371,7 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
              {"Hero_Merlin", "Hero_Snow_Queen", "Hero_Snow_Queen_FX effects"}),
     "target_attack": (button({"target_attack": {"range": 9, "damage": 50}}), set()),
     "target_attack.chain": (button({"target_attack": {
-        "chain": 2, "chain_range": 5, "chain_delay": 0.1, "chain_damage": 50}}), CHAIN),
+        "chain": 2, "chain_range": 5, "chain_delay": 0.1, "chain_damage": 50}}), set()),
     "teleport": (button({"teleport": {"distance": 6}}),
                  {"Hero_Merlin", "Hero_SunWukong"}),
     "teleport.target enemy": (button({"teleport": {"target": "enemy"}}), CHAIN),
