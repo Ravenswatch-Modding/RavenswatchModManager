@@ -38,12 +38,13 @@ def test_targets_is_self_contained():
                    "to": "Event Initialize", "hit": "Attacking Damage"}])
     assert b"Hero_Kintaro" not in out and b"Secondary_Gain_Charge" not in out
     comp = _fields(out, "Spread Target Computer")
-    assert "Spread Traverser" in comp["ref_3"] and "Spread Max Targets" in comp["value_5"]
-    assert comp["ref_12"] == "(none)"
+    assert "Spread Traverser" in comp["traverser"] and "Spread Max Targets" in comp["max_targets"]
+    assert comp["on_each_target"] == "(none)"
     assert _fields(out, "Spread Radius")["value"] == "f32 4.5"
     assert _fields(out, "Spread Max Targets")["value"] == "int 3"
     attack = _fields(out, "Spread Target Attack")
-    assert "Spread Target Computer" in attack["ref_2"] and "Attacking Damage" in attack["ref_4"]
+    assert "Spread Target Computer" in attack["target_computer"]
+    assert "Attacking Damage" in attack["damage"]
     on = _fields(out, "Event Initialize")["activates"]
     assert all(f"Spread {p}" in on for p in ("Radius", "Max Targets", "Traverser",
                                              "Target Computer"))

@@ -1556,10 +1556,9 @@ give one value per index. A range can expand to at most 10,000 edits.
     - `targets = "Spread"` + `radius = 4.5`, `count = 3` (0: every enemy in
       range): "Spread Target Computer" picks that many enemies around the
       entity, with its own "Spread Traverser", "Spread Radius" and "Spread Max
-      Targets", copied whole from Kintaro's quest lightning. `to = "<state>"`
-      switches them on in that state; `hit = "<damage part>"` adds "Spread
-      Target Attack", which hits the picked enemies (activate it when the hit
-      should land). Use it instead of copying Juliet's ricochet target
+      Targets". `to = "<state>"` switches them on in that state;
+      `hit = "<damage part>"` adds "Spread Target Attack", which hits the
+      picked enemies (activate it when the hit should land). Use it instead of copying Juliet's ricochet target
       computer: hers is wired to a traverser that is no radius, so every copy
       needed another hero's shape patched in.
     - `notify_owner = "MY_EVENT"` + `to = "<state>"`: the owning hero receives

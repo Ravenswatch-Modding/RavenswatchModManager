@@ -2118,15 +2118,6 @@ def _rewrite_header(p: bytes, name: str, group: str) -> bytes:
     return (p[:at] + _lstr(name) + p[flags_at:flags_at + 4] + _lstr(group) + p[body:])
 
 
-@cache
-def id_list_pad(cls: str, field: str) -> int:
-    """Bytes before the ``u32 count`` of id list ``field``: a Gpn traverser's
-    ``bytes_3`` starts with its GPN layer (u32: 0 Default, 0x0F9E2000 Detection,
-    0x1724391E Detection Heroes, 0x0FF91FC7 Power Up, 0x15B5BE15 Interaction,
-    0x1AFFBE54 Proximity) ahead of the list (the PR #149 kit edits)."""
-    return 4 if cls == "oCEntityCpntGpnTraverserSettings" and field == "bytes_3" else 0
-
-
 def id_list_bounds(c: EG.Component, f: EF.Field) -> tuple[int, int]:
     """``(pad, tail)`` around ``u32 count + count * u32`` in id-list field ``f``:
     collector selectors wrap ids in ``BEGIN oCEntityCollectorSelectorSettings ... END``."""
@@ -2135,7 +2126,7 @@ def id_list_bounds(c: EG.Component, f: EF.Field) -> tuple[int, int]:
         ci = struct.unpack_from("<I", c.body, f.offset + 4)[0]
         if ci < len(c.classes) and c.classes[ci] == "oCEntityCollectorSelectorSettings":
             return 8, 4
-    return id_list_pad(c.cls, f.name), 0
+    return 0, 0
 
 
 @cache

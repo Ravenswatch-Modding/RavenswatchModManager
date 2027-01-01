@@ -368,7 +368,7 @@ def test_a_summons_bite_is_tuned_for_a_moving_target(tmp_path):
     assert "f32 2" not in val("Attack Bite Cooldown Value Selector", "entries")
     assert val("Fighting All Attack Cooldown", "duration").startswith("f32 0.5")
     # Every enemy in the cone, not the best-scored one.
-    assert val("Attack Bite Gpn Target Best One Computer ", "value_5") == "int 0"
+    assert val("Attack Bite Gpn Target Best One Computer ", "max_targets") == "int 0"
     # It commits to a bite from 3 m (a dire wolf: 4.5), aiming for 2 m.
     var = EntityFile(by["Hero_Biter_Summon1.entity.ot.EntitySettingsResource.gen"]
                      .read_bytes(), "v")
