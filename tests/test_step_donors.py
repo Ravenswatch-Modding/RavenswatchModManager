@@ -256,8 +256,7 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
     "strike": (button(hits=[{"at": 0.1}], strike={"clip": CLIP}), HIT),
     "combo": (button(slot="attack", combo=[{"clip": CLIP, "hit_at": 0.1,
                                             "hits": [{"radius": 2}]}] * 3), HIT),
-    "indicator": (button(indicator={"radius": 3}),
-                  {"Hero_Kintaro_FX", "Hero_Red", "Kintaro_Ulti_Line_Limit.mat.ot"}),
+    "indicator": (button(indicator={"radius": 3, "forward": 2, "color": [1, 0, 0]}), set()),
     "hold": (button(hold=True), {"Hero_Geppetto"}),
     "channel": (button(channel=0.2), {"Hero_Piper"}),
     "cost": ({**RAGE, **button(cost={"Rage": 1})}, GAUGE),
@@ -412,8 +411,8 @@ REFERENCES: dict[str, set[str]] = {
         "Piper_Skill_Secondary_Static_Zone", "RED_Impact_01",
         "RED_Skill_Dash_Projectile_Trail_01", "Red_Dagger"},
     "engine/hero_ability.py": {
-        "Geppetto_Impact_01", "Hero_Geppetto", "Hero_Kintaro_FX", "Hero_Piper", "Hero_Red",
-        "Hero_Red_FX", "Kintaro_Ulti_Line_Limit", "RED_Bomb_Explosion_5m",
+        "Geppetto_Impact_01", "Hero_Geppetto", "Hero_Piper", "Hero_Red",
+        "Hero_Red_FX", "RED_Bomb_Explosion_5m",
         "WOLF_Basic_Attack_Slash_01_R"},
     "engine/hero_frame.py": {
         "Hero_Geppetto", "Heroes_Level_Up_Geppetto", "RED_Human_GEO"},

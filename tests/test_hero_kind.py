@@ -2254,8 +2254,7 @@ def test_a_scratch_heros_own_mesh_gets_a_material_slot_per_submesh(tmp_path):
         "model": "body.glb"}}), tmp_path / "assets")
     main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
     ef = EntityFile(main.read_bytes(), "Hero_Solo")
-    f = {x.name: x.text for x in EF.fields(ef.component("Character Mesh"))}
-    assert f["bytes_14"].split()[-4:] == ["03", "00", "00", "00"]
+    assert len(EF.named(ef.component("Character Mesh"), "materials").items) == 3
 
 
 _JACK_BODY = Path(__file__).resolve().parents[1] / "mods/jack-frame/art/jack_body.glb"

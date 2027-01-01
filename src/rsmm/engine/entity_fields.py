@@ -110,6 +110,17 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
     "oCEntityCpnt3dNodeSettings": [
         ("transform_mode", "u32"), ("parent", "obj"), ("transform", "obj"), ("locator", "obj"),
         ("enabled", "value"), ("always_update", "bool")],
+    # Serialize 0x140787280 (exe e04db5c4, every shipped one is version 1.20):
+    # the 3D node's six fields, then the mesh's. uniform_scale: `scale` sizes
+    # every axis, else scale_x/y/z do (0x140788b60). has_color gives the mesh's
+    # shader `color` (0x140787ad0). `materials` has one per mesh slot.
+    "oCEntityCpnt3dGraphicObjectSettings": [
+        ("transform_mode", "u32"), ("parent", "obj"), ("transform", "obj"), ("locator", "obj"),
+        ("enabled", "value"), ("always_update", "bool"),
+        ("uniform_scale", "bool"), ("has_color", "bool"), ("color", "value"),
+        ("shader_params", "ref[]"), ("skeleton", "ref"), ("scale", "value"),
+        ("scale_x", "value"), ("scale_y", "value"), ("scale_z", "value"),
+        ("mesh_type", "str"), ("mesh", "str"), ("materials", "value[]")],
     # A sound event. Only its volume is named (a decimal value: 1 on 1687 of
     # 1693 shipped events, 0.8 / 0.9 / 5 on a few, one read from a get-value);
     # the rest keep their mechanical names, as `bytes` spans up to the next
@@ -361,6 +372,7 @@ _ALIAS_OF = {cls: {v: k for k, v in names.items()} for cls, names in ALIASES.ite
 #: code used before each field's meaning was known (RE report on exe
 #: 2026-10-12). They still resolve through :func:`canonical`.
 RENAMED: dict[str, dict[str, str]] = {
+    # The names after value_7 moved with the number of shader parameters.
     "oCEntityCpnt3dNodeSettings": {
         "bytes_1": "transform_mode", "obj_2": "parent", "obj_3": "transform",
         "obj_4": "locator", "value_5": "enabled", "bytes_6": "always_update",
