@@ -106,6 +106,19 @@ def test_a_target_is_picked_twice_only_when_asked(kintaro):
     assert ef.get_value("Our Target Computer", "repeat_targets") is True
 
 
+def test_traverser_old_bytes_3_accepts_full_12_byte_span(kintaro):
+    """Before the schema, `bytes_3` held both `layer` and `traversers` (12 B).
+    A raw hex write to `bytes_3` still writes that full span."""
+    ef = EntityFile(kintaro.to_bytes(), "Hero_Kintaro")
+    c = ef.component("Our Traverser")
+    span = EF.old_bytes(c, "bytes_3")
+    assert span is not None and span.size == 12
+    raw = bytearray(c.body[span.offset:span.offset + span.size])
+    struct.pack_into("<I", raw, 0, 0x1AFFBE54)
+    ef.set_value("Our Traverser", "bytes_3", raw.hex(" "))
+    assert ef.get_value("Our Traverser", "layer") == 0x1AFFBE54
+
+
 # -- a chain --
 
 _AXE = "EntitySettings/Heroes/Hero_Kintaro/Hero_Kintaro_Thrown_Axe.entity.ot" \
@@ -134,7 +147,7 @@ def _read(ef: EntityFile, name: str) -> tuple:
         if f.kind == "ids":
             ids += struct.unpack_from(f"<{struct.unpack_from('<I', raw)[0]}I", raw, 4)
             continue
-        if f.name in ("testers", "test"):       # ... count, ids, END
+        if f.name in ("testers", "test", "teleported"):     # ... count, ids, END
             n = next(n for n in range(1, 9)
                      if struct.unpack_from("<I", raw, len(raw) - 8 - 4 * n)[0] == n)
             ids += struct.unpack_from(f"<{n}I", raw, len(raw) - 4 - 4 * n)

@@ -51,6 +51,7 @@ from . import entity_graph as EG
 from . import entity_parts as P
 from . import talent_writer as TW
 from . import targeting as T
+from . import teleport as TP
 
 #: Kit slot -> the group word the engine uses, and the controller's name.
 SLOTS = {
@@ -470,10 +471,7 @@ BEAM_VALUES = {
 }
 BEAM_KEYS = set(BEAM_VALUES)
 #: Single-target attack (Row 18 #674): a written search and attack
-#: (``targeting``), with Hero_Common's clean damage record. An enemy teleport
-#: still copies Kintaro's quest-lightning parts.
-TARGET_ATTACK_FROM = "Heroes/Hero_Kintaro/Hero_Kintaro"
-TARGET_ATTACK_DONOR = "Skill Attack Quest Lightning "
+#: (``targeting``), with Hero_Common's clean damage record.
 TARGET_ATTACK_DAMAGE_FROM = "Hero_Common"
 TARGET_ATTACK_DAMAGE_PART = "Critical Health Explosion Damage"
 TARGET_ATTACK_RANGES: dict[str, tuple[float, float, float]] = {
@@ -484,12 +482,8 @@ TARGET_ATTACK_RANGES: dict[str, tuple[float, float, float]] = {
     "chain_damage": (100.0, 0.0, 5000.0),
 }
 TARGET_ATTACK_KEYS = {"chain", *TARGET_ATTACK_RANGES}
-#: An enemy teleport still copies the parts of a chained attack it needs.
-TARGET_CHAIN_FROM = "Heroes/Hero_Kintaro/Hero_Kintaro_Thrown_Axe"
 
 _HERO_MOVE_DONOR = "Heroes/Hero_Geppetto/Hero_Geppetto"
-_TELEPORT_DONOR = "Heroes/Hero_SunWukong/Hero_SunWukong"
-_TELEPORT_RAYCAST_DONOR = "Heroes/Hero_Merlin/Hero_Merlin"
 TELEPORT_KEYS = {"target", "distance"}
 MOVE_KEYS = {"speed", "duration", "direction"}
 #: `direction = "aim"`: the top-down LookAt that Hero_Common's dash uses for
@@ -876,8 +870,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
             teleport = block["teleport"]
             distance = (num(f"Teleport {made} Distance", float(teleport.get("distance", 8.0)))
                         if teleport.get("target", "forward") == "forward" else "")
-            steps.extend(_teleport_steps(f"{tag} Teleport {made}", moments[t], teleport, distance,
-                                         empty))
+            steps.extend(_teleport_steps(f"{tag} Teleport {made}", moments[t], teleport, distance))
             continue
         if "move" in block:
             made += 1
@@ -1427,101 +1420,20 @@ def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str) -> 
             {"add_link": f"{moment}.on_exit_deactivate", "to": search["Target Computer"]}]
 
 
-def _teleport_steps(prefix: str, moment: str, spec: dict, distance: str,
-                    empty: EG.Component) -> list[dict]:
-    teleport = prefix
-    ground = f"{prefix} Ground"
-    profile = f"{prefix} Profile"
-    tp_donor = "Primary Ability Teleport To Target Destination"
-    profile_donor = "Ability Primary Pathfinding Profile"
-    out = [
-        {"clone": [tp_donor, profile_donor], "from": _TELEPORT_DONOR,
-         "rename": {tp_donor: teleport, profile_donor: profile}},
-        {"link": f"{teleport}.ref_5", "to": profile},
-    ]
+def _teleport_steps(prefix: str, moment: str, spec: dict, distance: str) -> list[dict]:
+    """Emit ability steps for ``teleport``. ``distance``: the Value part holding
+    how far ahead it goes, unused when it goes to an enemy."""
+    metres = float(spec.get("distance", 8.0))
     if spec.get("target", "forward") == "forward":
-        start, wall = f"{prefix} Origin", f"{prefix} Wall"
-        wall_donor = "Secondary Primary Ability Wall Raycast"
-        ground_donor = "Defense Defense Ability Ground Raycast"
-        out += [
-            {"clone": ["Flock Teleportation 3d Node"], "from": "Hero_Common",
-             "rename": {"Flock Teleportation 3d Node": start}},
-            {"clone": [wall_donor, ground_donor], "from": _TELEPORT_RAYCAST_DONOR,
-             "rename": {wall_donor: wall, ground_donor: ground}},
-            {"link": f"{wall}.obj_2[0]", "to": start},
-            {"link": f"{wall}.obj_3[0]", "to": start},
-            {"link": f"{wall}.obj_3[2]", "to": distance},
-            {"set": f"{wall}.obj_2[4]", "value": 0.5},
-            {"set": f"{wall}.obj_3[4]", "value": 0.5},
-            {"link": f"{ground}.obj_2[1]", "to": wall},
-            {"link": f"{ground}.obj_3[1]", "to": wall},
-            {"link": f"{teleport}.obj_2[1]", "to": ground},
-        ]
-        out.extend({"add_link": f"{moment}.activates", "to": n}
-                   for n in (start, wall, ground, teleport))
-        return out
+        def ahead(w) -> None:
+            TP.forward(w, prefix, w._read(TW.link_to(w.ef, distance), TW.READ_VALUE,
+                                          P.Num.f32(metres)))
 
-    # Played 2026-12-14: a search built from Sun Wukong's unused teleport
-    # parts, Piper's destination and Snow Queen's passive condition never
-    # fired. This uses the parts the chained target_attack proved in game:
-    # Kintaro's target computer sets Flag Has First Target, Thrown Axe's
-    # Ellipse Or Target Tester reads that flag, and its Last Hit Target
-    # Position Store feeds Sun Wukong's destination raycast, which reads a
-    # value selector in his own kit too.
-    short = {"Target Computer": "Computer", "Max Targets": "Max Targets"}
-    parts = ("Target Computer", "Traverser", "Radius", "Max Targets")
-    tc, trv = f"{prefix} Computer", f"{prefix} Traverser"
-    rad, mx = f"{prefix} Radius", f"{prefix} Max Targets"
-    has_first, pos = f"{prefix} Has First", f"{prefix} Pos Store"
-    gate, start, go = f"{prefix} Gate", f"{prefix} Start", f"{prefix} Go"
-    axe = {"Flag Has First Target": has_first,
-           "Flag Has Next Target": f"{prefix} Has Next",
-           "Next Target Computer": f"{prefix} Next Computer",
-           "Next Target Traverser": f"{prefix} Next Traverser",
-           "Rebound Counter": f"{prefix} Counter",
-           "Rebound Counter Increment Method": f"{prefix} Inc",
-           "First Target Condition": f"{prefix} First Cond",
-           "Last Hit Target Position Store": pos,
-           "Last Hit Target Radius Store": f"{prefix} Radius Store"}
-    ground_donor = "Primary Ability Teleport Destination Raycast"
-    out += [
-        {"clone": [f"{TARGET_ATTACK_DONOR}{p}" for p in parts], "from": TARGET_ATTACK_FROM,
-         "rename": {f"{TARGET_ATTACK_DONOR}{p}": f"{prefix} {short.get(p, p)}"
-                    for p in parts}},
-        {"set": f"{rad}.value", "value": float(spec.get("distance", 8.0))},
-        {"set": f"{mx}.value", "value": 1},
-        {"set": f"{tc}.value_6", "value": False},
-        {"link": f"{tc}.ref_12", "to": ""},
-        {"clone": list(axe), "from": TARGET_CHAIN_FROM, "rename": axe},
-        {"remove_link": f"{has_first}.while_active[0]"},
-        {"remove_link": f"{prefix} Has Next.while_active[0]"},
-        {"link": f"{prefix} Counter.ref_3", "to": ""},
-        {"link": f"{tc}.ref_4", "to": has_first},
-        {"swap_ref": pos, "from": TARGET_CHAIN_FROM, "node": "First Target Computer",
-         "to": tc},
-        {"swap_ref": f"{prefix} Radius Store", "from": TARGET_CHAIN_FROM,
-         "node": "First Target Computer", "to": tc},
-        {"clone": ["Ellipse Or Target Tester"], "from": TARGET_CHAIN_FROM,
-         "rename": {"Ellipse Or Target Tester": gate}},
-        {"swap_ref": gate, "from": TARGET_CHAIN_FROM, "node": "Flag Has First Target",
-         "to": has_first},
-        _trigger_step(empty, start),
-        _trigger_step(empty, go),
-        {"link": f"{gate}.on_true", "to": go},
-        {"link": f"{gate}.on_false", "to": ""},
-        {"clone": [ground_donor], "from": _TELEPORT_DONOR,
-         "rename": {ground_donor: ground}},
-        {"link": f"{ground}.obj_2[1]", "to": pos},
-        {"link": f"{ground}.obj_3[1]", "to": pos},
-        {"link": f"{teleport}.obj_2[1]", "to": ground},
-    ]
-    for p in (tc, has_first):
-        out.append({"add_link": f"{start}.on_enter_deactivate", "to": p})
-        out.append({"add_link": f"{go}.on_exit_deactivate", "to": p})
-    out.extend({"add_link": f"{start}.activates", "to": p} for p in (rad, mx, trv, tc, gate))
-    out.extend({"add_link": f"{go}.activates", "to": p} for p in (pos, ground, teleport))
-    out.append({"add_link": f"{moment}.activates", "to": start})
-    return out
+        return [{AE.WRITE: ahead},
+                *({"add_link": f"{moment}.activates", "to": p}
+                  for p in (f"{prefix} Wall", f"{prefix} Ground", prefix))]
+    return [{AE.WRITE: lambda w: TP.to_enemy(w, prefix, metres)},
+            {"add_link": f"{moment}.activates", "to": f"{prefix} Start"}]
 
 
 def _hero_move_steps(prefix: str, moment: str, speed: float, duration: float,

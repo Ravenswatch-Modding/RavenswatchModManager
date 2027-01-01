@@ -37,10 +37,9 @@ _ANYONE, _ENEMIES = (2, 2, 2, 2), (2, 2, 1, 2)
 #: Global values: how far above and below the hero a target may stand, and the
 #: height above a stored position that a chain measures from.
 _MAX_HEIGHT, _MIN_HEIGHT, _LIFT = 0x1FC1A359, 0x9729DC82, 0x16C65435
-#: Accessors: a target computer's picked target (where it stands, its radius),
-#: whether it holds one, a
-#: counter's count, a tester's result, a selector's vector; and the counter's
-#: method that adds one.
+#: Accessors: a target computer's picked target (where it stands, its radius,
+#: whether it holds one), a counter's count, a tester's result, a selector's
+#: vector; and the counter's method that adds one.
 TARGET_POSITION, TARGET_RADIUS, HAS_TARGET = 0x0FD286B0, 0x0FD286C4, 0x0FA1B260
 _COUNT, _PASSES, READ_VEC3, _ADD_ONE = 0x1163B1E9, 0x103B05AF, 0x0FD2C967, 0x1B131453
 #: Of the target at a computer's ``picked_index``: whether there is one, and
@@ -169,7 +168,7 @@ def _count_test(w: TW.TalentWriter, counter: P.Link, operator: int, n: P.Num) ->
                  + P.num_bytes(n, w.ci) + struct.pack("<I", operator))
 
 
-def _event(w: TW.TalentWriter, name: str, **lists: list[P.Link]) -> P.Link:
+def event(w: TW.TalentWriter, name: str, **lists: list[P.Link]) -> P.Link:
     """A one-frame state with these of its lists filled."""
     every = ("activates", "on_enter_deactivate", "on_spawn_activate", "no_spawn_activate",
              "on_exit_activate", "on_exit_deactivate", "while_active")
@@ -207,7 +206,7 @@ def _lifted(w: P.PartWriter, position: P.Num) -> bytes:
     """A 3D locator ``_LIFT`` above ``position``."""
     zero = P.Num.f32(0)
     return w.locator(w.transform((zero, P.Num(P.F32, bytes(4), key=_LIFT, glob=True), zero)),
-                     position)
+                     position=position)
 
 
 def chain(w: TW.TalentWriter, prefix: str, *, radius: float, jumps: int, reach: float,
@@ -286,16 +285,16 @@ def chain(w: TW.TalentWriter, prefix: str, *, radius: float, jumps: int, reach: 
 
     everything = [active, first, next_computer, has_first, has_next, timer]
     search_on = [far, traverser, next_computer, next_gate]
-    start = _event(w, name("Start"), on_enter_deactivate=everything, activates=[
+    start = event(w, name("Start"), on_enter_deactivate=everything, activates=[
         active, to("Radius", TW._VALUE), to("Max Targets", TW._VALUE),
         to("Traverser", _TRAVERSER), first, first_gate])
-    _event(w, name("First Hit"), activates=[strike, pos, size],
+    event(w, name("First Hit"), activates=[strike, pos, size],
            on_exit_deactivate=[first, has_first], on_exit_activate=[count, *search_on])
-    _event(w, name("Chain Hit"), activates=[again, pos, size],
+    event(w, name("Chain Hit"), activates=[again, pos, size],
            on_exit_deactivate=[next_computer, has_next],
            on_exit_activate=[count, most, count_gate])
-    _event(w, name("Step"), activates=search_on)
-    _event(w, name("End"), on_enter_deactivate=everything)
+    event(w, name("Step"), activates=search_on)
+    event(w, name("End"), on_enter_deactivate=everything)
     return start
 
 
@@ -401,7 +400,7 @@ def spread(w: TW.TalentWriter, prefix: str, spawner: P.Link, *, count: int,
         "oCEntityCpntSimpleBoolTestSettings",
         P.num_bytes(w._read(targets, HAS_TARGET, _OFF), w.ci) + bytes(4)),
         then=some, otherwise=nobody)
-    _event(w, name("Event Spawn Starfall"), activates=[spare, spawner])
-    _event(w, name("Start"),
+    event(w, name("Event Spawn Starfall"), activates=[spare, spawner])
+    event(w, name("Start"),
            on_enter_deactivate=[some, nobody, counter, timer, ring, targets],
            activates=[delay, bias, reach, shots, found, targets, where, choose])

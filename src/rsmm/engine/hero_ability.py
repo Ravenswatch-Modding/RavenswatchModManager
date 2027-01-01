@@ -226,17 +226,15 @@ class Hit:
     gain_on: str = ""         # a HIT_OUTPUTS key `gain` pays on; "" = each enemy hit
 
 
-#: A range indicator: Kintaro's ultimate target ring (a ground decal, the
-#: DecalCube with his "Line Limit" ring material; shown in game by his
-#: ultimate's target state). The disc mesh first used (Red's) is a part no
-#: state shows, and drew nothing in game (playtest 2026-11-07). The ring's box
-#: is scaled through two links (x, z: the diameter) and its ring radius is
-#: value_10; its parent link (Kintaro's border mesh) is cleared so it hangs on
-#: the hero. Its size number is a copy of Red's plain distance value.
-INDICATOR_DONOR = ("Heroes\\Hero_Kintaro\\Hero_Kintaro_FX.entity.ot",
-                   "Ultimate Ability 1 Target Border Line Mesh")
-INDICATOR_SIZE_DONOR = ("Heroes\\Hero_Red\\Hero_Red.entity.ot",
-                        "Secondary Ability Can Hold Indicator Max Distance")
+#: A range indicator: the game's own zone ring, a ground decal drawn by its
+#: one-metre cube. The material takes its colour from the part that wears it,
+#: and its ring stands at 0.84 of the cube's half width, so the cube is 2.4
+#: radii wide (the start area's "Safe Area Decal" is sized and tinted the same
+#: way; the default tint is the one it shows).
+INDICATOR_MESH = "DecalCube_1x1.fbx"
+INDICATOR_MATERIAL = "Materials\\Basic_Zone_01_DECAL.mat.ot"
+_INDICATOR_WIDTH = 2.4
+_INDICATOR_COLOR = (0.0352941006, 0.874509871, 0.844890535, 1.0)
 _INDICATOR_KEYS = {"radius", "forward", "color"}
 
 
@@ -308,7 +306,7 @@ class Ability:
     #: Held: the button ends as soon as it is let go (``duration`` is then the
     #: longest it can be held; ``loop`` keeps its clip going meanwhile).
     hold: bool = False
-    #: Channelled (Row 32 #674): Piper's ContinuousAttack holds the state and
+    #: Channelled (Row 32 #674): a ContinuousAttack part holds the state and
     #: fires its tick event every ``interval`` s while held, ending cleanly
     #: ``release`` s after release.
     channel: dict[str, float] | None = None
@@ -491,13 +489,12 @@ class Ability:
 
 CHANNEL_DEFAULTS = {"interval": 0.2}
 CHANNEL_RANGES = {"interval": (0.05, 10.0), "release": (0.0, 10.0)}
-CONTINUOUS_DONOR = ("Heroes\\Hero_Piper\\Hero_Piper.entity.ot", "Hero_Piper")
-CONTINUOUS_PARTS = (
-    "Basic Attack Continuous Attack",
-    "Basic Attack Delay Operation Default",
-    "Basic Attack Release Duration Operation",
-    "Basic Attack Default Delay",
-)
+#: What a channel's ticks are divided by: every hero's basic attack speed.
+ATTACK_SPEED = "Basic Attack Speed Modifier Listener"
+#: What a modifier listener and a value operation are read through, and the
+#: operations between two numbers.
+_READ_MODIFIER, _READ_VALUE_OP = 0x15A57291, 0x0FD28685
+_PLUS, _OVER = 0, 3
 
 
 def parse_channel(raw, what: str = "channel") -> dict[str, float] | None:
@@ -695,6 +692,36 @@ Ability._parse_template = classmethod(_parse_template)
 #: bite window opens 0.25 s into her rush, 0 = an enemy already in reach is
 #: struck at once).
 STRIKE_KEYS = {"clip", "duration", "after"}
+
+
+def _continuous_attack(ef: EntityFile, w, spec: dict[str, float], *, tag: str,
+                       state: P.Link, on_tick: P.Link) -> None:
+    """The part that holds ``state`` while its button is held, firing ``on_tick``
+    every ``interval`` s over the hero's basic attack speed. Let go, it ends
+    ``release`` s after the last tick, by default 0.05 s past the delay. The
+    button's controller is linked once it is set up."""
+    zero = P.Num.f32(0)
+
+    def operation(name: str, a: P.Num, op: int, b: P.Num) -> P.Link:
+        return w._add("oCEntityCpntValueOperationSettings", f"{tag} {name}", {
+            "op_type?": 0, "a": a, "op?": op, "flag?": 0, "b": b}, flags=0x101)
+
+    interval = P.Num.f32(float(spec["interval"]))
+    base = w._add("oCEntityCpntValueSettings", f"{tag} Delay", {"value": interval, "flag": 0},
+                  flags=0x101)
+    speed = TW.link_to(HF.common(_corpus_read, "Character_Common"), ATTACK_SPEED)
+    delay = w._read(operation("Delay Operation", w._read(base, TW.READ_VALUE, zero), _OVER,
+                              w._read(speed, _READ_MODIFIER, zero)), _READ_VALUE_OP, interval)
+    lasts = P.Num.f32(float(spec.get("release", spec["interval"] + 0.05)))
+    if "release" in spec:
+        release = operation("Release Duration Operation", zero, _PLUS, lasts)
+    else:
+        release = operation("Release Duration Operation", w._read(
+            delay.source, _READ_VALUE_OP, zero), _PLUS, P.Num.f32(0.05))
+    w._add("oCDtEntityCpntContinuousAttackSettings", f"{tag} Continuous Attack", {
+        "controller": P.Link(), "delay": delay,
+        "release_duration": w._read(release, _READ_VALUE_OP, lasts),
+        "state": state, "on_tick": on_tick}, flags=TW.PERSISTENT)
 
 
 def _timer(w: P.PartWriter, name: str, seconds: float, *, on_end: P.Link = _NONE,
@@ -1232,54 +1259,28 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
 
 
 def indicator(ef: EntityFile, spec: dict, *, tag: str, group: str, seed: str) -> str:
-    """A range ring of the hero's own (``INDICATOR_DONOR``), ``spec`` = {radius,
-    forward, color}; returns its name, for a state to show ``while_active``."""
-    from . import corpus
-
-    def donor(ref: str) -> EntityFile:
-        raw = corpus.read(f"EntitySettings/{ref.replace(chr(92), '/')}.EntitySettingsResource.gen")
-        if raw is None:
-            raise AbilityError(f"{ref} is not in the game files")
-        return EntityFile(raw, ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot"))
-    ring_ref, ring = INDICATOR_DONOR
-    size_ref, size = INDICATOR_SIZE_DONOR
-    rd, sd = donor(ring_ref), donor(size_ref)
-    m, v = f"{tag} Indicator", f"{tag} Indicator Size"
-    radius = float(spec.get("radius", 3.0))
-    ef.clone([ring], rename={ring: m}, source=rd, seed=f"{seed}:indicator",
-             group={rd.component(ring).group: group})
-    ef.clone([size], rename={size: v}, source=sd, seed=f"{seed}:indicator-size",
-             group={sd.component(size).group: group})
-    ef.set_value(v, "value", 2.0 * radius)              # the box spans the diameter
-    ef.set_ref(m, "obj_3[0]", v)
-    ef.set_ref(m, "obj_3[1]", v)
-    ef.set_ref(m, "obj_4[0]", None)                     # hang on the hero, not Kintaro's mesh
-    ef.set_value(m, "value_10", radius)                 # the ring's own radius
-    if spec.get("forward"):
-        ef.set_value(m, "obj_4[5]", float(spec["forward"]))
-    if spec.get("color"):
-        r, g, b, a = [*spec["color"], 1.0][:4]
-        ef.set_value(m, "value_7", (float(r), float(g), float(b), float(a)))
-        # The ring's colour is its material's u_color (Kintaro's teal), which
-        # value_7 does not override: a red ring drew green (playtest
-        # 2026-12-12). It wears a recoloured copy, which the hero kind writes
-        # (indicator_materials) under this name.
-        ef.set_value(m, "value_15", indicator_material(ef.name, (r, g, b)))
-    return m
-
-
-#: The material of INDICATOR_DONOR's ring, and the folder its copies go in.
-INDICATOR_MATERIAL = "Materials\\Kintaro_Ulti_Line_Limit.mat.ot"
-
-
-def indicator_material(scope: str, rgb) -> str:
-    """The name of ``scope``'s ring material recoloured to ``rgb``."""
-    tag = "".join(f"{max(0, min(255, round(float(x) * 255))):02x}" for x in rgb[:3])
-    return f"Materials\\{scope}_Indicator_{tag}.mat.ot"
-
-
-#: indicator_material's names, as they appear in a built entity.
-INDICATOR_MATERIAL_RE = rb"Materials\\([A-Za-z0-9_]+)_Indicator_([0-9a-f]{6})\.mat\.ot"
+    """Write a range ring, ``spec`` = {radius, forward, color}; returns its
+    name, for a state to show ``while_active``."""
+    from . import entity_parts as P
+    name, one, zero = f"{tag} Indicator", P.Num.f32(1), P.Num.f32(0)
+    color = tuple(float(x) for x in [*(spec.get("color") or _INDICATOR_COLOR), 1.0][:4])
+    w = P.PartWriter(ef, f"{seed}:indicator")
+    # It stands on the hero and turns with them, so `forward` is ahead of them.
+    place = w.locator(w.transform((zero, zero, P.Num.f32(float(spec.get("forward") or 0))),
+                                  size=(one, P.Num.f32(0.2), one)), size=one)
+    w.add("oCEntityCpnt3dGraphicObjectSettings", name, {
+        "flag_32": 1, "transform_mode": 1, "parent": w.node_locator(),
+        "transform": w.transform((zero, zero, zero)), "locator": place,
+        "enabled": P.Num(P.BOOL, b"\x01"), "always_update": 0,
+        "uniform_scale": 1, "has_color": 1,
+        "color": P.Num(P.VEC4, struct.pack("<4f", *color)),
+        "shader_params": [], "skeleton": P.Link(),
+        "scale": P.Num.f32(_INDICATOR_WIDTH * float(spec.get("radius", 3.0))),
+        "scale_x": one, "scale_y": one, "scale_z": one,
+        "mesh_type": "3D", "mesh": INDICATOR_MESH,
+        "materials": [P.Num(P.RESOURCE, P._lstr("FX") + P._lstr(INDICATOR_MATERIAL))]},
+        flags=0x1, group=group)
+    return name
 
 
 def statuses(ef: EntityFile, todo: list[Hit], *, tag: str, switch: str, seed: str) -> None:
@@ -1305,10 +1306,7 @@ def statuses(ef: EntityFile, todo: list[Hit], *, tag: str, switch: str, seed: st
 
 
 def add_indicator(ef: EntityFile, ab: Ability, *, seed: str) -> None:
-    """``ab``'s range disc, shown while its state runs. Added LAST, once every
-    other part (kit timelines included) is written: the disc's copied parts
-    make the file's sub-object ownership scan ambiguous for any later clone of
-    the hero's own parts (a kit step failed on them)."""
+    """``ab``'s range ring, shown while its state runs."""
     if ab.indicator is None:
         return
     word = ab.word
@@ -2228,24 +2226,8 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
         if ab.channel:
             shoot_event = f"Event {tag} Shoot"
             w.state(shoot_event, flags=TW.EVENT)
-            c_raw = _corpus_read(CONTINUOUS_DONOR[0])
-            if c_raw is None:
-                raise AbilityError("Piper (the continuous-attack donor) is not in the game files")
-            piper = EntityFile(c_raw, CONTINUOUS_DONOR[1])
-            c_names = {
-                "Basic Attack Continuous Attack": f"{tag} Continuous Attack",
-                "Basic Attack Delay Operation Default": f"{tag} Delay Operation",
-                "Basic Attack Release Duration Operation": f"{tag} Release Duration Operation",
-                "Basic Attack Default Delay": f"{tag} Delay",
-            }
-            ef.clone([piper.component(p).path for p in CONTINUOUS_PARTS],
-                     rename=c_names, group={"Ability Basic": group},
-                     seed=f"{seed}:{ab.key}:channel", source=piper)
-            ef.set_value(f"{tag} Delay", "value", float(ab.channel["interval"]))
-            if "release" in ab.channel:
-                ef.set_value(f"{tag} Release Duration Operation", "a", 0.0)
-                ef.set_value(f"{tag} Release Duration Operation", "b",
-                             float(ab.channel["release"]))
+            _continuous_attack(ef, w, ab.channel, tag=tag, state=state_link,
+                               on_tick=TW.link_to(ef, shoot_event))
         else:
             _timer(w, f"{tag} End Timer", length, on_end=rush_end,
                    ends=_NONE if ab.has("no_end_state", "bare") else state_link)
@@ -2303,9 +2285,7 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
         if ab.channel:
             ca = f"{tag} Continuous Attack"
             ef.set_ref(ctl, "ref_2", ca)
-            ef.set_ref(ca, "ref_2", ctl)
-            ef.set_ref(ca, "ref_5", state)
-            ef.set_ref(ca, "ref_6", f"Event {tag} Shoot")
+            ef.set_ref(ca, "controller", ctl)
         else:
             ef.set_ref(ctl, "ref_2", state)
         _bisect_state(ef, hero_common, ab, ctl=ctl, state=state, tag=tag, group=group,

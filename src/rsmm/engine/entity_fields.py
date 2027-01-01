@@ -111,6 +111,17 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
     "oCEntityCpnt3dNodeSettings": [
         ("transform_mode", "u32"), ("parent", "obj"), ("transform", "obj"), ("locator", "obj"),
         ("enabled", "value"), ("always_update", "bool")],
+    # Serialize 0x140787280 (exe e04db5c4, every shipped one is version 1.20):
+    # the 3D node's six fields, then the mesh's. uniform_scale: `scale` sizes
+    # every axis, else scale_x/y/z do (0x140788b60). has_color gives the mesh's
+    # shader `color` (0x140787ad0). `materials` has one per mesh slot.
+    "oCEntityCpnt3dGraphicObjectSettings": [
+        ("transform_mode", "u32"), ("parent", "obj"), ("transform", "obj"), ("locator", "obj"),
+        ("enabled", "value"), ("always_update", "bool"),
+        ("uniform_scale", "bool"), ("has_color", "bool"), ("color", "value"),
+        ("shader_params", "ref[]"), ("skeleton", "ref"), ("scale", "value"),
+        ("scale_x", "value"), ("scale_y", "value"), ("scale_z", "value"),
+        ("mesh_type", "str"), ("mesh", "str"), ("materials", "value[]")],
     # A sound event. Only its volume is named (a decimal value: 1 on 1687 of
     # 1693 shipped events, 0.8 / 0.9 / 5 on a few, one read from a get-value);
     # the rest keep their mechanical names, as `bytes` spans up to the next
@@ -166,10 +177,13 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
         ("path_update_period", "value"), ("target_position", "value"),
         ("target_radius", "value"), ("stop_in_range", "value"), ("min_distance", "value"),
         ("best_distance", "value"), ("max_distance", "value"), ("pathfinding", "ref")],
-    # Serialize 0x140802640, 41 shipped parts, whose `filter` (which ground a
-    # path may cross, and its costs) is the same in every one.
-    "oCEntityCpntPathfindingProfileSettings": [
-        ("agent_radius", "value"), ("search_extent", "f32"), ("filter", "bytes")],
+    # Serialize 0x1403d1030. One shipped part, Piper's basic attack: `on_tick`
+    # fires every `delay` s while `controller`'s button is held, `state` is on
+    # throughout, and it ends `release_duration` s after the last tick once let
+    # go (never sooner than `delay`).
+    "oCDtEntityCpntContinuousAttackSettings": [
+        ("controller", "ref"), ("delay", "value"), ("release_duration", "value"),
+        ("state", "ref"), ("on_tick", "ref")],
     "oCEntityCpntTimerSettings": [
         ("random_deviation", "value"), ("count", "value"), ("on_tick", "ref"), ("on_end", "ref"),
         ("on_end_deactivate", "ref"), ("paused?", "value"), ("duration", "value"), ("flag", "bool"),
@@ -262,6 +276,21 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
     # Calls a method of each component it names. Serialize 0x1407832d0, 126
     # shipped parts.
     "ExecutingMethodsEntityCpntSettings": [("methods", "obj[]")],
+    # Moves the entities it names to a place. Serialize 0x140819f90, 32 shipped
+    # parts. `as_move?` takes a path the game labels "Move Teleport".
+    "oCEntityCpntTeleportSettings": [
+        ("destination", "obj"), ("teleported", "obj"), ("as_move?", "bool"),
+        ("pathfinding", "ref"), ("duration", "value"), ("keep_rotation", "bool")],
+    # Serialize 0x140802640, 41 shipped parts, all with the same `filter`:
+    # which kinds of ground count, and six area costs of 1.
+    "oCEntityCpntPathfindingProfileSettings": [
+        ("agent_radius", "value"), ("search_extent", "f32"), ("filter", "bytes")],
+    # A ray from `start` to `end`. Serialize 0x1407f4530, 53 shipped parts. That
+    # the filter's two u64s are what the ray is and what it meets is a reading.
+    "oCEntityCpntCollisionRaycastSettings": [
+        ("start", "obj"), ("end", "obj"), ("filter_version", "u32"), ("filter_preset", "u32"),
+        ("filter_group?", "u32"), ("filter_group_high?", "u32"), ("filter_mask?", "u32"),
+        ("filter_mask_high?", "u32"), ("on_hit", "ref")],
 }
 
 #: Readable names for the positional fields of classes without a SCHEMA, the
@@ -416,14 +445,6 @@ ALIASES: dict[str, dict[str, str]] = {
         "on_physic_collision": "ref_11", # State fired on physics/wall collision
         "collision_damage": "ref_12",    # Dt Damage applied on collision
     },
-    # 1 shipped continuous attack (Piper's Basic Attack Continuous Attack).
-    "oCDtEntityCpntContinuousAttackSettings": {
-        "controller": "ref_2",          # Dt Ability Controller
-        "delay": "value_3",             # s between ticks while held
-        "release_duration": "value_4",  # s before ending on release
-        "state": "ref_5",               # persistent State active while channelling
-        "on_tick": "ref_6",             # one-frame Event fired every `delay` s
-    },
 }
 _ALIAS_OF = {cls: {v: k for k, v in names.items()} for cls, names in ALIASES.items()}
 
@@ -432,6 +453,7 @@ _ALIAS_OF = {cls: {v: k for k, v in names.items()} for cls, names in ALIASES.ite
 #: code used before each field's meaning was known (RE report on exe
 #: 2026-10-12). They still resolve through :func:`canonical`.
 RENAMED: dict[str, dict[str, str]] = {
+    # The names after value_7 moved with the number of shader parameters.
     "oCEntityCpnt3dNodeSettings": {
         "bytes_1": "transform_mode", "obj_2": "parent", "obj_3": "transform",
         "obj_4": "locator", "value_5": "enabled", "bytes_6": "always_update",
@@ -463,7 +485,10 @@ RENAMED: dict[str, dict[str, str]] = {
         "ref_17": "on_each", "ref_18": "pathfinding", "value_20": "inner_radius",
         "bytes_21": "path_from_point", "value_22": "path_start",
     },
-    "oCEntityCpntPathfindingProfileSettings": {"value_2": "agent_radius"},
+    "oCDtEntityCpntContinuousAttackSettings": {
+        "ref_2": "controller", "value_3": "delay", "value_4": "release_duration",
+        "ref_5": "state", "ref_6": "on_tick",
+    },
     "oCEntityCpntBasicRandomSettings": {
         "ref_2": "on_true", "ref_3": "on_false", "value_4": "chance",
     },
@@ -486,6 +511,14 @@ RENAMED: dict[str, dict[str, str]] = {
         "bytes_1": "wrap", "value_2": "start", "ref_3": "on_full", "ref_4": "on_zero",
         "value_5": "max", "events": "bytes_6", "obj_7": "on_full_method",
         "obj_8": "on_zero_method", "obj_9": "on_change_method", "bytes_10": "set_event",
+    },
+    "oCEntityCpntTeleportSettings": {
+        "obj_2": "destination", "obj_3": "teleported", "bytes_4": "as_move?",
+        "ref_5": "pathfinding", "value_6": "duration", "bytes_7": "keep_rotation",
+    },
+    "oCEntityCpntPathfindingProfileSettings": {"value_2": "agent_radius"},
+    "oCEntityCpntCollisionRaycastSettings": {
+        "obj_2": "start", "obj_3": "end", "ref_5": "on_hit",
     },
     "oCEntityCpntStateSettings": {
         "deactivates?": "on_enter_deactivate",
@@ -590,8 +623,11 @@ def old_bytes(c: EG.Component, name: str) -> Field | None:
     fs = {f.name: f for f in fields(c)}
     if name in fs:
         return None
-    return fs.get(canonical(c.cls, name)) \
-        or next((f for f in _generic(c, _items(c)) if f.name == name), None)
+    old = next((f for f in _generic(c, _items(c)) if f.name == name), None)
+    if old is None:
+        return None
+    cur = fs.get(canonical(c.cls, name))
+    return cur if cur is not None and (cur.offset, cur.size) == (old.offset, old.size) else old
 
 
 #: The names :func:`_generic` makes up.
