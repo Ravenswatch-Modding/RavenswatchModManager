@@ -226,17 +226,15 @@ class Hit:
     gain_on: str = ""         # a HIT_OUTPUTS key `gain` pays on; "" = each enemy hit
 
 
-#: A range indicator: Kintaro's ultimate target ring (a ground decal, the
-#: DecalCube with his "Line Limit" ring material; shown in game by his
-#: ultimate's target state). The disc mesh first used (Red's) is a part no
-#: state shows, and drew nothing in game (playtest 2026-11-07). The ring's box
-#: is scaled through two links (x, z: the diameter) and its ring radius is
-#: value_10; its parent link (Kintaro's border mesh) is cleared so it hangs on
-#: the hero. Its size number is a copy of Red's plain distance value.
-INDICATOR_DONOR = ("Heroes\\Hero_Kintaro\\Hero_Kintaro_FX.entity.ot",
-                   "Ultimate Ability 1 Target Border Line Mesh")
-INDICATOR_SIZE_DONOR = ("Heroes\\Hero_Red\\Hero_Red.entity.ot",
-                        "Secondary Ability Can Hold Indicator Max Distance")
+#: A range indicator: the game's own zone ring, a ground decal drawn by its
+#: one-metre cube. The material takes its colour from the part that wears it,
+#: and its ring stands at 0.84 of the cube's half width, so the cube is 2.4
+#: radii wide (the start area's "Safe Area Decal" is sized and tinted the same
+#: way; the default tint is the one it shows).
+INDICATOR_MESH = "DecalCube_1x1.fbx"
+INDICATOR_MATERIAL = "Materials\\Basic_Zone_01_DECAL.mat.ot"
+_INDICATOR_WIDTH = 2.4
+_INDICATOR_COLOR = (0.0352941006, 0.874509871, 0.844890535, 1.0)
 _INDICATOR_KEYS = {"radius", "forward", "color"}
 
 
@@ -1232,54 +1230,28 @@ def parse_hits(raw, what: str, *, arc: float = 0.0) -> list[Hit]:
 
 
 def indicator(ef: EntityFile, spec: dict, *, tag: str, group: str, seed: str) -> str:
-    """A range ring of the hero's own (``INDICATOR_DONOR``), ``spec`` = {radius,
-    forward, color}; returns its name, for a state to show ``while_active``."""
-    from . import corpus
-
-    def donor(ref: str) -> EntityFile:
-        raw = corpus.read(f"EntitySettings/{ref.replace(chr(92), '/')}.EntitySettingsResource.gen")
-        if raw is None:
-            raise AbilityError(f"{ref} is not in the game files")
-        return EntityFile(raw, ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot"))
-    ring_ref, ring = INDICATOR_DONOR
-    size_ref, size = INDICATOR_SIZE_DONOR
-    rd, sd = donor(ring_ref), donor(size_ref)
-    m, v = f"{tag} Indicator", f"{tag} Indicator Size"
-    radius = float(spec.get("radius", 3.0))
-    ef.clone([ring], rename={ring: m}, source=rd, seed=f"{seed}:indicator",
-             group={rd.component(ring).group: group})
-    ef.clone([size], rename={size: v}, source=sd, seed=f"{seed}:indicator-size",
-             group={sd.component(size).group: group})
-    ef.set_value(v, "value", 2.0 * radius)              # the box spans the diameter
-    ef.set_ref(m, "obj_3[0]", v)
-    ef.set_ref(m, "obj_3[1]", v)
-    ef.set_ref(m, "obj_4[0]", None)                     # hang on the hero, not Kintaro's mesh
-    ef.set_value(m, "value_10", radius)                 # the ring's own radius
-    if spec.get("forward"):
-        ef.set_value(m, "obj_4[5]", float(spec["forward"]))
-    if spec.get("color"):
-        r, g, b, a = [*spec["color"], 1.0][:4]
-        ef.set_value(m, "value_7", (float(r), float(g), float(b), float(a)))
-        # The ring's colour is its material's u_color (Kintaro's teal), which
-        # value_7 does not override: a red ring drew green (playtest
-        # 2026-12-12). It wears a recoloured copy, which the hero kind writes
-        # (indicator_materials) under this name.
-        ef.set_value(m, "value_15", indicator_material(ef.name, (r, g, b)))
-    return m
-
-
-#: The material of INDICATOR_DONOR's ring, and the folder its copies go in.
-INDICATOR_MATERIAL = "Materials\\Kintaro_Ulti_Line_Limit.mat.ot"
-
-
-def indicator_material(scope: str, rgb) -> str:
-    """The name of ``scope``'s ring material recoloured to ``rgb``."""
-    tag = "".join(f"{max(0, min(255, round(float(x) * 255))):02x}" for x in rgb[:3])
-    return f"Materials\\{scope}_Indicator_{tag}.mat.ot"
-
-
-#: indicator_material's names, as they appear in a built entity.
-INDICATOR_MATERIAL_RE = rb"Materials\\([A-Za-z0-9_]+)_Indicator_([0-9a-f]{6})\.mat\.ot"
+    """Write a range ring, ``spec`` = {radius, forward, color}; returns its
+    name, for a state to show ``while_active``."""
+    from . import entity_parts as P
+    name, one, zero = f"{tag} Indicator", P.Num.f32(1), P.Num.f32(0)
+    color = tuple(float(x) for x in [*(spec.get("color") or _INDICATOR_COLOR), 1.0][:4])
+    w = P.PartWriter(ef, f"{seed}:indicator")
+    # It stands on the hero and turns with them, so `forward` is ahead of them.
+    place = w.locator(w.transform((zero, zero, P.Num.f32(float(spec.get("forward") or 0))),
+                                  size=(one, P.Num.f32(0.2), one)), size=one)
+    w.add("oCEntityCpnt3dGraphicObjectSettings", name, {
+        "flag_32": 1, "transform_mode": 1, "parent": w.node_locator(),
+        "transform": w.transform((zero, zero, zero)), "locator": place,
+        "enabled": P.Num(P.BOOL, b"\x01"), "always_update": 0,
+        "uniform_scale": 1, "has_color": 1,
+        "color": P.Num(P.VEC4, struct.pack("<4f", *color)),
+        "shader_params": [], "skeleton": P.Link(),
+        "scale": P.Num.f32(_INDICATOR_WIDTH * float(spec.get("radius", 3.0))),
+        "scale_x": one, "scale_y": one, "scale_z": one,
+        "mesh_type": "3D", "mesh": INDICATOR_MESH,
+        "materials": [P.Num(P.RESOURCE, P._lstr("FX") + P._lstr(INDICATOR_MATERIAL))]},
+        flags=0x1, group=group)
+    return name
 
 
 def statuses(ef: EntityFile, todo: list[Hit], *, tag: str, switch: str, seed: str) -> None:
@@ -1305,10 +1277,7 @@ def statuses(ef: EntityFile, todo: list[Hit], *, tag: str, switch: str, seed: st
 
 
 def add_indicator(ef: EntityFile, ab: Ability, *, seed: str) -> None:
-    """``ab``'s range disc, shown while its state runs. Added LAST, once every
-    other part (kit timelines included) is written: the disc's copied parts
-    make the file's sub-object ownership scan ambiguous for any later clone of
-    the hero's own parts (a kit step failed on them)."""
+    """``ab``'s range ring, shown while its state runs."""
     if ab.indicator is None:
         return
     word = ab.word
