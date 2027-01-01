@@ -305,7 +305,6 @@ ZONE = {"Hero_Snow_Queen", "Hero_Snow_Queen_Ultimate_2", "Hero_Snow_Queen_FX eff
         "Queen_Ultimate_2_Ground_Decal.mat.ot", "Queen_Ultimate_2_Border_Ground_Decal.mat.ot"}
 LOB = {"Hero_Beowulf_Ultimate_2_Volcanic_Rock", "Beowulf_Volcanic_Rock.mat.ot",
        "Hero_Beowulf_FX effects", "Beowulf sounds", "Hero_Juliet"}
-CHAIN = {"Hero_Kintaro", "Hero_Kintaro_Thrown_Axe", "Hero_SunWukong"}
 MOVE = {"Hero_Geppetto", "Hero_Snow_Queen"}
 
 #: step -> (the frame that takes it, its donors). An empty set is a step that
@@ -319,10 +318,9 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
     "strike": (button(hits=[{"at": 0.1}], strike={"clip": CLIP}), HIT),
     "combo": (button(slot="attack", combo=[{"clip": CLIP, "hit_at": 0.1,
                                             "hits": [{"radius": 2}]}] * 3), HIT),
-    "indicator": (button(indicator={"radius": 3}),
-                  {"Hero_Kintaro_FX", "Hero_Red", "Kintaro_Ulti_Line_Limit.mat.ot"}),
+    "indicator": (button(indicator={"radius": 3, "forward": 2, "color": [1, 0, 0]}), set()),
     "hold": (button(hold=True), {"Hero_Geppetto"}),
-    "channel": (button(channel=0.2), {"Hero_Piper"}),
+    "channel": (button(channel=0.2), set()),
     "cost": ({**RAGE, **button(cost={"Rage": 1})}, GAUGE),
     "resources": (RAGE, GAUGE),
     "hits": (hits({"radius": 2, "damage": 50, "shake": "light", "outputs": ["kill"],
@@ -372,10 +370,9 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
              {"Hero_Merlin", "Hero_Snow_Queen", "Hero_Snow_Queen_FX effects"}),
     "target_attack": (button({"target_attack": {"range": 9, "damage": 50}}), set()),
     "target_attack.chain": (button({"target_attack": {
-        "chain": 2, "chain_range": 5, "chain_delay": 0.1, "chain_damage": 50}}), CHAIN),
-    "teleport": (button({"teleport": {"distance": 6}}),
-                 {"Hero_Merlin", "Hero_SunWukong"}),
-    "teleport.target enemy": (button({"teleport": {"target": "enemy"}}), CHAIN),
+        "chain": 2, "chain_range": 5, "chain_delay": 0.1, "chain_damage": 50}}), set()),
+    "teleport": (button({"teleport": {"distance": 6}}), set()),
+    "teleport.target enemy": (button({"teleport": {"target": "enemy"}}), set()),
     "move": (button({"move": {"speed": 9, "duration": 0.3}}), MOVE),
     "move.direction aim": (button({"move": {"direction": "aim"}}), MOVE),
     "stance": ({"stances": {"names": ["Ice", "Fire"]}, **button({"stance": "next"})}, set()),
@@ -476,17 +473,15 @@ REFERENCES: dict[str, set[str]] = {
         "Piper_Skill_Secondary_Static_Zone", "RED_Impact_01",
         "RED_Skill_Dash_Projectile_Trail_01", "Red_Dagger"},
     "engine/hero_ability.py": {
-        "Geppetto_Impact_01", "Hero_Geppetto", "Hero_Kintaro_FX", "Hero_Piper", "Hero_Red",
-        "Hero_Red_FX", "Kintaro_Ulti_Line_Limit", "RED_Bomb_Explosion_5m",
+        "Geppetto_Impact_01", "Hero_Geppetto", "Hero_Red", "Hero_Red_FX", "RED_Bomb_Explosion_5m",
         "WOLF_Basic_Attack_Slash_01_R"},
     "engine/hero_frame.py": {
         "Hero_Geppetto", "Heroes_Level_Up_Geppetto", "RED_Human_GEO"},
     "engine/hero_kit.py": {
         "Beowulf", "Geppetto", "Hero_Beowulf_Ultimate_2_Volcanic_Rock", "Hero_Geppetto",
-        "Hero_Juliet", "Hero_Juliet_Spawned_Attack_Base", "Hero_Kintaro",
-        "Hero_Kintaro_Special_Delayed_AOE", "Hero_Kintaro_Thrown_Axe", "Hero_Merlin",
-        "Hero_Merlin_Starfall_Spawner", "Hero_Piper_Rat_Pet", "Hero_Red", "Hero_Snow_Queen",
-        "Hero_Snow_Queen_Ultimate_2", "Hero_SunWukong", "Hero_SunWukong_Ultimate_1_AI_Clone",
+        "Hero_Juliet", "Hero_Juliet_Spawned_Attack_Base", "Hero_Kintaro_Special_Delayed_AOE",
+        "Hero_Merlin", "Hero_Merlin_Starfall_Spawner", "Hero_Piper_Rat_Pet", "Hero_Red",
+        "Hero_Snow_Queen", "Hero_Snow_Queen_Ultimate_2", "Hero_SunWukong_Ultimate_1_AI_Clone",
         "Juliet Damage", "Juliet Stagger", "Piper", "SunWukong"},
     "engine/hero_resource.py": {"Hero_Carmilla", "Life_Bar_Hero_Carmilla"},
     "engine/projectile_frame.py": {

@@ -1,12 +1,14 @@
 """The parts of a target search (``targeting``) are written, not copied.
 
-Each must be the shipped part it replaced, Kintaro's "Skill Attack Quest
-Lightning ..." set, field by field and with the objects each owns. His file is
-only the reference here: no build reads it (``tests/test_step_donors.py``).
+Each must be the shipped part it replaced, field by field and with the objects
+each owns: Kintaro's "Skill Attack Quest Lightning ..." set for a search, his
+thrown axe's rebound for a chain. Their files are only the reference here: no
+build reads them (``tests/test_step_donors.py``).
 """
 
 from __future__ import annotations
 
+import re
 import struct
 
 import pytest
@@ -102,3 +104,112 @@ def test_a_target_is_picked_twice_only_when_asked(kintaro):
            radius=5, count=1, repeat=False)
     assert ef.get_value("One Target Computer", "repeat_targets") is False
     assert ef.get_value("Our Target Computer", "repeat_targets") is True
+
+
+def test_traverser_old_bytes_3_accepts_full_12_byte_span(kintaro):
+    """Before the schema, `bytes_3` held both `layer` and `traversers` (12 B).
+    A raw hex write to `bytes_3` still writes that full span."""
+    ef = EntityFile(kintaro.to_bytes(), "Hero_Kintaro")
+    c = ef.component("Our Traverser")
+    span = EF.old_bytes(c, "bytes_3")
+    assert span is not None and span.size == 12
+    raw = bytearray(c.body[span.offset:span.offset + span.size])
+    struct.pack_into("<I", raw, 0, 0x1AFFBE54)
+    ef.set_value("Our Traverser", "bytes_3", raw.hex(" "))
+    assert ef.get_value("Our Traverser", "layer") == 0x1AFFBE54
+
+
+# -- a chain --
+
+_AXE = "EntitySettings/Heroes/Hero_Kintaro/Hero_Kintaro_Thrown_Axe.entity.ot" \
+       ".EntitySettingsResource.gen"
+_WUKONG = "EntitySettings/Heroes/Hero_SunWukong/Hero_SunWukong.entity.ot" \
+          ".EntitySettingsResource.gen"
+_FROM_AXE = {"Counter": "Rebound Counter", "Inc": "Rebound Counter Increment Method",
+             "Has First": "Flag Has First Target", "First Cond": "First Target Condition",
+             "Next Computer": "Next Target Computer", "Next Traverser": "Next Target Traverser",
+             "Pos Store": "Last Hit Target Position Store",
+             "Radius Store": "Last Hit Target Radius Store",
+             "First Gate": "Ellipse Or Target Tester"}
+
+
+def _plain(raw: bytes) -> bytes:
+    """``raw`` with each link cut down to the kind of part it names."""
+    return re.sub(rb".{20}(\[[\w ]+\]) [\x20-\x7e]+", rb"\1", raw, flags=re.S)
+
+
+def _read(ef: EntityFile, name: str) -> tuple:
+    """A part's class, flags, fields and owned objects, links by kind."""
+    c = ef.component(name)
+    fields, ids = {}, []
+    for f in EF.fields(c):
+        raw = c.body[f.offset:f.offset + f.size]
+        if f.kind == "ids":
+            ids += struct.unpack_from(f"<{struct.unpack_from('<I', raw)[0]}I", raw, 4)
+            continue
+        if f.name in ("testers", "test", "teleported"):     # ... count, ids, END
+            n = next(n for n in range(1, 9)
+                     if struct.unpack_from("<I", raw, len(raw) - 8 - 4 * n)[0] == n)
+            ids += struct.unpack_from(f"<{n}I", raw, len(raw) - 4 - 4 * n)
+            raw = raw[:-4 - 4 * n]
+        fields[f.name + "#" * (f.name in fields)] = _plain(raw)
+    return c.cls, c.flags, fields, [_plain(bytes(ef.objects[i])) for i in ids]
+
+
+@pytest.fixture(scope="module")
+def axe() -> EntityFile:
+    """Kintaro's thrown axe with a chain of ours in it, read back."""
+    raw = corpus.read(_AXE)
+    if raw is None or corpus.read(_WUKONG) is None:
+        pytest.skip("the axe's entity not available (no mirror or game install)")
+    ef = EntityFile(raw, "Hero_Kintaro_Thrown_Axe")
+    hit = TW.link_to(ef, next(c.name for c in ef.graph().components
+                              if c.cls == "oCDtEntityCpntDamageSettings"))
+    T.chain(TW.TalentWriter(ef, "s", "Kit"), "Our", radius=9, jumps=3, reach=7, delay=0.2,
+            damage=hit, jump_damage=hit)
+    return EntityFile(ef.to_bytes(), "Hero_Kintaro_Thrown_Axe")
+
+
+@pytest.mark.parametrize("part", _FROM_AXE)
+def test_the_written_chain_part_is_the_axes(axe, part):
+    ours, theirs = _read(axe, f"Our {part}"), _read(axe, _FROM_AXE[part])
+    differs = {
+        # Its own count and events; the axe returns when its count is full.
+        "Counter": {"on_full", "max", "increment_event", "decrement_event", "set_event"},
+        "Has First": {"while_active"},          # the axe's shows a debug mesh
+        # Ours picks again for each jump, and looks at nothing (no score reads
+        # where the hero faces); the axe keeps its target while it flies.
+        "Next Computer": {"origin", "lock_targets", "prune_while_locked"}}
+    assert {k for k in theirs[2] if ours[2][k] != theirs[2][k]} == differs.get(part, set())
+    assert ours[:2] == theirs[:2] and len(ours[3]) == len(theirs[3])
+    if part == "Next Computer":                 # the axe works out its distance
+        reach = theirs[3][0].replace(b"[Multi values operations]", b"[Value]")
+        assert ours[3] == [reach.replace(struct.pack("<I", 0x17AE7811),
+                                         struct.pack("<I", TW.READ_VALUE))]
+    elif part == "Next Traverser":              # the axe's first circle is the hero's
+        wukong = EntityFile(corpus.read(_WUKONG), "Hero_SunWukong")
+        around_last = _read(wukong, "Primary Ability Next Target Traverser")[3][0]
+        ours[3][0] = ours[3][0].replace(b"[Value Selector]", b"[Value]")    # his is set outright
+        assert _classless(ours[3][0]) == _classless(around_last)
+        assert ours[3][1:] == theirs[3][1:]
+    else:
+        assert ours[3] == theirs[3]
+
+
+def _classless(raw: bytes) -> bytes:
+    """``raw`` without class indices, which differ from file to file."""
+    return re.sub(re.escape(P._B) + b"....", P._B, raw[4:], flags=re.S)
+
+
+def test_a_chain_counts_its_first_hit(axe):
+    assert EF.named(axe.component("Our Counter"), "max").text == "int 4"
+    assert axe.get_value("Our Chain Limit", "value") == 4
+
+
+def test_a_new_chain_stops_the_one_still_running(axe):
+    """Whatever ``End`` switches off, ``Start`` does before it searches."""
+    off = {n: EF.named(axe.component(f"Our {n}"), "on_enter_deactivate").text
+           for n in ("Start", "End")}
+    assert off["Start"] == off["End"]
+    for part in ("Active", "Computer", "Next Computer", "Has First", "Has Next", "Chain Timer"):
+        assert f"Our {part}" in off["End"]

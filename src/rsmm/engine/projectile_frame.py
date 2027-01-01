@@ -265,7 +265,7 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
         _swap_resource(ef, "Mesh", (_SAMPLES, _BASE_MESH), ("3D", mesh))
         if material:                     # else the base's plain grey
             _swap_resource(ef, "Mesh", (_SAMPLES, _BASE_MAT), ("3D", material))
-        _set_float(ef, "Mesh", "value_10", float(size))
+        _set_float(ef, "Mesh", "scale", float(size))
         _set_pitch(ef, float(pitch))
         HF.fill_slot(ef, base, "Projectile Attack Selector")
         if pierce:
