@@ -134,7 +134,7 @@ def _read(ef: EntityFile, name: str) -> tuple:
         if f.kind == "ids":
             ids += struct.unpack_from(f"<{struct.unpack_from('<I', raw)[0]}I", raw, 4)
             continue
-        if f.name in ("testers", "test"):       # ... count, ids, END
+        if f.name in ("testers", "test", "teleported"):     # ... count, ids, END
             n = next(n for n in range(1, 9)
                      if struct.unpack_from("<I", raw, len(raw) - 8 - 4 * n)[0] == n)
             ids += struct.unpack_from(f"<{n}I", raw, len(raw) - 4 - 4 * n)

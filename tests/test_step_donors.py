@@ -307,7 +307,6 @@ ZONE = {"Hero_Snow_Queen", "Hero_Snow_Queen_Ultimate_2", "Hero_Snow_Queen_FX eff
         "Queen_Ultimate_2_Ground_Decal.mat.ot", "Queen_Ultimate_2_Border_Ground_Decal.mat.ot"}
 LOB = {"Hero_Beowulf_Ultimate_2_Volcanic_Rock", "Beowulf_Volcanic_Rock.mat.ot",
        "Hero_Beowulf_FX effects", "Beowulf sounds", "Hero_Juliet"}
-CHAIN = {"Hero_Kintaro", "Hero_Kintaro_Thrown_Axe", "Hero_SunWukong"}
 MOVE = {"Hero_Geppetto", "Hero_Snow_Queen"}
 
 #: step -> (the frame that takes it, its donors). An empty set is a step that
@@ -375,9 +374,8 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
     "target_attack": (button({"target_attack": {"range": 9, "damage": 50}}), set()),
     "target_attack.chain": (button({"target_attack": {
         "chain": 2, "chain_range": 5, "chain_delay": 0.1, "chain_damage": 50}}), set()),
-    "teleport": (button({"teleport": {"distance": 6}}),
-                 {"Hero_Merlin", "Hero_SunWukong"}),
-    "teleport.target enemy": (button({"teleport": {"target": "enemy"}}), CHAIN),
+    "teleport": (button({"teleport": {"distance": 6}}), set()),
+    "teleport.target enemy": (button({"teleport": {"target": "enemy"}}), set()),
     "move": (button({"move": {"speed": 9, "duration": 0.3}}), MOVE),
     "move.direction aim": (button({"move": {"direction": "aim"}}), MOVE),
     "stance": ({"stances": {"names": ["Ice", "Fire"]}, **button({"stance": "next"})}, set()),
@@ -486,10 +484,9 @@ REFERENCES: dict[str, set[str]] = {
         "Hero_Geppetto", "Heroes_Level_Up_Geppetto", "RED_Human_GEO"},
     "engine/hero_kit.py": {
         "Beowulf", "Geppetto", "Hero_Beowulf_Ultimate_2_Volcanic_Rock", "Hero_Geppetto",
-        "Hero_Juliet", "Hero_Juliet_Spawned_Attack_Base", "Hero_Kintaro",
-        "Hero_Kintaro_Special_Delayed_AOE", "Hero_Kintaro_Thrown_Axe", "Hero_Merlin",
-        "Hero_Merlin_Starfall_Spawner", "Hero_Piper_Rat_Pet", "Hero_Red", "Hero_Snow_Queen",
-        "Hero_Snow_Queen_Ultimate_2", "Hero_SunWukong", "Hero_SunWukong_Ultimate_1_AI_Clone",
+        "Hero_Juliet", "Hero_Juliet_Spawned_Attack_Base", "Hero_Kintaro_Special_Delayed_AOE",
+        "Hero_Merlin", "Hero_Merlin_Starfall_Spawner", "Hero_Piper_Rat_Pet", "Hero_Red",
+        "Hero_Snow_Queen", "Hero_Snow_Queen_Ultimate_2", "Hero_SunWukong_Ultimate_1_AI_Clone",
         "Juliet Damage", "Juliet Stagger", "Piper", "SunWukong"},
     "engine/hero_resource.py": {"Hero_Carmilla", "Life_Bar_Hero_Carmilla"},
     "engine/projectile_frame.py": {

@@ -148,7 +148,7 @@ def _count_test(w: TW.TalentWriter, counter: P.Link, operator: int, n: P.Num) ->
                  + P.num_bytes(n, w.ci) + struct.pack("<I", operator))
 
 
-def _event(w: TW.TalentWriter, name: str, **lists: list[P.Link]) -> P.Link:
+def event(w: TW.TalentWriter, name: str, **lists: list[P.Link]) -> P.Link:
     """A one-frame state with these of its lists filled."""
     every = ("activates", "on_enter_deactivate", "on_spawn_activate", "no_spawn_activate",
              "on_exit_activate", "on_exit_deactivate", "while_active")
@@ -265,14 +265,14 @@ def chain(w: TW.TalentWriter, prefix: str, *, radius: float, jumps: int, reach: 
 
     everything = [active, first, next_computer, has_first, has_next, timer]
     search_on = [far, traverser, next_computer, next_gate]
-    start = _event(w, name("Start"), on_enter_deactivate=everything, activates=[
+    start = event(w, name("Start"), on_enter_deactivate=everything, activates=[
         active, to("Radius", TW._VALUE), to("Max Targets", TW._VALUE),
         to("Traverser", _TRAVERSER), first, first_gate])
-    _event(w, name("First Hit"), activates=[strike, pos, size],
+    event(w, name("First Hit"), activates=[strike, pos, size],
            on_exit_deactivate=[first, has_first], on_exit_activate=[count, *search_on])
-    _event(w, name("Chain Hit"), activates=[again, pos, size],
+    event(w, name("Chain Hit"), activates=[again, pos, size],
            on_exit_deactivate=[next_computer, has_next],
            on_exit_activate=[count, most, count_gate])
-    _event(w, name("Step"), activates=search_on)
-    _event(w, name("End"), on_enter_deactivate=everything)
+    event(w, name("Step"), activates=search_on)
+    event(w, name("End"), on_enter_deactivate=everything)
     return start

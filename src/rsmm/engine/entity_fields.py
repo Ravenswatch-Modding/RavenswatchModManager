@@ -216,6 +216,21 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
     # Calls a method of each component it names. Serialize 0x1407832d0, 126
     # shipped parts.
     "ExecutingMethodsEntityCpntSettings": [("methods", "obj[]")],
+    # Moves the entities it names to a place. Serialize 0x140819f90, 32 shipped
+    # parts. `as_move?` takes a path the game labels "Move Teleport".
+    "oCEntityCpntTeleportSettings": [
+        ("destination", "obj"), ("teleported", "obj"), ("as_move?", "bool"),
+        ("pathfinding", "ref"), ("duration", "value"), ("keep_rotation", "bool")],
+    # Serialize 0x140802640, 41 shipped parts, all with the same `filter`:
+    # which kinds of ground count, and six area costs of 1.
+    "oCEntityCpntPathfindingProfileSettings": [
+        ("agent_radius", "value"), ("search_extent", "f32"), ("filter", "bytes")],
+    # A ray from `start` to `end`. Serialize 0x1407f4530, 53 shipped parts. That
+    # the filter's two u64s are what the ray is and what it meets is a reading.
+    "oCEntityCpntCollisionRaycastSettings": [
+        ("start", "obj"), ("end", "obj"), ("filter_version", "u32"), ("filter_preset", "u32"),
+        ("filter_group?", "u32"), ("filter_group_high?", "u32"), ("filter_mask?", "u32"),
+        ("filter_mask_high?", "u32"), ("on_hit", "ref")],
 }
 
 #: Readable names for the positional fields of classes without a SCHEMA, the
@@ -412,6 +427,14 @@ RENAMED: dict[str, dict[str, str]] = {
         "bytes_1": "wrap", "value_2": "start", "ref_3": "on_full", "ref_4": "on_zero",
         "value_5": "max", "events": "bytes_6", "obj_7": "on_full_method",
         "obj_8": "on_zero_method", "obj_9": "on_change_method", "bytes_10": "set_event",
+    },
+    "oCEntityCpntTeleportSettings": {
+        "obj_2": "destination", "obj_3": "teleported", "bytes_4": "as_move?",
+        "ref_5": "pathfinding", "value_6": "duration", "bytes_7": "keep_rotation",
+    },
+    "oCEntityCpntPathfindingProfileSettings": {"value_2": "agent_radius"},
+    "oCEntityCpntCollisionRaycastSettings": {
+        "obj_2": "start", "obj_3": "end", "ref_5": "on_hit",
     },
     "oCEntityCpntStateSettings": {
         "deactivates?": "on_enter_deactivate",

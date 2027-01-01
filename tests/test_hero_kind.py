@@ -4889,7 +4889,7 @@ def test_hero_movement_steps_emit_teleport_and_timed_move(tmp_path):
         assert f"{name} Profile" in EF.named(parts[name], "ref_5").text
     # Played 2026-12-14: 0.25 / 01 made the blink a dash; shipped teleports use 0 / 00.
     assert EF.named(parts[first], "value_6").text == "f32 0"
-    assert EF.named(parts[first], "bytes_7").text == "00"
+    assert EF.named(parts[first], "bytes_7").text == "False"
     # Played 2026-12-14: the earlier enemy search (Snow Queen's passive
     # condition as a tester) never fired. It now runs on the parts the
     # chained target_attack proved: computer -> Has First flag -> gate ->
