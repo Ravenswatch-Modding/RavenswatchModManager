@@ -13,7 +13,9 @@ A donor is any of these, beyond what the same hero has without the step:
   read some of the same files);
 * a part copied out of a shared file that belongs to one hero, such as
   Character_Common's "Buff Merlin DMG Zone";
-* a hero's asset the built entities name.
+* a hero's art or sound that a built file names: an entity, or the mesh or the
+  material cooked for a projectile of the mod's own;
+* what an entity the step picks itself names in its own file, as ``lob``'s rock.
 
 ``template``, ``lend``, ``rig``, ``base``, an explicit ``from`` and the entity
 a step is told to fire or summon name a hero on purpose, and are left alone.
@@ -35,13 +37,15 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-from test_hero_kind import _tiny_glb
+from test_hero_kind import _tiny_glb, _tiny_png
 
 from rsmm.engine import ability_edit as AE
 from rsmm.engine import corpus, corpus_cache, entity_check, status_fx
 from rsmm.engine import enemy_pools as EP
 from rsmm.engine import entity_components as ECM
+from rsmm.engine import entity_fields as EF
 from rsmm.engine import entity_graph_edit as GE
+from rsmm.engine import fmod_bank as FB
 from rsmm.engine import hero_ability as HA
 from rsmm.engine import hero_kit as HK
 from rsmm.engine import projectile_frame as PF
@@ -52,12 +56,17 @@ from rsmm.sdk.kinds import heros
 
 SRC = Path(__file__).resolve().parents[1] / "src/rsmm"
 
-#: The heroes, in every spelling the game's files and parts use.
-HEROES = ("Aladdin", "Alice", "Beowulf", "Carmilla", "Geppetto", "Juliet", "Kintaro", "Melusine",
-          "Merlin", "Piper", "Red", "RED", "Romeo", "Snow_Queen", "Snow Queen", "Sun_Wukong",
-          "Sun Wukong", "SunWukong", "Wukong")
+#: The heroes, in every spelling the game's files and parts use, with the forms
+#: and companions whose art leaves the hero out: Red's wolf, Beowulf's wyrm,
+#: Aladdin's genie.
+HEROES = ("Aladdin", "Genie", "Alice", "Beowulf", "Wyrm", "Carmilla", "Geppetto", "Juliet",
+          "Juliette", "Kintaro", "kintaro", "Melusine", "Merlin", "Piper", "Red", "RED", "Scarlet",
+          "WOLF", "Romeo", "R&J", "Snow_Queen", "Snow Queen", "SnowQueen", "SNOWQUEEN", "Queen",
+          "Sun_Wukong", "Sun Wukong", "SunWukong", "Wukong")
 _HERO = re.compile(rf"(?<![A-Za-z])(?:{'|'.join(HEROES)})(?![a-z])")
-_ASSET = re.compile(rb"[ -~]+?\.(?:fbx|png|tga|mat\.ot|vfx\.ot|entity\.ot)")
+_ASSET = re.compile(rb"[ -~]+?\.(?i:fbx|png|tga|mat\.ot|vfx\.ot|entity\.ot)")
+#: A sound event: its bank, four zero bytes, its id in the game's string bank.
+_SOUND = re.compile(rb"DarkTales\.bankset\0{4}(.{16})", re.S)
 
 
 def _game() -> bool:
@@ -158,25 +167,69 @@ def _forget_reads() -> None:
 SHOT, WOLF = "Projectile_Model/Hero_Projectile_Model", "Enemies/Wolves/Standard_Wolf_Dire"
 
 
-@functools.cache
-def _wolfs_own() -> frozenset[bytes]:
-    todo, seen, out = [f"{WOLF}.entity.ot"], set(), set()
+def _named_in(raw: bytes) -> set[str]:
+    """The art, the entities and the sound events a cooked file names."""
+    events = FB.strings()
+    return {m.decode() for m in _ASSET.findall(raw)} | {
+        events[g] for g in _SOUND.findall(raw) if g in events}
+
+
+def _and_parents(ref: str):
+    """The bytes of shipped entity ``ref`` and of all it inherits."""
+    todo, seen = [ref], set()
     while todo:
         ref = todo.pop()
         raw = None if ref in seen else corpus.read(entity_check.entity_rel(ref))
         seen.add(ref)
         if raw is not None:
-            out.update(_ASSET.findall(raw))
+            yield raw
             todo += ECM.parents(raw)
-    return frozenset(out)
 
 
-def _asset(ref: str) -> str:
-    """A named asset as ``STEPS`` lists it: a hero's effects by their folder."""
-    folder = re.search(r"\\(Hero_\w+_FX)\\", ref)
+@functools.cache
+def _wolfs_own() -> frozenset[str]:
+    return frozenset().union(*map(_named_in, _and_parents(f"{WOLF}.entity.ot")))
+
+
+def _spawned(raw: bytes) -> set[str]:
+    """The entities a cooked entity spawns. It can also name one it spawns
+    nothing from, such as the hero it belongs to."""
+    ef, out = GE.EntityFile(raw, "built"), set()
+    for c in ef.graph().components:
+        if c.cls == "oCEntityCpntEntitySpawnerSettings":
+            f = EF.named(c, "template")
+            out |= {m.decode() for m in _ASSET.findall(c.body[f.offset:f.offset + f.size])}
+        elif c.cls == "oCEntitySelectorToSpawnEntityCpntSettings":
+            out |= set(ef.spawn_entries(c.name))
+    return {ref.replace("\\", "/") for ref in out if ref}
+
+
+def _picked(built: list[bytes]) -> set[str]:
+    """What the shipped entities that ``built`` spawns name in their own files,
+    those the mod chose left out. One of them may spawn another."""
+    chosen = {f"{SHOT}.entity.ot", f"{WOLF}.entity.ot"}
+    # A shape in the life bar every summon wears (Life_Bar_Common): no hero's.
+    red_in_colour = re.compile(r"\\Dot_Blurred_Square_Flash_Anim_01_Red\.png$")
+    todo, seen, out = list(built), set(chosen), set()
+    while todo:
+        for ref in _spawned(todo.pop()) - seen:
+            seen.add(ref)
+            for raw in _and_parents(ref):
+                out |= {what for what in _named_in(raw) if not red_in_colour.search(what)}
+                todo.append(raw)
+    return out
+
+
+def _listed(what: str) -> str:
+    """A thing taken, as ``STEPS`` lists it: a hero's effects and sounds by
+    their folder, other art by its file name."""
+    sound = re.match(r"event:/Heroes/([^/]+)/", what)
+    if sound:
+        return f"{sound[1]} sounds"
+    folder = re.search(r"\\(Hero_[\w&]+_FX)\\", what)
     if folder:
         return f"{folder[1]} effects"
-    return _stem(ref) if ref.endswith(".entity.ot") else ref.rsplit("\\", 1)[-1]
+    return _stem(what) if what.endswith(".entity.ot") else what.rsplit("\\", 1)[-1]
 
 
 #: Every build reads the rig's files, so the rig is a hero no step copies from.
@@ -193,14 +246,24 @@ def taken(frame: dict) -> Counter[str]:
         art = Path(tmp, "art")
         art.mkdir()
         (art / "bolt.glb").write_bytes(_tiny_glb())
+        (art / "bolt.png").write_bytes(_tiny_png())
         files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
             "rig": RIG, "mesh": f"{_ART}Romeo_GEO.fbx",
             "material": f"{_ART}Textures\\M_Romeo.mat.ot", **frame}}), Path(tmp))
-        built = [f.read_bytes() for f in files if f.name.endswith(".EntitySettingsResource.gen")]
-    named = {m for raw in built for m in _ASSET.findall(raw)} - _wolfs_own()
-    took.update({_asset(r) for r in map(bytes.decode, named)
-                 if _HERO.search(r) and "\\Solo_" not in r})       # a mesh of its own
+        # Every cooked file but the preload lists (.UsedRscCache.ot), which
+        # repeat what these name and what the game's shared files name.
+        built = [(f.name, f.read_bytes()) for f in files if f.name.endswith(".gen")]
+    picked = _picked([raw for name, raw in built
+                      if name.endswith(".EntitySettingsResource.gen")])
+    named = set().union(picked, *(_named_in(raw) for _name, raw in built)) - _wolfs_own()
+    took.update(what for what in named if _HERO.search(what)
+                and not re.search(r"\\(?:[MT]_)?Solo_", what))       # art of its own
     return took
+
+
+def donors(frame: dict) -> set[str]:
+    """What ``frame`` takes beyond a hero with plain buttons, as listed."""
+    return {_listed(what) for what in taken(frame) - _without()}
 
 
 # --- the steps ------------------------------------------------------------------
@@ -238,8 +301,10 @@ GAUGE = {"Life_Bar_Hero_Carmilla", "UIFX_Carmilla_Blood_Drain_01.mat.ot",
 SEEN = {"Hero_SunWukong_Ultimate_1_AI_Clone"}
 PETS = {"Hero_Piper", "Hero_SunWukong"}
 ZONE = {"Hero_Snow_Queen", "Hero_Snow_Queen_Ultimate_2", "Hero_Snow_Queen_FX effects",
-        "Snow_Queen_Ultimate_2_Zone_Fresnel.mat.ot"}
-LOB = {"Hero_Beowulf_Ultimate_2_Volcanic_Rock", "Hero_Juliet"}
+        "SnowQueen sounds", "Snow_Queen_Ultimate_2_Zone_Fresnel.mat.ot",
+        "Queen_Ultimate_2_Ground_Decal.mat.ot", "Queen_Ultimate_2_Border_Ground_Decal.mat.ot"}
+LOB = {"Hero_Beowulf_Ultimate_2_Volcanic_Rock", "Beowulf_Volcanic_Rock.mat.ot",
+       "Hero_Beowulf_FX effects", "Beowulf sounds", "Hero_Juliet"}
 CHAIN = {"Hero_Kintaro", "Hero_Kintaro_Thrown_Axe", "Hero_SunWukong"}
 MOVE = {"Hero_Geppetto", "Hero_Snow_Queen"}
 
@@ -293,7 +358,7 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
                     {"Hero_Merlin_Starfall_Spawner"}),
     "fire.auto_aim": (button({"fire": SHOT, "auto_aim": True}), {"Hero_Snow_Queen"}),
     "hit": (button({"hit": {"radius": 3, "damage": 50, "delay": 0.1}, "forward": 2}),
-            {"Hero_Kintaro_Special_Delayed_AOE", "Hero_Kintaro_FX effects"}),
+            {"Hero_Kintaro_Special_Delayed_AOE", "Hero_Kintaro_FX effects", "Kintaro sounds"}),
     "zone": (button({"zone": {"radius": 3, "damage": 20}, "forward": 2}), ZONE),
     "zone.clamp": (button({"zone": {}, "forward": 4, "clamp": True}),
                    ZONE | {"Hero_Merlin"}),
@@ -332,6 +397,8 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
                         "pets": {"entity": WOLF, "base": "ally", "button": "trait"}}, PETS | SEEN),
     "projectile": (bolt(scale=1, lifetime=2, trail=_FX, impact=_FX, pierce=False, size=1, pitch=0,
                         splash=2, width=2), set()),
+    "projectile.albedo": (bolt(albedo="art/bolt.png"), set()),
+    "projectile.mra and normal": (bolt(mra="art/bolt.png", normal="art/bolt.png"), set()),
     "projectile.homing": (bolt(homing=True), {"Hero_Carmilla_Bat_Projectile"}),
     "projectile.follow": (bolt(follow=True), {"Hero_Merlin_FrostOrb"}),
     "projectile.return_after": (bolt(return_after=0.5), {"Hero_Melusine_Wisp"}),
@@ -365,7 +432,7 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
 
 @needs_game
 def test_the_frame_itself_copies_only_the_level_up_flash():
-    assert {d for d in taken({}) if "Rome" not in d} == {"Hero_Geppetto"}
+    assert {d for d in map(_listed, taken({})) if "Rome" not in d} == {"Hero_Geppetto"}
 
 
 @functools.cache
@@ -379,7 +446,7 @@ def _without() -> Counter[str]:
 @pytest.mark.parametrize("step", STEPS)
 def test_a_step_has_only_the_donors_listed(step):
     frame, listed = STEPS[step]
-    found = set(taken(frame) - _without())
+    found = donors(frame)
     assert not found - listed, f"{step} takes parts from a hero: write them instead"
     assert not listed - found, f"{step} lost a donor: take it off its entry in STEPS"
 
@@ -429,7 +496,8 @@ REFERENCES: dict[str, set[str]] = {
     "engine/status_fx.py": {
         "Buff Merlin DMG Zone DMG Bonus Modifier", "Buff Merlin DMG Zone Modifier Listener",
         "Fx Buff Merlin DMG Zone", "State Buff Merlin DMG Zone Active"},
-    "engine/talent_quest.py": {"Hero_Piper", "Hero_Red"},
+    "engine/talent_quest.py": {
+        "Hero_Piper", "Hero_Red", "PRIMARY_WOLF_QUEST_PROC_COUNTER_INC Event Sender"},
     "engine/talent_status.py": {
         "Hero_Juliet", "Hero_Juliet_Rose_Explosion", "Hero_Red",
         "Skill Romeo Power Chilled Modifier"},
@@ -476,6 +544,15 @@ def test_the_source_names_no_new_hero():
 @needs_game
 def test_every_shipped_hero_is_looked_for():
     assert [h for h in heros.shipped_heroes() if not _HERO.fullmatch(h)] == []
+    # Nor may a file of theirs go by a spelling HEROES lacks. "Red" is too short
+    # to look for this way, and the achievements run their names together.
+    squeezed = re.compile("|".join({re.sub("[_ &]", "", h).lower() for h in HEROES
+                                    if len(h) > 4}))
+    shared = re.compile(r"(?:^|/)(?:Achievements|Heroes/Hero_(?:Common|Pets))/")
+    missed = [rel for rel in corpus.rels() if not _HERO.search(rel) and not shared.search(rel)
+              and (re.search("(?:^|/)Heroes/[^/]+/", rel)
+                   or squeezed.search(re.sub("[_ ]", "", rel).lower()))]
+    assert missed == []
 
 
 #: Keys no build above takes, and why.
@@ -491,8 +568,6 @@ NOT_BUILT = {
     "variant": "a playtest switch",
     "icon": "a picture the mod names", "icon_disabled": "a picture the mod names",
     "bank": "a text key", "name_key": "a text key", "desc_key": "a text key",
-    "albedo": "a texture of the mod's", "mra": "a texture of the mod's",
-    "normal": "a texture of the mod's",
 }
 
 
