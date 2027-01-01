@@ -43,10 +43,11 @@ ROUNDTRIP = ("oCEntityCpntStateSettings", "oCEntityCpntValueSettings",
              "oCGameEventListenerEntityCpntSettings", "oCEntityCpntGetValueSettings",
              "oCEntitySelectorToSpawnEntityCpntSettings",
              "oCEntityCpntSpawnerValueSettings", "oCEntityCpnt3dNodeSettings",
-             "oCDtEntityCpntContinuousAttackSettings")
+             "oCDtEntityCpntContinuousAttackSettings",
+             "oCEntityCpnt3dGraphicObjectSettings")
 
 #: Value union type codes (``entity_graph._UNION_TYPES``).
-F32, INT, BOOL, VEC3 = 0, 1, 2, 3
+F32, INT, BOOL, VEC3, VEC4, RESOURCE = 0, 1, 2, 3, 4, 9
 
 
 class PartError(ValueError):
@@ -167,6 +168,8 @@ def decode(c: EG.Component) -> dict[str, object]:
             out[f.name] = _link(b, f.offset)[0]
         elif f.kind == "ref[]":
             out[f.name] = [_link(b, e.offset)[0] for e in f.items]
+        elif f.kind == "value[]":
+            out[f.name] = [_num(b, e.offset) for e in f.items]
         elif f.kind == "ids":
             n = struct.unpack_from("<I", raw)[0]
             out[f.name] = list(struct.unpack_from(f"<{n}I", raw, 4))
@@ -231,6 +234,8 @@ def encode(cls: str, values: dict[str, object], ci: ClassIndex) -> bytes:
             out += link_bytes(v, ci)
         elif kind == "ref[]":
             out += struct.pack("<I", len(v)) + b"".join(link_bytes(x, ci) for x in v)
+        elif kind == "value[]":
+            out += struct.pack("<I", len(v)) + b"".join(num_bytes(x, ci) for x in v)
         elif kind == "ids":
             out += struct.pack(f"<I{len(v)}I", len(v), *v)
         else:
@@ -367,27 +372,31 @@ class PartWriter:
                         + _lstr("") + struct.pack("<16f", *(i % 5 == 0 for i in range(16))))
 
     def transform(self, offset: tuple[Num, Num, Num],
-                  angles: tuple[Num, Num, Num] | None = None) -> bytes:
-        """An offset (X, Y, Z in metres) and a turn around each axis (radians),
-        at full size. The modes and the spare vectors are as the shipped aim
-        nodes have them; the u32 before ``angles`` is 0 when it has none."""
+                  angles: tuple[Num, Num, Num] | None = None,
+                  size: tuple[Num, Num, Num] | None = None) -> bytes:
+        """An offset (X, Y, Z in metres), a turn around each axis (radians) and
+        a size along each. The u32 before each group says whether it is set;
+        the spare vectors are as the shipped aim nodes have them."""
         zero, one = Num.f32(0), Num.f32(1)
         spare = Num(VEC3, bytes(12))
         body = struct.pack("<I", 1) + b"".join(num_bytes(n, self.ci) for n in (*offset, spare))
         body += struct.pack("<I", int(angles is not None)) + b"".join(
             num_bytes(n, self.ci) for n in (*(angles or (zero,) * 3), spare))
-        body += struct.pack("<I", 0) + num_bytes(one, self.ci) * 3
+        body += struct.pack("<I", int(size is not None)) + b"".join(
+            num_bytes(n, self.ci) for n in size or (one,) * 3)
         return self.obj("oCEntity3dTransformPicker", body)
 
-    def locator(self, transform: bytes) -> bytes:
-        """A place and a facing in the entity's own space (every mode 0, so both
-        turn with it), moved by ``transform``."""
+    def locator(self, transform: bytes, size: Num | None = None) -> bytes:
+        """A place and a facing in the entity's own space (both modes 0, so both
+        turn with it), moved by ``transform``. ``size`` replaces the entity's
+        own; without it the place keeps the entity's."""
         mode, here = bytes(4), self.node_locator()
         ahead = Num(VEC3, struct.pack("<3f", 0, 0, 1))
         return self.obj("oCEntity3dLocatorSettings", b"".join((
             here, mode, num_bytes(Num(VEC3, bytes(12)), self.ci),
             mode, here, num_bytes(ahead, self.ci),
-            mode, num_bytes(Num.f32(1), self.ci), transform)))
+            struct.pack("<I", int(size is not None)), num_bytes(size or Num.f32(1), self.ci),
+            transform)))
 
     def flags(self, names: list[str]) -> bytes:
         return self.obj("oCCustomFlagList",
