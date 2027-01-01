@@ -646,8 +646,8 @@ def test_set_updates_resource_value_slots():
         seed="test:res_set",
     ).files["Wolves_Model"]
     c = next(c for c in EG.parse(out, "Wolves_Model").components if c.name == "Character Mesh")
-    f15 = next(f for f in EF.fields(c) if f.name == "value_15")
-    assert mat.replace("\\", "\\\\") in f15.text
+    main = EF.named(c, "materials").items[0]        # what `value_15` is now
+    assert mat.replace("\\", "\\\\") in main.text
 
 
 @needs_corpus

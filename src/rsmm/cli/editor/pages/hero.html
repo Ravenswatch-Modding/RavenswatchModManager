@@ -472,7 +472,7 @@ function input(obj, key, sp) {
 // so there is always something to open in Blender or a paint program.
 const SHAPES = ["spark", "puff", "dot", "ring", "slash", "streak", "leaf"];
 const STARTER_LABEL = { body: "Use the rig's body", albedo: "Use the rig's texture", anim: "Start from a rig clip…",
-  shape: "Draw a shape…", picture: "Copy the game's picture", projectile: "Use a dagger", weapon: "Use the hero's weapon" };
+  shape: "Draw a shape…", picture: "Copy the game's picture", projectile: "Use a plain bolt", weapon: "Use the hero's weapon" };
 function fileInput(obj, key, sp) {
   const i = el("input", { value: obj[key] ?? "", list: sp.list || null, placeholder: "art/…",
     onchange: () => setKey(obj, key, i.value.trim()) });

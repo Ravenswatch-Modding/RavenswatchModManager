@@ -1789,7 +1789,7 @@ own (`sounds`, `entities`, `pets`, `edits` ...) are edited as JSON. New to it?
 on the rig's moves, effects, talents, a portrait) that builds as it is. Every
 file field has *Upload…* (copies a `.png`/`.glb` into the mod's `art/`) and a
 starter: the rig's body or texture, a rig clip as a `.glb` to re-pose, a drawn
-effect shape, the game's own picture to paint over, a dagger or a hand weapon.
+effect shape, the game's own picture to paint over, a plain bolt or a hand weapon.
 They are written from your own install; nothing is downloaded. Saving
 rewrites only what changed, so your comments in `manifest.toml` stay. **Check**
 runs the fast checks `rsmm apply` makes; **Build check** builds every file into
@@ -2108,6 +2108,10 @@ trail    = "Settings\\Heroes\\Hero_Piper_FX\\Piper_Skill_Ghost_Note_Trail.vfx.ot
 [content.frame.abilities.trait]
 steps = [ { fire = "own:Bean", angles = [0, 90, 180, 270], speed = 14, root = 2 } ]
 ```
+
+A projectile glows with the colors of its `albedo`. The maps you leave out are
+plain: without an `albedo` it is grey and doesn't glow, without an `mra` it is
+rough, and without a `normal` it is flat.
 
 A talent card is dealt at level-up; give 4 or 5 of them `starter = true` for
 the pick at the start of a run (a hero with none shows "available in an

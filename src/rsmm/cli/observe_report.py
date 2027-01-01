@@ -219,10 +219,10 @@ def expectations(raw: bytes) -> list[Button]:
         if channelled:
             # The state lasts for the press. Each tick fires a separate event.
             channel = fields[st]
-            st = next(iter(_field_refs(channel.get("ref_5"))), None)
+            st = next(iter(_field_refs(channel.get("state"))), None)
             if not st or st not in comps:
                 continue
-            todo = [st, *(r for r in _field_refs(channel.get("ref_6")) if r in comps)]
+            todo = [st, *(r for r in _field_refs(channel.get("on_tick")) if r in comps)]
         b = Button(controller=n, state=st)
         seen = set(todo)
         while todo:                          # every flow part the button reaches

@@ -186,7 +186,7 @@ def _lifted(w: P.PartWriter, position: P.Num) -> bytes:
     """A 3D locator ``_LIFT`` above ``position``."""
     zero = P.Num.f32(0)
     return w.locator(w.transform((zero, P.Num(P.F32, bytes(4), key=_LIFT, glob=True), zero)),
-                     position)
+                     position=position)
 
 
 def chain(w: TW.TalentWriter, prefix: str, *, radius: float, jumps: int, reach: float,

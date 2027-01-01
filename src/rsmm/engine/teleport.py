@@ -35,7 +35,7 @@ def _moved(w: P.PartWriter, up: float, ahead: P.Num | None = None,
     """A 3D locator ``up`` metres above ``position`` (by default the entity) and
     ``ahead`` metres in front of it."""
     zero = P.Num.f32(0)
-    return w.locator(w.transform((zero, P.Num.f32(up), ahead or zero)), position)
+    return w.locator(w.transform((zero, P.Num.f32(up), ahead or zero)), position=position)
 
 
 def raycast(w: TW.TalentWriter, name: str, start: bytes, end: bytes, stops_at: int, *,
