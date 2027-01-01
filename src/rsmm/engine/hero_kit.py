@@ -39,13 +39,16 @@ with the reason on one that does not:
 
 from __future__ import annotations
 
+import functools
 import math
 import re
 import struct
 from dataclasses import dataclass, field
 
+from . import ability_edit as AE
 from . import entity_fields as EF
 from . import entity_graph as EG
+from . import entity_parts as P
 
 #: Kit slot -> the group word the engine uses, and the controller's name.
 SLOTS = {
@@ -517,9 +520,10 @@ AUTO_AIM_PARTS = (
     ("Auto Aim And Target Valid Condition", "Valid"),
     ("Character Mesh Y Angle Selector", "Selector"),
 )
-#: Spawn selector (Row 31 #674): Kintaro's ordered oCEntitySelectorToSpawnEntityCpntSettings
-#: picks the first matching conditional entry, falling back to the default entity.
-SPAWN_SELECTOR_DONOR = ("Kintaro", "Skill Power Throws Axe Entity Selector")
+#: Spawn selector (Row 31 #674): a spawner linked to one spawns its first entry
+#: whose condition holds.
+_SPAWN_SELECTOR = "oCEntitySelectorToSpawnEntityCpntSettings"
+_SPAWN_ENTRY = "oCEntitySelectorToSpawnEntrySettings"
 
 
 def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
@@ -1232,8 +1236,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                     cases.append((cond_name, shot_i))
                 select_name = f"{tag} Select {made + 1}"
                 steps += [
-                    {"clone": [SPAWN_SELECTOR_DONOR[1]], "from": SPAWN_SELECTOR_DONOR[0],
-                     "rename": {SPAWN_SELECTOR_DONOR[1]: select_name}},
+                    {AE.WRITE: functools.partial(_write_spawn_selector, name=select_name)},
                     {"set_spawn_entry": select_name, "index": 0, "value": shot},
                 ]
                 for cond_name, shot_i in reversed(cases):
@@ -1346,6 +1349,17 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
             else:
                 steps.append({"add_link": f"{moments[t]}.activates", "to": sp})
     return steps
+
+
+def _write_spawn_selector(w, name: str) -> None:
+    """A spawn selector of one entry, which always holds and spawns nothing
+    until ``set_spawn_entry`` names its entity. An entry is its condition, its
+    weight in a random pick (1) and the entity."""
+    entry = w.sub(_SPAWN_ENTRY, P.num_bytes(P.Num(P.BOOL, b"\x01"), w.ci)
+                  + P.num_bytes(P.Num.f32(1), w.ci)
+                  + w.obj("oCResourceWeakRef", bytes(8)))
+    w.add(_SPAWN_SELECTOR, name, {"random?": False, "ref_2": P.Link(), "entries": [entry]},
+          flags=0x101, group=w.group)
 
 
 def _enemy_spread(spawner: str, moment: str, spread: dict, empty) -> list[dict]:

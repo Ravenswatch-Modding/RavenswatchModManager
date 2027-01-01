@@ -235,6 +235,10 @@ _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "round", "
         "level_linear", "add_status", "read", "label_format",
         # building blocks (expanded by _expand before the loop)
         "targets", "notify_owner", "notify", "no_damage")
+#: A step ``{WRITE: fn}`` adds parts written from field values: ``fn`` is called
+#: with the entity's ``TalentWriter``. Only RSMM's own builders can supply this
+#: key. Manifest keys are strings.
+WRITE = object()
 #: Every key a step may carry; anything else is a typo that would otherwise be
 #: ignored silently (a `rename` the old clone did not read left its copies
 #: under the default suffix, and the next step found nothing).
@@ -728,6 +732,10 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
     for n, step in flat:
         if not isinstance(step, dict):
             raise AbilityEditError(f"ability step {n} is not a table")
+        if WRITE in step:
+            from . import talent_writer as TW
+            step[WRITE](TW.TalentWriter(member(step), f"{seed}:{n}", "Kit"))
+            continue
         # `percent` and `round` are also talent_number's bool options (`percent`
         # is scale_by_talent's too); only a slot name (a string) makes either a step.
         ops = [op for op in _OPS

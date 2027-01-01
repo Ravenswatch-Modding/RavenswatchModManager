@@ -40,7 +40,8 @@ PICKER, VALUE_PICKER, UNION = "oCEntityCpntPicker", "oCEntityCpntValuePicker", "
 ROUNDTRIP = ("oCEntityCpntStateSettings", "oCEntityCpntValueSettings",
              "oCEntityCpntModifierSettings", "oCEntityCpntTimerSettings",
              "oCEntityCpntTesterSettings", "oCEntityCpntNamedEventListenerSettings",
-             "oCGameEventListenerEntityCpntSettings", "oCEntityCpntGetValueSettings")
+             "oCGameEventListenerEntityCpntSettings", "oCEntityCpntGetValueSettings",
+             "oCEntitySelectorToSpawnEntityCpntSettings")
 
 #: Value union type codes (``entity_graph._UNION_TYPES``).
 F32, INT, BOOL = 0, 1, 2

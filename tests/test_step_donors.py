@@ -292,7 +292,7 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
     "fire.root": (button({"fire": SHOT, "root": 2}), KIT | {"Hero_Juliet"}),
     "fire.select": ({**button({"fire": SHOT, "select": [
         {"when": "Skill Power Hunger", "entity": SHOT}]}),
-        "talents": [{"name": "Power Hunger", "starter": True}]}, KIT | {"Hero_Kintaro"}),
+        "talents": [{"name": "Power Hunger", "starter": True}]}, KIT),
     "fire.spread": (button({"fire": SHOT, "spread": {"count": 3, "radius": 4}}),
                     KIT | {"Hero_Merlin_Starfall_Spawner"}),
     "fire.auto_aim": (button({"fire": SHOT, "auto_aim": True}), KIT | {"Hero_Snow_Queen"}),
@@ -426,7 +426,7 @@ REFERENCES: dict[str, set[str]] = {
         "Hero_Kintaro_Special_Delayed_AOE", "Hero_Kintaro_Thrown_Axe", "Hero_Merlin",
         "Hero_Merlin_Starfall_Spawner", "Hero_Piper_Rat_Pet", "Hero_Red", "Hero_Snow_Queen",
         "Hero_Snow_Queen_Ultimate_2", "Hero_SunWukong", "Hero_SunWukong_Ultimate_1_AI_Clone",
-        "Juliet", "Juliet Damage", "Juliet Stagger", "Kintaro", "Piper", "SunWukong"},
+        "Juliet", "Juliet Damage", "Juliet Stagger", "Piper", "SunWukong"},
     "engine/hero_resource.py": {"Hero_Carmilla", "Life_Bar_Hero_Carmilla"},
     "engine/projectile_frame.py": {
         "Hero_Carmilla_Bat_Projectile", "Hero_Geppetto_Dummy", "Hero_Kintaro_Thrown_Axe",
