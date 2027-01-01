@@ -1340,7 +1340,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 raise KitError(f"kit {slot}: {block['fire']} is not a projectile "
                                "(Projectile_Model); damage, lifetime and effects need one")
             if "spread" in block:
-                steps.extend(_enemy_spread(sp, moments[t], block["spread"], empty))
+                steps.extend(_enemy_spread(sp, moments[t], block["spread"]))
             else:
                 steps.append({"add_link": f"{moments[t]}.activates", "to": sp})
     return steps
@@ -1367,40 +1367,20 @@ def _write_spawn_selector(w, name: str) -> None:
           flags=0x101, group=w.group)
 
 
-def _enemy_spread(spawner: str, moment: str, spread: dict, empty) -> list[dict]:
-    """Copy the target/fallback loop from the shipped Starfall spawner."""
-    donor = "Heroes/Hero_Merlin/Hero_Merlin_Starfall_Spawner"
-    names = ("Counter", "Starfall Delay Timer", "Event Spawn Starfall", "State No Target Found",
-             "State Target Found", "Has Target Tester", "Counter Inc Method",
-             "Counter Max Operation", "Target Count Selector", "Target Computer",
-             "No Target Spread Pos", "Not Enough Target Spread Pos", "Target Pos Selector",
-             "Radius Value", "Traverser", "No Target Spread Pos Rot Random",
-             "Spawn Delay", "Spawn Delay Bias")
-    parts = {name: f"{spawner} Spread {name}" for name in names}
-    count, radius = parts["Target Count Selector"], parts["Radius Value"]
-    computer, selector = parts["Target Computer"], parts["Target Pos Selector"]
-    spawn = parts["Event Spawn Starfall"]
-    start = f"{spawner} Start Spread"
-    out = [
-        {"clone": list(parts), "from": donor, "rename": parts},
-        _trigger_step(empty, start),
-        {"set": f"{count}.value_2", "value": 0},
-        {"set": f"{count}.obj_4[1]", "value": int(spread.get("count", 3))},
-        {"set": f"{radius}.value", "value": float(spread.get("radius", 4.0))},
-        {"link": f"{computer}.ref_12", "to": ""},
-        {"swap_ref": spawn, "from": donor, "node": "Starfall Spawner", "to": spawner},
+def _enemy_spread(spawner: str, moment: str, spread: dict) -> list[dict]:
+    """Fire ``spawner`` once per shot of the volley, at enemies first."""
+    prefix = f"{spawner} Spread"
+
+    def write(w) -> None:
+        T.spread(w, prefix, TW.link_to(w.ef, spawner), count=int(spread.get("count", 3)),
+                 radius=float(spread.get("radius", 4.0)))
+
+    return [
+        {AE.WRITE: write},
         {"link": f"{spawner}.position[0]", "to": ""},
-        {"read": f"{spawner}.position[0]", "to": selector, "accessor": 0x0FD2C967},
-    ]
-    out.extend({"add_link": f"{start}.on_enter_deactivate", "to": parts[n]}
-               for n in ("State Target Found", "State No Target Found", "Counter",
-                         "Starfall Delay Timer", "No Target Spread Pos", "Target Computer"))
-    out.extend({"add_link": f"{start}.activates", "to": parts[n]}
-               for n in ("Spawn Delay", "Spawn Delay Bias", "Radius Value", "Target Count Selector",
-                         "Traverser", "Target Computer", "Target Pos Selector",
-                         "Has Target Tester"))
-    out.append({"add_link": f"{moment}.activates", "to": start})
-    return out
+        {"read": f"{spawner}.position[0]", "to": f"{prefix} Target Pos Selector",
+         "accessor": T.READ_VEC3},
+        {"add_link": f"{moment}.activates", "to": f"{prefix} Start"}]
 
 
 def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str) -> list[dict]:

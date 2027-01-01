@@ -143,6 +143,22 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
         ("steering_mode", "u32"), ("turn_speed", "value"), ("turn_acceleration", "value"),
         ("slow_down_angle", "value"), ("value_11", "value"), ("stop_at_target", "value"),
         ("use_angle", "bool"), ("angle", "value")],
+    # Serialize 0x140741300, 325 shipped parts. Places around `origin`, each
+    # activating `on_each`. `shape`: 0 point, 1 circle, 2 line, 3 box, 4 disc
+    # (from `inner_radius` out), 5 sphere. `jitter` moves each by a random point
+    # of `jitter_shape` (version, kind, its sizes). `facing_mode`: 0 the facing
+    # node's z, 1 away from it, 2 and 3 not settled. `order`: 0 first to last,
+    # 1 last to first, 2 shuffled. `manual`: another part steps through them.
+    "oCEntityCpntSpreadPosSettings": [
+        ("world_space", "bool"), ("count", "value"), ("shape", "u32"), ("origin", "obj"),
+        ("radius", "value"), ("radius_deviation", "value"), ("angle", "value"),
+        ("angle_deviation", "value"), ("jitter", "bool"), ("jitter_shape", "bytes"),
+        ("jitter_scale", "value"), ("even", "bool"), ("facing_mode", "u32"),
+        ("facing", "obj"), ("facing_sign", "value"), ("facing_jitter_x", "f32"),
+        ("facing_jitter_y", "f32"), ("facing_jitter_z", "f32"), ("facing_cone", "f32"),
+        ("interval", "value"), ("interval_deviation", "value"), ("on_each", "ref"),
+        ("pathfinding", "ref"), ("order", "u32"), ("manual", "bool"), ("cycle", "bool"),
+        ("inner_radius", "value"), ("path_from_point", "bool"), ("path_start", "value")],
     # Serialize 0x1408184b0, 5 shipped parts. The place to stand to reach
     # `target_position`: between the distances from the target's edge, along a
     # path. `stop_in_range`: once inside them, the answer is where it stands.
@@ -438,6 +454,14 @@ RENAMED: dict[str, dict[str, str]] = {
         "value_2": "path_update_period", "value_3": "target_position",
         "value_4": "target_radius", "value_5": "stop_in_range", "value_6": "min_distance",
         "value_7": "best_distance", "value_8": "max_distance", "ref_9": "pathfinding",
+    },
+    "oCEntityCpntSpreadPosSettings": {
+        "bytes_1": "world_space", "value_2": "count", "bytes_3": "shape", "obj_4": "origin",
+        "value_5": "radius", "value_6": "radius_deviation", "value_7": "angle",
+        "value_8": "angle_deviation", "value_10": "jitter_scale", "obj_12": "facing",
+        "value_13": "facing_sign", "value_15": "interval", "value_16": "interval_deviation",
+        "ref_17": "on_each", "ref_18": "pathfinding", "value_20": "inner_radius",
+        "bytes_21": "path_from_point", "value_22": "path_start",
     },
     "oCEntityCpntPathfindingProfileSettings": {"value_2": "agent_radius"},
     "oCEntityCpntBasicRandomSettings": {

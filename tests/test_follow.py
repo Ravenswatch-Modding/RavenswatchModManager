@@ -17,7 +17,8 @@ from rsmm.engine.entity_graph_edit import EntityFile
 
 _ORB = "Hero_Merlin_FrostOrb"
 #: What owns a list of other objects: an entity search, and a traverser's testers.
-_OWNERS = ("oCEntityCollectorSelectorSettings", "oCEntityGpnTesterCombinerSettings")
+_OWNERS = ("oCEntityCollectorSelectorSettings", "oCEntityGpnTesterCombinerSettings",
+           "oCCombinerCpntTestSettings")
 #: A combiner's own fields before that list: whether it is on, inverted, and "all".
 _COMBINER = 2 * len(P.num_bytes(P.Num(P.BOOL, b"\x01"), lambda _: 0)) + 1
 #: The game's pi and half pi are one bit under the nearest float.
@@ -56,7 +57,7 @@ def _shape(ef: EntityFile, blob: bytes) -> list:
             link, at = P._link(blob, at - 8)
             out.append(by.get(link.guid, link.path).removeprefix("Kit Steering "))
         elif cls in _OWNERS:
-            head = _COMBINER if cls.startswith("oCEntityGpn") else 0
+            head = {_OWNERS[1]: _COMBINER, _OWNERS[2]: 2}.get(cls, 0)
             out += _shape(ef, blob[at:at + head])
             at += head
             n = struct.unpack_from("<I", blob, at)[0]
