@@ -33,8 +33,10 @@ import struct
 import sys
 import uuid
 
+from . import ability_edit as AE
 from . import cooked
 from . import entity_parts as P
+from . import talent_writer as TW
 from .entity_graph_edit import EntityEditError, EntityFile, kind_label
 from .item_frame import _ROOT, _empty_entity
 
@@ -1140,32 +1142,41 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
     return raw
 
 
+#: Character_Common's height for everything a character fires.
+_FIRING_HEIGHT = P.Link(bytes.fromhex("902ff8c6e02ea641923b567ae2525d7a"),
+                        "[Value] Character_Common\\Base\\Projectiles Default Y Offset")
+
+
+def _write_aim(w: TW.TalentWriter, name: str, yaw: P.Link, forward: float = 0.0) -> None:
+    """The node a kit shot or area is placed and turned by: on the hero, at the
+    firing height, ``forward`` metres ahead. It turns with the hero, by ``yaw``
+    more: a Y angle READ FROM A VALUE is the only way a fan turns (shots through
+    a node with an inline one all flew the same way). The shape is Piper's
+    "Attack Shoot 3d Node Random"; ``transform`` is unused in this mode and
+    holds what hers does."""
+    f32 = P.Num.f32
+    w.add("oCEntityCpnt3dNodeSettings", name, {
+        "transform_mode": 1, "parent": w.node_locator(),
+        "transform": w.transform((f32(0), f32(0.7), f32(0.5))),
+        "locator": w.locator(w.transform(
+            (f32(0), w._read(_FIRING_HEIGHT, TW.READ_VALUE, f32(0.7)), f32(forward)),
+            (f32(0), w._read(yaw, TW.READ_VALUE, f32(0)), f32(0)))),
+        "enabled": w._bool(True), "always_update": False}, flags=0x101, group=w.group)
+
+
 #: What the hero builder's kit (engine/hero_kit.py) builds from, for a hero
 #: with no base to lend it: ability steps that copy, into the hero's own file,
 #: a projectile spawner of the shape every hero projectile uses (no
-#: attachment, aimed through one node: Update 5's melody zone spawner), its aim (Hero_Common's
-#: Divine Revive node, which hangs off Character_Common's Entity Node, so no
-#: link leads into another hero; its yaw zeroed), a spawner value, a plain
-#: number and an empty state (Hero_Common's, all parts of their own). The node
-#: turns with the hero, so shots go where the button turned him: the buttons'
-#: look-at (hero_ability.LOOK_AT) is what aims them.
+#: attachment, aimed through one node: Update 5's melody zone spawner), a
+#: spawner value, a plain number and an empty state (Hero_Common's, all parts of
+#: their own), beside the aim it writes. The aim turns with the hero, so shots
+#: go where the button turned him: the buttons' look-at (hero_ability.LOOK_AT)
+#: is what aims them.
 KIT_DONORS: list[dict] = [
-    # The aim: a node with entity-facing direction mode (00 00 00 00, so
-    # forward/offsets move with the hero's facing instead of world +Z) whose
-    # yaw READS A VALUE (the only way a fan turns: Hero_Common's Divine Revive
-    # node has inline yaw and shots through it all flew the same way). Piper's
-    # Attack Shoot 3d Node Random lends that layout: entity-facing, inline X/Z
-    # translation (literals 3 and 5), shared Y offset (ref 2), and Y angle
-    # (ref 3), which is re-pointed at Kit Aim Y Angle (and zeroed on forward).
-    {"clone": ["Attack Shoot 3d Node Random"], "from": "Heroes/Hero_Piper/Hero_Piper",
-     "rename": {"Attack Shoot 3d Node Random": "Kit Aim"}},
     {"clone": ["AP Basic Value"], "from": "Heroes/Hero_Common/Hero_Common",
      "rename": {"AP Basic Value": "Kit Aim Y Angle"}},
     {"set": "Kit Aim Y Angle.value", "value": 0.0},
-    # link slot 3 is the Y angle; literal slot 5 is the inline Z (forward)
-    # offset (Piper's node defaults to 0.5 m).
-    {"link": "Kit Aim.obj_4[3]", "to": "Kit Aim Y Angle"},
-    {"set": "Kit Aim.obj_4[5]", "value": 0.0},
+    {AE.WRITE: lambda w: _write_aim(w, "Kit Aim", TW.link_to(w.ef, "Kit Aim Y Angle"))},
     # The shared base's own attack spawner (Update 5's melody zone): every
     # field Kintaro's Ultimate 2 projectile spawner has, except the template,
     # aim and values each shot re-sets; no hero's spawner is copied.

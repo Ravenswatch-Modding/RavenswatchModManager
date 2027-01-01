@@ -103,6 +103,13 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
         ("on_entity_hit", "ref"), ("on_miss", "ref"), ("on_update", "ref"), ("hit_once", "bool"),
         ("hit_interval", "value"), ("attacks", "ids")],
     "oCEntityCpntValueSettings": [("value", "value"), ("flag", "bool")],
+    # Serialize 0x1407891a0 (exe e04db5c4, every shipped node is version 1.4).
+    # transform_mode 0: the parent's transform times `transform`; 1: taken from
+    # `locator` (0x140789e40). enabled gates the update (0x14078a080),
+    # always_update runs it every frame (0x1407897a0).
+    "oCEntityCpnt3dNodeSettings": [
+        ("transform_mode", "u32"), ("parent", "obj"), ("transform", "obj"), ("locator", "obj"),
+        ("enabled", "value"), ("always_update", "bool")],
     # A sound event. Only its volume is named (a decimal value: 1 on 1687 of
     # 1693 shipped events, 0.8 / 0.9 / 5 on a few, one read from a get-value);
     # the rest keep their mechanical names, as `bytes` spans up to the next
@@ -354,6 +361,10 @@ _ALIAS_OF = {cls: {v: k for k, v in names.items()} for cls, names in ALIASES.ite
 #: code used before each field's meaning was known (RE report on exe
 #: 2026-10-12). They still resolve through :func:`canonical`.
 RENAMED: dict[str, dict[str, str]] = {
+    "oCEntityCpnt3dNodeSettings": {
+        "bytes_1": "transform_mode", "obj_2": "parent", "obj_3": "transform",
+        "obj_4": "locator", "value_5": "enabled", "bytes_6": "always_update",
+    },
     "oCEntityCpntBasicRandomSettings": {
         "ref_2": "on_true", "ref_3": "on_false", "value_4": "chance",
     },

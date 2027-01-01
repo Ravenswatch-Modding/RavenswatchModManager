@@ -1519,7 +1519,7 @@ give one value per index. A range can expand to at most 10,000 edits.
     (map `"Attack Shoot Projectile Spawner 02"` and `"Attack Shoot 3d Node 02"`
     to names ending in `" Copy"`)
     and point the node's angle at a value of your own
-    (`link = "Attack Shoot 3d Node 02 Copy.obj_4[5]"`).
+    (`link = "Attack Shoot 3d Node 02 Copy.locator[5]"`).
   - `add_link = "Part.list"` + `to`, and `remove_link = "Part.list[i]"`.
 
     A state's lists, in the order the game runs them: on entry it switches
