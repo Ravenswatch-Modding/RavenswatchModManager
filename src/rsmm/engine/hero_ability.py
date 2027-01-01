@@ -308,7 +308,7 @@ class Ability:
     #: Held: the button ends as soon as it is let go (``duration`` is then the
     #: longest it can be held; ``loop`` keeps its clip going meanwhile).
     hold: bool = False
-    #: Channelled (Row 32 #674): Piper's ContinuousAttack holds the state and
+    #: Channelled (Row 32 #674): a ContinuousAttack part holds the state and
     #: fires its tick event every ``interval`` s while held, ending cleanly
     #: ``release`` s after release.
     channel: dict[str, float] | None = None
@@ -491,13 +491,12 @@ class Ability:
 
 CHANNEL_DEFAULTS = {"interval": 0.2}
 CHANNEL_RANGES = {"interval": (0.05, 10.0), "release": (0.0, 10.0)}
-CONTINUOUS_DONOR = ("Heroes\\Hero_Piper\\Hero_Piper.entity.ot", "Hero_Piper")
-CONTINUOUS_PARTS = (
-    "Basic Attack Continuous Attack",
-    "Basic Attack Delay Operation Default",
-    "Basic Attack Release Duration Operation",
-    "Basic Attack Default Delay",
-)
+#: What a channel's ticks are divided by: every hero's basic attack speed.
+ATTACK_SPEED = "Basic Attack Speed Modifier Listener"
+#: What a modifier listener and a value operation are read through, and the
+#: operations between two numbers.
+_READ_MODIFIER, _READ_VALUE_OP = 0x15A57291, 0x0FD28685
+_PLUS, _OVER = 0, 3
 
 
 def parse_channel(raw, what: str = "channel") -> dict[str, float] | None:
@@ -695,6 +694,36 @@ Ability._parse_template = classmethod(_parse_template)
 #: bite window opens 0.25 s into her rush, 0 = an enemy already in reach is
 #: struck at once).
 STRIKE_KEYS = {"clip", "duration", "after"}
+
+
+def _continuous_attack(ef: EntityFile, w, spec: dict[str, float], *, tag: str,
+                       state: P.Link, on_tick: P.Link) -> None:
+    """The part that holds ``state`` while its button is held, firing ``on_tick``
+    every ``interval`` s over the hero's basic attack speed. Let go, it ends
+    ``release`` s after the last tick, by default 0.05 s past the delay. The
+    button's controller is linked once it is set up."""
+    zero = P.Num.f32(0)
+
+    def operation(name: str, a: P.Num, op: int, b: P.Num) -> P.Link:
+        return w._add("oCEntityCpntValueOperationSettings", f"{tag} {name}", {
+            "op_type?": 0, "a": a, "op?": op, "flag?": 0, "b": b}, flags=0x101)
+
+    interval = P.Num.f32(float(spec["interval"]))
+    base = w._add("oCEntityCpntValueSettings", f"{tag} Delay", {"value": interval, "flag": 0},
+                  flags=0x101)
+    speed = TW.link_to(HF.common(_corpus_read, "Character_Common"), ATTACK_SPEED)
+    delay = w._read(operation("Delay Operation", w._read(base, TW.READ_VALUE, zero), _OVER,
+                              w._read(speed, _READ_MODIFIER, zero)), _READ_VALUE_OP, interval)
+    lasts = P.Num.f32(float(spec.get("release", spec["interval"] + 0.05)))
+    if "release" in spec:
+        release = operation("Release Duration Operation", zero, _PLUS, lasts)
+    else:
+        release = operation("Release Duration Operation", w._read(
+            delay.source, _READ_VALUE_OP, zero), _PLUS, P.Num.f32(0.05))
+    w._add("oCDtEntityCpntContinuousAttackSettings", f"{tag} Continuous Attack", {
+        "controller": P.Link(), "delay": delay,
+        "release_duration": w._read(release, _READ_VALUE_OP, lasts),
+        "state": state, "on_tick": on_tick}, flags=TW.PERSISTENT)
 
 
 def _timer(w: P.PartWriter, name: str, seconds: float, *, on_end: P.Link = _NONE,
@@ -2230,24 +2259,8 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
         if ab.channel:
             shoot_event = f"Event {tag} Shoot"
             w.state(shoot_event, flags=TW.EVENT)
-            c_raw = _corpus_read(CONTINUOUS_DONOR[0])
-            if c_raw is None:
-                raise AbilityError("Piper (the continuous-attack donor) is not in the game files")
-            piper = EntityFile(c_raw, CONTINUOUS_DONOR[1])
-            c_names = {
-                "Basic Attack Continuous Attack": f"{tag} Continuous Attack",
-                "Basic Attack Delay Operation Default": f"{tag} Delay Operation",
-                "Basic Attack Release Duration Operation": f"{tag} Release Duration Operation",
-                "Basic Attack Default Delay": f"{tag} Delay",
-            }
-            ef.clone([piper.component(p).path for p in CONTINUOUS_PARTS],
-                     rename=c_names, group={"Ability Basic": group},
-                     seed=f"{seed}:{ab.key}:channel", source=piper)
-            ef.set_value(f"{tag} Delay", "value", float(ab.channel["interval"]))
-            if "release" in ab.channel:
-                ef.set_value(f"{tag} Release Duration Operation", "a", 0.0)
-                ef.set_value(f"{tag} Release Duration Operation", "b",
-                             float(ab.channel["release"]))
+            _continuous_attack(ef, w, ab.channel, tag=tag, state=state_link,
+                               on_tick=TW.link_to(ef, shoot_event))
         else:
             _timer(w, f"{tag} End Timer", length, on_end=rush_end,
                    ends=_NONE if ab.has("no_end_state", "bare") else state_link)
@@ -2305,9 +2318,7 @@ def build(ef: EntityFile, hero_common: EntityFile, ab: Ability, *, seed: str,
         if ab.channel:
             ca = f"{tag} Continuous Attack"
             ef.set_ref(ctl, "ref_2", ca)
-            ef.set_ref(ca, "ref_2", ctl)
-            ef.set_ref(ca, "ref_5", state)
-            ef.set_ref(ca, "ref_6", f"Event {tag} Shoot")
+            ef.set_ref(ca, "controller", ctl)
         else:
             ef.set_ref(ctl, "ref_2", state)
         _bisect_state(ef, hero_common, ab, ctl=ctl, state=state, tag=tag, group=group,
