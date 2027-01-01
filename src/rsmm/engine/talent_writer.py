@@ -199,8 +199,9 @@ class TalentWriter(P.PartWriter):
             "event": event, "on_event": fires, "on_event_deactivate": _NONE,
             "flag_190": False, "mode_191": 0}, flags=flags)
 
-    def timer(self, name: str, seconds: float, ends: P.Link) -> P.Link:
-        """A timer of ``seconds`` that switches ``ends`` off when it runs out."""
+    def timer(self, name: str, seconds: float, ends: P.Link, **fields) -> P.Link:
+        """A timer of ``seconds`` that switches ``ends`` off when it runs out.
+        ``fields``: values for its other fields, such as ``on_tick``."""
         c = self.ef.cf.classes[self.ci(_TIMER)]
         new = (c.version_major, c.version_minor) >= _TIMER_TAIL_AT
         tail = {"on_tick_deactivate": _NONE} if new else {}
@@ -208,7 +209,7 @@ class TalentWriter(P.PartWriter):
             "random_deviation": P.Num.f32(0), "count": P.Num.int(1), "on_tick": _NONE,
             "on_end": _NONE,
             "state": ends, "paused?": self._bool(False), "duration": P.Num.f32(seconds),
-            "flag": 0, **tail}, flags=0x1)
+            "flag": 0, **tail, **fields}, flags=0x1)
 
     def random(self, name: str, chance: float, *, then: P.Link,
                otherwise: P.Link = _NONE) -> P.Link:

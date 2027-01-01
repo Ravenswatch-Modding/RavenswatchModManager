@@ -4,6 +4,8 @@ A search is three parts. A *traverser* collects what is inside its shapes and
 passes its testers. A *target computer* scores those and keeps the best few. A
 *target attack* deals a damage record to what the computer holds.
 
+A *spread* gives each shot of a volley a place: an enemy, or a random spot.
+
 A *chain* searches again from the last enemy hit, until it has jumped as often
 as asked or finds no one.
 
@@ -39,8 +41,12 @@ _MAX_HEIGHT, _MIN_HEIGHT, _LIFT = 0x1FC1A359, 0x9729DC82, 0x16C65435
 #: whether it holds one), a counter's count, a tester's result, a selector's
 #: vector; and the counter's method that adds one.
 TARGET_POSITION, TARGET_RADIUS, HAS_TARGET = 0x0FD286B0, 0x0FD286C4, 0x0FA1B260
-READ_VEC3 = _READ_VEC3 = 0x0FD2C967
-_COUNT, _PASSES, _ADD_ONE = 0x1163B1E9, 0x103B05AF, 0x1B131453
+_COUNT, _PASSES, READ_VEC3, _ADD_ONE = 0x1163B1E9, 0x103B05AF, 0x0FD2C967, 0x1B131453
+#: Of the target at a computer's ``picked_index``: whether there is one, and
+#: where it stands. Then a spread position's place, and a whole-number result.
+PICKED, PICKED_POSITION, _PLACE, _READ_INT_OP = 0x1D8161F3, 0x1D7F0549, 0x121C103D, 0x17AE780B
+#: The method that switches a state on, and the operation "minus".
+_SWITCH_ON, _SUBTRACT = 0x1A5453C0, 0x17AF9539
 #: An int test's operators: equal, and at least.
 _EQUAL, _AT_LEAST = 0, 4
 
@@ -86,17 +92,18 @@ def enemies(w: TW.TalentWriter, name: str, shapes: list[int], *, characters: boo
 
 
 def computer(w: TW.TalentWriter, name: str, traverser: P.Link, count: P.Num, *,
-             score: tuple[P.Num, P.Num], repeat: bool, origin: bytes | None = None,
-             score_from: bytes | None = None, facing: float = 0,
-             while_has_target: P.Link = _NONE) -> P.Link:
+             score: tuple[P.Num, P.Num], repeat: bool, score_from: bytes | None = None,
+             while_has_target: P.Link = _NONE, origin: bytes | None = None,
+             facing: float = 0, lock: bool = False, picked: P.Num | None = None) -> P.Link:
     """A target computer that keeps the best ``count`` of what ``traverser``
     finds (0: all of it), scored by distance from the entity, or from the 3D
     locator ``score_from``. ``while_has_target`` is on while it holds one.
-    ``score``: the two distances the score runs between, in stored order.
-    ``repeat``: when there are fewer, it may pick the same one again.
-    ``origin``: a 3D locator to search from instead of the entity. ``facing``:
-    how much more it counts to be straight ahead than to be near (0: not at
-    all)."""
+    ``score``: the two distances the score runs between, in stored order. ``repeat``: when there
+    are fewer, it may pick the same one again. ``origin``: a 3D locator to search
+    from instead of the entity. ``facing``: how much more it counts to be straight
+    ahead than to be near (0: not at all). ``lock``: keep the targets it picked
+    first, dead or not. ``picked``: which of them ``PICKED`` and
+    ``PICKED_POSITION`` read, from 0."""
     by_distance = w.sub("EntityDistanceGpnScoreComputerSettings", b"".join((
         P.num_bytes(P.Num.f32(1), w.ci), P.num_bytes(_ON, w.ci),
         *(P.num_bytes(n, w.ci) for n in score), score_from or _locator_3d(w))))
@@ -109,8 +116,9 @@ def computer(w: TW.TalentWriter, name: str, traverser: P.Link, count: P.Num, *,
         "while_has_target": while_has_target,
         "max_targets": count, "repeat_targets": w._bool(repeat),
         "main_target_index": P.Num.int(0), "stickiness": P.Num.f32(0), "slot_states": [],
-        "scores": [by_distance, *ahead], "main_target_mode": 0, "lock_targets": _OFF,
-        "prune_while_locked": _ON, "on_each_target": _NONE, "picked_index": P.Num.int(0)},
+        "scores": [by_distance, *ahead], "main_target_mode": 0, "lock_targets": w._bool(lock),
+        "prune_while_locked": w._bool(not lock), "on_each_target": _NONE,
+        "picked_index": picked or P.Num.int(0)},
         flags=TW.PERSISTENT, group=w.group, mode=0)
 
 
@@ -247,7 +255,7 @@ def chain(w: TW.TalentWriter, prefix: str, *, radius: float, jumps: int, reach: 
         "EntityCpntMethodPicker", P.link_bytes(counter, w.ci) + struct.pack("<I", _ADD_ONE))},
         flags=TW.EVENT, group=w.group)
 
-    last = w._read(pos, _READ_VEC3, P.Num(P.VEC3, bytes(12)))
+    last = w._read(pos, READ_VEC3, P.Num(P.VEC3, bytes(12)))
     metres = w._read(far, TW.READ_VALUE, nothing)
     traverser = to("Next Traverser", _TRAVERSER)
     computer(w, name("Next Computer"), traverser, P.Num.int(1), score=(metres, nothing),
@@ -288,3 +296,111 @@ def chain(w: TW.TalentWriter, prefix: str, *, radius: float, jumps: int, reach: 
     event(w, name("Step"), activates=search_on)
     event(w, name("End"), on_enter_deactivate=everything)
     return start
+
+
+#: A spread's seconds between two shots, and how much they vary.
+_SPREAD_DELAY, _SPREAD_DELAY_BIAS = 0.08, 0.02
+
+
+def _places(w: TW.TalentWriter, name: str, count: P.Num, radius: P.Num, *, arc: float,
+            origin: bytes | None = None, jitter: float = 0, even: bool = False,
+            interval: tuple[P.Num, P.Num] | None = None, on_each: P.Link = _NONE) -> P.Link:
+    """``count`` places on a disc of ``radius`` metres around the entity, in
+    shuffled order. ``jitter``: how far each may be from its own, in metres.
+    ``interval``: the seconds between two, and how much they vary."""
+    zero = P.Num.f32(0)
+    every, varies = interval or (zero, zero)
+    return w._add("oCEntityCpntSpreadPosSettings", name, {
+        "world_space": False, "count": count, "shape": 4, "origin": origin or _locator_3d(w),
+        "radius": radius, "radius_deviation": zero, "angle": P.Num.f32(arc, 1),
+        "angle_deviation": P.Num.f32(0, 1), "jitter": bool(jitter),
+        "jitter_shape": struct.pack("<IIf", 2, 1, jitter), "jitter_scale": P.Num.f32(1),
+        "even": even, "facing_mode": 0, "facing": _locator_3d(w), "facing_sign": P.Num.f32(1),
+        "facing_jitter_x": 0.0, "facing_jitter_y": 0.0, "facing_jitter_z": 0.0,
+        "facing_cone": 0.0, "interval": every, "interval_deviation": varies,
+        "on_each": on_each, "pathfinding": _NONE, "order": 2, "manual": False, "cycle": False,
+        "inner_radius": P.Num.f32(3), "path_from_point": False,
+        "path_start": P.Num(P.VEC3, bytes(12))}, flags=TW.EVENT)
+
+
+def spread(w: TW.TalentWriter, prefix: str, spawner: P.Link, *, count: int,
+           radius: float) -> None:
+    """Fire ``spawner`` ``count`` times, each at one of the enemies within
+    ``radius`` metres of the entity. With fewer enemies, the rest go to random
+    places there; with none, they are spread evenly. ``Start`` is the one-frame
+    state that starts it; ``Target Pos Selector`` holds where the next shot goes.
+
+    ``Has Target Tester`` chooses. With an enemy, ``Counter`` steps through the
+    targets, a tick of ``Starfall Delay Timer`` each, and fires on every step.
+    With none, ``No Target Spread Pos`` does the timing and fires itself."""
+    def name(part: str) -> str:
+        return f"{prefix} {part}"
+
+    def to(part: str, cls: str) -> P.Link:
+        return w.link(name(part), cls, w.group)
+
+    def number(part: str, value: P.Num) -> tuple[P.Link, P.Num]:
+        link = w._add(TW._VALUE, name(part), {"value": value, "flag": 0}, flags=TW.PERSISTENT)
+        return link, w._read(link, TW.READ_VALUE if value.type == P.F32 else TW.READ_INT, value)
+
+    nowhere, zero = P.Num(P.VEC3, bytes(12)), P.Num.f32(0)
+    shots, n = number("Target Count", P.Num.int(count))
+    reach, metres = number("Radius Value", P.Num.f32(radius))
+    delay, seconds = number("Spawn Delay", P.Num.f32(_SPREAD_DELAY))
+    bias, varies = number("Spawn Delay Bias", P.Num.f32(_SPREAD_DELAY_BIAS))
+    counter, fire = to("Counter", _COUNTER), to("Event Spawn Starfall", TW._STATE)
+    timer = to("Starfall Delay Timer", TW._TIMER)
+
+    half_up = w.locator(w.transform((zero, P.Num.f32(0.5), zero)))
+    found = enemies(w, name("Traverser"), [circle(w, metres, at=half_up)], flags=TW.PERSISTENT)
+    targets = computer(w, name("Target Computer"), found, n, score=(zero, metres), repeat=False,
+                       lock=True, picked=w._read(counter, _COUNT, P.Num.int(0)))
+
+    # With an enemy: count up to the last target, firing each time.
+    last = w._add(TW._OPS, name("Counter Max Operation"), {"operations": w.obj(
+        "oCEntityCpntNodeSettings", struct.pack("<II", _SUBTRACT, 2) + b"".join(
+            struct.pack("<Ii", 0, -1) + P.num_bytes(v, w.ci) for v in (n, P.Num.f32(1))))},
+        flags=TW.PERSISTENT)
+
+    def method(of: P.Link, key: int) -> bytes:
+        return w.obj("EntityCpntMethodPicker", P.link_bytes(of, w.ci) + struct.pack("<I", key))
+    none = method(_NONE, 0xFFFFFFFF)
+    w._add(_COUNTER, name("Counter"), {
+        "wrap": False, "start": P.Num.int(0), "on_full": _NONE, "on_zero": _NONE,
+        "max": w._read(last, _READ_INT_OP, P.Num.int(count - 1)),
+        "increment_event": "RSMM_SPREAD_INC", "decrement_event": "RSMM_SPREAD_DEC",
+        "on_full_method": none, "on_zero_method": none,
+        "on_change_method": method(fire, _SWITCH_ON), "set_event": "RSMM_SPREAD_SET"},
+        flags=TW.PERSISTENT)
+    step = w._add(_CALL, name("Counter Inc Method"), {
+        "methods": struct.pack("<I", 1) + method(counter, _ADD_ONE)}, flags=TW.EVENT)
+    w.timer(name("Starfall Delay Timer"), _SPREAD_DELAY, _NONE, on_tick=step,
+            count=P.Num.int(100), duration=seconds, random_deviation=varies)
+    some = w.state(name("State Target Found"), activates=[last, counter, timer, fire],
+                   flags=TW.PERSISTENT)
+
+    # With none: a turned ring of places, and the places left when enemies run out.
+    turn = w._add("oCEntityCpntRangedRandomSettings", name("No Target Spread Pos Rot Random"), {
+        "int_mode?": 0, "min": zero, "max": P.Num.f32(360), "min_int": P.Num.int(0),
+        "max_int": P.Num.int(1), "flag": _OFF}, flags=TW.EVENT)
+    turned = w.locator(w.transform((zero, zero, zero),
+                                   (zero, w._read(turn, TW.READ_VALUE, zero), zero)))
+    ring = _places(w, name("No Target Spread Pos"), n, metres, arc=math.tau, origin=turned,
+                   jitter=2.5, even=True, interval=(seconds, varies), on_each=fire)
+    spare = _places(w, name("Not Enough Target Spread Pos"), P.Num.int(1), metres,
+                    arc=math.radians(361))
+    nobody = w.state(name("State No Target Found"), activates=[turn, ring],
+                     flags=TW.PERSISTENT)
+
+    where = w._selector(name("Target Pos Selector"), [
+        w._entry(w._read(nobody, TW.STATE_ON, _OFF), w._read(ring, _PLACE, nowhere)),
+        w._entry(w._read(targets, PICKED, _OFF), w._read(targets, PICKED_POSITION, nowhere)),
+        w._entry(_ON, w._read(spare, _PLACE, nowhere))], value_type=P.VEC3, flags=TW.PERSISTENT)
+    choose = _gate(w, name("Has Target Tester"), w.sub(
+        "oCEntityCpntSimpleBoolTestSettings",
+        P.num_bytes(w._read(targets, HAS_TARGET, _OFF), w.ci) + bytes(4)),
+        then=some, otherwise=nobody)
+    event(w, name("Event Spawn Starfall"), activates=[spare, spawner])
+    event(w, name("Start"),
+           on_enter_deactivate=[some, nobody, counter, timer, ring, targets],
+           activates=[delay, bias, reach, shots, found, targets, where, choose])
