@@ -550,8 +550,11 @@ def old_bytes(c: EG.Component, name: str) -> Field | None:
     fs = {f.name: f for f in fields(c)}
     if name in fs:
         return None
-    return fs.get(canonical(c.cls, name)) \
-        or next((f for f in _generic(c, _items(c)) if f.name == name), None)
+    old = next((f for f in _generic(c, _items(c)) if f.name == name), None)
+    if old is None:
+        return None
+    cur = fs.get(canonical(c.cls, name))
+    return cur if cur is not None and (cur.offset, cur.size) == (old.offset, old.size) else old
 
 
 #: The names :func:`_generic` makes up.
