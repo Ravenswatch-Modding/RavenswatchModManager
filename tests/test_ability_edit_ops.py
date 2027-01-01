@@ -65,14 +65,18 @@ def test_a_cine_bloc_is_added_at_its_start_and_the_animatic_rate_rescales_its_le
 
 
 @needs_corpus
-def test_scale_with_level_reads_the_owners_level_damage():
+def test_scale_with_level_on_a_hero_reads_its_own_level_damage():
+    """On the hero's own file the owner reader walks to the player entity and
+    reads 0 (a frame hero's Bleed ticked for 0, 2026-12-11). It links Level Damage
+    Selector, as every shipped hero's own damage does."""
     mod = "Basic Wide Attacks AP Modifier"
     out = _apply([{"scale_with_level": mod, "value": 10.0}])
     g = {c.name: c for c in EG.parse(out, "Hero_Red").components}
     scaled = g[f"{mod} Level Scaled"]
     assert any(r.guid == scaled.guid for r in g[mod].refs)
-    assert {r.path.rsplit("\\", 1)[-1] for r in scaled.refs} >= {
-        "Owner Level Damage", f"{mod} Level Ratio"}
+    names = {r.path.rsplit("\\", 1)[-1] for r in scaled.refs}
+    assert names == {"Level Damage Selector", f"{mod} Level Ratio"}
+    assert "Owner Level Damage" not in g
 
 
 @needs_corpus
@@ -449,9 +453,10 @@ def test_the_shared_level_links_name_character_commons_values():
     rel = next(iter(corpus.rels("EntitySettings/",
                                 "/Character_Common.entity.ot.EntitySettingsResource.gen")))
     g = {c.guid: c for c in EG.parse(corpus.read(rel)).components}
-    for guid, label in (AE.LEVEL_DAMAGE, AE.XP_LEVEL):
+    for (guid, label), kind in ((AE.LEVEL_DAMAGE, "Value"), (AE.XP_LEVEL, "Value"),
+                                (AE.LEVEL_DAMAGE_SELECTOR, "Value Selector")):
         c = g[bytes.fromhex(guid)]
-        assert label == f"[Value] Character_Common\\{c.path}"
+        assert label == f"[{kind}] Character_Common\\{c.path}"
 
 
 # --- statuses (#202 A2, from #192) -----------------------------------------------

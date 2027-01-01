@@ -1515,6 +1515,28 @@ def test_rig_slots_include_intermediate_common_idle_and_move(rig):
 
 
 @needs_corpus
+def test_rig_slots_take_the_rigs_own_form_not_its_beast_form():
+    """Red's alt form is the wolf: a frame hero on his rig wears the human body,
+    so its slots must be the human clips (the wolf idle broke the body when
+    idle, 2026-12-11). Kintaro's own slots ride the bear, so his still come from
+    the on-foot alt form."""
+    red = HF.rig_slots(_read, "Hero_Red")
+    for slot in ("Default Idle Anim", "Dash Ability Anim", "Hit Stunned Anim Loop"):
+        assert "RED_Human_" in red[slot]["clip"], (slot, red[slot]["clip"])
+    assert all("RED_Human_" in c for c in red["Default Move Anim"]["clip"])
+    # only the wolf fills this one: no wolf death before the human one
+    assert "Dying Death Anim Default In" not in red
+    assert not any("RED_Wolf_" in str(s["clip"]) for s in red.values())
+    sounds = HF.rig_sounds(_read, "Hero_Red")
+    assert sounds["Dash Ability FMod Event Anim"].endswith("| Dash Ability FMod Event Anim")
+    assert not any(" Alt" in spec for spec in sounds.values())
+    kintaro = HF.rig_slots(_read, "Hero_Kintaro")
+    clips = [c for s in kintaro.values()
+             for c in (s["clip"] if isinstance(s["clip"], list) else [s["clip"]])]
+    assert clips and not any("\\Bear_" in c for c in clips)
+
+
+@needs_corpus
 @needs_install
 def test_hit_outputs_are_events_on_the_damage_record():
     """``outputs`` links each named damage-record field to a bare one-frame
