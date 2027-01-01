@@ -1374,8 +1374,7 @@ def _circle(ef: EntityFile, pre: str) -> None:
     of its own (its last number) and only the explosion's look reads the part,
     so every all-round hit reached 3 m (played 2026-12-26)."""
     t = ef.component(f"{pre} Traverser")
-    f = next(x for x in EF.fields(t) if x.name == "bytes_3")
-    shape = struct.unpack_from("<I", t.body, f.offset + 8)[0]        # (GPN layer, count 1)
+    shape = struct.unpack_from("<I", t.body, EF.named(t, "traversers").offset + 4)[0]
     if ef._class(shape) != "oCEntityGpnAroundPositionTraverserSettings":
         raise AbilityError(f"{pre}: the donor's area is no longer a circle")
     p = ef.objects[shape]
@@ -1399,15 +1398,14 @@ def _cone(ef: EntityFile, pre: str, group: str, *, seed: str, degrees: float) ->
     _ref, scope, trav, rng, ang = CONE_DONOR
     donor = _cone_donor()
     t = donor.component(trav)
-    f = next(x for x in EF.fields(t) if x.name == "bytes_3")
-    shape = struct.unpack_from("<I", t.body, f.offset + 8)[0]        # (GPN layer, count 1)
+    shape = struct.unpack_from("<I", t.body, EF.named(t, "traversers").offset + 4)[0]
     if donor._class(shape) != "oCEntityGpnInConeTraverserSettings":
         raise AbilityError(f"arc: {scope}'s {trav} is no longer a cone")
     a = donor.component(ang)
     ef.clone([a.path], rename={ang: f"{pre} Angle"}, group={a.group: group}, seed=seed,
              source=donor)
     ef.set_value(f"{pre} Angle", "value", math.radians(degrees))
-    ef.replace_subobject(f"{pre} Traverser", "bytes_3", 0, donor, shape,
+    ef.replace_subobject(f"{pre} Traverser", "traversers", 0, donor, shape,
                          refs={donor.component(rng).guid: f"{pre} Radius",
                                a.guid: f"{pre} Angle"})
 

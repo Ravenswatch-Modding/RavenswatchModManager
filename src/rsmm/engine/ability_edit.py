@@ -179,15 +179,13 @@ reports the building block's own step number)::
     count = 3                             ``count`` enemies (0: every one) within
     radius = 4.5                          ``radius`` m around the entity, through
     to = "Event Initialize"               its own "Spread Traverser" / "Spread
-    hit = "Spread Damage"                 Radius" / "Spread Max Targets" (copied
-                                          whole from Kintaro's quest lightning, so
-                                          no other hero's part has to be patched
-                                          in). ``to`` (optional): a state whose
-                                          ``activates`` switches them on. ``hit``
-                                          (optional): a damage part; adds "Spread
-                                          Target Attack", which hits the picked
-                                          enemies with it (activate it yourself,
-                                          when the hit should land)
+    hit = "Spread Damage"                 Radius" / "Spread Max Targets". ``to``
+                                          (optional): a state whose ``activates``
+                                          switches them on. ``hit`` (optional): a
+                                          damage part; adds "Spread Target Attack",
+                                          which hits the picked enemies with it
+                                          (activate it yourself, when the hit should
+                                          land)
 
     listen = "ENEMY_DEAD_AROUND"          a listener that switches the state in `to`
     to = "Event On Enemy Dead Around"     on each time the named event reaches this
@@ -249,14 +247,8 @@ _KEYS = {*_OPS, "value", "to", "entity", "as", "as_new", "suffix", "from", "rena
          "accessor", "text", "inputs", "count", "radius", "hit", "parent", "preset",
          "start", "int", "bank", "omit", "index", "prepend", "keys", "seconds"}
 
-#: `targets`: Kintaro's quest lightning carries the whole pick-targets set,
-#: linked among itself (computer -> traverser -> radius, computer -> max
-#: targets, attack -> computer). Juliet's ricochet computer, the donor mods
-#: reached for first, ships wired to a traverser whose shape is no radius, so
-#: every use had to patch in Kintaro's (or Red's bomb's) shape as well.
-_TARGETS_FROM = "Kintaro"
-_TARGETS_DONOR = "Skill Attack Quest Lightning "
-_TARGETS_PARTS = ("Target Computer", "Traverser", "Radius", "Max Targets")
+#: What a `targets` step adds, each after the name the step gives.
+_TARGETS_PARTS = ("Radius", "Max Targets", "Traverser", "Target Computer")
 #: Geppetto's dummy's sender: an event sent to the entity's owner (the hero).
 _NOTIFY_FROM = "Heroes/Hero_Geppetto/Hero_Geppetto_Dummy"
 _NOTIFY_DONOR = "Owner DUMMY_DESTROYED Event Sender"
@@ -293,19 +285,21 @@ def _expand(step: dict, n: int, member) -> list[dict]:
                                    "(0: every enemy in range)")
         if isinstance(radius, bool) or not isinstance(radius, int | float) or radius <= 0:
             raise AbilityEditError(f"ability step {n}: targets radius is a distance in m above 0")
-        parts = [*_TARGETS_PARTS, *(["Target Attack"] if step.get("hit") else [])]
-        out = [
-            {"clone": [_TARGETS_DONOR + p for p in parts], "from": _TARGETS_FROM,
-             "rename": {_TARGETS_DONOR + p: f"{name} {p}" for p in parts}},
-            {"set": f"{name} Radius.value", "value": float(radius)},
-            {"set": f"{name} Max Targets.value", "value": count},
-            # Kintaro's delay between strikes lives in another entity
-            {"link": f"{name} Target Computer.ref_12", "to": ""}]
+
+        def write(w) -> None:
+            from . import entity_parts as P
+            from . import targeting as T
+            computer = T.pick(w, {p: f"{name} {p}" for p in _TARGETS_PARTS},
+                              radius=float(radius), count=count, repeat=True)
+            if step.get("hit"):
+                T.attack(w, f"{name} Target Attack", computer, P.Link())
+
+        out: list[dict] = [{WRITE: write}]
         if step.get("hit"):
-            out.append({"link": f"{name} Target Attack.ref_4", "to": str(step["hit"])})
+            out.append({"link": f"{name} Target Attack.damage", "to": str(step["hit"])})
         if step.get("to"):
             out += [{"add_link": f"{step['to']}.activates", "to": f"{name} {p}"}
-                    for p in ("Radius", "Max Targets", "Traverser", "Target Computer")]
+                    for p in _TARGETS_PARTS]
         return [{**on, **s} for s in out]
     for key, frm, donor, label in (
             ("notify_owner", _NOTIFY_FROM, _NOTIFY_DONOR, "Owner {} Sender"),

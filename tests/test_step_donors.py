@@ -369,8 +369,7 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
     "beam": (button({"beam": {"range": 9, "width": 1, "damage": 20, "duration": 1, "tick": 0.2},
                      "forward": 1}),
              {"Hero_Merlin", "Hero_Snow_Queen", "Hero_Snow_Queen_FX effects"}),
-    "target_attack": (button({"target_attack": {"range": 9, "damage": 50}}),
-                      {"Hero_Kintaro"}),
+    "target_attack": (button({"target_attack": {"range": 9, "damage": 50}}), set()),
     "target_attack.chain": (button({"target_attack": {
         "chain": 2, "chain_range": 5, "chain_delay": 0.1, "chain_damage": 50}}), CHAIN),
     "teleport": (button({"teleport": {"distance": 6}}),
@@ -418,7 +417,7 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
                           "hits": [{"at": 0.1}]}), HIT),
     "proc.every": (talent(proc={"on": "hit", "by": "power", "when": {"every": 3},
                                 "hits": [{"at": 0.1}]}), HIT | {"Hero_Piper"}),
-    "edits.targets": (edit(targets="Kit Pick", count=1, radius=3), {"Hero_Kintaro"}),
+    "edits.targets": (edit(targets="Kit Pick", count=1, radius=3), set()),
     "edits.add_status": ({**hits({}), "talents": [{"name": "Power Hunger", "starter": True}],
                           "edits": [{"add_status": "Power Ability Hit 1 Damage",
                                      "status": "Ignite", "switch": "Skill Power Hunger",
@@ -469,7 +468,7 @@ def test_a_status_with_effects_copies_only_merlins_buff():
 #: A step that copies from a hero its module already names passes here; only
 #: the builds above see that.
 REFERENCES: dict[str, set[str]] = {
-    "engine/ability_edit.py": {"Hero_Aladdin", "Hero_Geppetto_Dummy", "Kintaro"},
+    "engine/ability_edit.py": {"Hero_Aladdin", "Hero_Geppetto_Dummy"},
     "engine/attack_build.py": {
         "Hero_Piper_Projectile", "Hero_Red_Projectile_Spike", "M_Red_Dagger_Projectile", "Piper",
         "Piper_Note_Impact_Light_Night", "Piper_Skill_Ghost_Note_Trail",

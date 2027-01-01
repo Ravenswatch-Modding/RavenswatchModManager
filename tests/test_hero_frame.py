@@ -1401,8 +1401,7 @@ def test_an_attack_hit_reaches_a_cone_ahead_not_all_round():
 
     def shape(pre):
         c = ef.component(f"{pre} Traverser")
-        f = next(x for x in EF.fields(c) if x.name == "bytes_3")
-        oid = struct.unpack_from("<I", c.body, f.offset + 8)[0]
+        oid = struct.unpack_from("<I", c.body, EF.named(c, "traversers").offset + 4)[0]
         return oid, ef._class(oid)
     oid, cls = shape("Attack Ability Step 1 Hit 1")
     assert cls == "oCEntityGpnInConeTraverserSettings"

@@ -222,6 +222,27 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
     # oCEntitySelectorToSpawnEntrySettings: condition, weight, weak ref).
     "oCEntitySelectorToSpawnEntityCpntSettings": [
         ("random?", "bool"), ("ref_2", "ref"), ("entries", "ids")],
+    # A target search (``targeting``). The traverser collects what is inside any
+    # of `traversers` (shapes: around, line, cone, box) on one GPN `layer`
+    # (0 Default, 0x0F9E2000 Detection, 0x1724391E Detection Heroes, 0x0FF91FC7
+    # Power Up, 0x15B5BE15 Interaction, 0x1AFFBE54 Proximity) and passes
+    # `testers`. Serialize 0x1407b64c0, 667 shipped parts.
+    "oCEntityCpntGpnTraverserSettings": [
+        ("common", "obj"), ("layer", "u32"), ("traversers", "ids"), ("testers", "obj")],
+    # The computer scores them and holds the best `max_targets` (0: all).
+    # main_target_mode: 0 best score, 1 centroid, 2 `main_target_index`.
+    # Serialize 0x1407bb4a0, 100 shipped parts.
+    "oCEntityCpntGpnTargetComputerSettings": [
+        ("origin", "obj"), ("traverser", "ref"), ("while_has_target", "ref"),
+        ("max_targets", "value"), ("repeat_targets", "value"), ("main_target_index", "value"),
+        ("stickiness", "value"), ("slot_states", "ref[]"), ("scores", "ids"),
+        ("main_target_mode", "u32"), ("lock_targets", "value"), ("prune_while_locked", "value"),
+        ("on_each_target", "ref"), ("picked_index", "value")],
+    # The attack hits target `target_index` of a computer, or every one it holds
+    # when negative. Serialize 0x14083b960, 17 shipped parts.
+    "oCEntityCpntGpnTargetAttackSettings": [
+        ("target_computer", "ref"), ("target_index", "value"), ("damage", "ref"),
+        ("on_hit", "ref")],
 }
 
 #: Readable names for the positional fields of classes without a SCHEMA, the
@@ -417,6 +438,20 @@ RENAMED: dict[str, dict[str, str]] = {
     "oCEntityCpntBasicRandomSettings": {
         "ref_2": "on_true", "ref_3": "on_false", "value_4": "chance",
     },
+    # `bytes_3` was the layer and the id list; only the list was ever edited.
+    "oCEntityCpntGpnTraverserSettings": {
+        "obj_2": "common", "bytes_3": "traversers", "obj_4": "testers",
+    },
+    # The numbers after value_8 move with the length of `slot_states`.
+    "oCEntityCpntGpnTargetComputerSettings": {
+        "obj_2": "origin", "ref_3": "traverser", "ref_4": "while_has_target",
+        "value_5": "max_targets", "value_6": "repeat_targets",
+        "value_7": "main_target_index", "value_8": "stickiness",
+    },
+    "oCEntityCpntGpnTargetAttackSettings": {
+        "ref_2": "target_computer", "value_3": "target_index", "ref_4": "damage",
+        "ref_5": "on_hit",
+    },
     "oCEntityCpntStateSettings": {
         "deactivates?": "on_enter_deactivate",
         "list_2": "on_spawn_activate",
@@ -515,8 +550,11 @@ def old_bytes(c: EG.Component, name: str) -> Field | None:
     fs = {f.name: f for f in fields(c)}
     if name in fs:
         return None
-    return fs.get(canonical(c.cls, name)) \
-        or next((f for f in _generic(c, _items(c)) if f.name == name), None)
+    old = next((f for f in _generic(c, _items(c)) if f.name == name), None)
+    if old is None:
+        return None
+    cur = fs.get(canonical(c.cls, name))
+    return cur if cur is not None and (cur.offset, cur.size) == (old.offset, old.size) else old
 
 
 #: The names :func:`_generic` makes up.
