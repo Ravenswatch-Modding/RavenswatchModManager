@@ -50,7 +50,7 @@ def write(w: TW.TalentWriter, name: str, *, start: P.Link, damage: P.Link, reach
     facing = P.Num(P.VEC3, P.Num.vec3(0, 0, 1).value, source=direction, key=_READ_VEC_OP)
     tip = w.add("oCEntityCpnt3dNodeSettings", part("End"), {
         "transform_mode": 1, "parent": w.node_locator(), "transform": here,
-        "locator": w.locator(here, end, facing=facing),
+        "locator": w.locator(here, position=end, facing=facing),
         "enabled": w._bool(True), "always_update": True}, flags=TW.PERSISTENT, group=w.group)
 
     top, bottom = T.height_band(w, name, _vec3(ground, TP.RAY_END))
@@ -64,8 +64,8 @@ def write(w: TW.TalentWriter, name: str, *, start: P.Link, damage: P.Link, reach
         "hit_once": False, "hit_interval": P.Num.f32(tick), "attacks": [hits]},
         flags=TW.EVENT, group=w.group, mode=0)
     look = FX.play(w, part("Fx"), LOOK,
-                   w.locator(here, _vec3(start, _WORLD_POSITION), facing=facing),
-                   w.locator(here, end))
+                   w.locator(here, position=_vec3(start, _WORLD_POSITION), facing=facing),
+                   w.locator(here, position=end))
 
     state = w.state(part("State"), flags=TW.PERSISTENT, while_active=[
         start, far, wall, ground, top, bottom, end_pos, direction, tip, targets, attack, look])

@@ -264,7 +264,7 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
         _swap_resource(ef, "Mesh", (_SAMPLES, _BASE_MESH), ("3D", mesh))
         if material:                     # else the base's plain grey
             _swap_resource(ef, "Mesh", (_SAMPLES, _BASE_MAT), ("3D", material))
-        _set_float(ef, "Mesh", "value_10", float(size))
+        _set_float(ef, "Mesh", "scale", float(size))
         _set_pitch(ef, float(pitch))
         HF.fill_slot(ef, base, "Projectile Attack Selector")
         if pierce:
@@ -304,7 +304,7 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
         if homing:
             _homing(ef, base, read, homing, seed=f"{stem}:homing")
         elif boomerang:
-            _boomerang(ef, base, read, boomerang, seed=f"{stem}:boomerang")
+            _boomerang(ef, base, boomerang, seed=f"{stem}:boomerang")
         elif follow or return_after is not None:
             _projectile_steering(ef, base, read, seed=f"{stem}:steering",
                                  follow=follow, return_after=return_after)
@@ -484,19 +484,17 @@ def _projectile_steering(ef: EntityFile, base: EntityFile, read, *, seed: str,
     ef.add_ref("Child State Alive", "on_exit_deactivate", state)
 
 
-#: Boomerang snap-return and catch-on-arrival (Row 33 #674): Kintaro's thrown
-#: axe snaps instantly to the direction toward its owner via Default Look At
-#: (`value_6 = True`) and despawns once Distance To Owner Operation drops to
-#: Retrieve Distance.
-BOOMERANG_FROM = "Heroes\\Hero_Kintaro\\Hero_Kintaro_Thrown_Axe.entity.ot"
-BOOMERANG_PARTS = ("Owner Listener", "Self Listener", "Distance To Owner Operation",
-                   "Retrieve Distance", "Axe Retrieved Tester", "Default Look At", "Move")
+#: Boomerang snap-return and catch-on-arrival (Row 33 #674): the shot turns at
+#: once towards its owner and despawns within ``catch`` metres of them.
 BOOMERANG_DEFAULTS = {"speed": 15.0, "catch": 1.0}
 BOOMERANG_RANGES = {"after": (0.05, 60.0), "speed": (1.0, 100.0), "catch": (0.2, 5.0)}
-#: EntityListenerEntityCpntSettings vec3 accessor for direction-to-entity
-#: (as read from Owner Listener in Kintaro's Move Direction Selector during
-#: State Return; distinct from 0x16a2b3e8 world position).
-_OWNER_DIR_ACCESSOR = 0x16A2B3F0
+#: What an Entity Listener is read through: the entity's world position, and
+#: the direction to it.
+_ENTITY_POS, _ENTITY_DIR = 0x16A2B3E8, 0x16A2B3F0
+#: The distance between two points, as a value operation, and its result.
+_DISTANCE, _READ_OP = 0x17B29EAD, 0x17AE7811
+#: A Float Test's "at most".
+_AT_MOST = 5
 
 
 def parse_boomerang(raw, what: str = "boomerang") -> dict[str, float] | None:
@@ -519,45 +517,67 @@ def parse_boomerang(raw, what: str = "boomerang") -> dict[str, float] | None:
     return out
 
 
-def _boomerang(ef: EntityFile, base: EntityFile, read, spec: dict[str, float], *,
-               seed: str) -> None:
+def _boomerang(ef: EntityFile, base: EntityFile, spec: dict[str, float], *, seed: str) -> None:
     """Snap-return to owner after ``spec['after']`` s and despawn on catch."""
+    from . import entity_parts as P
     from . import talent_writer as TW
 
-    raw = read(BOOMERANG_FROM)
-    if raw is None:
-        raise ProjectileError(f"boomerang donor is missing: {BOOMERANG_FROM}")
-    donor = EntityFile(raw, "Hero_Kintaro_Thrown_Axe")
-    names = {part: f"Kit Return {part}" for part in BOOMERANG_PARTS}
-    ef.clone([donor.component(p).path for p in BOOMERANG_PARTS],
-             rename=names, group={"": "Kit Return"}, seed=seed, source=donor)
-    HF.fill_slot(ef, base, "Child State Alive")
-    HF.fill_slot(ef, base, "Basic Dynamic")
-    HF.fill_slot(ef, base, "Event Despawn")
+    for slot in ("Child State Alive", "Basic Dynamic", "Event Despawn"):
+        HF.fill_slot(ef, base, slot)
     ef.set_value("Basic Dynamic", "value_4", 40.0)
     ef.set_value("Basic Dynamic", "value_5", 80.0)
-    ef.set_ref(names["Move"], "value_2", None)
-    ef.set_value(names["Move"], "value_2", float(spec["speed"]))
-    ef.set_value(names["Retrieve Distance"], "value", float(spec["catch"]))
-    ef.set_ref(names["Axe Retrieved Tester"], "on_true", "Event Despawn")
-
-    look_name, owner_name = names["Default Look At"], names["Owner Listener"]
-    ef.set_ref(look_name, "value_5", owner_name)
-    look = ef.component(look_name)
-    buf = ef.objects[look.index - 1]
-    owner_guid = ef.component(owner_name).guid
-    pos = bytes(buf).find(owner_guid)
-    if pos < 0:
-        raise ProjectileError("boomerang LookAt did not link Owner Listener")
-    path_len = struct.unpack_from("<I", buf, pos + 16)[0]
-    acc_at = pos + 16 + 4 + path_len + 4           # past MARK_END
-    struct.pack_into("<I", buf, acc_at, _OWNER_DIR_ACCESSOR)
 
     w = TW.TalentWriter(ef, seed, "Kit Return")
+    yes, no = P.Num(P.BOOL, b"\x01"), P.Num(P.BOOL, b"\x00")
+    zero, nowhere = P.Num.f32(0), P.Num(P.VEC3, bytes(12))
+    no_template = w.obj("oCResourceWeakRef", bytes(8))
+
+    def part(cls: str, name: str, values: dict, **kw) -> P.Link:
+        return w._add(cls, f"Kit Return {name}", values, **{"flags": TW.PERSISTENT, **kw})
+
+    def listener(name: str, collector: int) -> P.Link:
+        return part("EntityListenerEntityCpntSettings", name, {
+            "listened": w.ids("oCEntityCollectorSelectorSettings", [collector]),
+            "template": no_template, "node": w.node_locator(), "while_found": P.Link()})
+
+    every = P.num_bytes(yes, w.ci)
+    me = listener("Self Listener", w.sub("oCSelfEntityCollectorSettings", every))
+    owner = listener("Owner Listener", w.sub(
+        "oCOwnerEntityCollectorSettings", every + b"\x00" + no_template + b"\x00"))
+
+    here = w.locator(w.transform((zero, zero, zero)))
+    part("oCEntityCpntBasicMoveSettings", "Move", {
+        "speed_z": P.Num.f32(float(spec["speed"])), "frame": here, "speed_x": zero,
+        "speed_y": zero, "angular_speed_x": zero, "angular_speed_y": zero,
+        "angular_speed_z": zero}, mode=0)
+    # `instant`: it turns in one frame, so the steering below it is unused and
+    # holds the engine's usual numbers.
+    look = part("oCEntityCpntLookAtSettings", "Default Look At", {
+        "turn_entity": True, "start_orientation": here, "target_position": nowhere,
+        "use_target_position": no, "direction": w._read(owner, _ENTITY_DIR, nowhere),
+        "instant": yes, "steering_mode": 0, "turn_speed": P.Num.f32(math.tau, 1),
+        "turn_acceleration": P.Num.f32(200 * math.pi, 1),
+        "slow_down_angle": P.Num.f32(math.pi / 4, 1), "value_11": P.Num.f32(50),
+        "stop_at_target": yes, "use_angle": False, "angle": zero}, mode=0)
+
+    catch = part("oCEntityCpntValueSettings", "Retrieve Distance", {
+        "value": P.Num.f32(float(spec["catch"])), "flag": 0}, flags=0x101)
+    points = b"".join(struct.pack("<Ii", 0, -1) + P.num_bytes(
+        w._read(x, _ENTITY_POS, nowhere), w.ci) for x in (me, owner))
+    distance = part("oCEntityCpntValueOperationsSettings", "Distance To Owner Operation", {
+        "operations": w.obj("oCEntityCpntNodeSettings",
+                            struct.pack("<II", _DISTANCE, 2) + points)})
+    near = w.sub("oCEntityCpntFloatTestSettings", P.num_bytes(
+        w._read(distance, _READ_OP, zero), w.ci) + P.num_bytes(
+        w._read(catch, TW.READ_VALUE, zero), w.ci) + struct.pack("<I", _AT_MOST))
+    caught = part("oCEntityCpntTesterSettings", "Axe Retrieved Tester", {
+        "on_true": TW.link_to(ef, "Event Despawn"), "deactivate_on_false": P.Link(),
+        "on_false": P.Link(), "deactivate_on_true": P.Link(),
+        "test": w.obj("oCCombinerCpntTestSettings", b"\x00\x00" + struct.pack("<II", 1, near)),
+        "while_true": P.Link(), "while_false": P.Link()})
+
     state = "Kit Return State"
-    w.state(state, flags=TW.PERSISTENT)
-    for key in ("Default Look At", "Distance To Owner Operation", "Axe Retrieved Tester"):
-        ef.add_ref(state, "while_active", names[key])
+    w.state(state, flags=TW.PERSISTENT, while_active=(look, distance, caught))
 
     timer = "Kit Return Timer"
     lifetime = base.component("Lifetime Timer")
@@ -569,8 +589,9 @@ def _boomerang(ef: EntityFile, base: EntityFile, read, spec: dict[str, float], *
     ef.set_ref(timer, "on_end", state)
     ef.set_ref(timer, "state", None)
 
-    for part in (names["Move"], owner_name, names["Self Listener"], timer):
-        ef.add_ref("Child State Alive", "while_active", part)
+    for name in ("Kit Return Move", "Kit Return Owner Listener", "Kit Return Self Listener",
+                 timer):
+        ef.add_ref("Child State Alive", "while_active", name)
     ef.add_ref("Child State Alive", "on_exit_deactivate", state)
 
 

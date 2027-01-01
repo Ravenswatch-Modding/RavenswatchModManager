@@ -294,13 +294,11 @@ RAGE = {"resources": {"Rage": {"max": 10}}}
 _FX = "Settings\\FX\\Common_FX\\Bleed_Burst.vfx.ot"
 
 #: Donors many steps share: the look and the impact every hit starts from; a
-#: resource's gauge; the part enemies see a summon by; the mesh a projectile's
-#: own model is cooked over.
+#: resource's gauge; the part enemies see a summon by.
 HIT = {"Hero_Geppetto", "Hero_Red_FX effects"}
 GAUGE = {"Life_Bar_Hero_Carmilla", "UIFX_Carmilla_Blood_Drain_01.mat.ot",
          "UI_FX_Carmilla_Blood_Drain_Mask.png"}
 SEEN = {"Hero_SunWukong_Ultimate_1_AI_Clone"}
-BOLT = {"Red_Dagger", "T_Red_Dagger_ALB.tga"}
 PETS = {"Hero_Piper", "Hero_SunWukong"}
 ZONE = {"Hero_Snow_Queen", "Hero_Snow_Queen_Ultimate_2", "Hero_Snow_Queen_FX effects",
         "SnowQueen sounds", "Snow_Queen_Ultimate_2_Zone_Fresnel.mat.ot",
@@ -320,10 +318,9 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
     "strike": (button(hits=[{"at": 0.1}], strike={"clip": CLIP}), HIT),
     "combo": (button(slot="attack", combo=[{"clip": CLIP, "hit_at": 0.1,
                                             "hits": [{"radius": 2}]}] * 3), HIT),
-    "indicator": (button(indicator={"radius": 3}),
-                  {"Hero_Kintaro_FX", "Hero_Red", "Kintaro_Ulti_Line_Limit.mat.ot"}),
+    "indicator": (button(indicator={"radius": 3, "forward": 2, "color": [1, 0, 0]}), set()),
     "hold": (button(hold=True), {"Hero_Geppetto"}),
-    "channel": (button(channel=0.2), {"Hero_Piper"}),
+    "channel": (button(channel=0.2), set()),
     "cost": ({**RAGE, **button(cost={"Rage": 1})}, GAUGE),
     "resources": (RAGE, GAUGE),
     "hits": (hits({"radius": 2, "damage": 50, "shake": "light", "outputs": ["kill"],
@@ -395,16 +392,15 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
     "pets.base ally": ({**button(slot="trait"),
                         "pets": {"entity": WOLF, "base": "ally", "button": "trait"}}, PETS | SEEN),
     "projectile": (bolt(scale=1, lifetime=2, trail=_FX, impact=_FX, pierce=False, size=1, pitch=0,
-                        splash=2, width=2), BOLT),
-    "projectile.albedo": (bolt(albedo="art/bolt.png"), BOLT | {"M_Red_Dagger_Projectile"}),
-    "projectile.mra and normal": (bolt(mra="art/bolt.png", normal="art/bolt.png"),
-                                  BOLT | {"M_Red_Dagger_Projectile"}),
-    "projectile.homing": (bolt(homing=True), BOLT | {"Hero_Carmilla_Bat_Projectile"}),
-    "projectile.follow": (bolt(follow=True), BOLT | {"Hero_Merlin_FrostOrb"}),
-    "projectile.return_after": (bolt(return_after=0.5), BOLT | {"Hero_Melusine_Wisp"}),
-    "projectile.boomerang": (bolt(boomerang={"after": 0.5}), BOLT | {"Hero_Kintaro_Thrown_Axe"}),
+                        splash=2, width=2), set()),
+    "projectile.albedo": (bolt(albedo="art/bolt.png"), set()),
+    "projectile.mra and normal": (bolt(mra="art/bolt.png", normal="art/bolt.png"), set()),
+    "projectile.homing": (bolt(homing=True), {"Hero_Carmilla_Bat_Projectile"}),
+    "projectile.follow": (bolt(follow=True), {"Hero_Merlin_FrostOrb"}),
+    "projectile.return_after": (bolt(return_after=0.5), {"Hero_Melusine_Wisp"}),
+    "projectile.boomerang": (bolt(boomerang={"after": 0.5}), set()),
     "projectile.gain": ({**RAGE, **bolt(gain={"Rage": 1}, gain_on="first_hit")},
-                        BOLT | GAUGE | {"Hero_Geppetto_Dummy"}),
+                        GAUGE | {"Hero_Geppetto_Dummy"}),
     "hooks.event": ({"hooks": [{"event": "TEST", "steps": [{"wait": 0.3}, {"fire": SHOT}]}]},
                     set()),
     "hooks.on": ({**button({"fire": SHOT}),
@@ -477,8 +473,7 @@ REFERENCES: dict[str, set[str]] = {
         "Piper_Skill_Secondary_Static_Zone", "RED_Impact_01",
         "RED_Skill_Dash_Projectile_Trail_01", "Red_Dagger"},
     "engine/hero_ability.py": {
-        "Geppetto_Impact_01", "Hero_Geppetto", "Hero_Kintaro_FX", "Hero_Piper", "Hero_Red",
-        "Hero_Red_FX", "Kintaro_Ulti_Line_Limit", "RED_Bomb_Explosion_5m",
+        "Geppetto_Impact_01", "Hero_Geppetto", "Hero_Red", "Hero_Red_FX", "RED_Bomb_Explosion_5m",
         "WOLF_Basic_Attack_Slash_01_R"},
     "engine/hero_frame.py": {
         "Hero_Geppetto", "Heroes_Level_Up_Geppetto", "RED_Human_GEO"},
@@ -490,7 +485,7 @@ REFERENCES: dict[str, set[str]] = {
         "Juliet Damage", "Juliet Stagger", "Piper", "SunWukong"},
     "engine/hero_resource.py": {"Hero_Carmilla", "Life_Bar_Hero_Carmilla"},
     "engine/projectile_frame.py": {
-        "Hero_Carmilla_Bat_Projectile", "Hero_Geppetto_Dummy", "Hero_Kintaro_Thrown_Axe",
+        "Hero_Carmilla_Bat_Projectile", "Hero_Geppetto_Dummy",
         "Hero_Melusine_Wisp", "Hero_Merlin_FrostOrb"},
     "engine/status_fx.py": {
         "Buff Merlin DMG Zone DMG Bonus Modifier", "Buff Merlin DMG Zone Modifier Listener",
