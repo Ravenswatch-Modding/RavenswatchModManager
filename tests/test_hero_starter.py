@@ -167,3 +167,19 @@ def test_a_rebuilt_hero_takes_the_shipped_books_talents_in_their_real_columns(mo
     assert "Attack Crit Chance With Combo Points" not in names     # a card cut from the book
     assert all(n.split(" ", 1)[0] in HB.COLUMNS for n in names)
     assert len(f["talents"]) >= 21
+
+
+def test_the_projectile_starter_is_a_plain_bolt_of_our_own(mods, monkeypatch):
+    """Drawn, not read from the game: a mod may publish it."""
+    from rsmm.engine import corpus
+    from rsmm.engine import geometry_cook as GC
+    monkeypatch.setattr(corpus, "read", lambda rel: pytest.fail(f"read {rel}"))
+    got = HS.projectile(mods / "m")
+    (mesh,) = GC.glb_to_submeshes((mods / "m" / got["model"]).read_bytes())
+    lo, _hi, size = GC._extents(mesh.positions)
+    assert size[1] > 3 * max(size[0], size[2]) and lo[1] == 0        # long along +Y
+    assert (mods / "m" / got["albedo"]).read_bytes()[:8] == HS.UPLOAD_KINDS[".png"]
+    for i in range(0, len(mesh.positions), 3):                       # each face looks out
+        face = mesh.positions[i:i + 3]
+        assert sum(n * sum(p[k] for p in face) for k, n in enumerate(mesh.normals[i])
+                   if k != 1) > 0
