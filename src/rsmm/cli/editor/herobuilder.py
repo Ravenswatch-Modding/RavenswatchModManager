@@ -669,6 +669,7 @@ def problems(hero: dict, root: Path | None = None) -> list[str]:
             if t.get("quest") is not None:
                 q = TQ.parse_quest(t["quest"], f"{where}.quest")
                 check_stats(q["add_stats"], f"{where}.quest.reward.add_stats")
+                check_stats(q["per_step"], f"{where}.quest.per_step")
             if t.get("proc") is not None:
                 p = TQ.parse_proc(t["proc"], f"{where}.proc")
                 parsed_hits = HA.parse_hits(placeholder(p["hits"]), f"{where}.proc")

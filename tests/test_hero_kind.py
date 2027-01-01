@@ -4063,6 +4063,75 @@ def test_a_quest_reward_charge_pays_out_on_completion(tmp_path):
     assert any("COUNTER_DEC" in t for f, t in done.items() if f != "activates")
 
 
+def _quest_hero(tmp_path, quest):
+    """{part name: part} of a hero with one quest talent, "Power Hunger"."""
+    from rsmm.engine import entity_graph as EG
+    files = heros.emit("m", ContentDef(kind="hero", id="Solo", fields={"frame": {
+        "rig": "Hero_Kintaro", "mesh": "Characters\\Heroes\\Kintaro\\Kintaro_GEO.fbx",
+        "material": "Characters\\Heroes\\Kintaro\\Textures\\M_Kintaro.mat.ot",
+        "abilities": {"power": {
+            "clip": "Characters\\Heroes\\Kintaro\\Animations\\Kintaro_Power_Out.fbx",
+            "duration": 0.9, "hits": [{"at": 0.3}]}},
+        "talents": [{"name": "Power Hunger", "description": "• +{0} +{1} +{2}", "quest": {
+            "count": "kill", "by": "power", "times": 12, **quest}}]}}), tmp_path / "assets")
+    main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
+    return {c.name: c for c in EG.parse(main.read_bytes(), "Hero_Solo").components}
+
+
+@needs_corpus
+@needs_install
+def test_a_quests_per_step_grows_with_its_count(tmp_path):
+    """`per_step`: the modifier the talent holds reads the quest's counter times
+    the card's number, through the same reads as Red's Primary Wolf Quest."""
+    import struct
+
+    from rsmm.engine import entity_check as CK
+    from rsmm.engine import entity_fields as EF
+    from rsmm.engine import entity_graph as EG
+    from rsmm.engine import talent_quest as TQ
+    from rsmm.engine import talent_writer as TW
+    g = _quest_hero(tmp_path, {
+        "reward": {"add_stats": [{"stat": "Attack power", "values": [10, 15, 20, 25],
+                                  "percent": False}]},
+        "per_step": [{"stat": "Attack power", "values": [1, 2, 3, 4], "percent": False},
+                     {"stat": "Max health", "values": 0.01}]})
+
+    def field(part, name):
+        return next(f.text for f in EF.fields(g[part]) if f.name == name)
+    steps = [n.removesuffix(" Total") for n in g if n.endswith(" Per Step Total")]
+    assert len(steps) == 2
+    held = field("Skill Power Hunger", "while_active")
+    done = field("State Power Hunger Quest Complete", "while_active")
+    for s in steps:
+        product = field(f"{s} Total", "operations")
+        assert "Power Hunger Quest Counter" in product and f"{s} Selector" in product
+        assert f"{s} Total" in field(f"{s} Modifier", "amount")
+        assert f"{s} Modifier" in held and f"{s} Modifier" not in done
+    # points are stored as hundredths, as the reward's are
+    assert "f32 0.04" in field(f"{steps[0]} Selector", "entries")
+    # the card numbers the reward first, then what each count gives
+    slots = [f.text for f in EF.fields(g["Skill String Desc Power Hunger"])
+             if f.name.startswith("obj_")]
+    assert ["Per Step" in t for t in slots] == [False, True, True]
+    # the same reads as the shipped quest's
+    red = {c.name: c for c in EG.parse(CK._corpus_reader(TQ.RED), "Hero_Red").components}
+    count, result = (struct.pack("<I", k) for k in (TW.READ_COUNT, TW.READ_RESULT))
+    for op in (g[f"{steps[0]} Total"], red["Skill Primary Wolf Quest DMG Operation"]):
+        assert count in op.body
+    for mod in (g[f"{steps[0]} Modifier"],
+                red["Skill Primary Wolf Quest Gain AP On Kill Modifier"]):
+        assert result in mod.body
+
+
+@needs_corpus
+@needs_install
+@pytest.mark.parametrize("stat", ["More bleed damage", "Convert crit into damage",
+                                  "Ability_Charge_Dash", "Ability_Charge_Trait"])
+def test_a_quests_per_step_refuses_what_cannot_grow(tmp_path, stat):
+    with pytest.raises(ContentError, match="does not grow by the step"):
+        _quest_hero(tmp_path, {"per_step": [{"stat": stat, "values": 1}]})
+
+
 @needs_corpus
 @needs_install
 def test_a_quest_reward_bleed_bonus_waits_for_completion(tmp_path):

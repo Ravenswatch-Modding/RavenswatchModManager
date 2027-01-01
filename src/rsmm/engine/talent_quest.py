@@ -7,6 +7,8 @@ Wolf rebuilt by hand for each of its quest talents (playtested there): Red's
 counter (named events count it up), a complete state the counter switches on
 when full, and a gate that counts only while the talent is owned and the quest
 is not complete. Each count also fires Hero_Common's quest feedback.
+``per_step = [ { stat, values, percent } ]`` is what every count gives, as Red's
+own quests do: a modifier reading the counter times the card's number.
 
 ``proc = { on = "hit", by = "attack", cooldown = 3, when = { chance = 0.25 }, hits = [...] }``:
 each time it happens while the talent is owned, at most once every
@@ -45,7 +47,7 @@ from . import talent_add_stat as TA
 from . import talent_writer as TW
 from .entity_graph_edit import EntityFile
 
-QUEST_KEYS = frozenset({"count", "by", "times", "reward"})
+QUEST_KEYS = frozenset({"count", "by", "times", "reward", "per_step"})
 PROC_KEYS = frozenset({"on", "by", "cooldown", "when", "hits"})
 REWARD_KEYS = frozenset({"add_stats"})
 #: What a source hears: the damage record field it hooks.
@@ -75,7 +77,7 @@ _PIPER_GROUP = "Skill Attack Ghost Notes"
 _PIPER_COUNTER = "Skill Attack Ghost Notes Counter"
 _PIPER_INC = "SKILL_ATTACK_GHOST_NOTES_COUNTER_INC Event Sender"
 #: A counter's int reads: its count and its max (Piper's at-max test).
-_COUNT, _COUNT_MAX = 0x1163B1E9, 0x11ED9B6E
+_COUNT, _COUNT_MAX = TW.READ_COUNT, 0x11ED9B6E
 #: Hero_Common's quest feedback, which every shipped quest fires.
 _ON_PROC, _ON_COMPLETE = "Event On Quest Proc", "Event On Quest Complete"
 
@@ -107,11 +109,28 @@ def parse_source(spec: dict, where: str) -> tuple[str, list[str]]:
     return spec["on"], _by(spec, where, spec["on"])
 
 
+def _quest_stats(entries, where: str, always: str) -> list[dict]:
+    """A quest's stat entries, checked. ``always`` says why none of them takes
+    a condition or a time."""
+    if not isinstance(entries or [], list):
+        raise QuestError(f"{where} is a list of {{ stat, values, percent }}")
+    for e in entries or []:
+        if not isinstance(e, dict) or not e.get("stat"):
+            raise QuestError(f"{where}: each is {{ stat, values, percent }}")
+        if extra := set(e) - {"stat", "values", "percent"}:
+            raise QuestError(f"{where}: {always}; no {', '.join(sorted(extra))}")
+        if held := TA.held_state(e["stat"]):
+            raise QuestError(f"{where}: {held} is held only for a while "
+                             f"(during, after or on), and {always}")
+    return list(entries or [])
+
+
 def parse_quest(spec, where: str) -> dict:
-    """``spec`` checked: ``{count, by, times, reward}``."""
+    """``spec`` checked: ``{count, by, times, add_stats, per_step}``."""
     if not isinstance(spec, dict) or set(spec) - QUEST_KEYS:
         raise QuestError(f"{where} is {{ count = {_EVENT_WORDS}, by = <button | bleed>, "
-                         "times = <n>, reward = { add_stats = [...] } }")
+                         "times = <n>, reward = { add_stats = [...] }, "
+                         "per_step = [...] }")
     if spec.get("count") not in EVENTS:
         raise QuestError(f"{where}.count is one of {', '.join(EVENTS)}")
     times = spec.get("times")
@@ -120,18 +139,16 @@ def parse_quest(spec, where: str) -> dict:
     reward = spec.get("reward") or {}
     if not isinstance(reward, dict) or set(reward) - REWARD_KEYS:
         raise QuestError(f"{where}.reward is {{ add_stats = [...] }}")
-    for e in reward.get("add_stats") or []:
-        if not isinstance(e, dict) or not e.get("stat"):
-            raise QuestError(f"{where}.reward.add_stats: each is {{ stat, values, percent }}")
-        if extra := set(e) - {"stat", "values", "percent"}:
-            raise QuestError(f"{where}.reward.add_stats: a reward is always on once the quest "
-                             f"is done; no {', '.join(sorted(extra))}")
-        if held := TA.held_state(e["stat"]):
-            raise QuestError(f"{where}.reward.add_stats: {held} is held only for a while "
-                             "(during, after or on), and a reward is always on once the "
-                             "quest is done")
+    per_step = _quest_stats(spec.get("per_step"), f"{where}.per_step",
+                            "what a count gives stays on")
+    for e in per_step:
+        if not TA.grows_by_step(e["stat"]):
+            raise QuestError(f"{where}.per_step: {e['stat']!r} does not grow by the step; "
+                             "give it as a reward")
     return {"count": spec["count"], "by": _by(spec, where, spec["count"]), "times": times,
-            "add_stats": list(reward.get("add_stats") or [])}
+            "add_stats": _quest_stats(reward.get("add_stats"), f"{where}.reward.add_stats",
+                                      "a reward is always on once the quest is done"),
+            "per_step": per_step}
 
 
 def parse_proc(spec, where: str) -> dict:
@@ -154,6 +171,10 @@ def parse_proc(spec, where: str) -> dict:
     return {"on": spec["on"], "by": _by(spec, where, spec["on"]), "cooldown": float(cd),
             "when": when, "chance": events.get("chance", 1.0),
             "every": events.get("every", 1), "hits": spec["hits"]}
+
+
+def counter_name(talent: str) -> str:
+    return f"{talent} Quest Counter"
 
 
 def complete_state(talent: str) -> str:
@@ -199,7 +220,7 @@ def quest(ef: EntityFile, hero_common: EntityFile, *, talent: str, owned: str, t
     if red_raw is None:
         raise QuestError("Hero_Red is not readable: the quest counter is copied from it")
     red = EntityFile(red_raw, "Hero_Red")
-    counter, inc = f"{talent} Quest Counter", f"{talent} Quest Inc Sender"
+    counter, inc = counter_name(talent), f"{talent} Quest Inc Sender"
     ef.clone([f"{_RED_GROUP}\\{_RED_COUNTER}", f"{_RED_GROUP}\\{_RED_INC}"],
              rename={_RED_COUNTER: counter, _RED_INC: inc}, group={_RED_GROUP: f"Skill {talent}"},
              seed=f"{seed}:quest", source=red)

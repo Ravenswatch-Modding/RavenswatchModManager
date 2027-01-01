@@ -47,6 +47,9 @@ RANDOM = "oCEntityCpntBasicRandomSettings"
 #: Accessors a value picker reads another part through.
 STATE_ON, STATE_OFF = 0x0FD2832A, 0x0FD2833C
 READ_VALUE, READ_INT = 0x0FD2C964, 0x0FD2C965
+#: A counter's count (an int) and a value operation's result, as Red's quests
+#: read theirs: the operation multiplies the count, the modifier takes the result.
+READ_COUNT, READ_RESULT = 0x1163B1E9, 0x17AE7811
 #: The controller's tier bools, in the order shipped selectors test them.
 _TIER_ORDER = ("Legendary", "Epic", "Rare")
 _TIER_KEY = {name: key for key, name in TV.TIER_KEYS.items()}
@@ -166,12 +169,14 @@ class TalentWriter(P.PartWriter):
 
     # -- behaviour --
 
-    def modifier(self, name: str, stat_key: int, amount: P.Link) -> P.Link:
-        """A permanent modifier of the hero's own ``stat_key`` by ``amount``."""
+    def modifier(self, name: str, stat_key: int, amount: P.Link,
+                 read_key: int = READ_VALUE) -> P.Link:
+        """A permanent modifier of the hero's own ``stat_key`` by ``amount``
+        (``read_key``: ``READ_RESULT`` when that is a value operation)."""
         me = self.sub("oCSelfEntityCollectorSettings", P.num_bytes(self._bool(True), self.ci))
         return self._add(_MOD, name, {
             "modifier_id": stat_key, "duration": P.Num.f32(0),
-            "amount": self._read(amount, READ_VALUE, P.Num.f32(0, _RATIO)),
+            "amount": self._read(amount, read_key, P.Num.f32(0, _RATIO)),
             "targets": self.ids(_COLLECTORS, [me]), "value_4": P.Num.f32(1),
             "sources?": self.ids(_COLLECTORS, []), "id": P.Num.int(0), "flag": 1},
             flags=0x1, mode=0)

@@ -1080,6 +1080,11 @@ def talent_effects(raw: bytes, hero_common: EntityFile, effects: dict[str, dict]
                                 ef.remove_ref(owned, fld, i)
                                 ef.add_external_ref(done, fld, guid[label], label)
                     raw = ef.to_bytes()
+                for e in q["per_step"]:
+                    raw, _added = TA.add_stat(
+                        raw, talent=talent, stat=e["stat"], values=e.get("values"),
+                        percent=e.get("percent", True), seed=f"{seed}:{talent}:step",
+                        per=TQ.counter_name(talent))
             if spec.get("proc"):
                 # its hits, on an event state of their own; the source (edit
                 # steps, talent_quest.source_steps) fires the trigger

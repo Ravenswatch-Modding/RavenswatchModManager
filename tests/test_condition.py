@@ -44,6 +44,17 @@ def test_quest_rewards_refuse_when():
         TQ.parse_quest({"count": "kill", "times": 5, "reward": reward}, "quest")
 
 
+@pytest.mark.parametrize(("per_step", "message"), [
+    ([{"stat": "Attack power", "values": 0.01, "when": {"during": "POWER"}}], "stays on.*no when"),
+    ([{"stat": "Invulnerable", "values": 1}], "held only for a while"),
+    ([{"values": 1}], "each is"),
+    ({"stat": "Attack power", "values": 0.01}, "is a list"),
+])
+def test_quest_per_step_takes_plain_stats(per_step, message):
+    with pytest.raises(TQ.QuestError, match=f"quest.per_step.*{message}"):
+        TQ.parse_quest({"count": "kill", "times": 5, "per_step": per_step}, "quest")
+
+
 def test_stance_needs_a_name():
     assert condition.label(condition.parse({"stance": "Ice"})) == " In Ice"
     with pytest.raises(condition.ConditionError, match="when.stance"):

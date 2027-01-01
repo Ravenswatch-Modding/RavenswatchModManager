@@ -210,6 +210,15 @@ def held_state(stat) -> str | None:
     return next((k for k in HELD_STATES if k.lower() == stat.strip().lower()), None)
 
 
+def grows_by_step(stat: str | int) -> bool:
+    """Whether a quest's ``per_step`` can give ``stat``: only a stat a modifier
+    changes grows with a count, and a charge is a whole one or none."""
+    if isinstance(stat, str) and stat.strip().lower() in (
+            _MORE_BLEED, _BLEED_DUR, _CRIT_TO_DAMAGE):
+        return False
+    return held_state(stat) is None and not is_charge(stat)
+
+
 def _common_state(name: str, base: str = "Character_Common") -> P.Link:
     """A reference to the shared state ``name`` of ``base`` (Character_Common or
     Hero_Common), which every hero inherits."""
@@ -571,7 +580,8 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
              seconds: float | None = None, cooldown: float | None = None,
              next_ability: str | None = None, on: str | None = None,
              state_name: str | None = None,
-             requires: str | None = None, when: dict | None = None) -> tuple[bytes, AddedStat]:
+             requires: str | None = None, when: dict | None = None,
+             per: str | None = None) -> tuple[bytes, AddedStat]:
     """Return ``raw`` (the hero entity holding ``talent``) with the stat bonus added.
 
     Every part is written (``talent_writer``); nothing is read from another
@@ -612,7 +622,12 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     bonus also waits for. Most stats apply through parts the owned state
     holds, which the caller moves to that state. More bleed damage, Bleed
     duration and Convert crit into damage instead test the owned state where
-    they are read, so they test ``requires`` there too."""
+    they are read, so they test ``requires`` there too.
+
+    ``per`` (a counter's name: a quest's) gives the amount once for each one the
+    counter holds: Red's quests multiply their count by the card's number, and
+    the modifier the owned state holds reads the product. The card shows the
+    amount for one. Only a stat a modifier changes grows this way."""
     during = during or None         # an empty one has always meant none
     if during is not None and when is not None:
         raise AddStatError("give 'during' or 'when', not both")
@@ -627,6 +642,8 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     conditional = bool(conditions or after or on)
     if requires is not None and conditional:
         raise AddStatError("'requires' does not combine with 'when', 'during', 'after' or 'on'")
+    if per is not None and (conditional or requires is not None):
+        raise AddStatError("'per' does not combine with a condition")
 
     # Invulnerable, Intangible and Concealed are not stats: the condition
     # holds Character_Common's state, through a tester
@@ -715,6 +732,9 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
                                    f"Queen's give them): give 1 at every rarity, got "
                                    f"{list(amounts.values())}")
 
+    if per is not None and not grows_by_step(stat):
+        raise AddStatError(f"{stat!r} does not grow by the step; give it as a reward")
+
     graph = EG.parse(raw)
     if state_name is not None:
         state = next((c for c in graph.components if c.name == state_name), None)
@@ -730,6 +750,8 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
     cond_state = None
     hook = None
     tag += condition.label(conditions)
+    if per is not None:
+        tag += " Per Step"
     starter = "after" if after else "on" if on else None
     if starter and (not isinstance(seconds, int | float) or isinstance(seconds, bool)
                     or seconds <= 0):
@@ -780,7 +802,12 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
         else:
             number = w.add(TW._VALUE, new_sel,
                            {"value": P.Num.f32(amounts["Common"]), "flag": 0}, flags=0x101)
-        amount = number
+        amount, read_key = number, TW.READ_VALUE
+        if per is not None:
+            amount = w.multiply(f"Skill {talent} Added {tag} Total", TW.link_to(ef, per),
+                                TW.READ_COUNT, number, TW.READ_VALUE, group=w.group,
+                                a_num=P.Num.int(0))
+            read_key = TW.READ_RESULT
         if starter:
             # The window: a state the ability switches off and on again (the
             # restart event); its timer's `state` ENDS it when `seconds` run
@@ -861,10 +888,10 @@ def add_stat(raw: bytes, *, talent: str, stat: str | int, values=None, percent: 
             # (FUN_1403a9b60), so it changed nothing (0 shipped uses). Written
             # as all 7 per-ability stats off the one rarity number instead.
             for i, k in enumerate(_PER_ABILITY_DEBUFF_DAMAGE):
-                w.modifier(f"{new_mod} {i}", k, amount)
+                w.modifier(f"{new_mod} {i}", k, amount, read_key)
                 ef.add_ref(state.name, "while_active", f"{new_mod} {i}")
         else:
-            w.modifier(new_mod, key, amount)
+            w.modifier(new_mod, key, amount, read_key)
             ef.add_ref(state.name, "while_active", new_mod)
         slot = ef.add_format_slot(fmt.name, new_sel,
                                   percent=(percent or points_on_card) and not invulnerable) \
