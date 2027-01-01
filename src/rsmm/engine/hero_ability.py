@@ -993,9 +993,9 @@ def orient_fx(ef: EntityFile, fx_part: str, attack_part: str, vfx: str) -> None:
     donor = load(*ORIENTED_FX_DONOR[:2])
     anchor = load(*ORIENTED_FX_ANCHOR[:2]).component(ORIENTED_FX_ANCHOR[2]).guid
     d = donor.component(ORIENTED_FX_DONOR[2])
-    f = next(x for x in EF.fields(d) if x.name == "bytes_1")
+    f = next(x for x in EF.fields(d) if x.name == "effects")
     setup = struct.unpack_from("<I", d.body, f.offset + 4)[0]
-    obj = ef.replace_subobject(fx_part, "bytes_1", 0, donor, setup,
+    obj = ef.replace_subobject(fx_part, "effects", 0, donor, setup,
                                refs={anchor: attack_part})
     head = _B + struct.pack("<I", ef._class_index("oCEntityCpntPicker"))
     p = ef.objects[obj]
@@ -1029,14 +1029,14 @@ def orient_fx(ef: EntityFile, fx_part: str, attack_part: str, vfx: str) -> None:
 
 
 def set_fx(ef: EntityFile, fx_part: str, vfx: str, *, old: str = "") -> None:
-    """The effect ``fx_part`` plays: its own FX-setup sub-objects (bytes_1,
+    """The effect ``fx_part`` plays: its own FX-setup sub-objects (effects,
     u32 count + ids; each hit owns its copies) have the donor's look swapped
     for ``vfx`` (a length-prefixed string, rewritten whole)."""
     import struct
 
     from . import entity_fields as EF
     c = ef.component(fx_part)
-    f = next(x for x in EF.fields(c) if x.name == "bytes_1")
+    f = next(x for x in EF.fields(c) if x.name == "effects")
     raw = c.body[f.offset:f.offset + f.size]
     (n,) = struct.unpack_from("<I", raw)
     old_s = old or DONOR_FX
@@ -1423,8 +1423,8 @@ def _impact(ef: EntityFile, pre: str, group: str, *, seed: str, vfx: str) -> Non
     _drop_ref(ef, f"Event {pre} Character Impact", "activates", sound)
     # the setup (where and how the spark plays) reads the hit's own damage
     setup = struct.unpack_from("<I", f.body, next(
-        x for x in EF.fields(f) if x.name == "bytes_1").offset + 4)[0]
-    ef.replace_subobject(f"{pre} Fx Character Impact", "bytes_1", 0, donor, setup,
+        x for x in EF.fields(f) if x.name == "effects").offset + 4)[0]
+    ef.replace_subobject(f"{pre} Fx Character Impact", "effects", 0, donor, setup,
                          refs={donor.component(damage).guid: f"{pre} Damage"})
     set_fx(ef, f"{pre} Fx Character Impact", vfx, old=_DONOR_IMPACT_FX)
     ef.set_ref(f"{pre} Damage", "ref_32", f"Event {pre} Character Impact")

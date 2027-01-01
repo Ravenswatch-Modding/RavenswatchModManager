@@ -370,7 +370,7 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
                      "RED_Skill_Distant_Blow_Target_Indicator.mat.ot"}),
     "beam": (button({"beam": {"range": 9, "width": 1, "damage": 20, "duration": 1, "tick": 0.2},
                      "forward": 1}),
-             {"Hero_Merlin", "Hero_Snow_Queen", "Hero_Snow_Queen_FX effects"}),
+             set()),
     "target_attack": (button({"target_attack": {"range": 9, "damage": 50}}), set()),
     "target_attack.chain": (button({"target_attack": {
         "chain": 2, "chain_range": 5, "chain_delay": 0.1, "chain_damage": 50}}), set()),

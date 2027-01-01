@@ -587,7 +587,7 @@ def test_sub_objects_copy_in_from_another_entity_and_replace_in_place():
     def fx(raw):
         ef = EntityFile(raw, "Hero_Red_Bomb")
         c = ef.component("Fx_Explosion")
-        f = next(x for x in EF.fields(c) if x.name == "bytes_1")
+        f = next(x for x in EF.fields(c) if x.name == "effects")
         n = int.from_bytes(c.body[f.offset:f.offset + 4], "little")
         ids = [int.from_bytes(c.body[f.offset + 4 + 4 * i:f.offset + 8 + 4 * i], "little")
                for i in range(n)]
@@ -4561,8 +4561,8 @@ def test_a_beam_step_wires_raycasts_end_pos_op_traverser_and_fx(tmp_path):
                             "duration": 1.2, "tick": 0.25}, "forward": 0.5}]}})
     main_raw = next(p for p in files
                     if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen").read_bytes()
-    assert b"Hero_Merlin" not in main_raw and b"Hero_Snow_Queen\\" not in main_raw
-    assert b"Hero_Snow_Queen_FX\\Ultimate1_Frost_Beam.vfx.ot" in main_raw
+    assert b"Hero_Merlin" not in main_raw and b"Hero_Snow_Queen" not in main_raw
+    assert b"Common_FX\\Basic_Beam_Loop.vfx.ot" in main_raw
     main = _solo_main(files)
     by_name = {c.name: c for c in main.components}
     prefix = "Kit Talent 1 Beam 1"

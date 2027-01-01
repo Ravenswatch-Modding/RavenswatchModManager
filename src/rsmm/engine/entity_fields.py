@@ -231,6 +231,12 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
         ("start", "obj"), ("end", "obj"), ("filter_version", "u32"), ("filter_preset", "u32"),
         ("filter_group?", "u32"), ("filter_group_high?", "u32"), ("filter_mask?", "u32"),
         ("filter_mask_high?", "u32"), ("on_hit", "ref")],
+    # Serialize 0x14078de20, 3340 shipped parts. `effects`: the setups it owns
+    # (oCEntityCpntFxSetup: what plays, and where). stop_at_once false: switched
+    # off, an effect plays its own ending (0x14078f6e0).
+    "oCEntityCpntFxSettings": [
+        ("effects", "ids"), ("stop_at_once", "value"), ("stop_on_despawn?", "value"),
+        ("enabled", "value")],
 }
 
 #: Readable names for the positional fields of classes without a SCHEMA, the
@@ -435,6 +441,10 @@ RENAMED: dict[str, dict[str, str]] = {
     "oCEntityCpntPathfindingProfileSettings": {"value_2": "agent_radius"},
     "oCEntityCpntCollisionRaycastSettings": {
         "obj_2": "start", "obj_3": "end", "ref_5": "on_hit",
+    },
+    "oCEntityCpntFxSettings": {
+        "bytes_1": "effects", "value_2": "stop_at_once", "value_3": "stop_on_despawn?",
+        "value_4": "enabled",
     },
     "oCEntityCpntStateSettings": {
         "deactivates?": "on_enter_deactivate",

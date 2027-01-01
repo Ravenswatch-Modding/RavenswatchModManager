@@ -46,6 +46,7 @@ import struct
 from dataclasses import dataclass, field
 
 from . import ability_edit as AE
+from . import beam as BM
 from . import entity_fields as EF
 from . import entity_graph as EG
 from . import entity_parts as P
@@ -457,11 +458,10 @@ HOLD_LERP_PART = "Skill Scondary Can Hold Dist Operation"
 HOLD_INDICATOR_PART = "Secondary Ability Can Hold Indicator Decal"
 #: Two entries: a linked number while a condition holds, else a plain number.
 HOLD_SELECTOR_PART = "Secondary Ability Impulse Velocity Selector"
-#: Raycast beam (Row 26 #674): Merlin's wall and ground raycasts paired
-#: with Snow Queen's beam effect, End Pos Op / Dir Op / Ending Position /
-#: InLineTraverser (hit distance 0x1B5E390A) and Hero_Common's ZoneAttack.
-BEAM_DONOR_FROM = "Heroes/Hero_Merlin/Hero_Merlin"
-BEAM_SQ_FROM = "Heroes/Hero_Snow_Queen/Hero_Snow_Queen"
+#: A clamped zone still copies Merlin's wall and ground raycasts.
+CLAMP_FROM = "Heroes/Hero_Merlin/Hero_Merlin"
+#: Raycast beam (Row 26 #674): written (``beam``), with Hero_Common's clean
+#: damage record.
 BEAM_VALUES = {
     "range": (15.0, 1.0, 50.0),
     "width": (1.5, 0.2, 10.0),
@@ -472,8 +472,8 @@ BEAM_VALUES = {
 BEAM_KEYS = set(BEAM_VALUES)
 #: Single-target attack (Row 18 #674): a written search and attack
 #: (``targeting``), with Hero_Common's clean damage record.
-TARGET_ATTACK_DAMAGE_FROM = "Hero_Common"
-TARGET_ATTACK_DAMAGE_PART = "Critical Health Explosion Damage"
+DAMAGE_FROM = "Hero_Common"
+DAMAGE_PART = "Critical Health Explosion Damage"
 TARGET_ATTACK_RANGES: dict[str, tuple[float, float, float]] = {
     "range": (10.0, 0.5, 30.0),
     "damage": (100.0, 0.0, 5000.0),
@@ -940,7 +940,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 # locator[1] (its locator[3] is his beam height, cleared here).
                 steps += [
                     {"clone": [wall_donor, ground_donor, socket_donor],
-                     "from": BEAM_DONOR_FROM,
+                     "from": CLAMP_FROM,
                      "rename": {wall_donor: wall, ground_donor: ground,
                                 socket_donor: socket}},
                     {"set": f"{nd}.locator[{_FORWARD}]", "value": 0.0},
@@ -1054,116 +1054,16 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                     steps.append({"add_link": f"{moments[t]}.activates", "to": p})
             continue
         if "beam" in block:
-            from .hero_ability import DAMAGE_TYPE
             made += 1
-            beam = block["beam"]
-            start_nd = f"{tag} Beam {made} Start"
-            range_val = num(f"Beam {made} Range", float(beam.get("range", 15.0)))
-            wall_rc = f"{tag} Beam {made} Wall Raycast"
-            end_rc = f"{tag} Beam {made} End Raycast"
-            beam_fx = f"{tag} Beam {made} Fx"
-            end_pos_op = f"{tag} Beam {made} End Pos Op"
-            height_val = f"{tag} Beam {made} Height"
-            dir_op = f"{tag} Beam {made} Dir Op"
-            end_nd = f"{tag} Beam {made} End"
-            beam_trav = f"{tag} Beam {made} Traverser"
-            max_h = f"{tag} Beam {made} Max Height"
-            min_h = f"{tag} Beam {made} Min Height"
-            beam_atk = f"{tag} Beam {made} Attack"
-            beam_dmg = f"{tag} Beam {made} Damage"
-            beam_state = f"{tag} Beam {made} State"
-            beam_tm = f"{tag} Beam {made} Timer"
-            beam_end = f"{tag} Beam {made} End Event"
-            steps += [
-                {"clone": [node.name], "rename": {node.name: start_nd}},
-            ]
-            clear_dangling(start_nd)
+            name = f"{tag} Beam {made}"
+            steps += [{"clone": [node.name], "rename": {node.name: f"{name} Start"}}]
+            clear_dangling(f"{name} Start")
             if block.get("forward"):
-                steps.append({"set": f"{start_nd}.locator[{_FORWARD}]",
+                steps.append({"set": f"{name} Start.locator[{_FORWARD}]",
                               "value": float(block["forward"])})
-            steps += [
-                {"clone": ["Secondary Primary Ability Wall Raycast",
-                           "Secondary Primary Ability Ground Raycast",
-                           "Secondary Primary Ability Beam Height Max Detection Operation",
-                           "Secondary Primary Ability Beam Height Min Detection Operation"],
-                 "from": BEAM_DONOR_FROM,
-                 "rename": {"Secondary Primary Ability Wall Raycast": wall_rc,
-                            "Secondary Primary Ability Ground Raycast": end_rc,
-                            "Secondary Primary Ability Beam Height Max Detection Operation": max_h,
-                            "Secondary Primary Ability Beam Height Min Detection Operation": min_h
-                            }},
-                {"link": f"{wall_rc}.obj_2[0]", "to": start_nd},
-                {"link": f"{wall_rc}.obj_3[0]", "to": start_nd},
-                {"link": f"{wall_rc}.obj_3[2]", "to": range_val},
-                {"clone": ["Ability Ultimate 1 Beam Fx",
-                           "Skill Ultimate 1 Ice Beam End Pos Operation",
-                           "Skill Ultimate 1 Ice Beam Visual Height Value",
-                           "Skill Ultimate 1 Ice Beam Dir Operation",
-                           "Skill Ultimate 1 Ice Beam Ending Position",
-                           "Skill Ultimate 1 Ice Beam Traverser"],
-                 "from": BEAM_SQ_FROM,
-                 "rename": {"Ability Ultimate 1 Beam Fx": beam_fx,
-                            "Skill Ultimate 1 Ice Beam End Pos Operation": end_pos_op,
-                            "Skill Ultimate 1 Ice Beam Visual Height Value": height_val,
-                            "Skill Ultimate 1 Ice Beam Dir Operation": dir_op,
-                            "Skill Ultimate 1 Ice Beam Ending Position": end_nd,
-                            "Skill Ultimate 1 Ice Beam Traverser": beam_trav}},
-                {"set": f"{height_val}.value", "value": 1.0},
-                {"link": f"{end_pos_op}.operations[0]", "to": end_rc},
-                {"link": f"{dir_op}.operations[0]", "to": start_nd},
-                {"link": f"{dir_op}.operations[1]", "to": end_pos_op},
-                {"link": f"{end_nd}.parent[0]", "to": ""},
-                {"link": f"{end_nd}.locator[1]", "to": end_pos_op},
-                {"link": f"{end_nd}.locator[3]", "to": dir_op},
-                {"swap_ref": beam_trav, "from": BEAM_SQ_FROM, "node": "Character Mesh",
-                 "to": start_nd},
-                {"swap_ref": beam_trav, "from": BEAM_SQ_FROM,
-                 "node": "Skill Ultimate 1 Ice Beam Wall Detection Raycast", "to": wall_rc},
-                {"swap_ref": beam_trav, "from": BEAM_SQ_FROM,
-                 "node": "Skill Ultimate 1 Ice Beam Max Height Operation", "to": max_h},
-                {"swap_ref": beam_trav, "from": BEAM_SQ_FROM,
-                 "node": "Skill Ultimate 1 Ice Beam Min Height Operation", "to": min_h},
-                {"inline_width": beam_trav, "value": float(beam.get("width", 1.5))},
-                {"swap_ref": beam_fx, "from": BEAM_SQ_FROM,
-                 "node": "Ability Ultimate 1 Beam Starting Position Entity 3d Node",
-                 "to": start_nd},
-                {"swap_ref": beam_fx, "from": BEAM_SQ_FROM,
-                 "node": "Ability Ultimate 1 Target Position Value", "to": end_pos_op},
-                {"swap_ref": beam_fx, "from": BEAM_SQ_FROM,
-                 "node": "Ability Ultimate 1 Beam Orientation Operation", "to": dir_op},
-                {"clone": ["Critical Health Explosion Attack",
-                           "Critical Health Explosion Damage"],
-                 "from": "Hero_Common",
-                 "rename": {"Critical Health Explosion Attack": beam_atk,
-                            "Critical Health Explosion Damage": beam_dmg}},
-                {"swap_ref": beam_atk, "from": "Hero_Common",
-                 "node": "Critical Health Explosion Traverser", "to": beam_trav},
-                {"set": f"{beam_atk}.hit_once", "value": False},
-                {"set": f"{beam_atk}.hit_interval", "value": float(beam.get("tick", 0.2))},
-                {"set": f"{beam_dmg}.value_28", "value": float(beam.get("damage", 25.0)) * 0.01},
-            ]
             ability = spec.get("counts_as") or (slot if slot in SLOTS else "")
-            if ability in DAMAGE_TYPE:
-                steps.append({"set": f"{beam_dmg}.value_35", "value": DAMAGE_TYPE[ability]})
-            steps += [
-                {"state": beam_state},
-                _trigger_step(empty, beam_end),
-                {"add_link": f"{beam_end}.on_enter_deactivate", "to": beam_state},
-                _clone_timer(timer, beam_tm),
-                {"set": f"{beam_tm}.duration", "value": float(beam.get("duration", 1.0))},
-                {"set": f"{beam_tm}.count", "value": 1},
-                {"link": f"{beam_tm}.on_tick", "to": ""},
-                {"link": f"{beam_tm}.on_end", "to": beam_end},
-                {"link": f"{beam_tm}.state", "to": ""},
-            ]
-            for p in (start_nd, range_val, height_val, wall_rc, end_rc, max_h, min_h,
-                      end_pos_op, dir_op, end_nd, beam_trav, beam_atk, beam_fx):
-                steps.append({"add_link": f"{beam_state}.while_active", "to": p})
-            steps += [
-                {"add_link": f"{moments[t]}.activates", "to": beam_state},
-                {"add_link": f"{moments[t]}.activates", "to": beam_tm},
-            ]
-            stop_on_release(beam_state, beam_tm)
+            steps += _beam_steps(block["beam"], name, moments[t], ability)
+            stop_on_release(f"{name} State", f"{name} Timer")
             continue
         if "target_attack" in block:
             made += 1
@@ -1396,6 +1296,32 @@ def _enemy_spread(spawner: str, moment: str, spread: dict, empty) -> list[dict]:
     return out
 
 
+def _damage_record(name: str, percent: float, ability: str) -> list[dict]:
+    """The steps that make the damage record ``name``: Hero_Common's clean one,
+    dealing ``percent`` of the hero's damage as ``ability``'s."""
+    from .hero_ability import DAMAGE_TYPE
+    out = [{"clone": [DAMAGE_PART], "from": DAMAGE_FROM, "rename": {DAMAGE_PART: name}},
+           {"set": f"{name}.value_28", "value": percent * 0.01}]
+    if ability in DAMAGE_TYPE:
+        out.append({"set": f"{name}.value_35", "value": DAMAGE_TYPE[ability]})
+    return out
+
+
+def _beam_steps(spec: dict, prefix: str, moment: str, ability: str) -> list[dict]:
+    """Emit ability steps for ``beam``, from the node ``<prefix> Start``."""
+    def number(key: str) -> float:
+        return float(spec.get(key, BEAM_VALUES[key][0]))
+
+    def write(w) -> None:
+        BM.write(w, prefix, start=TW.link_to(w.ef, f"{prefix} Start"),
+                 damage=TW.link_to(w.ef, f"{prefix} Damage"), reach=number("range"),
+                 width=number("width"), seconds=number("duration"), tick=number("tick"))
+
+    return [*_damage_record(f"{prefix} Damage", number("damage"), ability), {AE.WRITE: write},
+            *({"add_link": f"{moment}.activates", "to": f"{prefix} {part}"}
+              for part in ("State", "Timer"))]
+
+
 def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str) -> list[dict]:
     """Emit ability steps for ``target_attack`` (Row 18 single target, plus
     Row 19 target-to-target chain when ``chain >= 1``)."""
@@ -1412,11 +1338,7 @@ def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str) -> 
         records[next_dmg] = number("chain_damage", percent)
     out: list[dict] = []
     for name, amount in records.items():
-        out += [{"clone": [TARGET_ATTACK_DAMAGE_PART], "from": TARGET_ATTACK_DAMAGE_FROM,
-                 "rename": {TARGET_ATTACK_DAMAGE_PART: name}},
-                {"set": f"{name}.value_28", "value": amount * 0.01}]
-        if ability in DAMAGE_TYPE:
-            out.append({"set": f"{name}.value_35", "value": DAMAGE_TYPE[ability]})
+        out += _damage_record(name, amount, ability)
 
     if chain:
         def write_chain(w) -> None:
@@ -2694,7 +2616,7 @@ def _no_warnings(model: bytes, m_stem: str) -> list[dict]:
     for c in g.components:
         if c.cls != "oCEntityCpntFxSettings":
             continue
-        f = next((x for x in EF.fields(c) if x.name == "bytes_1"), None)
+        f = next((x for x in EF.fields(c) if x.name == "effects"), None)
         if f is None:
             continue
         cnt = struct.unpack_from("<I", c.body, f.offset)[0]
