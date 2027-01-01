@@ -470,8 +470,8 @@ BEAM_VALUES = {
 }
 BEAM_KEYS = set(BEAM_VALUES)
 #: Single-target attack (Row 18 #674): a written search and attack
-#: (``targeting``), with Hero_Common's clean damage record. Its chain and an
-#: enemy teleport still copy Kintaro's quest-lightning parts.
+#: (``targeting``), with Hero_Common's clean damage record. An enemy teleport
+#: still copies Kintaro's quest-lightning parts.
 TARGET_ATTACK_FROM = "Heroes/Hero_Kintaro/Hero_Kintaro"
 TARGET_ATTACK_DONOR = "Skill Attack Quest Lightning "
 TARGET_ATTACK_DAMAGE_FROM = "Hero_Common"
@@ -484,12 +484,8 @@ TARGET_ATTACK_RANGES: dict[str, tuple[float, float, float]] = {
     "chain_damage": (100.0, 0.0, 5000.0),
 }
 TARGET_ATTACK_KEYS = {"chain", *TARGET_ATTACK_RANGES}
-#: Chain targeting (Row 19 #674): Kintaro's thrown axe holds First/Next
-#: Target Computer, Last Hit Target Position/Radius Stores, Counter, and Testers;
-#: Sun Wukong's Primary Ability supplies the target-centered Next Target
-#: Traverser shape so chain_range is measured from the previous hit target.
+#: An enemy teleport still copies the parts of a chained attack it needs.
 TARGET_CHAIN_FROM = "Heroes/Hero_Kintaro/Hero_Kintaro_Thrown_Axe"
-TARGET_CHAIN_WUKONG_FROM = "Heroes/Hero_SunWukong/Hero_SunWukong"
 
 _HERO_MOVE_DONOR = "Heroes/Hero_Geppetto/Hero_Geppetto"
 _TELEPORT_DONOR = "Heroes/Hero_SunWukong/Hero_SunWukong"
@@ -1180,8 +1176,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
             made += 1
             ability = spec.get("counts_as") or (slot if slot in SLOTS else "")
             steps += _target_attack_steps(block["target_attack"], f"{tag} Target {made}",
-                                          moments[t], ability, empty=empty,
-                                          timer_name=timer)
+                                          moments[t], ability)
             continue
         if "summon" in block:
             # An enemy as an ally, spawned where a shot would be (one, ahead).
@@ -1408,193 +1403,48 @@ def _enemy_spread(spawner: str, moment: str, spread: dict, empty) -> list[dict]:
     return out
 
 
-def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str, *,
-                         empty=None, timer_name: str | None = None) -> list[dict]:
+def _target_attack_steps(spec: dict, prefix: str, moment: str, ability: str) -> list[dict]:
     """Emit ability steps for ``target_attack`` (Row 18 single target, plus
     Row 19 target-to-target chain when ``chain >= 1``)."""
     from .hero_ability import DAMAGE_TYPE
-    ta = f"{prefix} Attack"
-    tc = f"{prefix} Computer"
-    trv = f"{prefix} Traverser"
-    rad = f"{prefix} Radius"
-    mx = f"{prefix} Max Targets"
-    dmg = f"{prefix} Damage"
+
+    def number(key: str, default: float | None = None) -> float:
+        return float(spec.get(key, TARGET_ATTACK_RANGES[key][0] if default is None else default))
+
+    dmg, next_dmg = f"{prefix} Damage", f"{prefix} Next Damage"
+    chain = int(spec.get("chain") or 0)
+    reach, percent = number("range"), number("damage")
+    records = {dmg: percent}
+    if chain:
+        records[next_dmg] = number("chain_damage", percent)
+    out: list[dict] = []
+    for name, amount in records.items():
+        out += [{"clone": [TARGET_ATTACK_DAMAGE_PART], "from": TARGET_ATTACK_DAMAGE_FROM,
+                 "rename": {TARGET_ATTACK_DAMAGE_PART: name}},
+                {"set": f"{name}.value_28", "value": amount * 0.01}]
+        if ability in DAMAGE_TYPE:
+            out.append({"set": f"{name}.value_35", "value": DAMAGE_TYPE[ability]})
+
+    if chain:
+        def write_chain(w) -> None:
+            T.chain(w, prefix, radius=reach, jumps=chain, reach=number("chain_range", reach),
+                    delay=number("chain_delay"), damage=TW.link_to(w.ef, dmg),
+                    jump_damage=TW.link_to(w.ef, next_dmg))
+
+        return [*out, {AE.WRITE: write_chain},
+                {"add_link": f"{moment}.activates", "to": f"{prefix} Start"}]
+
+    search = {"Radius": f"{prefix} Radius", "Max Targets": f"{prefix} Max Targets",
+              "Traverser": f"{prefix} Traverser", "Target Computer": f"{prefix} Computer"}
 
     def write(w) -> None:
-        computer = T.pick(w, {"Radius": rad, "Max Targets": mx, "Traverser": trv,
-                              "Target Computer": tc},
-                          radius=float(spec.get("range", TARGET_ATTACK_RANGES["range"][0])),
-                          count=1, repeat=False)
-        T.attack(w, ta, computer, TW.link_to(w.ef, dmg))
+        computer = T.pick(w, search, radius=reach, count=1, repeat=False)
+        T.attack(w, f"{prefix} Attack", computer, TW.link_to(w.ef, dmg))
 
-    out: list[dict] = [
-        {"clone": [TARGET_ATTACK_DAMAGE_PART], "from": TARGET_ATTACK_DAMAGE_FROM,
-         "rename": {TARGET_ATTACK_DAMAGE_PART: dmg}},
-        {AE.WRITE: write},
-        {"set": f"{dmg}.value_28",
-         "value": float(spec.get("damage", TARGET_ATTACK_RANGES["damage"][0])) * 0.01},
-    ]
-    if ability in DAMAGE_TYPE:
-        out.append({"set": f"{dmg}.value_35", "value": DAMAGE_TYPE[ability]})
-    chain = int(spec.get("chain") or 0)
-    if not chain:
-        for p in (rad, mx, trv, tc, ta):
-            out.append({"add_link": f"{moment}.activates", "to": p})
-        out.append({"add_link": f"{moment}.on_exit_deactivate", "to": tc})
-        return out
-
-    # Row 19 (#674): First Target Computer -> Event First Hit -> Next Target
-    # Computer (centered on Last Hit Target Position Store, excluding last hit)
-    # -> Chain Timer -> Event Chain Hit, stopping when Count Gate hits chain + 1
-    # or Has Next stays off.
-    first_range = float(spec.get("range", TARGET_ATTACK_RANGES["range"][0]))
-    chain_range = float(spec.get("chain_range", first_range))
-    chain_delay = float(spec.get("chain_delay", TARGET_ATTACK_RANGES["chain_delay"][0]))
-    chain_dmg_pct = float(spec.get("chain_damage",
-                                   spec.get("damage", TARGET_ATTACK_RANGES["damage"][0])))
-
-    has_first = f"{prefix} Has First"
-    has_next = f"{prefix} Has Next"
-    active_st = f"{prefix} Active"
-    next_tc = f"{prefix} Next Computer"
-    next_trv = f"{prefix} Next Traverser"
-    next_ta = f"{prefix} Next Attack"
-    next_dmg = f"{prefix} Next Damage"
-    chain_rad = f"{prefix} Chain Range"
-    chain_lim = f"{prefix} Chain Limit"
-    counter = f"{prefix} Counter"
-    inc = f"{prefix} Inc"
-    first_cond = f"{prefix} First Cond"
-    pos_store = f"{prefix} Pos Store"
-    rad_store = f"{prefix} Radius Store"
-    chain_tm = f"{prefix} Chain Timer"
-    first_gate = f"{prefix} First Gate"
-    next_gate = f"{prefix} Next Gate"
-    hit_gate = f"{prefix} Hit Gate"
-    count_gate = f"{prefix} Count Gate"
-    ev_start = f"{prefix} Start"
-    ev_first_hit = f"{prefix} First Hit"
-    ev_chain_hit = f"{prefix} Chain Hit"
-    ev_step = f"{prefix} Step"
-    ev_end = f"{prefix} End"
-
-    axe_rename = {
-        "Flag Has First Target": has_first,
-        "Flag Has Next Target": has_next,
-        "Next Target Computer": next_tc,
-        "Next Target Traverser": next_trv,
-        "Rebound Counter": counter,
-        "Rebound Counter Increment Method": inc,
-        "First Target Condition": first_cond,
-        "Last Hit Target Position Store": pos_store,
-        "Last Hit Target Radius Store": rad_store,
-    }
-    out += [
-        {"clone": list(axe_rename), "from": TARGET_CHAIN_FROM, "rename": axe_rename},
-        {"clone": ["Flag Has First Target"], "from": TARGET_CHAIN_FROM,
-         "rename": {"Flag Has First Target": active_st}},
-        {"remove_link": f"{has_first}.while_active[0]"},
-        {"remove_link": f"{has_next}.while_active[0]"},
-        {"remove_link": f"{active_st}.while_active[0]"},
-        {"add_link": f"{active_st}.while_active", "to": counter},
-        {"clone": [f"{TARGET_ATTACK_DONOR}Target Attack"], "from": TARGET_ATTACK_FROM,
-         "rename": {f"{TARGET_ATTACK_DONOR}Target Attack": next_ta}},
-        {"clone": [TARGET_ATTACK_DAMAGE_PART], "from": TARGET_ATTACK_DAMAGE_FROM,
-         "rename": {TARGET_ATTACK_DAMAGE_PART: next_dmg}},
-        {"clone": [f"{TARGET_ATTACK_DONOR}Radius"], "from": TARGET_ATTACK_FROM,
-         "rename": {f"{TARGET_ATTACK_DONOR}Radius": chain_rad}},
-        {"clone": [f"{TARGET_ATTACK_DONOR}Count"], "from": TARGET_ATTACK_FROM,
-         "rename": {f"{TARGET_ATTACK_DONOR}Count": chain_lim}},
-        {"clone": [f"{TARGET_ATTACK_DONOR}Complete Tester"], "from": TARGET_ATTACK_FROM,
-         "rename": {f"{TARGET_ATTACK_DONOR}Complete Tester": count_gate}},
-        {"clone": ["Ellipse Or Target Tester"], "from": TARGET_CHAIN_FROM,
-         "rename": {"Ellipse Or Target Tester": first_gate}},
-        {"clone": ["Ellipse Or Target Tester"], "from": TARGET_CHAIN_FROM,
-         "rename": {"Ellipse Or Target Tester": next_gate}},
-        {"clone": ["Ellipse Or Target Tester"], "from": TARGET_CHAIN_FROM,
-         "rename": {"Ellipse Or Target Tester": hit_gate}},
-        _clone_timer(timer_name, chain_tm),
-        _trigger_step(empty, ev_start),
-        _trigger_step(empty, ev_first_hit),
-        _trigger_step(empty, ev_chain_hit),
-        _trigger_step(empty, ev_step),
-        _trigger_step(empty, ev_end),
-        # Configure values & damage
-        {"set": f"{chain_rad}.value", "value": chain_range},
-        {"set": f"{chain_lim}.value", "value": chain + 1},
-        {"set": f"{counter}.value_2", "value": 0},
-        {"set": f"{counter}.value_5", "value": chain + 1},
-        {"link": f"{counter}.ref_3", "to": ""},
-        {"set": f"{next_dmg}.value_28", "value": chain_dmg_pct * 0.01},
-        {"link": f"{next_ta}.ref_2", "to": next_tc},
-        {"link": f"{next_ta}.ref_4", "to": next_dmg},
-        {"link": f"{tc}.ref_4", "to": has_first},
-        {"set": f"{next_tc}.value_10", "value": False},
-        {"set": f"{next_tc}.value_11", "value": True},
-        # Re-point Next Traverser's inclusion circle onto Last Hit Target
-        # Position Store + Chain Range, and drop Thrown Axe's Owner/MaxDist.
-        {"replace_subobject": f"{next_trv}.bytes_3[0]",
-         "from": TARGET_CHAIN_WUKONG_FROM,
-         "donor": "Primary Ability Next Target Traverser.bytes_3[0]",
-         "replace_ref": {"Primary Ability Reference Position Store": pos_store,
-                         "Primary Ability Max Target Distance": chain_rad}},
-        {"swap_ref": next_tc, "from": TARGET_CHAIN_FROM,
-         "node": "Max Distance Operation", "to": chain_rad},
-        {"swap_ref": pos_store, "from": TARGET_CHAIN_FROM,
-         "node": "First Target Computer", "to": tc},
-        {"swap_ref": rad_store, "from": TARGET_CHAIN_FROM,
-         "node": "First Target Computer", "to": tc},
-        # Timer & gates
-        {"set": f"{chain_tm}.duration", "value": chain_delay},
-        {"set": f"{chain_tm}.count", "value": 1},
-        {"link": f"{chain_tm}.on_tick", "to": ""},
-        {"link": f"{chain_tm}.on_end", "to": hit_gate},
-        {"link": f"{chain_tm}.state", "to": ""},
-        {"swap_ref": first_gate, "from": TARGET_CHAIN_FROM,
-         "node": "Flag Has First Target", "to": has_first},
-        {"link": f"{first_gate}.on_true", "to": ev_first_hit},
-        {"link": f"{first_gate}.on_false", "to": ev_end},
-        {"swap_ref": next_gate, "from": TARGET_CHAIN_FROM,
-         "node": "Flag Has First Target", "to": has_next},
-        {"link": f"{next_gate}.on_true", "to": chain_tm},
-        {"link": f"{next_gate}.on_false", "to": ev_end},
-        {"swap_ref": hit_gate, "from": TARGET_CHAIN_FROM,
-         "node": "Flag Has First Target", "to": has_next},
-        {"link": f"{hit_gate}.on_true", "to": ev_chain_hit},
-        {"link": f"{hit_gate}.on_false", "to": ev_end},
-        {"swap_ref": count_gate, "from": TARGET_ATTACK_FROM,
-         "node": f"{TARGET_ATTACK_DONOR}Proc Operation", "to": counter},
-        {"swap_ref": count_gate, "from": TARGET_ATTACK_FROM,
-         "node": f"{TARGET_ATTACK_DONOR}Count", "to": chain_lim},
-        {"link": f"{count_gate}.while_true", "to": ""},
-        {"link": f"{count_gate}.on_true", "to": ev_end},
-        {"link": f"{count_gate}.on_false", "to": ev_step},
-    ]
-    if ability in DAMAGE_TYPE:
-        out.append({"set": f"{next_dmg}.value_35", "value": DAMAGE_TYPE[ability]})
-
-    cleanup = (active_st, tc, next_tc, has_first, has_next, chain_tm)
-    for p in cleanup:
-        out.append({"add_link": f"{ev_start}.on_enter_deactivate", "to": p})
-        out.append({"add_link": f"{ev_end}.on_enter_deactivate", "to": p})
-    for p in (active_st, rad, mx, trv, tc, first_gate):
-        out.append({"add_link": f"{ev_start}.activates", "to": p})
-    for p in (ta, pos_store, rad_store):
-        out.append({"add_link": f"{ev_first_hit}.activates", "to": p})
-    for p in (tc, has_first):
-        out.append({"add_link": f"{ev_first_hit}.on_exit_deactivate", "to": p})
-    for p in (inc, chain_rad, next_trv, next_tc, next_gate):
-        out.append({"add_link": f"{ev_first_hit}.on_exit_activate", "to": p})
-    for p in (next_ta, pos_store, rad_store):
-        out.append({"add_link": f"{ev_chain_hit}.activates", "to": p})
-    for p in (next_tc, has_next):
-        out.append({"add_link": f"{ev_chain_hit}.on_exit_deactivate", "to": p})
-    for p in (inc, chain_lim, count_gate):
-        out.append({"add_link": f"{ev_chain_hit}.on_exit_activate", "to": p})
-    for p in (chain_rad, next_trv, next_tc, next_gate):
-        out.append({"add_link": f"{ev_step}.activates", "to": p})
-    out.append({"add_link": f"{moment}.activates", "to": ev_start})
-    return out
+    return [*out, {AE.WRITE: write},
+            *({"add_link": f"{moment}.activates", "to": p}
+              for p in (*search.values(), f"{prefix} Attack")),
+            {"add_link": f"{moment}.on_exit_deactivate", "to": search["Target Computer"]}]
 
 
 def _teleport_steps(prefix: str, moment: str, spec: dict, distance: str,
