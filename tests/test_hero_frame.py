@@ -124,9 +124,9 @@ def test_a_body_gets_one_material_slot_per_submesh():
     ef = _hero("Hero_T")
     HF.fill_body(ef, HF.common(_read, "Character_Common"), mesh=mesh,
                  material="Characters\\Heroes\\Merlin\\Textures\\M_Merlin.mat.ot", seed="t")
-    f = {x.name: x.text for x in EF.fields(ef.component("Character Mesh"))}
-    assert f["bytes_14"].split()[-4:] == ["03", "00", "00", "00"]
-    assert f["value_17"].endswith("Hero_T\\Base\\Character Mesh Material Value")
+    materials = EF.named(ef.component("Character Mesh"), "materials").items
+    assert len(materials) == 3
+    assert materials[2].text.endswith("Hero_T\\Base\\Character Mesh Material Value")
     ef.to_bytes()
 
 
@@ -905,8 +905,8 @@ def test_a_hit_wears_its_own_look():
 @needs_corpus
 def test_hits_do_not_shake_unless_asked_and_a_button_shows_its_range():
     """Every hit shook the camera (the donor explosion's shake); now none does
-    unless `shake` says so. `indicator` adds Red's warning disc, sized, placed
-    ahead and tinted, shown while the button's state runs."""
+    unless `shake` says so. `indicator` adds a ring, sized, placed ahead
+    and tinted, shown while the button's state runs."""
     import re
 
     from rsmm.engine import entity_fields as EF
@@ -930,23 +930,12 @@ def test_hits_do_not_shake_unless_asked_and_a_button_shows_its_range():
     assert not any("Kintaro" in n for p in played for n in p)
     g = {c.name: c for c in EG.parse(out, "Hero_T").components}
     disc = {f.name: f.text for f in EF.fields(g["Power Ability Indicator"])}
-    assert disc["obj_3"].count("Power Ability Indicator Size") == 2 and "f32 2.5" in disc["obj_4"]
-    assert "Kintaro" not in disc["obj_3"] + disc["obj_4"] and disc["value_10"] == "f32 3.5"
-    size = {f.name: f.text for f in EF.fields(g["Power Ability Indicator Size"])}
-    assert size["value"] == "f32 7"
-    # its colour is its own recoloured copy of the ring's material: the
-    # material's u_color, not value_7, decides it (a red ring drew teal)
-    assert disc["value_15"] == "resource 'FX' 'Materials\\\\Hero_T_Indicator_80e64c.mat.ot'"
-    from rsmm.sdk.kinds import heros as K
-    put, art = {}, []
-    assert K._indicator_materials([out], put.__setitem__, art, set())
-    (rel, mat), = put.items()
-    assert rel.endswith("Hero_T_Indicator_80e64c.mat.ot.Material.gen")
-    assert art == ["FX|Materials\\Hero_T_Indicator_80e64c.mat.ot|oCMaterial"]
-    import struct
-    at = mat.find(struct.pack("<I", 7) + b"u_color") + 4 + 7 + 4
-    r, gr, b = struct.unpack_from("<3f", mat, at)
-    assert gr > r > b                                       # green-dominant, as asked
+    # a one-metre cube 2.4 radii wide: the material's ring is at 0.84 of its half width
+    assert (disc["uniform_scale"], disc["scale"]) == ("True", "f32 8.4")
+    assert not any("<-" in text for text in disc.values())      # it reads nobody's part
+    # the colour asked for is the part's own, and the part hands it to the mesh
+    assert (disc["has_color"], disc["color"]) == ("True", "vec4 0.5 0.9 0.3 1")
+    assert disc["materials"] == "resource 'FX' 'Materials\\\\Basic_Zone_01_DECAL.mat.ot'"
     assert "Power Ability Indicator" in {f.name: f.text for f in
                                          EF.fields(g["State Power Ability"])}["while_active"]
     with pytest.raises(HA.AbilityError, match="shake"):
@@ -1014,8 +1003,8 @@ def test_ultimate_cards_and_hand_weapon_are_the_heros_own():
     assert upgrade["ref_3"].endswith("\\Skill Ultimate 1 Upgrade 1")
     assert "'Ultimate Power 1_N'" in f("Skill String Name Ultimate Power 1")["value_2"]
     w = f(HF.WEAPON_SLOT)
-    assert w["obj_2"].startswith("<- [3d graphic object] Character_Common\\Base\\Character Mesh")
-    assert "'DEF.Weapon.R'" in w["obj_2"] and b"Kintaro_Axe_GEO.fbx" in g[HF.WEAPON_SLOT].body
+    assert w["parent"].startswith("<- [3d graphic object] Character_Common\\Base\\Character Mesh")
+    assert "'DEF.Weapon.R'" in w["parent"] and b"Kintaro_Axe_GEO.fbx" in g[HF.WEAPON_SLOT].body
     with pytest.raises(HF.FrameError, match="one of"):
         HF.fill_ultimate(ef, hc, "Ultimate 3", bank="B", name_key="n", desc_key="d")
 

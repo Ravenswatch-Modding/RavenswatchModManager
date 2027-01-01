@@ -548,7 +548,7 @@ def source_resource(ef: EntityFile, slot: str, field: str, target: str) -> None:
     (the mesh's material: the skin overrides that Value)."""
     from . import entity_fields as EF
     c = ef.component(slot)
-    f = EF.named(c, field)
+    f = next((x for g in EF.fields(c) for x in (g, *g.items) if x.name == field), None)
     if f is None or f.kind != "value":
         raise FrameError(f"slot {slot!r} has no value field {field!r}")
     w = P.PartWriter(ef, "source")
@@ -583,9 +583,9 @@ def fill_body(ef: EntityFile, character_common: EntityFile, *, mesh: str, materi
     for slot in ("Mesh Skeleton", "Character Mesh"):
         fill_slot(ef, character_common, slot, seed=seed)
         replace_in_slot(ef, slot, _BASE_MESH, mesh)
-    for name, mat, field in (("Character Mesh Material Value", material, "value_15"),
+    for name, mat, field in (("Character Mesh Material Value", material, "materials[0]"),
                              ("Character Mesh Acc Material Value", acc_material or material,
-                              "value_16")):
+                              "materials[1]")):
         resource_value(ef, name, "3D", mat, group="Base", seed=seed)
         source_resource(ef, "Character Mesh", field, name)
     n = submeshes if submeshes is not None else mesh_slots(mesh)
@@ -620,8 +620,7 @@ def _more_material_slots(ef: EntityFile, mesh: str, n: int) -> None:
     behind the hero (Mix and Match, 0.0.1)."""
     from . import entity_fields as EF
     c = ef.component("Character Mesh")
-    fields = {f.name: f for f in EF.fields(c)}
-    main, acc = fields["value_15"], fields["value_16"]
+    main, acc = EF.named(c, "materials").items
     p = ef.objects[c.index - 1]
     head = len(p) - len(c.body)
     found = bytes(p).find(P._lstr(mesh), head)
@@ -939,7 +938,7 @@ def _copy_weapon_part(ef: EntityFile, donor: EntityFile, character_common: Entit
     # (Kintaro "Weapon In Right Hand Material", Aladdin "Weapon Mesh
     # Material Value"); left on the donor's own Value it links into a file
     # the hero does not inherit and the weapon draws nothing.
-    mat_field = next((f.name for f in EF.fields(ef.component(part))
+    mat_field = next((f.name for g in EF.fields(ef.component(part)) for f in (g, *g.items)
                       if f.kind == "value" and "[Value]" in f.text
                       and "Material" in f.text), None)
     if mat_field is not None:
@@ -955,7 +954,7 @@ def _copy_weapon_part(ef: EntityFile, donor: EntityFile, character_common: Entit
 def _ref_field(ef: EntityFile, comp: str, path: str) -> str:
     """The single-reference field of ``comp`` that links ``path``."""
     from . import entity_fields as EF
-    for f in EF.fields(ef.component(comp)):
+    for f in (f for g in EF.fields(ef.component(comp)) for f in (g, *g.items)):
         if f.kind == "ref" and f.text == f"<- {path}":
             return f.name
     raise FrameError(f"{comp}: no single link to {path}")

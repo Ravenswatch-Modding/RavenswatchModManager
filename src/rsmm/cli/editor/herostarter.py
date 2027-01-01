@@ -9,10 +9,10 @@ the player then edits (in Blender, in a paint program):
 * ``anim``: one rig clip on that body, as a ``.glb`` to re-pose;
 * ``shape``: a white effect sprite (spark, puff, ring ...), drawn here;
 * ``picture``: a UI picture the game ships (an icon, a portrait) as a ``.png``;
-* ``projectile`` / ``weapon``: a shipped thrown dagger / the hand weapon of a
-  shipped hero, as a ``.glb`` and its texture.
+* ``projectile``: a plain bolt and its texture, drawn here;
+* ``weapon``: the hand weapon of a shipped hero, as a ``.glb`` and its texture.
 
-Everything is read from the player's own install (``corpus``) at the moment
+What the game ships is read from the player's own install (``corpus``) at the moment
 they ask, so the repo ships no game file. ``hero`` is a whole starter hero on
 a rig: buttons on the rig's clips, effects, talents, a book page, which builds
 as it is.
@@ -196,6 +196,31 @@ def shape_png(shape: str, size: int = _SIZE) -> bytes:
     return image.encode_png(size, size, bytes(px))
 
 
+def bolt_glb() -> bytes:
+    """A six-sided bolt 0.9 m long, its point at +Y, each face flat."""
+    from rsmm.engine import gltf
+    sides, wide, length, widest = 6, 0.09, 0.9, 0.6
+    ring = [(wide * math.cos(a), widest, -wide * math.sin(a))
+            for a in (2 * math.pi * i / sides for i in range(sides + 1))]
+    pos, nrm, uvs = [], [], []
+    for i in range(sides):
+        a, b, u = ring[i], ring[i + 1], i / sides
+        for tri, uv in ((((0, length, 0), a, b), ((u, 0), (u, 0.33), (u + 1 / sides, 0.33))),
+                        (((0, 0, 0), b, a), ((u, 1), (u + 1 / sides, 0.33), (u, 0.33)))):
+            p, q = ([v[k] - tri[0][k] for k in range(3)] for v in tri[1:])
+            n = (p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0])
+            pos += tri
+            nrm += [tuple(c / math.hypot(*n) for c in n)] * 3
+            uvs += uv
+    g = gltf.GlbBuilder()
+    at = {"POSITION": g.add_positions(pos), "NORMAL": g.add_vec3(nrm),
+          "TEXCOORD_0": g.add_vec2(uvs)}
+    mesh = g.add_mesh(gltf.Mesh(name="projectile", primitives=[gltf.Primitive(
+        attributes=at, indices=g.add_indices(list(range(len(pos)))))]))
+    g.add_node(gltf.Node(name="projectile", mesh=mesh), is_root=True)
+    return g.build_glb()
+
+
 # --- from the game -------------------------------------------------------------------------
 
 def _geo(mesh: str) -> bytes:
@@ -276,10 +301,11 @@ def _rigid(root: Path, mesh: str, stem: str) -> dict:
 
 
 def projectile(root: Path) -> dict:
-    """Scarlet's thrown dagger: the mesh every projectile of a hero's own is
-    cooked on, as a ``.glb`` to reshape."""
-    from rsmm.engine import attack_build as AB
-    return _rigid(root, AB.TEMPLATE_MESH, "projectile")
+    """A plain bolt flying along +Y, as a ``.glb`` to reshape, and its texture."""
+    from rsmm.engine import image
+    return {"model": _write(root, "art/props", "projectile.glb", bolt_glb()),
+            "albedo": _write(root, "art/props", "projectile_alb.png",
+                             image.encode_png(64, 64, b"\xb4\xb4\xb4\xff" * (64 * 64)))}
 
 
 def weapon(root: Path, hero: str) -> dict:
