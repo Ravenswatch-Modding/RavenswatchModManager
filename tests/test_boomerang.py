@@ -68,13 +68,11 @@ def _shape(ef: EntityFile, blob: bytes) -> list:
     # It despawns the shot, where the axe has a state of its own for it.
     ("Axe Retrieved Tester", {"on_true"}),
     # It looks at the owner, where the axe chooses by the throw it is on.
-    ("Default Look At", {"direction", "start_orientation"}),
+    ("Default Look At", {"direction"}),
     # Its speed is a number, where the axe works its own out.
-    ("Move", {"speed_z", "frame"}),
+    ("Move", {"speed_z"}),
 ])
 def test_a_written_part_is_the_axes(files, part, differ):
-    """``start_orientation`` and ``frame`` are the same place: theirs has no
-    offset, ours an offset of zero (``test_its_places_are_the_entitys_own``)."""
     axe, shot = files
     a, b = axe.component(part), shot.component(f"Kit Return {part}")
     assert (b.cls, b.flags) == (a.cls, a.flags)
@@ -86,18 +84,6 @@ def test_a_written_part_is_the_axes(files, part, differ):
                 for k, v in P.decode(c).items()}
     fa, fb = fields(axe, a), fields(shot, b)
     assert {k for k in fa if fa[k] != fb[k]} == differ
-
-
-@pytest.mark.parametrize(("part", "field"), [
-    ("Default Look At", "start_orientation"), ("Move", "frame")])
-def test_its_places_are_the_entitys_own(files, part, field):
-    axe, shot = files
-    a = _shape(axe, P.decode(axe.component(part))[field])
-    b = _shape(shot, P.decode(shot.component(f"Kit Return {part}"))[field])
-    assert len(a) == len(b)
-    at = a.index("oCEntity3dTransformPicker") + 1       # the "offset is set" mark
-    assert [i for i, (x, y) in enumerate(zip(a, b, strict=True)) if x != y] == [at]
-    assert (a[at], b[at]) == (b"\x00", b"\x01")
 
 
 def test_it_turns_towards_its_owner_and_flies_at_the_given_speed(files):

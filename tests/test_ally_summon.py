@@ -431,7 +431,7 @@ def test_talents_raise_the_pet_count_and_the_card_shows_it(tmp_path):
     assert "int 2" in text("Kit Pet Talent Count 2", "entries")
     assert "Kit Pet Count Add 1" in text("Kit Pet Count Add 2", "b")
     assert "Kit Pet Count Add 2" in text("Kit Pet Count Total", "a")
-    assert "Kit Pet Count Total" in text("Kit Pet Spread Pos", "value_2")
+    assert "Kit Pet Count Total" in text("Kit Pet Spread Pos", "count")
     assert "Kit Pet Count Total" in text("Wolf Secondary Ability Desc Format", "obj_4")
 
 

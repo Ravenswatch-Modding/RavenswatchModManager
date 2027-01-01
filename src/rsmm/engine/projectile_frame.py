@@ -37,6 +37,7 @@ from . import entity_graph as EG
 from . import entity_parts as P
 from . import hero_frame as HF
 from .entity_graph_edit import EntityEditError, EntityFile
+from .item_effect import _locator_3d
 
 MODEL = "Projectile_Model\\Hero_Projectile_Model.entity.ot"
 BASE = "Projectile_Model\\Projectile_Model.entity.ot"
@@ -305,9 +306,10 @@ def build(read, *, stem: str, mesh: str, material: str, lifetime: float = 1.0,
             _homing(ef, base, read, homing, seed=f"{stem}:homing")
         elif boomerang:
             _boomerang(ef, base, boomerang, seed=f"{stem}:boomerang")
-        elif follow or return_after is not None:
-            _projectile_steering(ef, base, read, seed=f"{stem}:steering",
-                                 follow=follow, return_after=return_after)
+        elif follow:
+            _follow(ef, base, seed=f"{stem}:steering")
+        elif return_after is not None:
+            _return(ef, base, read, return_after, seed=f"{stem}:steering")
     except (HF.FrameError, EntityEditError) as e:
         raise ProjectileError(f"projectile {stem}: {e}") from e
     return ef.to_bytes()
@@ -421,43 +423,123 @@ def _homing(ef: EntityFile, base: EntityFile, read, spec: dict[str, float], *, s
         ef.add_ref(hook, "activates", p)
 
 
-_FOLLOW_FROM = "Heroes\\Hero_Merlin\\Hero_Merlin_FrostOrb.entity.ot"
-_FOLLOW_PARTS = ("Owner Entity Listener", "Follow Traverser", "Follow Target Computer",
-                 "Follow Target Pos Selector", "Pathfinding Profile", "Attack Pos Computer",
-                 "Look At TopDown", "Basic Move")
+#: What steering reads other parts through: an Entity Listener's entity (where
+#: it stands, the direction to it).
+_ENTITY_POS, _ENTITY_DIR = 0x16A2B3E8, 0x16A2B3F0
+#: ``follow``: how far from its owner it looks for enemies, how much more being
+#: ahead counts than being near, and its speed.
+_FOLLOW_RANGE, _FOLLOW_FACING, _FOLLOW_SPEED = 12.0, 5.0, 8.0
+#: The ground a path may cross and what each kind costs, as all 41 shipped
+#: profiles have it: the flags to include, the flags to leave out, six costs.
+_PATH_FILTER = bytes.fromhex("030000003f3f00" "03000000003f00" "06000000") + struct.pack(
+    "<6f", *[1.0] * 6)
+
+
+def _listener(w, name: str, collector: int) -> P.Link:
+    return w._add("EntityListenerEntityCpntSettings", name, {
+        "listened": w.ids("oCEntityCollectorSelectorSettings", [collector]),
+        "template": w.obj("oCResourceWeakRef", bytes(8)), "node": w.node_locator(),
+        "while_found": P.Link()}, flags=1)
+
+
+def _owner(w, name: str) -> P.Link:
+    """A listener of the entity that fired the shot."""
+    return _listener(w, name, w.sub(
+        "oCOwnerEntityCollectorSettings", P.num_bytes(w._bool(True), w.ci) + b"\x00"
+        + w.obj("oCResourceWeakRef", bytes(8)) + b"\x00"))
+
+
+def _move(w, name: str, speed: float) -> P.Link:
+    """Fly the way the shot faces, at ``speed`` m/s."""
+    zero = P.Num.f32(0)
+    return w._add("oCEntityCpntBasicMoveSettings", name, {
+        "speed_z": P.Num.f32(float(speed)), "frame": _locator_3d(w), "speed_x": zero,
+        "speed_y": zero, "angular_speed_x": zero, "angular_speed_y": zero,
+        "angular_speed_z": zero}, flags=1, mode=0)
+
+
+def _look_at(w, name: str, *, point: P.Num | None = None, direction: P.Num | None = None,
+             turn: tuple[float, float, float] | None = None) -> P.Link:
+    """Turn the shot to ``point``, or along ``direction``. ``turn``: its speed,
+    acceleration and the angle it slows down at, in radians; without one it
+    turns in a single frame, and the numbers there are the engine's usual ones."""
+    nowhere = P.Num(P.VEC3, bytes(12))
+    speed, speeds_up, slows = turn or (math.tau, 200 * math.pi, math.pi / 4)
+    return w._add("oCEntityCpntLookAtSettings", name, {
+        "turn_entity": True, "start_orientation": _locator_3d(w),
+        "target_position": point or nowhere, "use_target_position": w._bool(point is not None),
+        "direction": direction or nowhere, "instant": w._bool(turn is None),
+        "steering_mode": int(turn is not None), "turn_speed": P.Num.f32(speed, 1),
+        "turn_acceleration": P.Num.f32(speeds_up, 1), "slow_down_angle": P.Num.f32(slows, 1),
+        "value_11": P.Num.f32(50), "stop_at_target": w._bool(True), "use_angle": False,
+        "angle": P.Num.f32(0)}, flags=1, mode=0)
+
+
+def _follow(ef: EntityFile, base: EntityFile, *, seed: str) -> None:
+    """Fly to the nearest enemy ahead, of those near the owner; with none, back
+    to the owner."""
+    from . import talent_writer as TW
+    from . import targeting as T
+
+    for slot in ("Child State Alive", "Basic Dynamic"):
+        HF.fill_slot(ef, base, slot)
+    ef.set_value("Basic Dynamic", "value_4", 40.0)
+    ef.set_value("Basic Dynamic", "value_5", 80.0)
+    w = TW.TalentWriter(ef, seed, "Kit Steering")
+    nowhere, no = P.Num(P.VEC3, bytes(12)), w._bool(False)
+
+    def name(part: str) -> str:
+        return f"Kit Steering {part}"
+
+    owner = _owner(w, name("Owner Entity Listener"))
+    at_owner = w._read(owner, _ENTITY_POS, nowhere)
+    found = T.enemies(w, name("Follow Traverser"), [T.circle(
+        w, P.Num.f32(_FOLLOW_RANGE), at=_locator_3d(w, at_owner))],
+        characters=False, flags=TW.PERSISTENT)
+    target = T.computer(w, name("Follow Target Computer"), found, P.Num.int(1),
+                        score=(P.Num.f32(0), P.Num.f32(10)), repeat=False,
+                        origin=_locator_3d(w, at_owner), facing=_FOLLOW_FACING)
+    goal = w._selector(name("Follow Target Pos Selector"), [
+        w._entry(w._read(target, T.HAS_TARGET, no), w._read(target, T.TARGET_POSITION, nowhere)),
+        w._entry(w._bool(True), at_owner)], value_type=P.VEC3, flags=TW.PERSISTENT)
+    place = w._read(goal, T.READ_VEC3, nowhere)
+    profile = w._add("oCEntityCpntPathfindingProfileSettings", name("Pathfinding Profile"), {
+        "agent_radius": P.Num.f32(0.5), "search_extent": 25.0, "filter": _PATH_FILTER},
+        flags=0x101)
+    zero = P.Num.f32(0)
+    path = w._add("oCEntityCpntAttackPosComputerSettings", name("Attack Pos Computer"), {
+        "path_update_period": zero, "target_position": place, "target_radius": zero,
+        "stop_in_range": no, "min_distance": P.Num.f32(0.5), "best_distance": P.Num.f32(1),
+        "max_distance": P.Num.f32(2), "pathfinding": profile}, flags=TW.PERSISTENT)
+    look = _look_at(w, name("Look At TopDown"), point=place,
+                    turn=(math.radians(300), math.pi, math.pi / 2))
+    move = _move(w, name("Basic Move"), _FOLLOW_SPEED)
+    w.state(name("Active"), flags=TW.PERSISTENT, while_active=(
+        owner, found, target, goal, profile, path, look, move))
+    ef.add_ref("Child State Alive", "while_active", name("Active"))
+
+
 _RETURN_FROM = "Heroes\\Hero_Melusine\\Hero_Melusine_Wisp.entity.ot"
 _RETURN_PARTS = ("Owner Position Listener", "Recall Pathfinding Profile",
                  "Recall Steering", "Look At")
 
 
-def _projectile_steering(ef: EntityFile, base: EntityFile, read, *, seed: str,
-                         follow: bool, return_after: float | None) -> None:
+def _return(ef: EntityFile, base: EntityFile, read, return_after: float, *, seed: str) -> None:
+    """Curve back to the owner from ``return_after`` seconds on."""
     from . import talent_writer as TW
 
-    if follow:
-        ref, parts = _FOLLOW_FROM, _FOLLOW_PARTS
-    else:
-        ref, parts = _RETURN_FROM, _RETURN_PARTS
-    raw = read(ref)
+    raw = read(_RETURN_FROM)
     if raw is None:
-        raise ProjectileError(f"steering donor is missing: {ref}")
-    donor = EntityFile(raw, ref.rsplit("\\", 1)[-1].removesuffix(".entity.ot"))
-    names = {part: f"Kit Steering {part}" for part in parts}
-    ef.clone([donor.component(p).path for p in parts], rename=names, seed=seed, source=donor)
+        raise ProjectileError(f"steering donor is missing: {_RETURN_FROM}")
+    donor = EntityFile(raw, "Hero_Melusine_Wisp")
+    names = {part: f"Kit Steering {part}" for part in _RETURN_PARTS}
+    ef.clone([donor.component(p).path for p in _RETURN_PARTS], rename=names, seed=seed,
+             source=donor)
     HF.fill_slot(ef, base, "Child State Alive")
     HF.fill_slot(ef, base, "Basic Dynamic")
     w = TW.TalentWriter(ef, seed, "Kit Steering")
     state = "Kit Steering Active"
     w.state(state, flags=TW.PERSISTENT)
-    if follow:
-        for name in names.values():
-            ef.add_ref(state, "while_active", name)
-        ef.set_value("Basic Dynamic", "value_4", 40.0)
-        ef.set_value("Basic Dynamic", "value_5", 80.0)
-        ef.set_value(names["Basic Move"], "value_2", 8.0)
-        ef.add_ref("Child State Alive", "while_active", state)
-        return
-
     ef.set_value("Basic Dynamic", "value_4", 40.0)
     ef.set_value("Basic Dynamic", "value_5", 120.0)
     out_move = "Kit Steering Move"
@@ -488,9 +570,6 @@ def _projectile_steering(ef: EntityFile, base: EntityFile, read, *, seed: str,
 #: once towards its owner and despawns within ``catch`` metres of them.
 BOOMERANG_DEFAULTS = {"speed": 15.0, "catch": 1.0}
 BOOMERANG_RANGES = {"after": (0.05, 60.0), "speed": (1.0, 100.0), "catch": (0.2, 5.0)}
-#: What an Entity Listener is read through: the entity's world position, and
-#: the direction to it.
-_ENTITY_POS, _ENTITY_DIR = 0x16A2B3E8, 0x16A2B3F0
 #: The distance between two points, as a value operation, and its result.
 _DISTANCE, _READ_OP = 0x17B29EAD, 0x17AE7811
 #: A Float Test's "at most".
@@ -519,7 +598,6 @@ def parse_boomerang(raw, what: str = "boomerang") -> dict[str, float] | None:
 
 def _boomerang(ef: EntityFile, base: EntityFile, spec: dict[str, float], *, seed: str) -> None:
     """Snap-return to owner after ``spec['after']`` s and despawn on catch."""
-    from . import entity_parts as P
     from . import talent_writer as TW
 
     for slot in ("Child State Alive", "Basic Dynamic", "Event Despawn"):
@@ -528,37 +606,17 @@ def _boomerang(ef: EntityFile, base: EntityFile, spec: dict[str, float], *, seed
     ef.set_value("Basic Dynamic", "value_5", 80.0)
 
     w = TW.TalentWriter(ef, seed, "Kit Return")
-    yes, no = P.Num(P.BOOL, b"\x01"), P.Num(P.BOOL, b"\x00")
     zero, nowhere = P.Num.f32(0), P.Num(P.VEC3, bytes(12))
-    no_template = w.obj("oCResourceWeakRef", bytes(8))
 
     def part(cls: str, name: str, values: dict, **kw) -> P.Link:
         return w._add(cls, f"Kit Return {name}", values, **{"flags": TW.PERSISTENT, **kw})
 
-    def listener(name: str, collector: int) -> P.Link:
-        return part("EntityListenerEntityCpntSettings", name, {
-            "listened": w.ids("oCEntityCollectorSelectorSettings", [collector]),
-            "template": no_template, "node": w.node_locator(), "while_found": P.Link()})
-
-    every = P.num_bytes(yes, w.ci)
-    me = listener("Self Listener", w.sub("oCSelfEntityCollectorSettings", every))
-    owner = listener("Owner Listener", w.sub(
-        "oCOwnerEntityCollectorSettings", every + b"\x00" + no_template + b"\x00"))
-
-    here = w.locator(w.transform((zero, zero, zero)))
-    part("oCEntityCpntBasicMoveSettings", "Move", {
-        "speed_z": P.Num.f32(float(spec["speed"])), "frame": here, "speed_x": zero,
-        "speed_y": zero, "angular_speed_x": zero, "angular_speed_y": zero,
-        "angular_speed_z": zero}, mode=0)
-    # `instant`: it turns in one frame, so the steering below it is unused and
-    # holds the engine's usual numbers.
-    look = part("oCEntityCpntLookAtSettings", "Default Look At", {
-        "turn_entity": True, "start_orientation": here, "target_position": nowhere,
-        "use_target_position": no, "direction": w._read(owner, _ENTITY_DIR, nowhere),
-        "instant": yes, "steering_mode": 0, "turn_speed": P.Num.f32(math.tau, 1),
-        "turn_acceleration": P.Num.f32(200 * math.pi, 1),
-        "slow_down_angle": P.Num.f32(math.pi / 4, 1), "value_11": P.Num.f32(50),
-        "stop_at_target": yes, "use_angle": False, "angle": zero}, mode=0)
+    me = _listener(w, "Kit Return Self Listener", w.sub(
+        "oCSelfEntityCollectorSettings", P.num_bytes(w._bool(True), w.ci)))
+    owner = _owner(w, "Kit Return Owner Listener")
+    _move(w, "Kit Return Move", spec["speed"])
+    look = _look_at(w, "Kit Return Default Look At",
+                    direction=w._read(owner, _ENTITY_DIR, nowhere))
 
     catch = part("oCEntityCpntValueSettings", "Retrieve Distance", {
         "value": P.Num.f32(float(spec["catch"])), "flag": 0}, flags=0x101)
