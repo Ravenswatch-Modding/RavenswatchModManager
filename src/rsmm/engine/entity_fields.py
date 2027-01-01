@@ -154,6 +154,13 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
         ("steering_mode", "u32"), ("turn_speed", "value"), ("turn_acceleration", "value"),
         ("slow_down_angle", "value"), ("value_11", "value"), ("stop_at_target", "value"),
         ("use_angle", "bool"), ("angle", "value")],
+    # Serialize 0x1408184b0, 5 shipped parts. The place to stand to reach
+    # `target_position`: between the distances from the target's edge, along a
+    # path. `stop_in_range`: once inside them, the answer is where it stands.
+    "oCEntityCpntAttackPosComputerSettings": [
+        ("path_update_period", "value"), ("target_position", "value"),
+        ("target_radius", "value"), ("stop_in_range", "value"), ("min_distance", "value"),
+        ("best_distance", "value"), ("max_distance", "value"), ("pathfinding", "ref")],
     # Serialize 0x1403d1030. One shipped part, Piper's basic attack: `on_tick`
     # fires every `delay` s while `controller`'s button is held, `state` is on
     # throughout, and it ends `release_duration` s after the last tick once let
@@ -448,6 +455,11 @@ RENAMED: dict[str, dict[str, str]] = {
         "bytes_7": "steering_mode", "value_8": "turn_speed", "value_9": "turn_acceleration",
         "value_10": "slow_down_angle", "value_12": "stop_at_target", "bytes_13": "use_angle",
         "value_14": "angle",
+    },
+    "oCEntityCpntAttackPosComputerSettings": {
+        "value_2": "path_update_period", "value_3": "target_position",
+        "value_4": "target_radius", "value_5": "stop_in_range", "value_6": "min_distance",
+        "value_7": "best_distance", "value_8": "max_distance", "ref_9": "pathfinding",
     },
     "oCDtEntityCpntContinuousAttackSettings": {
         "ref_2": "controller", "value_3": "delay", "value_4": "release_duration",

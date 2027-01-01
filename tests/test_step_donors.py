@@ -396,7 +396,7 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
     "projectile.albedo": (bolt(albedo="art/bolt.png"), set()),
     "projectile.mra and normal": (bolt(mra="art/bolt.png", normal="art/bolt.png"), set()),
     "projectile.homing": (bolt(homing=True), {"Hero_Carmilla_Bat_Projectile"}),
-    "projectile.follow": (bolt(follow=True), {"Hero_Merlin_FrostOrb"}),
+    "projectile.follow": (bolt(follow=True), set()),
     "projectile.return_after": (bolt(return_after=0.5), {"Hero_Melusine_Wisp"}),
     "projectile.boomerang": (bolt(boomerang={"after": 0.5}), set()),
     "projectile.gain": ({**RAGE, **bolt(gain={"Rage": 1}, gain_on="first_hit")},
@@ -486,7 +486,7 @@ REFERENCES: dict[str, set[str]] = {
     "engine/hero_resource.py": {"Hero_Carmilla", "Life_Bar_Hero_Carmilla"},
     "engine/projectile_frame.py": {
         "Hero_Carmilla_Bat_Projectile", "Hero_Geppetto_Dummy",
-        "Hero_Melusine_Wisp", "Hero_Merlin_FrostOrb"},
+        "Hero_Melusine_Wisp"},
     "engine/status_fx.py": {
         "Buff Merlin DMG Zone DMG Bonus Modifier", "Buff Merlin DMG Zone Modifier Listener",
         "Fx Buff Merlin DMG Zone", "State Buff Merlin DMG Zone Active"},

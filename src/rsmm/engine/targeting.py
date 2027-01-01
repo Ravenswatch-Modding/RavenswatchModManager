@@ -13,6 +13,7 @@ from there, so a talent can change them.
 
 from __future__ import annotations
 
+import math
 import struct
 
 from . import entity_parts as P
@@ -34,11 +35,12 @@ _ANYONE, _ENEMIES = (2, 2, 2, 2), (2, 2, 1, 2)
 #: Global values: how far above and below the hero a target may stand, and the
 #: height above a stored position that a chain measures from.
 _MAX_HEIGHT, _MIN_HEIGHT, _LIFT = 0x1FC1A359, 0x9729DC82, 0x16C65435
-#: Accessors: a target computer's picked target (where it stands, its radius), a
-#: counter's count, a tester's result, a selector's vector; and the counter's
-#: method that adds one.
-TARGET_POSITION, TARGET_RADIUS = 0x0FD286B0, 0x0FD286C4
-_COUNT, _PASSES, _READ_VEC3, _ADD_ONE = 0x1163B1E9, 0x103B05AF, 0x0FD2C967, 0x1B131453
+#: Accessors: a target computer's picked target (where it stands, its radius,
+#: whether it holds one), a counter's count, a tester's result, a selector's
+#: vector; and the counter's method that adds one.
+TARGET_POSITION, TARGET_RADIUS, HAS_TARGET = 0x0FD286B0, 0x0FD286C4, 0x0FA1B260
+READ_VEC3 = _READ_VEC3 = 0x0FD2C967
+_COUNT, _PASSES, _ADD_ONE = 0x1163B1E9, 0x103B05AF, 0x1B131453
 #: An int test's operators: equal, and at least.
 _EQUAL, _AT_LEAST = 0, 4
 
@@ -59,9 +61,10 @@ def circle(w: P.PartWriter, radius: P.Num, *, at: bytes | None = None, mode: int
                  + P.num_bytes(P.Num.f32(0), w.ci) + P.num_bytes(radius, w.ci))
 
 
-def enemies(w: TW.TalentWriter, name: str, shapes: list[int]) -> P.Link:
-    """A traverser of the enemy characters in any of ``shapes``, within the
-    heroes' height band."""
+def enemies(w: TW.TalentWriter, name: str, shapes: list[int], *, characters: bool = True,
+            flags: int = 0x101) -> P.Link:
+    """A traverser of the enemy characters (or, without ``characters``, of every
+    enemy thing) in any of ``shapes``, within the heroes' height band."""
     def num(n: P.Num) -> bytes:
         return P.num_bytes(n, w.ci)
     layer = DEFAULT_LAYER
@@ -69,7 +72,8 @@ def enemies(w: TW.TalentWriter, name: str, shapes: list[int]) -> P.Link:
                       for key in (_MAX_HEIGHT, _MIN_HEIGHT))
     tests = [_gpn_tester(w, "oCEntityGpnFlagMaskTesterSettings", _filter(w, layer, _ENEMIES)),
              _gpn_tester(w, "oCEntityGpnHeightTesterSettings", height),
-             _gpn_tester(w, "oCEntityGpnFlagTesterSettings", P._lstr("Character"))]
+             *([_gpn_tester(w, "oCEntityGpnFlagTesterSettings", P._lstr("Character"))]
+               if characters else [])]
     return w.add(_TRAVERSER, name, {
         "common": w.obj("oCEntityGpnTraverserCommonSettings", b"".join((
             _filter(w, layer, _ANYONE), num(P.Num.f32(0)), _locator(w), b"\x00\x00\x01\x00\x00",
@@ -78,26 +82,34 @@ def enemies(w: TW.TalentWriter, name: str, shapes: list[int]) -> P.Link:
         "testers": w.obj("oCEntityGpnTesterCombinerSettings",
                          num(_ON) + num(_OFF) + b"\x01"
                          + struct.pack(f"<I{len(tests)}I", len(tests), *tests))},
-        flags=0x101, group=w.group)
+        flags=flags, group=w.group)
 
 
 def computer(w: TW.TalentWriter, name: str, traverser: P.Link, count: P.Num, *,
-             score: tuple[P.Num, P.Num], repeat: bool, score_from: bytes | None = None,
+             score: tuple[P.Num, P.Num], repeat: bool, origin: bytes | None = None,
+             score_from: bytes | None = None, facing: float = 0,
              while_has_target: P.Link = _NONE) -> P.Link:
     """A target computer that keeps the best ``count`` of what ``traverser``
     finds (0: all of it), scored by distance from the entity, or from the 3D
     locator ``score_from``. ``while_has_target`` is on while it holds one.
-    ``score``: the two distances the score runs between, in stored order. ``repeat``: when there
-    are fewer, it may pick the same one again."""
+    ``score``: the two distances the score runs between, in stored order.
+    ``repeat``: when there are fewer, it may pick the same one again.
+    ``origin``: a 3D locator to search from instead of the entity. ``facing``:
+    how much more it counts to be straight ahead than to be near (0: not at
+    all)."""
     by_distance = w.sub("EntityDistanceGpnScoreComputerSettings", b"".join((
         P.num_bytes(P.Num.f32(1), w.ci), P.num_bytes(_ON, w.ci),
         *(P.num_bytes(n, w.ci) for n in score), score_from or _locator_3d(w))))
+    ahead = [w.sub("BestFacingEntityGpnScoreComputerSettings", b"".join((
+        P.num_bytes(P.Num.f32(facing), w.ci), P.num_bytes(_ON, w.ci),
+        P.num_bytes(P.Num.f32(0), w.ci), P.num_bytes(P.Num.f32(math.pi), w.ci),
+        _locator_3d(w))))] if facing else []
     return w.add(_COMPUTER, name, {
-        "origin": _locator_3d(w), "traverser": traverser,
+        "origin": origin or _locator_3d(w), "traverser": traverser,
         "while_has_target": while_has_target,
         "max_targets": count, "repeat_targets": w._bool(repeat),
         "main_target_index": P.Num.int(0), "stickiness": P.Num.f32(0), "slot_states": [],
-        "scores": [by_distance], "main_target_mode": 0, "lock_targets": _OFF,
+        "scores": [by_distance, *ahead], "main_target_mode": 0, "lock_targets": _OFF,
         "prune_while_locked": _ON, "on_each_target": _NONE, "picked_index": P.Num.int(0)},
         flags=TW.PERSISTENT, group=w.group, mode=0)
 
