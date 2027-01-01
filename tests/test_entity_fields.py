@@ -220,15 +220,99 @@ def test_a_read_step_points_the_field_it_names(monkeypatch, schema):
     assert number in after["value_14"]
 
 
-@pytest.mark.skipif(corpus.read(RED) is None, reason="no hero corpus")
-def test_an_old_name_for_several_fields_is_refused_and_writes_nothing(monkeypatch):
-    monkeypatch.setitem(EF.SCHEMAS, _GRAPHIC, _GRAPHIC_SCHEMA)
+_COUNTER = "oCEntityCpntCounterSettings"
+#: A counter's fields, from its layout. Its old ``bytes_6`` is two event names.
+_COUNTER_SCHEMA = [
+    ("wrap", "bool"), ("start", "value"), ("on_full", "ref"), ("on_zero", "ref"),
+    ("max", "value"), ("increment_event", "str"), ("decrement_event", "str"),
+    ("on_full_method", "obj"), ("on_zero_method", "obj"), ("on_change_method", "obj"),
+    ("set_event", "str")]
+#: What blood-wolf-pam and bloodwolf write over that span.
+_GLUTTONY = " ".join((struct.pack("<I", 35) + s).hex(" ") for s in (
+    b"OVERFLOWING_GLUTTONY_BLEED_KILL_INC", b"OVERFLOWING_GLUTTONY_BLEED_KILL_DEC"))
+_QUEST_COUNTER = "Skill Primary Wolf Quest Proc Counter"
+_LISTENER = "Preview Wolf Despawn Listener"
+_SELECTOR = "Life Bar Entity to spawn"
+
+#: class, its schema here (None: the shipped one), part, old name, hex to
+#: write, and the fields those bytes are now.
+_SPANS = {
+    "three flags": (_GRAPHIC, _GRAPHIC_SCHEMA, _MESH, "bytes_6", "00 01 01",
+                    ["always_update", "uniform_scale", "has_color"]),
+    "two strings": (_COUNTER, _COUNTER_SCHEMA, _QUEST_COUNTER, "bytes_6", _GLUTTONY,
+                    ["increment_event", "decrement_event"]),
+    "a string": ("oCEntityCpntNamedEventListenerSettings", None, _LISTENER, "bytes_1",
+                 (struct.pack("<I", 20) + b"DESPAWN_BEAR_PREVIEW").hex(" "), ["event"]),
+    "an id list": ("oCEntitySelectorToSpawnEntityCpntSettings", None, _SELECTOR, "bytes_3",
+                   None, ["entries"]),
+}
+
+
+def _span_case(monkeypatch, what: str):
+    cls, schema, part, name, raw, now = _SPANS[what]
+    if schema:
+        monkeypatch.setitem(EF.SCHEMAS, cls, schema)
     ef = EE.EntityFile(corpus.read(RED), "Hero_Red")
-    part = _MESH
+    c = ef.component(part)
+    old = next(f for f in EF._generic(c, EF._items(c)) if f.name == name)
+    assert [f.name for f in EF.fields(c)
+            if old.offset <= f.offset < old.offset + old.size] == now
+    if raw is None:                                     # the same ids, the other way round
+        ids = struct.unpack_from("<2I", c.body, old.offset + 4)
+        raw = struct.pack("<3I", 2, *reversed(ids)).hex(" ")
+    assert raw != old.text
+    return cls, part, name, raw, ef
+
+
+@pytest.mark.skipif(corpus.read(RED) is None, reason="no hero corpus")
+@pytest.mark.parametrize("what", _SPANS)
+def test_hex_over_an_old_span_writes_what_it_wrote_before_the_schema(monkeypatch, what):
+    """Whatever the bytes are now. Published mods name both of a counter's
+    events this way, and a listener must not take the hex for its event."""
+    cls, part, name, raw, ef = _span_case(monkeypatch, what)
+    ef.set_value(part, name, raw)
+    after = ef.to_bytes()
+    monkeypatch.delitem(EF.SCHEMAS, cls)
+    ef = EE.EntityFile(corpus.read(RED), "Hero_Red")
+    assert ef.to_bytes() != after
+    ef.set_value(part, name, raw)
+    assert ef.to_bytes() == after
+
+
+@pytest.mark.skipif(corpus.read(RED) is None, reason="no hero corpus")
+@pytest.mark.parametrize("what", _SPANS)
+def test_an_old_span_refuses_what_it_cannot_hold_and_writes_nothing(monkeypatch, what):
+    _cls, part, name, raw, ef = _span_case(monkeypatch, what)
     before = ef.to_bytes()
-    with pytest.raises(EE.EntityEditError, match="has no field 'bytes_6'; have .*always_update"):
-        ef.set_value(part, "bytes_6", "01 01 01")
+    size = len(bytes.fromhex(raw))
+    bad = [(raw[:-3], f"is {size} byte"), (raw + " 00", f"is {size} byte"),
+           ("zz", "not hex"), (3, f"is {size} bytes: give them as hex")]
+    if what != "three flags":                           # a count or a length that is off
+        bad.append(("01" + raw[2:], "does not read as " + ", ".join(_SPANS[what][5])))
+    for value, why in bad:
+        with pytest.raises(EE.EntityEditError, match=why):
+            ef.set_value(part, name, value)
+    if len(_SPANS[what][5]) > 1:                        # no one field to read or link
+        for use in (lambda: ef.get_value(part, name), lambda: ef.set_ref(part, name, None)):
+            with pytest.raises(EE.EntityEditError, match=f"has no field '{name}'; have "):
+                use()
     assert ef.to_bytes() == before
+
+
+@pytest.mark.skipif(corpus.read(RED) is None, reason="no hero corpus")
+def test_an_old_span_keeps_a_flag_that_decides_what_is_stored(monkeypatch):
+    schema = [(n, k, "!has_color") if n == "color" else (n, k) for n, k in _GRAPHIC_SCHEMA]
+    monkeypatch.setitem(EF.SCHEMAS, _GRAPHIC, schema)
+    ef = EE.EntityFile(corpus.read(RED), "Hero_Red")
+    c = ef.component(_MESH)
+    flags = [f for f in EF.fields(c) if f.name in _SPANS["three flags"][5]]
+    assert [f.name for f in flags] == _SPANS["three flags"][5] and flags[2].text == "False"
+    before = ef.to_bytes()
+    with pytest.raises(EE.EntityEditError, match="does not read as .*has_color"):
+        ef.set_value(_MESH, "bytes_6", "01 01 01")
+    assert ef.to_bytes() == before
+    ef.set_value(_MESH, "bytes_6", "00 01 00")
+    assert ef.get_value(_MESH, "always_update") is False
 
 
 @pytest.mark.skipif(corpus.read(RED) is None, reason="no hero corpus")
