@@ -313,12 +313,6 @@ class Family:
         return hit
 
 
-def _linked(c: EG.Component) -> bool:
-    """Whether ``c``'s header names another part: a real override, or an editor
-    leftover (``Component.leftover``), which a lend leaves out the same way."""
-    return c.override is not None or bool(c.leftover)
-
-
 def walk(fam: Family, entry: EG.Component) -> list[tuple[str, EG.Component]]:
     """The button's parts, ``(file scope, part)``: ``entry`` and what it
     reaches across the donor's family, stopping at BOUNDARY groups,
@@ -338,7 +332,7 @@ def walk(fam: Family, entry: EG.Component) -> list[tuple[str, EG.Component]]:
                 continue
             seen.add(pk.guid)
             t = hit[1]
-            if t.cls == _CONTROLLER or _linked(t) or BOUNDARY.match(t.group):
+            if t.cls == _CONTROLLER or t.override is not None or BOUNDARY.match(t.group):
                 continue
             out.append(hit)
             todo.append(hit)
@@ -347,7 +341,7 @@ def walk(fam: Family, entry: EG.Component) -> list[tuple[str, EG.Component]]:
 
 def lendable(c: EG.Component) -> bool:
     """A part a lend copies: not the donor's own system (``walk``)."""
-    return not (c.cls == _CONTROLLER or _linked(c) or BOUNDARY.match(c.group))
+    return not (c.cls == _CONTROLLER or c.override is not None or BOUNDARY.match(c.group))
 
 
 def spawned_entity(c: EG.Component) -> str | None:
@@ -499,7 +493,7 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
             raise TemplateError(f"lend: Hero_{tpl.hero} has {len(hits)} parts named "
                                 f"{tpl.button!r}")
         entry = hits[0]
-        if entry.cls == _CONTROLLER or _linked(entry) or BOUNDARY.match(entry.group):
+        if entry.cls == _CONTROLLER or entry.override is not None or BOUNDARY.match(entry.group):
             raise TemplateError(f"lend: {tpl.button!r} is Hero_{tpl.hero}'s own system "
                                 "(a controller, a talent or a shared part), not something to lend")
     else:
@@ -590,7 +584,7 @@ def lend(ef: EntityFile, hc: EntityFile, read, tpl: Template, *, slot_ctl: str,
                 return None
             if t.override is not None and t.override.guid in bases.reach:
                 return t.override.guid, f"{_kind(path)} {scope}\\{t.path}"
-            if _linked(t):
+            if t.override is not None:
                 return _alt(t.name, path, bases)
             return None
         return _alt(path.rsplit("\\", 1)[-1], path, bases)
