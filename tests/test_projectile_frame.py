@@ -178,10 +178,10 @@ def test_parse_boomerang_validates_and_rejects_bad_values():
 
 
 @needs_corpus
-def test_boomerang_wires_kintaro_snap_return_and_catch_despawn():
-    """Row 33 (#674): ``boomerang`` clones Kintaro's instant-snap LookAt
-    (``value_6 = True``, direction-to-owner accessor ``0x16a2b3f0``) and
-    distance-to-owner catch tester wired to ``Event Despawn``."""
+def test_boomerang_wires_snap_return_and_catch_despawn():
+    """Row 33 (#674): ``boomerang`` writes an instant-snap LookAt (``value_6 =
+    True``, direction-to-owner accessor ``0x16a2b3f0``) and a distance-to-owner
+    catch tester wired to ``Event Despawn``."""
     import struct
 
     kw = {"stem": "Hero_T_Boom", "mesh": _RED_MESH, "material": _RED_MAT, "lifetime": 2.0}

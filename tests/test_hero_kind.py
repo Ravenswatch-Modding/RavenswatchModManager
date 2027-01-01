@@ -2254,8 +2254,7 @@ def test_a_scratch_heros_own_mesh_gets_a_material_slot_per_submesh(tmp_path):
         "model": "body.glb"}}), tmp_path / "assets")
     main = next(p for p in files if p.name == "Hero_Solo.entity.ot.EntitySettingsResource.gen")
     ef = EntityFile(main.read_bytes(), "Hero_Solo")
-    f = {x.name: x.text for x in EF.fields(ef.component("Character Mesh"))}
-    assert f["bytes_14"].split()[-4:] == ["03", "00", "00", "00"]
+    assert len(EF.named(ef.component("Character Mesh"), "materials").items) == 3
 
 
 _JACK_BODY = Path(__file__).resolve().parents[1] / "mods/jack-frame/art/jack_body.glb"
@@ -2455,10 +2454,9 @@ def test_a_scratch_heros_side_offsets_set_each_shots_own_x(tmp_path):
 @needs_corpus
 @needs_install
 def test_a_scratch_projectiles_material_names_only_preloaded_maps(tmp_path):
-    """A projectile's material is cloned from the template dagger's. A map the
-    projectile does not bring must not stay the dagger's: no preload cache of
-    this hero lists it (it would load as null), and it was painted for another
-    mesh. It wears the engine's neutral maps, and every map it names is in the
+    """A map the projectile does not bring must not be a shipped hero's: no
+    preload cache of this hero lists it (it would load as null), and it was
+    painted for another mesh. It wears the engine's neutral maps, and every map it names is in the
     hero's preload cache."""
     from rsmm.engine import gltf
     from rsmm.engine import prop_cook as PC
@@ -4653,7 +4651,7 @@ def test_a_target_attack_step_emits_single_target_computer_and_attack(tmp_path):
 @needs_corpus
 @needs_install
 def test_channelled_attack_wires_continuous_attack_and_tick_event(tmp_path):
-    """Row 32 (#674): ``channel`` on a button clones Piper's
+    """Row 32 (#674): ``channel`` on a button writes an
     ``oCDtEntityCpntContinuousAttackSettings`` + delay/release operations,
     points the controller at it, loops the clip without an end timer, and fires
     ``steps``/``hits`` on ``Event <Slot> Ability Shoot``."""

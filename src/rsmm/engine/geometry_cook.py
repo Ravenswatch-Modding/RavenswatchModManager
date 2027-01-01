@@ -1082,6 +1082,9 @@ def swap_geometry(template_cooked: bytes, glb_bytes: bytes,
                            template's height (see `_fit_transform`); what a
                            structure usually wants, since its donor is a
                            mounting point, not a size reference
+      - {"at": [x, y, z]} -> with fit "none", stand the mesh here (its centre
+                           on X and Z, its lowest point on Y) instead of
+                           where the template stands
       - {"fit": "rig"}  -> place the mesh exactly where it was authored: no
                            scale, no recentre, no auto-upright. Right when the
                            mesh was rigged against the game's own skeleton,
@@ -1102,6 +1105,8 @@ def swap_geometry(template_cooked: bytes, glb_bytes: bytes,
     from . import cooked
 
     transform = dict(transform or {})
+    if "at" in transform and transform.get("fit") != "none":
+        raise ValueError('transform.at needs fit "none"')
     submeshes, skins = _glb_parse(glb_bytes)
     if not submeshes:
         raise ValueError("glb has no indexed triangle mesh to cook")
@@ -1255,6 +1260,8 @@ def swap_geometry(template_cooked: bytes, glb_bytes: bytes,
     # A mesh rigged to the game's own skeleton is ALREADY in the right space;
     # fitting it would slide it off its bones, so that path defaults to "rig".
     fit = str(transform.get("fit", "rig" if skin_mode == "gltf" else "height"))
+    if "at" in transform:
+        fit_target = [tuple(float(v) for v in transform["at"])]
 
     if fit_target and fit != "rig":
         if "rotate_deg" in transform:
