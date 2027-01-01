@@ -401,7 +401,7 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
     "projectile.homing": (bolt(homing=True), {"Hero_Carmilla_Bat_Projectile"}),
     "projectile.follow": (bolt(follow=True), {"Hero_Merlin_FrostOrb"}),
     "projectile.return_after": (bolt(return_after=0.5), {"Hero_Melusine_Wisp"}),
-    "projectile.boomerang": (bolt(boomerang={"after": 0.5}), {"Hero_Kintaro_Thrown_Axe"}),
+    "projectile.boomerang": (bolt(boomerang={"after": 0.5}), set()),
     "projectile.gain": ({**RAGE, **bolt(gain={"Rage": 1}, gain_on="first_hit")},
                         GAUGE | {"Hero_Geppetto_Dummy"}),
     "hooks.event": ({"hooks": [{"event": "TEST", "steps": [{"wait": 0.3}, {"fire": SHOT}]}]},
@@ -489,7 +489,7 @@ REFERENCES: dict[str, set[str]] = {
         "Juliet Damage", "Juliet Stagger", "Piper", "SunWukong"},
     "engine/hero_resource.py": {"Hero_Carmilla", "Life_Bar_Hero_Carmilla"},
     "engine/projectile_frame.py": {
-        "Hero_Carmilla_Bat_Projectile", "Hero_Geppetto_Dummy", "Hero_Kintaro_Thrown_Axe",
+        "Hero_Carmilla_Bat_Projectile", "Hero_Geppetto_Dummy",
         "Hero_Melusine_Wisp", "Hero_Merlin_FrostOrb"},
     "engine/status_fx.py": {
         "Buff Merlin DMG Zone DMG Bonus Modifier", "Buff Merlin DMG Zone Modifier Listener",

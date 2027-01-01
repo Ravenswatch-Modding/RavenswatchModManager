@@ -43,6 +43,9 @@ ROUNDTRIP = ("oCEntityCpntStateSettings", "oCEntityCpntValueSettings",
              "oCGameEventListenerEntityCpntSettings", "oCEntityCpntGetValueSettings",
              "oCEntitySelectorToSpawnEntityCpntSettings",
              "oCEntityCpntSpawnerValueSettings", "oCEntityCpnt3dNodeSettings",
+             "EntityListenerEntityCpntSettings",
+             "oCEntityCpntBasicMoveSettings",
+             "oCEntityCpntLookAtSettings",
              "oCDtEntityCpntContinuousAttackSettings",
              "oCEntityCpnt3dGraphicObjectSettings")
 

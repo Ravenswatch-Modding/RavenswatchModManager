@@ -135,6 +135,25 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
     # (State / Tester / Dt Resource Gain). Names kept from the generic reading.
     "oCGameEventListenerEntityCpntSettings": [
         ("listener", "obj"), ("ref_3", "ref"), ("ref_4", "ref"), ("ref_5", "ref")],
+    # Serialize 0x1407522e0. The entities a collector names, heard for as long
+    # as they exist; `while_found` is held on while one is.
+    "EntityListenerEntityCpntSettings": [
+        ("listened", "obj"), ("template", "obj"), ("node", "obj"), ("while_found", "ref")],
+    # Serialize 0x14073eff0. Speeds along the axes of `frame`, metres a second,
+    # and turns about them, radians a second.
+    "oCEntityCpntBasicMoveSettings": [
+        ("speed_z", "value"), ("frame", "obj"), ("speed_x", "value"), ("speed_y", "value"),
+        ("angular_speed_x", "value"), ("angular_speed_y", "value"),
+        ("angular_speed_z", "value")],
+    # Serialize 0x140811fa0. `use_target_position` picks the point over
+    # `direction`; `instant` turns at once, past the steering fields. The game
+    # never reads value_11 into the steering.
+    "oCEntityCpntLookAtSettings": [
+        ("turn_entity", "bool"), ("start_orientation", "obj"), ("target_position", "value"),
+        ("use_target_position", "value"), ("direction", "value"), ("instant", "value"),
+        ("steering_mode", "u32"), ("turn_speed", "value"), ("turn_acceleration", "value"),
+        ("slow_down_angle", "value"), ("value_11", "value"), ("stop_at_target", "value"),
+        ("use_angle", "bool"), ("angle", "value")],
     # Serialize 0x1403d1030. One shipped part, Piper's basic attack: `on_tick`
     # fires every `delay` s while `controller`'s button is held, `state` is on
     # throughout, and it ends `release_duration` s after the last tick once let
@@ -376,6 +395,20 @@ RENAMED: dict[str, dict[str, str]] = {
     "oCEntityCpnt3dNodeSettings": {
         "bytes_1": "transform_mode", "obj_2": "parent", "obj_3": "transform",
         "obj_4": "locator", "value_5": "enabled", "bytes_6": "always_update",
+    },
+    "EntityListenerEntityCpntSettings": {
+        "obj_2": "listened", "obj_3": "template", "obj_4": "node", "ref_5": "while_found",
+    },
+    "oCEntityCpntBasicMoveSettings": {
+        "value_2": "speed_z", "obj_3": "frame", "value_4": "speed_x", "value_5": "speed_y",
+        "value_6": "angular_speed_x", "value_7": "angular_speed_y", "value_8": "angular_speed_z",
+    },
+    "oCEntityCpntLookAtSettings": {
+        "bytes_1": "turn_entity", "obj_2": "start_orientation", "value_3": "target_position",
+        "value_4": "use_target_position", "value_5": "direction", "value_6": "instant",
+        "bytes_7": "steering_mode", "value_8": "turn_speed", "value_9": "turn_acceleration",
+        "value_10": "slow_down_angle", "value_12": "stop_at_target", "bytes_13": "use_angle",
+        "value_14": "angle",
     },
     "oCDtEntityCpntContinuousAttackSettings": {
         "ref_2": "controller", "value_3": "delay", "value_4": "release_duration",
