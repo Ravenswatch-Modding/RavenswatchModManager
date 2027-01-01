@@ -39,13 +39,16 @@ with the reason on one that does not:
 
 from __future__ import annotations
 
+import functools
 import math
 import re
 import struct
 from dataclasses import dataclass, field
 
+from . import ability_edit as AE
 from . import entity_fields as EF
 from . import entity_graph as EG
+from . import entity_parts as P
 
 #: Kit slot -> the group word the engine uses, and the controller's name.
 SLOTS = {
@@ -403,9 +406,6 @@ PROJ_STATUS = {
 RICOCHET_BASE = "Heroes\\Hero_Juliet\\Hero_Juliet_Spawned_Attack_Base.entity.ot"
 RICOCHET_COUNT = "Skill Defense Ricochet Number"
 RICOCHET_DAMAGE = "Skill Defense Ricochet Damage Multiplier"
-#: A whole-number spawner value to copy when the base has none (Scarlet):
-#: Juliet's, every link of which is re-pointed, so nothing stays hers.
-INT_SV_DONOR = ("Juliet", "Common Ability Modifier Type Spawner Value")
 
 #: A summon's attack, untuned: (area, speed, debuffs, cooldown, reach, range,
 #: targets); see _tune_attack.
@@ -504,7 +504,7 @@ _MOVEMENT_STEPS = {"teleport", "move"}
 _HITS = {"oCEntityCpntGpnTargetAttackSettings", "oCEntityCpntZoneAttackSettings",
          "oCEntityCpntEntitySpawnerSettings", "oCEntityCpntContinuousAttackSettings",
          "oCEntityAttackEntityCpntSettings"}
-_YAW = 8                                   # node obj_4: literal 8 is the Y angle
+_YAW = 8                                   # node locator: literal 8 is the Y angle
 #: Auto-aim (Row 30 #674): Snow Queen's attack auto-aim searches within 10 m,
 #: computes the signed Y angle between hero facing and target, and falls back
 #: to 0 when no valid target is found.
@@ -517,9 +517,10 @@ AUTO_AIM_PARTS = (
     ("Auto Aim And Target Valid Condition", "Valid"),
     ("Character Mesh Y Angle Selector", "Selector"),
 )
-#: Spawn selector (Row 31 #674): Kintaro's ordered oCEntitySelectorToSpawnEntityCpntSettings
-#: picks the first matching conditional entry, falling back to the default entity.
-SPAWN_SELECTOR_DONOR = ("Kintaro", "Skill Power Throws Axe Entity Selector")
+#: Spawn selector (Row 31 #674): a spawner linked to one spawns its first entry
+#: whose condition holds.
+_SPAWN_SELECTOR = "oCEntitySelectorToSpawnEntityCpntSettings"
+_SPAWN_ENTRY = "oCEntitySelectorToSpawnEntrySettings"
 
 
 def timeline(steps, t: float = 0.0) -> list[tuple[float, dict]]:
@@ -716,9 +717,12 @@ def _timer_donor(g: EG.EntityGraph) -> str | None:
 def _clone_timer(donor: str | None, name: str) -> dict:
     if donor is not None:
         return {"clone": [donor], "rename": {donor: name}}
-    # A frame can have no timers. Each caller replaces the life timer's on_end.
-    source, timer = _LIFE_TIMER
-    return {"clone": [timer], "from": source, "rename": {timer: name}}
+    return _write_timer(name)           # a hero written from scratch has none
+
+
+def _write_timer(name: str, seconds: float = 0.0) -> dict:
+    """The step that writes a timer which runs once and ends nothing yet."""
+    return {AE.WRITE: lambda w: w.timer(name, seconds, P.Link())}
 
 
 def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
@@ -770,11 +774,11 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
     # instead of being added, and the live hero had none of them (probe,
     # 2026-11-03: Kit Pet Spawn / Start / Order End all missing).
     empty = _empty_event(g)          # None: the steps write a new one
-    # Slot numbers as `link Part.obj_4[n]` counts them: EVERY link slot,
+    # Slot numbers as `link Part.locator[n]` counts them: EVERY link slot,
     # empty ones too. Counting only the filled ones pointed a shot's yaw at
     # Piper's X offset (her node's first two slots are empty: release
     # direction is 2, X offset 3, Y offset 4, Y angle 5).
-    aim = _obj_ref_slots(node, "obj_4") if node else []
+    aim = _obj_ref_slots(node, "locator") if node else []
     yaw_ref = next((i for i, r in enumerate(aim) if "Y Angle" in r), None)
     x_ref = next((i for i, r in enumerate(aim) if "X Offset" in r), None)
     # Links the shipped node already holds into its OWN entity that lead to no
@@ -824,18 +828,18 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
     def setv(sp: str, ent: str, label: str, target: str, value: float,
              whole: bool = False) -> None:
         """A spawner value: ``sp``'s spawn gets ``value`` in its ``target``
-        (``whole``: a whole-number target, set by a whole-number copy)."""
+        (``whole``: a whole-number target, which takes a whole-number value)."""
         sv = f"{sp} {label}"
         if whole:
-            donor = int_donor.name if int_donor else INT_SV_DONOR[1]
-            clone = {"clone": [donor], "rename": {donor: sv}}
-            if int_donor is None:
-                clone["from"] = INT_SV_DONOR[0]
-            steps.extend([clone,
-                          {"link": f"{sv}.spawner", "to": sp},
-                          {"retarget": f"{sv}.target_value", "node": f"{ent}|{target}"},
-                          {"set": f"{sv}.value", "value": int(value)},
-                          {"set": f"{sv}.template[1]", "value": ent}])
+            if int_donor:
+                steps.extend([{"clone": [int_donor.name], "rename": {int_donor.name: sv}},
+                              {"set": f"{sv}.value", "value": int(value)},
+                              {"set": f"{sv}.template[1]", "value": ent}])
+            else:
+                steps.append({AE.WRITE: functools.partial(
+                    _write_int_value, name=sv, value=int(value), entity=ent)})
+            steps.extend([{"link": f"{sv}.spawner", "to": sp},
+                          {"retarget": f"{sv}.target_value", "node": f"{ent}|{target}"}])
             if has_values:
                 steps.append({"add_link": f"{sp}.spawner_values", "to": sv})
             return
@@ -944,24 +948,24 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 socket_donor = "Secondary Primary Ability End Socket"
                 # A spawner reads its position from a 3d node, never from a
                 # raycast: Merlin's End Socket takes the ground hit in
-                # obj_4[1] (its obj_4[3] is his beam height, cleared here).
+                # locator[1] (its locator[3] is his beam height, cleared here).
                 steps += [
                     {"clone": [wall_donor, ground_donor, socket_donor],
                      "from": BEAM_DONOR_FROM,
                      "rename": {wall_donor: wall, ground_donor: ground,
                                 socket_donor: socket}},
-                    {"set": f"{nd}.obj_4[{_FORWARD}]", "value": 0.0},
+                    {"set": f"{nd}.locator[{_FORWARD}]", "value": 0.0},
                     {"link": f"{wall}.obj_2[0]", "to": nd},
                     {"link": f"{wall}.obj_3[0]", "to": nd},
                     {"link": f"{wall}.obj_3[2]", "to": distance},
-                    {"link": f"{socket}.obj_4[1]", "to": ground},
-                    {"link": f"{socket}.obj_4[3]", "to": ""},
+                    {"link": f"{socket}.locator[1]", "to": ground},
+                    {"link": f"{socket}.locator[3]", "to": ""},
                     {"link": f"{sp}.position[0]", "to": socket},
                 ]
                 steps.extend({"add_link": f"{moments[t]}.activates", "to": part}
                              for part in (nd, wall, ground, socket))
             elif block.get("forward"):
-                steps.append({"set": f"{nd}.obj_4[{_FORWARD}]", "value": float(block["forward"])})
+                steps.append({"set": f"{nd}.locator[{_FORWARD}]", "value": float(block["forward"])})
             steps += [{"remove_link": f"{sp}.spawner_values[0]"}] * n_values
             for key, (target, default, _, _, scale) in values_table.items():
                 setv(sp, entity, key.title(), target,
@@ -989,7 +993,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 {"clone": ["Ultimate Power 2 Target Position"],
                  "from": LOB_DONOR_FROM,
                  "rename": {"Ultimate Power 2 Target Position": tp}},
-                {"set": f"{fp}.obj_4[7]", "value": _LOB_PITCH},
+                {"set": f"{fp}.locator[7]", "value": _LOB_PITCH},
                 {"link": f"{bc}.value_6", "to": tp},
                 {"set": f"{sp}.template[1]", "value": _reporting(
                     ctx, LOB_ENTITY, LOB_ENTITY,
@@ -1043,7 +1047,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                     ]
                     dist.append(pick_dist)
                 steps += [{"link": f, "to": dist[-1]} for f in (
-                    f"{ind}.obj_3[0]", f"{ind}.obj_4[2]", f"{tp}.obj_4[2]")]
+                    f"{ind}.obj_3[0]", f"{ind}.obj_4[2]", f"{tp}.locator[2]")]
                 for p in (mn, mx, hold_tm, *dist, fp):
                     start = moments[t] if p == hold_tm else trigger
                     steps.append({"add_link": f"{start}.activates", "to": p})
@@ -1052,7 +1056,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                     steps.append({"add_link": f"{trigger}.on_exit_activate", "to": p})
             else:
                 dist = num(f"Lob {made} Distance", float(lob.get("distance", 8.0)))
-                steps.append({"link": f"{tp}.obj_4[2]", "to": dist})
+                steps.append({"link": f"{tp}.locator[2]", "to": dist})
                 trig_comp = next((c for c in g.components if c.name == trigger), None)
                 trig_slot = ("while_active" if trig_comp is not None and not trig_comp.is_event
                              else "activates")
@@ -1086,7 +1090,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
             ]
             clear_dangling(start_nd)
             if block.get("forward"):
-                steps.append({"set": f"{start_nd}.obj_4[{_FORWARD}]",
+                steps.append({"set": f"{start_nd}.locator[{_FORWARD}]",
                               "value": float(block["forward"])})
             steps += [
                 {"clone": ["Secondary Primary Ability Wall Raycast",
@@ -1119,9 +1123,9 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 {"link": f"{end_pos_op}.operations[0]", "to": end_rc},
                 {"link": f"{dir_op}.operations[0]", "to": start_nd},
                 {"link": f"{dir_op}.operations[1]", "to": end_pos_op},
-                {"link": f"{end_nd}.obj_2[0]", "to": ""},
-                {"link": f"{end_nd}.obj_4[1]", "to": end_pos_op},
-                {"link": f"{end_nd}.obj_4[3]", "to": dir_op},
+                {"link": f"{end_nd}.parent[0]", "to": ""},
+                {"link": f"{end_nd}.locator[1]", "to": end_pos_op},
+                {"link": f"{end_nd}.locator[3]", "to": dir_op},
                 {"swap_ref": beam_trav, "from": BEAM_SQ_FROM, "node": "Character Mesh",
                  "to": start_nd},
                 {"swap_ref": beam_trav, "from": BEAM_SQ_FROM,
@@ -1232,8 +1236,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                     cases.append((cond_name, shot_i))
                 select_name = f"{tag} Select {made + 1}"
                 steps += [
-                    {"clone": [SPAWN_SELECTOR_DONOR[1]], "from": SPAWN_SELECTOR_DONOR[0],
-                     "rename": {SPAWN_SELECTOR_DONOR[1]: select_name}},
+                    {AE.WRITE: functools.partial(_write_spawn_selector, name=select_name)},
                     {"set_spawn_entry": select_name, "index": 0, "value": shot},
                 ]
                 for cond_name, shot_i in reversed(cases):
@@ -1261,7 +1264,7 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                 steps.append({"link": f"{sp}.selector", "to": select_name})
             clear_dangling(nd)
             if block.get("forward"):
-                steps.append({"set": f"{nd}.obj_4[{_FORWARD}]", "value": float(block["forward"])})
+                steps.append({"set": f"{nd}.locator[{_FORWARD}]", "value": float(block["forward"])})
             steps += [{"remove_link": f"{sp}.spawner_values[0]"}] * n_values
             if block.get("auto_aim"):
                 if yaw_ref is None:
@@ -1279,23 +1282,23 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
                     {"add_link": f"{aa_state}.while_active", "to": aa_valid},
                     {"add_link": f"{aa_state}.while_active", "to": aa_sel},
                     {"add_link": f"{trigger}.{trig_slot}", "to": aa_state},
-                    {"link": f"{nd}.obj_4[{yaw_ref}]", "to": aa_sel},
+                    {"link": f"{nd}.locator[{yaw_ref}]", "to": aa_sel},
                 ]
             elif deg:
                 rad = math.radians(float(deg))
                 if yaw_ref is not None:
                     yaw = num(f"Shot {made} Yaw", rad)
-                    steps.append({"link": f"{nd}.obj_4[{yaw_ref}]", "to": yaw})
+                    steps.append({"link": f"{nd}.locator[{yaw_ref}]", "to": yaw})
                 else:
-                    steps.append({"set": f"{nd}.obj_4[{_YAW}]", "value": rad})
+                    steps.append({"set": f"{nd}.locator[{_YAW}]", "value": rad})
             if offsets and offsets[n_shot]:
                 # Side offset (metres): the node's inline X (literal 3), or its
                 # X-offset value where it has one (Piper's fan).
                 if x_ref is not None:
                     xo = num(f"Shot {made} Side", float(offsets[n_shot]))
-                    steps.append({"link": f"{nd}.obj_4[{x_ref}]", "to": xo})
+                    steps.append({"link": f"{nd}.locator[{x_ref}]", "to": xo})
                 else:
-                    steps.append({"set": f"{nd}.obj_4[3]", "value": float(offsets[n_shot])})
+                    steps.append({"set": f"{nd}.locator[3]", "value": float(offsets[n_shot])})
             if block.get("speed") is not None:
                 steps.append({"set": f"{sp}.launch_speed", "value": float(block["speed"])})
             if _is_projectile(ent):
@@ -1346,6 +1349,27 @@ def _moves(slot: str, spec: dict, g: EG.EntityGraph, alt: tuple[str, ...],
             else:
                 steps.append({"add_link": f"{moments[t]}.activates", "to": sp})
     return steps
+
+
+def _write_int_value(w, name: str, value: int, entity: str) -> None:
+    """A spawner value: ``value``, a whole number, for the ``entity`` a spawner
+    makes. It sets nothing until its spawner and its target are linked."""
+    w.add("oCEntityCpntSpawnerValueSettings", name, {
+        "spawner": P.Link(), "target_value": P.Link(), "value": P.Num.int(value),
+        "value_type": 1,
+        "template": w.obj("oCResourceWeakRef", P._lstr("EntitySettings") + P._lstr(entity))},
+        flags=0x101, group=w.group)
+
+
+def _write_spawn_selector(w, name: str) -> None:
+    """A spawn selector of one entry, which always holds and spawns nothing
+    until ``set_spawn_entry`` names its entity. An entry is its condition, its
+    weight in a random pick (1) and the entity."""
+    entry = w.sub(_SPAWN_ENTRY, P.num_bytes(P.Num(P.BOOL, b"\x01"), w.ci)
+                  + P.num_bytes(P.Num.f32(1), w.ci)
+                  + w.obj("oCResourceWeakRef", bytes(8)))
+    w.add(_SPAWN_SELECTOR, name, {"random?": False, "ref_2": P.Link(), "entries": [entry]},
+          flags=0x101, group=w.group)
 
 
 def _enemy_spread(spawner: str, moment: str, spread: dict, empty) -> list[dict]:
@@ -2941,13 +2965,7 @@ def _no_warnings(model: bytes, m_stem: str) -> list[dict]:
              for r in c.refs if r.guid in warn and warn[r.guid] in f.text]
     if not blocs:
         return lists
-    src, timer = _LIFE_TIMER
-    return [{"clone": [timer], "from": src, "rename": {timer: "Kit No Warning"}},
-            {"set": "Kit No Warning.duration", "value": 0.05},
-            {"link": "Kit No Warning.on_end", "to": ""},
-            {"link": "Kit No Warning.on_tick", "to": ""},
-            {"link": "Kit No Warning.state", "to": ""},
-            *blocs, *lists]
+    return [_write_timer("Kit No Warning", 0.05), *blocs, *lists]
 
 
 def _appear(out: dict[str, bytes], model_ref: str, clip: str, slot: str) -> dict[str, bytes]:
@@ -2973,8 +2991,8 @@ def _appear(out: dict[str, bytes], model_ref: str, clip: str, slot: str) -> dict
 #: Where a summon's burst spawns: Beowulf's shockwave spawner drops its entity
 #: where he stands, unattached (no position source).
 _BURST_SPAWNER = ("Beowulf", "Primary Ability Effect Spawner")
-#: How Sun Wukong's clone ends its life: a timer that sends it into dying.
-_LIFE_TIMER = ("Heroes/Hero_SunWukong/Hero_SunWukong_Ultimate_1_AI_Clone", "Life Timer")
+#: Sun Wukong's clone: an ally enemies see and attack ("GPN Hero").
+_SEEN_ALLY = "Heroes/Hero_SunWukong/Hero_SunWukong_Ultimate_1_AI_Clone"
 
 
 def _summon_end(out: dict[str, bytes], model_ref: str, variant_ref: str, lifetime,
@@ -3008,11 +3026,8 @@ def _summon_end(out: dict[str, bytes], model_ref: str, variant_ref: str, lifetim
         steps += [{"override": "Child Behaviour Dying", "from": common},
                   {"add_link": "Child Behaviour Dying.activates", "to": "Kit Burst Spawner"}]
     if lifetime is not None:
-        src, timer = _LIFE_TIMER
-        steps += [{"clone": [timer], "from": src, "rename": {timer: "Kit Life Timer"}},
-                  {"set": "Kit Life Timer.duration", "value": float(lifetime)},
-                  # Inherited, so named by its entity (as the clone's own timer
-                  # chain ends: Death Tester -> Character_Common's state).
+        steps += [_write_timer("Kit Life Timer", float(lifetime)),
+                  # Inherited, so named by its entity.
                   {"retarget": "Kit Life Timer.on_end",
                    "node": "Character_Common\\Character_Common.entity.ot|Behaviour Dying"},
                   {"override": "Child Event Initialize", "from": common},
@@ -3020,15 +3035,13 @@ def _summon_end(out: dict[str, bytes], model_ref: str, variant_ref: str, lifetim
     if on_hit:
         # Each attack's impact moment (not a howl) starts a near-zero timer
         # into dying, as the life timer does; dying spawns the burst there.
-        src, timer = _LIFE_TIMER
         hits = [c.name for c in EG.parse(out[model_ref]).components
                 if c.cls == "oCEntityCpntStateSettings" and "Howl" not in c.name
                 and re.match(r"^Event Attack .*Impact$", c.name)]
         if not hits:
             raise KitError(f"kit {slot}: burst_on_hit: this enemy has no 'Event Attack "
                            "... Impact' state to burst on")
-        steps += [{"clone": [timer], "from": src, "rename": {timer: "Kit Burst Timer"}},
-                  {"set": "Kit Burst Timer.duration", "value": 0.05},
+        steps += [_write_timer("Kit Burst Timer", 0.05),
                   {"retarget": "Kit Burst Timer.on_end",
                    "node": "Character_Common\\Character_Common.entity.ot|Behaviour Dying"}]
         steps += [{"add_link": f"{h}.activates", "to": "Kit Burst Timer"} for h in hits]
@@ -3065,7 +3078,7 @@ def _summon_end(out: dict[str, bytes], model_ref: str, variant_ref: str, lifetim
         # (NPC_Common's Fighting/Wandering Target Traversers test that flag
         # by name; no side bit). It reads the clone's own "Is Targetable
         # Condition", which _target_while_alive re-points after the steps.
-        steps.append({"clone": ["GPN Hero"], "from": _LIFE_TIMER[0],
+        steps.append({"clone": ["GPN Hero"], "from": _SEEN_ALLY,
                       "rename": {"GPN Hero": "Kit GPN Hero"}})
         # And switched on as the clone does: while NPC_Common's "Child NPC
         # State GPN Active" holds (a copy nothing switched on registered
@@ -3235,7 +3248,7 @@ def _target_while_alive(model: bytes, m_stem: str, slot: str) -> bytes:
     from .entity_graph_edit import _B, _E, EntityFile, _lstr
     path, part = _ALIVE
     alive = next(c for c in EG.parse(CK._corpus_reader(path)).components if c.name == part)
-    clone_raw = CK._corpus_reader(_LIFE_TIMER[0].replace("/", "\\") + ".entity.ot")
+    clone_raw = CK._corpus_reader(_SEEN_ALLY.replace("/", "\\") + ".entity.ot")
     clone = next(c for c in EG.parse(clone_raw).components if c.name == "Is Targetable Condition")
     ef = EntityFile(model, m_stem)
     gpn = ef.component("Kit GPN Hero")

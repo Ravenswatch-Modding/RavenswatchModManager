@@ -646,23 +646,21 @@ def test_override_preserves_root_guid_for_nested_and_donor_overrides():
 
 @needs_corpus
 def test_summon_accessor_sources_keep_hero_winners(monkeypatch):
-    """Adding the summon bases to _ACCESSOR_SOURCES must not change which
+    """Adding the summon bases to the accessor sources must not change which
     accessor a scratch hero already gets for any (class, type) it could read."""
-    from rsmm.engine import entity_append as EA
+    from test_engine_ids import GEN
 
     def winners() -> dict:
-        EA._shipped_accessors.cache_clear()
         out = {}
-        for cls, c in EA._shipped_accessors().items():
+        for cls, c in GEN.accessors(summon=GEN.SUMMON_SOURCES).items():
             for (acc, t), n in c.items():
                 if (cls, t) not in out or n > out[cls, t][1]:
                     out[cls, t] = (acc, n)
         return {k: v[0] for k, v in out.items()}
 
     full = winners()
-    monkeypatch.setattr(EA, "_SUMMON_ACCESSOR_SOURCES", ())
+    monkeypatch.setattr(GEN, "SUMMON_SOURCES", ())
     hero_only = winners()
-    EA._shipped_accessors.cache_clear()
     assert {k: full[k] for k in hero_only} == hero_only
 
 

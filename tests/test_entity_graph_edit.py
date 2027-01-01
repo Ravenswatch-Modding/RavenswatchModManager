@@ -180,12 +180,13 @@ def test_a_scalar_inside_an_object_field_is_set_by_index():
 @needs
 def test_a_reference_and_a_string_inside_an_object_field_are_edited_by_index():
     # How a spawn is turned in the shipped data: the spawner reads a 3D node
-    # whose Y angle comes from a value (reference 5 inside obj_4), and the
+    # whose Y angle comes from a value (reference 5 inside locator, which an
+    # edit may still call by its former name, obj_4), and the
     # spawner's template says what it spawns (string 1).
     ef = _piper()
     node, spawner = "Attack Shoot 3d Node 02", "Attack Shoot Projectile Spawner 02"
     ef.set_ref(node, "obj_4[5]", "Primary Ability Shots Delay")
-    assert _field(ef, node, "obj_4").text.endswith("\\Primary Ability Shots Delay")
+    assert _field(ef, node, "locator").text.endswith("\\Primary Ability Shots Delay")
     shock = "Heroes\\Hero_Beowulf\\Hero_Beowulf_Shockwave.entity.ot"
     ef.set_value(spawner, "template[1]", shock)
     assert repr(shock) in _field(ef, spawner, "template").text

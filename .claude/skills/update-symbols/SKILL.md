@@ -155,6 +155,7 @@ python tools/mine_event_payloads.py --verify
 python rsmm rebuild-asset-map            # then git diff data/asset_map.*: order-only or real changes?
 python tools/update_symbols.py class-versions --baseline <snapshots>/<old-sha12>/class_versions.json
 python -m rsmm.engine.entity_scope --write   # then git diff data/entity_scope.json
+python scripts/gen_engine_ids.py             # then git diff src/rsmm/engine/_engine_ids_gen.py
 pnpm test:python:fast
 pytest -n 4 --dist worksteal -m slow   # not -n auto: a worker holds ~1.5 GB
 ruff check .
@@ -163,6 +164,8 @@ ruff check .
 A miner `--verify` failure means a confirmed event name or payload layout is gone from the new build: find it in the miner's full output (`--json`), fix the event's entry in `data/symbols.json`, then `python rsmm symbols gen` (`events_gen.lua` is generated from the map).
 
 `data/entity_scope.json` is what `rsmm pack`/`lint` and the store compare a mod's hero entity files against to tell a skin from a gameplay change (`rsmm.engine.entity_scope`). Built from the old game it calls every skin of a changed hero gameplay, so regenerate it on every patch (about two minutes). Then check the store's copy of the walk still agrees with it: `python -m rsmm.engine.entity_scope --export-heroes /tmp/heroes && RSMM_HEROES_DIR=/tmp/heroes pnpm --filter api exec vitest run test/entity-scope.test.ts`.
+
+`_engine_ids_gen.py` holds the class ids, versions and value accessors that written entity parts use. Built from the old game it writes parts the new one misreads; `tests/test_engine_ids.py` fails until it matches.
 
 A recook is a format change even when no asset path changed: the class-version diff shows which classes moved version. A test that leaned on a version mismatch in shipped data loses it when the patch recooks everything to one version; make such a test set up its own mismatch.
 

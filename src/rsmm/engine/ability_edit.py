@@ -235,6 +235,10 @@ _OPS = ("clone", "set", "link", "add_link", "remove_link", "percent", "round", "
         "level_linear", "add_status", "read", "label_format",
         # building blocks (expanded by _expand before the loop)
         "targets", "notify_owner", "notify", "no_damage")
+#: A step ``{WRITE: fn}`` adds parts written from field values: ``fn`` is called
+#: with the entity's ``TalentWriter``. Only RSMM's own builders can supply this
+#: key. Manifest keys are strings.
+WRITE = object()
 #: Every key a step may carry; anything else is a typo that would otherwise be
 #: ignored silently (a `rename` the old clone did not read left its copies
 #: under the default suffix, and the next step found nothing).
@@ -350,9 +354,8 @@ def _read(ef: EntityFile, step: dict) -> None:
             k = int(raw_idx)
         except ValueError as e:
             raise AbilityEditError(f"read: invalid slot index in {fld!r}") from e
-        base = EF.canonical(c.cls, base)
-        f = next((x for x in EF.fields(c) if x.name == base and x.kind in ("obj", "obj[]")), None)
-        if f is None:
+        f = EF.named(c, base)
+        if f is None or f.kind not in ("obj", "obj[]"):
             raise AbilityEditError(f"read: {part!r} has no object field {base!r}")
         vps = ef._value_pickers(c)
         in_field = [t for t in vps if f.offset <= t.offset < f.offset + f.size]
@@ -360,9 +363,9 @@ def _read(ef: EntityFile, step: dict) -> None:
             raise AbilityEditError(
                 f"read: {part!r}.{base} has {len(in_field)} value slot(s), no index {k}")
         ef.source_value(part, vps.index(in_field[k]), str(step["to"]), accessor=acc)
-        if base == "position" and k == 0:
+        if f.name == "position" and k == 0:
             c2 = ef.component(part)
-            f2 = next(x for x in EF.fields(c2) if x.name == base and x.kind in ("obj", "obj[]"))
+            f2 = EF.named(c2, "position")
             in_field2 = [t for t in ef._value_pickers(c2)
                          if f2.offset <= t.offset < f2.offset + f2.size]
             p = ef.objects[c2.index - 1]
@@ -371,11 +374,11 @@ def _read(ef: EntityFile, step: dict) -> None:
                     and p[vp_at - 4:vp_at] == b"\x00\x00\x00\x00"):
                 struct.pack_into("<I", p, vp_at - 4, 1)
         return
-    fld = EF.canonical(c.cls, fld)
-    values = [x.name for x in EF.fields(c) if x.kind == "value"]
-    if fld not in values:
+    f = EF.named(c, fld)
+    if f is None or f.kind != "value":
+        values = [x.name for x in EF.fields(c) if x.kind == "value"]
         raise AbilityEditError(f"read: {part!r} has no value field {fld!r} ({', '.join(values)})")
-    ef.source_value(part, values.index(fld), str(step["to"]), accessor=acc)
+    ef.source_value(part, ef.value_slot(c, f), str(step["to"]), accessor=acc)
 
 
 #: The accessor a label's text slot reads a String Format through (every
@@ -407,12 +410,14 @@ def _label_format(ef: EntityFile, step: dict, read, seed: str) -> None:
     # "Part.value_N": any text slot reads the format (a trait description)
     part, _, fld = label.rpartition(".")
     slot = None
+    asked = fld
     fld = EF.canonical(next((c.cls for c in ef.graph().components if c.name == part), ""), fld)
-    if part and fld.startswith("value_"):
-        values = [x.name for x in EF.fields(ef.component(part)) if x.kind == "value"]
-        if fld not in values:
+    if part and (asked.startswith("value_") or fld.startswith("value_")):
+        c = ef.component(part)
+        f = EF.named(c, asked)
+        if f is None or f.kind != "value":
             raise AbilityEditError(f"label_format: {part!r} has no value field {fld!r}")
-        slot = values.index(fld)
+        slot = ef.value_slot(c, f)
     elif ef.component(label).cls != "oCEntityCpntLabelUiSettings":
         raise AbilityEditError(f"label_format: {label!r} is not a label or a 'Part.value_N' "
                                "text slot")
@@ -728,6 +733,10 @@ def apply(files: dict[str, bytes], steps: list[dict], *, main: str, seed: str,
     for n, step in flat:
         if not isinstance(step, dict):
             raise AbilityEditError(f"ability step {n} is not a table")
+        if WRITE in step:
+            from . import talent_writer as TW
+            step[WRITE](TW.TalentWriter(member(step), f"{seed}:{n}", "Kit"))
+            continue
         # `percent` and `round` are also talent_number's bool options (`percent`
         # is scale_by_talent's too); only a slot name (a string) makes either a step.
         ops = [op for op in _OPS

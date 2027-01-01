@@ -2394,7 +2394,7 @@ def test_a_scratch_heros_fan_turns_each_shot_through_a_yaw_value(tmp_path):
     assert len(aims) == 3
     reads = []
     for name in aims:
-        f = next(x for x in EF.fields(ef.component(name)) if x.name == "obj_4")
+        f = next(x for x in EF.fields(ef.component(name)) if x.name == "locator")
         yaw = f.text.rsplit("<- [Value] ", 1)[-1]
         reads.append(yaw.rsplit("\\", 1)[-1])
         assert "Hero_Piper" not in f.text
@@ -2445,7 +2445,7 @@ def test_a_scratch_heros_side_offsets_set_each_shots_own_x(tmp_path):
     sides = []
     for c in ef.graph().components:
         if c.name.endswith(" Aim") and " Shot " in c.name:
-            f = next(x for x in EF.fields(c) if x.name == "obj_4")
+            f = next(x for x in EF.fields(c) if x.name == "locator")
             literals, *reads = f.text.split("  <- ")
             assert not any("X Offset" in r or "Side" in r for r in reads)
             sides.append(literals.split("  ")[3])            # the node's X
@@ -3119,7 +3119,7 @@ def test_timerless_frame_pet_starts(tmp_path):
         "entity": "Enemies/Wolves/Standard_Wolf_Dire", "base": "ally"}))
     timer = next(c for c in main.components if c.name == "Kit Pet Start Timer")
     assert "Kit Pet Spawn" in EF.named(timer, "on_end").text
-    assert all(HK._LIFE_TIMER[0].split("/")[-1] not in r.path for r in timer.refs)
+    assert all(HK._SEEN_ALLY.split("/")[-1] not in r.path for r in timer.refs)
 
 
 @needs_corpus
