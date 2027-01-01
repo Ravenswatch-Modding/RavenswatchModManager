@@ -231,13 +231,11 @@ RAGE = {"resources": {"Rage": {"max": 10}}}
 _FX = "Settings\\FX\\Common_FX\\Bleed_Burst.vfx.ot"
 
 #: Donors many steps share: the look and the impact every hit starts from; a
-#: resource's gauge; the part enemies see a summon by; the mesh a projectile's
-#: own model is cooked over.
+#: resource's gauge; the part enemies see a summon by.
 HIT = {"Hero_Geppetto", "Hero_Red_FX effects"}
 GAUGE = {"Life_Bar_Hero_Carmilla", "UIFX_Carmilla_Blood_Drain_01.mat.ot",
          "UI_FX_Carmilla_Blood_Drain_Mask.png"}
 SEEN = {"Hero_SunWukong_Ultimate_1_AI_Clone"}
-BOLT = {"Red_Dagger"}
 PETS = {"Hero_Piper", "Hero_SunWukong"}
 ZONE = {"Hero_Snow_Queen", "Hero_Snow_Queen_Ultimate_2", "Hero_Snow_Queen_FX effects",
         "Snow_Queen_Ultimate_2_Zone_Fresnel.mat.ot"}
@@ -333,13 +331,13 @@ STEPS: dict[str, tuple[dict, set[str]]] = {
     "pets.base ally": ({**button(slot="trait"),
                         "pets": {"entity": WOLF, "base": "ally", "button": "trait"}}, PETS | SEEN),
     "projectile": (bolt(scale=1, lifetime=2, trail=_FX, impact=_FX, pierce=False, size=1, pitch=0,
-                        splash=2, width=2), BOLT),
-    "projectile.homing": (bolt(homing=True), BOLT | {"Hero_Carmilla_Bat_Projectile"}),
-    "projectile.follow": (bolt(follow=True), BOLT | {"Hero_Merlin_FrostOrb"}),
-    "projectile.return_after": (bolt(return_after=0.5), BOLT | {"Hero_Melusine_Wisp"}),
-    "projectile.boomerang": (bolt(boomerang={"after": 0.5}), BOLT | {"Hero_Kintaro_Thrown_Axe"}),
+                        splash=2, width=2), set()),
+    "projectile.homing": (bolt(homing=True), {"Hero_Carmilla_Bat_Projectile"}),
+    "projectile.follow": (bolt(follow=True), {"Hero_Merlin_FrostOrb"}),
+    "projectile.return_after": (bolt(return_after=0.5), {"Hero_Melusine_Wisp"}),
+    "projectile.boomerang": (bolt(boomerang={"after": 0.5}), {"Hero_Kintaro_Thrown_Axe"}),
     "projectile.gain": ({**RAGE, **bolt(gain={"Rage": 1}, gain_on="first_hit")},
-                        BOLT | GAUGE | {"Hero_Geppetto_Dummy"}),
+                        GAUGE | {"Hero_Geppetto_Dummy"}),
     "hooks.event": ({"hooks": [{"event": "TEST", "steps": [{"wait": 0.3}, {"fire": SHOT}]}]},
                     set()),
     "hooks.on": ({**button({"fire": SHOT}),
