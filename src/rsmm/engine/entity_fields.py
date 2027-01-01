@@ -30,6 +30,7 @@ or seen in game.
 
 from __future__ import annotations
 
+import re
 import struct
 from dataclasses import dataclass, field
 
@@ -471,10 +472,40 @@ def readable(cls: str, name: str) -> str:
 
 
 def named(c: EG.Component, name: str) -> Field | None:
-    """``c``'s field ``name``, positional or readable."""
-    want = canonical(c.cls, name)
-    return next((x for x in fields(c) if x.name == want), None)
+    """``c``'s field ``name`` (no ``[i]`` after it): what it is called now, a
+    readable alias, a former name (RENAMED), or the positional name it had
+    before its class got a schema. None when it has no such field.
 
+    A table cannot hold every positional name, since a list ahead of a field
+    moves its number from part to part. So the part is read the old way too,
+    and the name means the field on the same bytes, which can be one item of a
+    list (``materials[0]``). Bytes that are now several fields name none of
+    them, and neither do bytes that are now a piece of one."""
+    fs = fields(c)
+    want = canonical(c.cls, name)
+    f = next((x for x in fs if x.name == want), None)
+    if f is not None or c.cls not in SCHEMAS or not _POSITIONAL.fullmatch(name):
+        return f
+    old = next((x for x in _generic(c, _items(c)) if x.name == name), None)
+    return old and next((x for top in fs for x in (top, *top.items)
+                         if (x.offset, x.size) == (old.offset, old.size)), None)
+
+
+def old_bytes(c: EG.Component, name: str) -> Field | None:
+    """The span of undecoded bytes ``name`` (``bytes_6``) was before ``c``'s
+    class got a schema, whatever it holds now: one field, or several in a row.
+    None when ``name`` is no such name, or is what a field is called now."""
+    if c.cls not in SCHEMAS or not re.fullmatch(r"bytes_\d+", name):
+        return None
+    fs = {f.name: f for f in fields(c)}
+    if name in fs:
+        return None
+    return fs.get(canonical(c.cls, name)) \
+        or next((f for f in _generic(c, _items(c)) if f.name == name), None)
+
+
+#: The names :func:`_generic` makes up.
+_POSITIONAL = re.compile(r"(value|ref|obj|bytes)_\d+")
 
 
 _OBJ_KIND = {"oCEntityCpntValuePicker": "value", "oCEntityCpntPicker": "ref"}
