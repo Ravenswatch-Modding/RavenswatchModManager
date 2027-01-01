@@ -206,6 +206,16 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
     "oCEntityCpntGpnTargetAttackSettings": [
         ("target_computer", "ref"), ("target_index", "value"), ("damage", "ref"),
         ("on_hit", "ref")],
+    # A whole number the three named events move by one or set; clamped to
+    # 0..`max`, or wrapped. Serialize 0x14072b1a0, 123 shipped parts.
+    "oCEntityCpntCounterSettings": [
+        ("wrap", "bool"), ("start", "value"), ("on_full", "ref"), ("on_zero", "ref"),
+        ("max", "value"), ("increment_event", "str"), ("decrement_event", "str"),
+        ("on_full_method", "obj"), ("on_zero_method", "obj"), ("on_change_method", "obj"),
+        ("set_event", "str")],
+    # Calls a method of each component it names. Serialize 0x1407832d0, 126
+    # shipped parts.
+    "ExecutingMethodsEntityCpntSettings": [("methods", "obj[]")],
 }
 
 #: Readable names for the positional fields of classes without a SCHEMA, the
@@ -336,13 +346,6 @@ ALIASES: dict[str, dict[str, str]] = {
         "locked": "value_18",
         "locked_text": "value_19",
     },
-    # 123 shipped counters.
-    "oCEntityCpntCounterSettings": {
-        "start": "value_2",             # int 0 x116; <- Trait Ability Default Charges Selector
-        "on_full": "ref_3",             # <- State Skill Primary Wolf Quest Complete
-        "max": "value_5",               # <- Waves Count, Quest Objective Count Selector
-        "events": "bytes_6",            # the INC / DEC event names
-    },
     # 2470 shipped animatics.
     "oCEntityCpntAnimaticSettings": {
         "player": "ref_2",              # <- Main Anim Player x1809
@@ -403,6 +406,12 @@ RENAMED: dict[str, dict[str, str]] = {
     "oCEntityCpntGpnTargetAttackSettings": {
         "ref_2": "target_computer", "value_3": "target_index", "ref_4": "damage",
         "ref_5": "on_hit",
+    },
+    # `events` was the alias of `bytes_6`, both names in one span (old_bytes).
+    "oCEntityCpntCounterSettings": {
+        "bytes_1": "wrap", "value_2": "start", "ref_3": "on_full", "ref_4": "on_zero",
+        "value_5": "max", "events": "bytes_6", "obj_7": "on_full_method",
+        "obj_8": "on_zero_method", "obj_9": "on_change_method", "bytes_10": "set_event",
     },
     "oCEntityCpntStateSettings": {
         "deactivates?": "on_enter_deactivate",
@@ -497,7 +506,12 @@ def old_bytes(c: EG.Component, name: str) -> Field | None:
     """The span of undecoded bytes ``name`` (``bytes_6``) was before ``c``'s
     class got a schema, whatever it holds now: one field, or several in a row.
     None when ``name`` is no such name, or is what a field is called now."""
-    if c.cls not in SCHEMAS or not re.fullmatch(r"bytes_\d+", name):
+    if c.cls not in SCHEMAS:
+        return None
+    former = RENAMED.get(c.cls, {}).get(name, "")
+    if former.startswith("bytes_"):                 # a readable alias of the span
+        name = former
+    if not re.fullmatch(r"bytes_\d+", name):
         return None
     fs = {f.name: f for f in fields(c)}
     if name in fs:

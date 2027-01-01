@@ -640,13 +640,13 @@ def set_charges(ef: EntityFile, hero_common: EntityFile, slot: str, n: int) -> N
     counter = CHARGE_COUNTERS[slot]
     have = next((c for c in ef.graph().components if c.name == counter), None)
     if have is not None:            # the ultimates' shared counter, set by the other
-        now = next(f.text for f in EF.fields(have) if f.name == "value_2")
+        now = EF.named(have, "start").text
         if now.split()[1] != str(n):
             raise AbilityError(f"ability {slot}: both ultimates share one charge count "
                                f"({now.split()[1]} already); give them the same charges")
         return
     HF.fill_slot(ef, hero_common, counter)
-    ef.set_value(counter, "value_2", n)
+    ef.set_value(counter, "start", n)
 
 
 #: What a button lent from a shipped hero (``template``) may say besides its

@@ -1619,9 +1619,9 @@ def test_a_scratch_heros_quest_and_proc_talents(tmp_path):
     def field(part, name):
         return next(f.text for f in EF.fields(g[part]) if f.name == name)
     counter = "Power Hunger Quest Counter"
-    assert field(counter, "value_5").startswith("int 12")
-    assert "State Power Hunger Quest Complete" in field(counter, "ref_3")
-    up = bytes.fromhex(field(counter, "bytes_6"))[4:39].decode()
+    assert field(counter, "max").startswith("int 12")
+    assert "State Power Hunger Quest Complete" in field(counter, "on_full")
+    up = field(counter, "increment_event")
     assert up.startswith("RSMM_Q_") and up.endswith("_INC")
     assert up in field("Power Hunger Quest Inc Sender", "event")
     assert counter in field("Skill Controller Power Hunger", "value_7")
@@ -1658,7 +1658,7 @@ def test_a_scratch_heros_quest_and_proc_talents(tmp_path):
     assert "Skill Third Blow Proc Every Tester" in field("Event On Third Blow Proc Hit",
                                                          "activates")
     every = "Skill Third Blow Proc Every Counter"
-    assert field(every, "value_5").startswith("int 3") and field(every, "mode") == "0"
+    assert field(every, "max").startswith("int 3") and field(every, "mode") == "0"
     assert every in field("Skill Third Blow", "while_active")
     assert "Skill Third Blow Proc" in field("Event Skill Third Blow Proc Every", "activates")
 
