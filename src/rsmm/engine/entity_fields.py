@@ -111,6 +111,17 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
     "oCEntityCpnt3dNodeSettings": [
         ("transform_mode", "u32"), ("parent", "obj"), ("transform", "obj"), ("locator", "obj"),
         ("enabled", "value"), ("always_update", "bool")],
+    # Serialize 0x140787280 (exe e04db5c4, every shipped one is version 1.20):
+    # the 3D node's six fields, then the mesh's. uniform_scale: `scale` sizes
+    # every axis, else scale_x/y/z do (0x140788b60). has_color gives the mesh's
+    # shader `color` (0x140787ad0). `materials` has one per mesh slot.
+    "oCEntityCpnt3dGraphicObjectSettings": [
+        ("transform_mode", "u32"), ("parent", "obj"), ("transform", "obj"), ("locator", "obj"),
+        ("enabled", "value"), ("always_update", "bool"),
+        ("uniform_scale", "bool"), ("has_color", "bool"), ("color", "value"),
+        ("shader_params", "ref[]"), ("skeleton", "ref"), ("scale", "value"),
+        ("scale_x", "value"), ("scale_y", "value"), ("scale_z", "value"),
+        ("mesh_type", "str"), ("mesh", "str"), ("materials", "value[]")],
     # A sound event. Only its volume is named (a decimal value: 1 on 1687 of
     # 1693 shipped events, 0.8 / 0.9 / 5 on a few, one read from a get-value);
     # the rest keep their mechanical names, as `bytes` spans up to the next
@@ -143,6 +154,13 @@ SCHEMAS: dict[str, list[tuple[str, ...]]] = {
         ("steering_mode", "u32"), ("turn_speed", "value"), ("turn_acceleration", "value"),
         ("slow_down_angle", "value"), ("value_11", "value"), ("stop_at_target", "value"),
         ("use_angle", "bool"), ("angle", "value")],
+    # Serialize 0x1403d1030. One shipped part, Piper's basic attack: `on_tick`
+    # fires every `delay` s while `controller`'s button is held, `state` is on
+    # throughout, and it ends `release_duration` s after the last tick once let
+    # go (never sooner than `delay`).
+    "oCDtEntityCpntContinuousAttackSettings": [
+        ("controller", "ref"), ("delay", "value"), ("release_duration", "value"),
+        ("state", "ref"), ("on_tick", "ref")],
     "oCEntityCpntTimerSettings": [
         ("random_deviation", "value"), ("count", "value"), ("on_tick", "ref"), ("on_end", "ref"),
         ("on_end_deactivate", "ref"), ("paused?", "value"), ("duration", "value"), ("flag", "bool"),
@@ -365,14 +383,6 @@ ALIASES: dict[str, dict[str, str]] = {
         "on_physic_collision": "ref_11", # State fired on physics/wall collision
         "collision_damage": "ref_12",    # Dt Damage applied on collision
     },
-    # 1 shipped continuous attack (Piper's Basic Attack Continuous Attack).
-    "oCDtEntityCpntContinuousAttackSettings": {
-        "controller": "ref_2",          # Dt Ability Controller
-        "delay": "value_3",             # s between ticks while held
-        "release_duration": "value_4",  # s before ending on release
-        "state": "ref_5",               # persistent State active while channelling
-        "on_tick": "ref_6",             # one-frame Event fired every `delay` s
-    },
 }
 _ALIAS_OF = {cls: {v: k for k, v in names.items()} for cls, names in ALIASES.items()}
 
@@ -381,6 +391,7 @@ _ALIAS_OF = {cls: {v: k for k, v in names.items()} for cls, names in ALIASES.ite
 #: code used before each field's meaning was known (RE report on exe
 #: 2026-10-12). They still resolve through :func:`canonical`.
 RENAMED: dict[str, dict[str, str]] = {
+    # The names after value_7 moved with the number of shader parameters.
     "oCEntityCpnt3dNodeSettings": {
         "bytes_1": "transform_mode", "obj_2": "parent", "obj_3": "transform",
         "obj_4": "locator", "value_5": "enabled", "bytes_6": "always_update",
@@ -398,6 +409,10 @@ RENAMED: dict[str, dict[str, str]] = {
         "bytes_7": "steering_mode", "value_8": "turn_speed", "value_9": "turn_acceleration",
         "value_10": "slow_down_angle", "value_12": "stop_at_target", "bytes_13": "use_angle",
         "value_14": "angle",
+    },
+    "oCDtEntityCpntContinuousAttackSettings": {
+        "ref_2": "controller", "value_3": "delay", "value_4": "release_duration",
+        "ref_5": "state", "ref_6": "on_tick",
     },
     "oCEntityCpntBasicRandomSettings": {
         "ref_2": "on_true", "ref_3": "on_false", "value_4": "chance",
